@@ -32,6 +32,13 @@ SHELL_CMD=${GHOSTDEV_SHELL:-"tmux new -A -s"}
 node /opt/ghostdev-stats/server.js &
 STATS_PID=$!
 
+# Optional Telegram ↔ Claude Code bridge (only if a token is configured).
+TG_PID=""
+if [ -n "${GHOSTDEV_TELEGRAM_TOKEN:-}${TELEGRAM_BOT_TOKEN:-}" ]; then
+  node /opt/ghostdev-telegram/bot.js &
+  TG_PID=$!
+fi
+
 # shellcheck disable=SC2086  # SHELL_CMD is intentionally word-split into args
 ttyd -p "$TTYD_PORT" -i 127.0.0.1 -b /tty -a -W "${TTYD_CRED[@]}" \
   -t fontSize=14 -t "fontFamily=JetBrains Mono, Hack, Menlo, monospace" -t disableLeaveAlert=true \
@@ -42,7 +49,7 @@ TTYD_PID=$!
 nginx -c /tmp/ghostdev/nginx.conf &
 NGINX_PID=$!
 
-cleanup(){ kill "$STATS_PID" "$TTYD_PID" "$NGINX_PID" 2>/dev/null || true; }
+cleanup(){ kill "$STATS_PID" "$TTYD_PID" "$NGINX_PID" ${TG_PID:+"$TG_PID"} 2>/dev/null || true; }
 trap cleanup EXIT INT TERM
 
 echo "ghostdev up: nginx :$NGINX_LISTEN -> ttyd :$TTYD_PORT + stats :$STATS_PORT (label=$GHOSTDEV_NODE_LABEL)"

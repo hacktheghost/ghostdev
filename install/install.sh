@@ -8,6 +8,8 @@
 #   --label LABEL        node label shown in the top bar         (default: hostname)
 #   --basic-auth U:P     optional ttyd basic auth (prefer a reverse proxy instead)
 #   --ttyd-version VER   ttyd release to download                (default: 1.7.7)
+#   --telegram-token T   optional Telegram bridge: bot token     (docs/telegram-bridge.md)
+#   --telegram-chat IDS  allowlisted chat id(s), comma-separated (required with the token)
 set -euo pipefail
 
 GHOSTDEV_USER="${SUDO_USER:-ghost}"
@@ -16,6 +18,8 @@ GHOSTDEV_BIND=127.0.0.1
 GHOSTDEV_LABEL="$(hostname)"
 BASIC_AUTH=""
 TTYD_VERSION=1.7.7
+TG_TOKEN=""
+TG_CHAT=""
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 
 while [ $# -gt 0 ]; do
@@ -26,11 +30,14 @@ while [ $# -gt 0 ]; do
     --label)        GHOSTDEV_LABEL="$2"; shift 2;;
     --basic-auth)   BASIC_AUTH="$2"; shift 2;;
     --ttyd-version) TTYD_VERSION="$2"; shift 2;;
-    -h|--help)      sed -n '2,12p' "$0"; exit 0;;
+    --telegram-token) TG_TOKEN="$2"; shift 2;;
+    --telegram-chat)  TG_CHAT="$2"; shift 2;;
+    -h|--help)      sed -n '2,14p' "$0"; exit 0;;
     *) echo "unknown option: $1" >&2; exit 2;;
   esac
 done
 
+[ -n "$TG_TOKEN" ] && [ -z "$TG_CHAT" ] && { echo "--telegram-token requires --telegram-chat (see docs/telegram-bridge.md)" >&2; exit 2; }
 [ "$(id -u)" -eq 0 ] || { echo "Please run as root (sudo)." >&2; exit 1; }
 id "$GHOSTDEV_USER" >/dev/null 2>&1 || { echo "User '$GHOSTDEV_USER' does not exist. Create it or pass --user." >&2; exit 1; }
 GHOSTDEV_HOME="$(getent passwd "$GHOSTDEV_USER" | cut -d: -f6)"
@@ -90,6 +97,21 @@ envsubst '${GHOSTDEV_USER} ${GHOSTDEV_LABEL}' \
   < "$REPO/install/ghostdev-stats.service.tmpl" > /etc/systemd/system/ghostdev-stats.service
 
 install -d /etc/nginx/sites-available /etc/nginx/sites-enabled
+if [ -n "$TG_TOKEN" ]; then
+  echo "==> Installing the Telegram bridge"
+  install -d -o "$GHOSTDEV_USER" -g "$GHOSTDEV_USER" /opt/ghostdev-telegram
+  install -o "$GHOSTDEV_USER" -g "$GHOSTDEV_USER" -m 0644 "$REPO/telegram/bot.js" /opt/ghostdev-telegram/bot.js
+  backup /etc/ghostdev-telegram.env
+  ( umask 077; cat > /etc/ghostdev-telegram.env <<EOF
+GHOSTDEV_TELEGRAM_TOKEN=$TG_TOKEN
+GHOSTDEV_TELEGRAM_CHAT_IDS=$TG_CHAT
+EOF
+  )
+  backup /etc/systemd/system/ghostdev-telegram.service
+  envsubst '${GHOSTDEV_USER}' \
+    < "$REPO/install/ghostdev-telegram.service.tmpl" > /etc/systemd/system/ghostdev-telegram.service
+fi
+
 backup /etc/nginx/sites-available/ghostdev.conf
 envsubst '${GHOSTDEV_BIND} ${GHOSTDEV_PORT}' \
   < "$REPO/install/nginx-ghostdev.conf.tmpl" > /etc/nginx/sites-available/ghostdev.conf
@@ -98,6 +120,7 @@ ln -sf /etc/nginx/sites-available/ghostdev.conf /etc/nginx/sites-enabled/ghostde
 echo "==> Enabling services"
 systemctl daemon-reload
 systemctl enable --now ghostdev-stats.service ttyd.service
+[ -n "$TG_TOKEN" ] && systemctl enable --now ghostdev-telegram.service
 nginx -t && systemctl reload nginx
 
 cat <<EOF

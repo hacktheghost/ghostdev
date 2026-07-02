@@ -72,6 +72,8 @@ while the others keep working. ghostdev surfaces that:
   rename, delete and edit files, confined to a configurable root. ([docs](docs/file-explorer.md))
 - **Multilingual UI** — English, Spanish, Portuguese & French, auto-detected with a switcher in the
   top bar and easy to extend.
+- **Telegram bridge (optional)** — text your bot from your phone and Claude Code answers from this
+  machine; the conversation continues across messages. ([docs](docs/telegram-bridge.md))
 - **Persistent everything** — sessions, scrollback, shell history and your Claude Code login all
   survive restarts (Docker volume / native home dir).
 - **One image, one command.** ttyd + tmux + nginx + a tiny Node backend, with Claude Code preinstalled.
@@ -118,6 +120,7 @@ All via `.env` (see [`.env.example`](.env.example)):
 | `GHOSTDEV_FILES_ROOT` | user home | Directory the file explorer is confined to |
 | `GHOSTDEV_FILES_READONLY` | `false` | `true` = browse/download only, no writes from the UI |
 | `GHOSTDEV_PROXMOX_*` | _(off)_ | Optional read-only Proxmox host stats ([docs](docs/proxmox-stats.md)) |
+| `GHOSTDEV_TELEGRAM_*` | _(off)_ | Optional Telegram ↔ Claude Code bridge ([docs](docs/telegram-bridge.md)) |
 
 Build without Claude Code (vanilla web terminal): `docker compose build --build-arg INSTALL_CLAUDE=false`.
 

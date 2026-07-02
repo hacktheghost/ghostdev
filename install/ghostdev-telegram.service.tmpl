@@ -1,0 +1,18 @@
+[Unit]
+Description=ghostdev-telegram — Telegram <-> Claude Code bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=${GHOSTDEV_USER}
+Group=${GHOSTDEV_USER}
+# Token + allowlist live here (created by install.sh, mode 0600):
+EnvironmentFile=/etc/ghostdev-telegram.env
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env node /opt/ghostdev-telegram/bot.js
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

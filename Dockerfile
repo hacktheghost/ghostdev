@@ -30,6 +30,7 @@ RUN useradd -m -s /bin/bash -u 1000 ghost
 
 COPY web/                       /var/www/ghostdev/
 COPY stats/                     /opt/ghostdev-stats/
+COPY telegram/                  /opt/ghostdev-telegram/
 COPY config/tmux.conf           /home/ghost/.tmux.conf
 COPY config/bashrc.snippet      /tmp/bashrc.snippet
 COPY docker/nginx.conf.tmpl     /etc/nginx/templates/ghostdev.conf.tmpl
@@ -38,7 +39,7 @@ COPY docker/entrypoint.sh       /usr/local/bin/ghostdev-entrypoint
 RUN cat /tmp/bashrc.snippet >> /home/ghost/.bashrc \
     && rm /tmp/bashrc.snippet \
     && chmod +x /usr/local/bin/ghostdev-entrypoint \
-    && chown -R ghost:ghost /home/ghost /opt/ghostdev-stats /var/www/ghostdev
+    && chown -R ghost:ghost /home/ghost /opt/ghostdev-stats /opt/ghostdev-telegram /var/www/ghostdev
 
 USER ghost
 WORKDIR /home/ghost
