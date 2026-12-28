@@ -2,6 +2,7 @@
 // decisions that are yours on top. Everything comes from the mission and its activity log.
 import { h, setText } from '../../core/dom.js';
 import { get } from '../../core/api.js';
+import * as store from '../../core/store.js';
 import { t } from '../../i18n/index.js';
 import { askDialog } from '../../ui/dialog.js';
 import * as wb from '../../workbench/index.js';
@@ -267,6 +268,7 @@ function officeView(root, id, key) {
   const offs = [
     data.on('missions', (changed) => { if (!changed || changed === id) later(); }),
     data.on('crews', later),
+    store.on('sessions', later), // a card names its terminal as the sidebar does
     onTasks('tasks', later),
     data.on('activity', (entry) => {
       if (entry.mission !== id) return;

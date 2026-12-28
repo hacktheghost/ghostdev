@@ -84,7 +84,7 @@ function createAuto({ app, config, runner, history, prints, lastOf, matches, deb
     streaks.set(key, count);
     if (count === 1) {
       app.notify({
-        level: 'attention', workspaceId: run.ws, title: `Check failed: ${run.name}`, body: run.lastLine || run.status,
+        level: 'error', workspaceId: run.ws, title: `Check failed: ${run.name}`, body: run.lastLine || run.status,
         code: 'check.failed', params: { check: run.check, name: run.name, run: run.id, exitCode: run.exitCode }
       });
     }

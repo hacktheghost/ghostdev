@@ -12,6 +12,7 @@ const frontmatter = require('./harness/frontmatter');
 const starters = require('./harness/starters');
 const trash = require('./harness/trash');
 const { inventory } = require('./harness/inventory');
+const { createOrigin } = require('./harness/origin');
 const { inside, realpathSoft, lstatOrNull } = require('../lib/paths');
 
 const fsp = fs.promises;
@@ -30,6 +31,7 @@ const nameOf = (info) => {
 function register(app) {
   const { cfg, HttpError } = app;
   const userWriteAllowed = cfg.env.GHOSTDEV_HARNESS_USER_WRITE === 'true';
+  const origin = createOrigin(cfg.env.GHOSTDEV_TRUSTED_PROXIES);
   const fail = (status, message, extra) => new HttpError(status, message, extra);
   const bad = (field, message, code = 'harness.input') => fail(400, message, { field, code });
 
@@ -88,12 +90,9 @@ function register(app) {
   };
 
   function record(req, ctx, action, info, extra) {
-    const header = (name) => (typeof req.headers[name] === 'string' ? req.headers[name].slice(0, 100) : undefined);
     app.store.update('audit', (list) => [...(Array.isArray(list) ? list : []), Object.assign({
-      at: Date.now(), project: ctx.project.id, action, path: info.path, scope: info.scope,
-      user: header('x-authentik-username') || header('x-forwarded-user') || null,
-      address: (header('x-forwarded-for') || req.socket.remoteAddress || '').split(',')[0].trim()
-    }, extra)].slice(-AUDIT_KEEP));
+      at: Date.now(), project: ctx.project.id, action, path: info.path, scope: info.scope
+    }, origin(req), extra)].slice(-AUDIT_KEEP));
     // A change to the user's own files concerns every project.
     app.events.emit('harness', { project: ctx.project.id, scope: info.scope });
   }

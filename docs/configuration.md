@@ -11,6 +11,7 @@ Docker reads `.env` next to `docker-compose.yml`. The native install reads `/etc
 | `GHOSTDEV_NODE_LABEL` | hostname | Name in the top bar |
 | `GHOSTDEV_SHOW_PUBLIC_IP` | `true` | Look up the public IP at api.ipify.org |
 | `GHOSTDEV_BASIC_AUTH` | none | `user:password`, no spaces, over the whole app |
+| `GHOSTDEV_TRUSTED_PROXIES` | none | Addresses or CIDRs (comma-separated) of the reverse proxy that signs users in. Only requests through it have the user name from `X-Authentik-Username` or `X-Forwarded-User` recorded in the harness audit |
 | `GHOSTDEV_CHECK_ORIGIN` | `true` | Refuse terminal websockets from another origin |
 | `GHOSTDEV_SHELL` | `tmux new-session -A -s` | Command a tab runs; the session name is appended. Ignored for `gw-` names |
 | `GHOSTDEV_STATS_PORT` | `9090` | Port of the ghostdev server |
@@ -64,7 +65,7 @@ Off unless a port and an origin are set. See [workspaces.md](workspaces.md#previ
 | `GHOSTDEV_PREVIEW_BIND` | `127.0.0.1` | Listen address of the preview proxy |
 | `GHOSTDEV_PREVIEW_TIMEOUT_MS` | `60000` | Wait for a dev server to start answering |
 | `GHOSTDEV_PUBLIC_ORIGIN` | none | Address(es) of the app; a preview origin equal to one is refused |
-| `GHOSTDEV_PREVIEW_HOST_PORT` | `7690` | Docker only: host port for previews |
+| `GHOSTDEV_PREVIEW_HOST_PORT` | `7690` | Docker only: host port for previews. The mapping is commented out in `docker-compose.yml` |
 
 ## Files
 
@@ -107,7 +108,8 @@ See [telegram-bridge.md](telegram-bridge.md). Off unless a token is set.
 | `GHOSTDEV_TELEGRAM_LANG` | `en` | `en` or `es` |
 | `GHOSTDEV_TELEGRAM_CLAUDE_BIN` | `claude` | Claude Code executable |
 | `GHOSTDEV_TELEGRAM_STATE` | `~/.ghostdev-telegram.json` | Bot state file |
-| `GHOSTDEV_TELEGRAM_NOTIFY` | `false` | Message you when a session waits |
+| `GHOSTDEV_TELEGRAM_NOTIFY` | `false` | Message you when a session needs you or fails |
+| `GHOSTDEV_TELEGRAM_NOTIFY_FINISHED` | `false` | With the above, also when an agent finishes a turn |
 | `GHOSTDEV_TELEGRAM_NOTIFY_AFTER_SEC` | `60` | Only after at least this long working |
 
 ## Variables ghostdev sets itself

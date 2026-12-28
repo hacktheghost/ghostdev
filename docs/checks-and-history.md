@@ -22,7 +22,7 @@ With the project's `feedback` setting on, the end of a failing run's output is t
 A checkpoint is a snapshot of a workspace's work tree: at the start of each turn (Claude Code hooks), when an agent without hooks goes quiet, or on demand. You can list them, diff one against the present or another, and restore all files or some.
 
 - Stored as commits under `refs/ghostdev/checkpoints/<workspace>/<n>`. Your branch, index and stash are not touched. **`git push --mirror` would publish these refs**, including untracked files. See [SECURITY.md](SECURITY.md#secrets).
-- Ignored files are never saved or touched. Untracked files over 20 MB and nested repositories are left out.
+- Ignored files are never saved or touched. Untracked files over 20 MB and nested repositories are left out, and so are untracked files that look like secrets: `.env`, `.env.*` (not `.env.example`, `.sample`, `.template`, `.dist`), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`, `credentials.json`, and secret-looking names listed in the project's `.worktreeinclude`. A project can opt in to saving them (`POST /api/checkpoints/settings {project, includeSecrets}`). Each checkpoint says how many files it left out.
 - Only workspaces that are the root of a git work tree. The newest 50 per workspace, for 14 days. Deleting a workspace deletes its checkpoints.
 - A restore first saves the present state and returns its number as `undo`. It is refused while the agent is working, or during a merge, rebase, cherry-pick or revert, unless forced.
 

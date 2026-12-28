@@ -7,11 +7,16 @@ export const isOpenMission = (m) => MISSION_OPEN.includes(m?.status);
 // Row.state -> how it is drawn. `tone` picks the mark, never an invented activity.
 const TONES = {
   'not-started': 'pending', starting: 'starting', busy: 'work', permission: 'attention', waiting: 'idle',
-  background: 'background', quiet: 'quiet', error: 'error', ended: 'off', archived: 'off', removed: 'off',
+  background: 'background', finished: 'done', quiet: 'quiet', error: 'error', ended: 'off', archived: 'off', removed: 'off',
 };
 
-export function stateView(row) {
-  const state = row && Object.prototype.hasOwnProperty.call(TONES, row.state) ? row.state : null;
+// Rows do not say whether a turn ended; the member's session does (`sessionKey`, the key the
+// sidebar draws it by), so both say "Finished" for the same terminal.
+const CAN_HAVE_ENDED = ['waiting', 'quiet', 'ended'];
+
+export function stateView(row, sessionKey) {
+  let state = row && Object.prototype.hasOwnProperty.call(TONES, row.state) ? row.state : null;
+  if (sessionKey === 'done' && CAN_HAVE_ENDED.includes(state)) state = 'finished';
   // Hooks report what the agent does; a screen reading is a weaker guess; "activity" only sees output.
   const weak = row?.stateSource === 'screen' ? 'screen' : row?.stateSource === 'activity' ? 'activity' : null;
   return { state, key: 'or_cs_' + (state ? state.replace('-', '_') : 'unknown'), tone: state ? TONES[state] : 'unknown', weak: state ? weak : null };

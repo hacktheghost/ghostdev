@@ -108,7 +108,7 @@ export function wsStateText(ws) {
   const state = store.workspaceState(ws, sessions);
   if (state === 'idle') return t('noTerminalsShort');
   if (state === 'creating' || state === 'error' || state === 'archived') return t('ws_' + state);
-  return stateName(state, sessions.find((s) => s.state === state));
+  return stateName(state, sessions.find((s) => store.sessionStatus(s) === state));
 }
 
 export const wsName = (id) => (id === 'human' ? t('or_you') : id === 'all' ? t('or_everyone') : store.workspace(id)?.name || t('or_wsGone'));

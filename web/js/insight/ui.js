@@ -182,7 +182,8 @@ export const unsupported = (e) => e?.status === 404 && (!e.code || e.code === 'r
 
 export const wsName = (id) => store.workspace(id)?.name || t('in_wsGone');
 export const isLive = (session) => !!store.session(session);
-export const agentBusy = (wsId) => store.sessionsOf(wsId).some((s) => s.state === 'busy' || s.state === 'perms');
+// Restoring under a working agent, or one at a dialog, needs a second word (as the server says).
+export const agentBusy = (wsId) => store.sessionsOf(wsId).some((s) => store.sessionStatus(s) === 'busy' || store.needsYou(s));
 
 // The workspaces of a project that can run things, newest first as the sidebar has them.
 export const readyWorkspaces = (projectId) => store.workspaces()

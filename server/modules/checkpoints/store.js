@@ -18,7 +18,7 @@ const IDENTITY = {
 const refOf = (ws, id = '') => `refs/ghostdev/checkpoints/${ws}/${id}`;
 const publicItem = ({ tree, head, ...item }) => item;
 
-function createStore({ app, dir, tmpDir, keep = KEEP, maxAgeMs = DAYS * 86400000 }) {
+function createStore({ app, dir, tmpDir, keep = KEEP, maxAgeMs = DAYS * 86400000, options = () => ({}) }) {
   const metas = new Map(); // workspace -> { repo, next, items: oldest first }
   const locks = new Map(); // workspace -> chain of its operations
   const fileOf = (ws) => P.join(dir, `${ws}.json`);
@@ -56,12 +56,12 @@ function createStore({ app, dir, tmpDir, keep = KEEP, maxAgeMs = DAYS * 86400000
     const git = gitIn(app, root);
     const repo = await gitDirOf(git, root);
     if (!repo) throw fail(409, 'checkpoints need a workspace that is a git work tree', 'checkpoint.noGit');
-    return { root, git, gitDir: repo.gitDir, commonDir: repo.commonDir };
+    return Object.assign({ root, git, gitDir: repo.gitDir, commonDir: repo.commonDir }, options(ws));
   }
 
   async function snapshot(work) {
     try {
-      return await snapshotTree({ git: work.git, root: work.root, gitDir: work.gitDir, tmpDir });
+      return await snapshotTree({ git: work.git, root: work.root, gitDir: work.gitDir, tmpDir, secrets: work.secrets, include: work.include });
     } catch (e) {
       if (e.tooMany) throw fail(409, e.message, 'checkpoint.tooMany');
       throw e;
@@ -114,7 +114,7 @@ function createStore({ app, dir, tmpDir, keep = KEEP, maxAgeMs = DAYS * 86400000
     const base = last ? last.tree : head ? `${head}^{tree}` : (await work.git(['hash-object', '-t', 'tree', '/dev/null'])).trim();
     const item = { id, at, trigger, prompt, label, session, commit, tree, head, stat: await statOf(work.git, base, tree) };
     if (target !== undefined) item.target = target;
-    if (skipped.length) item.skipped = skipped.slice(0, 20);
+    if (skipped.length) Object.assign(item, { skipped: skipped.length, skippedPaths: skipped.slice(0, 20) });
     meta.items.push(item);
     meta.next = id + 1;
     meta.repo = work.commonDir;

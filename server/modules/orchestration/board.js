@@ -10,7 +10,8 @@ const MAX_DEPS = 20;
 const MAX_PER_PROJECT = 500;
 
 // ctx: { app, valid, member(wsId, projectId) -> workspace, name(id), tell(from, to, text, code, params),
-//        changed(task, previousStatus, actor), removed(task), beforeComplete(task, wsId) }
+//        changed(task, previousStatus, actor), removed(task), beforeComplete(task, wsId),
+//        delegated(task) -> an agent, not the user, is told when it is blocked }
 // A task of a crew mission carries the mission's id: agents then only act on it when it is theirs.
 function createBoard(ctx) {
   const { app, valid } = ctx;
@@ -233,7 +234,7 @@ function createBoard(ctx) {
       const out = commit(t, by, { status: 'blocked', result: reason });
       if (was !== 'blocked') {
         app.notify({
-          level: 'attention', workspaceId: by, title: `Blocked: ${clip(t.title, 100)}`, body: clip(reason, 200),
+          level: ctx.delegated(out) ? 'info' : 'attention', workspaceId: by, title: `Blocked: ${clip(t.title, 100)}`, body: clip(reason, 200),
           code: 'task.blocked', params: { task: t.id, title: t.title, reason: clip(reason, 200) }
         });
       }

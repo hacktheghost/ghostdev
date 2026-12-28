@@ -66,8 +66,6 @@ export const shortcutList = () => [
   [keys('Alt+Shift+M'), t('win_menu')],
 ];
 
-const URGENT = new Set(['perms', 'input', 'done', 'error']);
-
 function workspaceItems(current) {
   return store.workspaces()
     .filter((ws) => !store.isTemp(ws.id))
@@ -80,7 +78,7 @@ function workspaceItems(current) {
         id: 'ws:' + ws.id, group: archived ? 'archived' : 'workspace', title: ws.name,
         subtitle: [archived ? t('archived') : null, project?.name, ws.branch].filter(Boolean).join(' · '),
         keywords: ws.path, dot: archived ? 'shell' : state,
-        urgent: !archived && (URGENT.has(state) || ws.unread), current: current === ws.id,
+        urgent: !archived && state === 'perms', failed: !archived && state === 'error', current: current === ws.id,
         run: () => wb.select(ws.id),
       };
     });
@@ -95,16 +93,16 @@ function sessionItems(current) {
     const info = store.session(name);
     return {
       id: 's:' + name, group: 'session', title: looseName(name),
-      subtitle: [t('session'), info && stateName(info.state, info), backgroundText(info)].filter(Boolean).join(' · '), keywords: name + ' ' + (info?.cwd || ''),
-      dot: info?.state || 'unknown', urgent: !!info && URGENT.has(info.state), current: name === active,
+      subtitle: [t('session'), info && stateName(store.sessionStatus(info), info), backgroundText(info)].filter(Boolean).join(' · '), keywords: name + ' ' + (info?.cwd || ''),
+      dot: store.sessionStatus(info), urgent: store.needsYou(info), failed: store.sessionStatus(info) === 'error', current: name === active,
       run: () => wb.openSession(name),
     };
   });
   for (const s of store.allSessions()) {
     if (!s.workspaceId) continue;
     items.push({
-      id: 's:' + s.name, group: 'terminal', title: sessionLabel(s.name, s), subtitle: [t('terminal'), stateName(s.state, s), backgroundText(s)].filter(Boolean).join(' · '),
-      keywords: s.name, dot: s.state, current: s.name === wb.activeSession(), run: () => wb.openSession(s.name),
+      id: 's:' + s.name, group: 'terminal', title: sessionLabel(s.name, s), subtitle: [t('terminal'), stateName(store.sessionStatus(s), s), backgroundText(s)].filter(Boolean).join(' · '),
+      keywords: s.name, dot: store.sessionStatus(s), current: s.name === wb.activeSession(), run: () => wb.openSession(s.name),
     });
   }
   return items;

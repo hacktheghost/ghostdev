@@ -326,7 +326,7 @@ test('concurrency counts workspaces that are still working', async () => {
   assert.deepStrictEqual([skipped.reasonCode, skipped.reasonParams], ['limit.concurrent', { max: 1 }]);
   assert.deepStrictEqual([app.notified[0].code, app.notified[0].params.reasonCode], ['automation.skipped', 'limit.concurrent']);
   assert.deepStrictEqual(app.events_('notice').map((n) => [n.level, n.body]),
-    [['attention', 'Automation run skipped: concurrency limit reached (1 still working)']]);
+    [['info', 'Automation run skipped: concurrency limit reached (1 still working)']]);
 
   app.set(first.workspace, { status: 'ready' });
   assert.strictEqual((await app.run(a)).status, 'skipped', 'the agent is still starting');

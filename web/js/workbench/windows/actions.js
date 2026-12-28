@@ -151,6 +151,7 @@ export function createWindowActions(host) {
     return [
       tab.rename,
       tab.peek,
+      tab.attach,
       '-',
       tab.newHere && { label: t('win_newTerminalHere'), icon: 'plus', action: () => host.newTabIn(win.id) },
       win.tabs.length > 1 && { label: t('win_moveToNew'), icon: 'win-restore', action: () => detach(win.active) },
@@ -189,6 +190,7 @@ export function createWindowActions(host) {
     openMenu([
       tab.rename,
       tab.peek,
+      tab.attach,
       '-',
       { label: t('win_moveToNew'), icon: 'win-restore', action: () => detach(tabId) },
       i > 0 && { label: t('moveLeft'), icon: 'left', action: () => reorder(tabId, i - 1) },

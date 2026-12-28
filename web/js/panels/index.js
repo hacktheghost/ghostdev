@@ -23,6 +23,16 @@ export const ready = import('./changes.js')
     return null;
   });
 
+// So are activity, checks and checkpoints.
+import('../insight/index.js')
+  .then((module) => module.init())
+  .catch((error) => console.warn('Insight not loaded:', error.message));
+
+// And the harness manager (what decides how agents behave in a project).
+import('../harness/index.js')
+  .then((module) => module.init())
+  .catch((error) => console.warn('Agent setup not loaded:', error.message));
+
 // Orchestration (board, messages, automations, ports) is optional in the same way.
 import('../orch/index.js')
   .then((module) => module.init((panel) => register(panel, panels.length)))

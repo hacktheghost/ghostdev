@@ -1,11 +1,14 @@
 // A workspace's activity: what the agents did (turns, tool calls, permission dialogs,
-// subagents, files), how long they worked and how long they waited for the user. Everything
-// drawn here is a fact the server recorded; what it cannot know is said to be unknown.
+// subagents, files), how long they worked, how long a dialog waited for the user and how long
+// they sat idle. Everything drawn here is a fact the server recorded; what it cannot know is said
+// to be unknown. Only a dialog or a question asks for the user (core/status.js): a finished turn
+// is news, never an alert.
 import { h, reconcile, setAttr, setClass, setText } from '../core/dom.js';
 import * as store from '../core/store.js';
 import { subscribe } from '../core/live.js';
 import { has, t } from '../i18n/index.js';
-import { terminalLabel } from '../sessions/labels.js';
+import { stateName, terminalLabel } from '../sessions/labels.js';
+import { duration } from '../core/format.js';
 import { openFileAt } from '../panels/ctx.js';
 import * as wb from '../workbench/index.js';
 import { filterBlocks, groupEntries, stepState, turnState } from './model.js';
@@ -19,7 +22,10 @@ const OUTCOMES = new Set(['running', 'waiting', 'unfinished', 'finished', 'inter
 
 // A translated phrase when there is one, else the server's own word.
 const phrase = (prefix, value) => (has(prefix + value) ? t(prefix + value) : String(value));
-const tone = (state) => (['failed', 'denied', 'auto-denied', 'error'].includes(state) ? 'bad' : state === 'waiting' ? 'warn' : '');
+const BAD = new Set(['failed', 'denied', 'auto-denied', 'error']);
+// A dialog that is open is the user's to answer only while its terminal says so.
+const tone = (state, asking) => (BAD.has(state) ? 'bad' : state === 'waiting' && asking ? 'warn' : '');
+const asks = (session) => store.needsYou(store.session(session));
 
 export function activityView(root, wsId, { onCheckpoints }) {
   const entries = new Map(); // "session id" -> entry
@@ -35,11 +41,14 @@ export function activityView(root, wsId, { onCheckpoints }) {
   const source = h('span', { class: 'in-source' });
   const head = h('header', { class: 'in-head' }, h('div', { class: 'in-title' }, title, source),
     h('div', { class: 'in-actions' }, button(t('in_checkpoints'), () => onCheckpoints(), { icon: 'in-history' })));
-  const waiting = h('p', { class: 'in-banner', role: 'status', hidden: true, text: t('in_waitingNow') });
+  // The time is left out of what is read aloud, or it would be read again every second.
+  const statusText = h('span', {});
+  const statusTime = h('span', { class: 'in-since', 'aria-hidden': 'true' });
+  const banner = h('p', { class: 'in-banner', role: 'status', hidden: true }, statusText, statusTime);
   const stats = h('dl', { class: 'in-stats' });
   const note = h('p', { class: 'in-note muted', hidden: true });
   const chips = FILTERS.map((name) => h('button', {
-    type: 'button', 'aria-pressed': String(name === filter), text: t('in_filter_' + name),
+    type: 'button', class: 'seg', 'aria-pressed': String(name === filter), text: t('in_filter_' + name),
     onclick: () => { filter = name; for (const c of chips) c.setAttribute('aria-pressed', String(c === chips[FILTERS.indexOf(name)])); renderLog(); },
   }));
   const bar = h('div', { class: 'in-bar' }, h('div', { class: 'segmented-buttons in-filters', role: 'group', 'aria-label': t('in_filterLabel') }, chips),
@@ -49,7 +58,7 @@ export function activityView(root, wsId, { onCheckpoints }) {
   const files = h('section', { class: 'in-files', hidden: true });
   const fileList = h('ul', {});
   files.append(h('h3', { class: 'in-h3', text: t('in_filesByTools') }), fileList);
-  const body = h('div', { class: 'in-body', tabindex: '0', role: 'region', 'aria-label': t('in_activity') }, waiting, stats, note, bar, empty, log, files);
+  const body = h('div', { class: 'in-body', tabindex: '0', role: 'region', 'aria-label': t('in_activity') }, banner, stats, note, bar, empty, log, files);
   const state = h('div', { class: 'in-fill', hidden: true });
   root.classList.add('in-activity');
   root.append(head, state, body);
@@ -64,15 +73,16 @@ export function activityView(root, wsId, { onCheckpoints }) {
     const screenOnly = s.source === 'screen';
     const unknown = t('in_unknown');
     const u = s.usage || {};
-    const waited = (s.waitingMs?.permission || 0) + (s.waitingMs?.reply || 0);
+    // Idle after a finished turn, whether or not the next move was the user's.
+    const idle = (s.waitingMs?.reply || 0) + (s.idleMs || 0);
     const rows = [
       stat('turns', t('in_turns'), screenOnly ? unknown : count(s.turns.total),
         screenOnly ? '' : [s.turns.running ? t('in_nRunning', { n: count(s.turns.running) }) : '', s.turns.interrupted ? t('in_nInterrupted', { n: count(s.turns.interrupted) }) : ''].filter(Boolean).join(' · ')),
       stat('failures', t('in_failures'), screenOnly ? unknown : count(s.tools.failed + s.turns.error),
         screenOnly || !s.permissions.denied ? '' : t('in_nDenied', { n: count(s.permissions.denied) })),
       stat('busy', t('in_working'), took(s.busyMs), screenOnly ? t('in_terminalBusy') : ''),
-      stat('waiting', t('in_waitingForYou'), screenOnly ? unknown : took(waited),
-        screenOnly ? '' : t('in_waitSplit', { permission: took(s.waitingMs.permission), reply: took(s.waitingMs.reply) })),
+      stat('asked', t('in_dialogWait'), screenOnly ? unknown : took(s.waitingMs?.permission || 0)),
+      stat('idle', t('in_idleAfter'), screenOnly ? unknown : took(idle)),
       stat('files', t('in_filesTouched'), screenOnly ? unknown : count(s.filesTouched)),
       stat('cost', t('in_cost'), u.costUsd === null || u.costUsd === undefined ? unknown : money(u.costUsd)),
       stat('context', t('in_context'), u.contextPct === null || u.contextPct === undefined ? unknown : percent(u.contextPct), u.model || ''),
@@ -85,7 +95,7 @@ export function activityView(root, wsId, { onCheckpoints }) {
     const ws = store.workspace(wsId);
     setText(title, ws?.name || t('in_wsGone'));
     setText(source, summary.source ? t('in_source_' + summary.source) : '');
-    waiting.hidden = !summary.waitingNow;
+    renderStatus();
     if (!summary.source) {
       stats.hidden = true;
       note.hidden = true;
@@ -116,6 +126,24 @@ export function activityView(root, wsId, { onCheckpoints }) {
     });
   }
 
+  // What the workspace's terminals are at now, said the way the rest of the app says it.
+  function renderStatus() {
+    const sessions = store.sessionsOf(wsId).slice().sort((a, b) => (a.since || 0) - (b.since || 0));
+    const first = (state) => sessions.find((x) => store.sessionStatus(x) === state);
+    const asking = sessions.find(store.needsYou);
+    const broken = !asking && first('error');
+    const working = sessions.some((x) => store.sessionStatus(x) === 'busy');
+    // Finished: the terminal says so, or it is idle and the next move is the user's.
+    const done = !asking && !broken && !working && (first('done') || (summary?.waitingNow && first('input')));
+    const info = asking || broken || done;
+    banner.hidden = !info;
+    if (!info) return;
+    setClass(banner, 'in-banner' + (asking ? '' : broken ? ' is-bad' : ' is-calm'));
+    setText(statusText, asking ? t('in_needsYou', { what: stateName('perms', info) }) : broken ? stateName('error', info) : t('in_turn_finished'));
+    const time = info.since ? duration(Date.now() - info.since) : '';
+    setText(statusTime, !time ? '' : ' · ' + t(done ? 'in_idleSince' : 'forTime', { time }));
+  }
+
   function openFile(path) {
     const ws = store.workspace(wsId);
     if (!ws) return;
@@ -138,35 +166,39 @@ export function activityView(root, wsId, { onCheckpoints }) {
     const kind = h('span', { class: 'in-kind' });
     const text = h('code', { class: 'in-what' });
     const agent = h('span', { class: 'chip in-agent', hidden: true });
-    const meta = h('span', { class: 'in-meta' });
+    const word = h('span', {});
+    const elapsed = h('span', { class: 'in-elapsed' });
     const error = h('span', { class: 'in-error', hidden: true });
-    return { el: h('li', { class: 'in-step' }, h('span', { class: 'in-step-main' }, kind, text, agent), meta, error), kind, text, agent, meta, error };
+    return { el: h('li', { class: 'in-step' }, h('span', { class: 'in-step-main' }, kind, text, agent), h('span', { class: 'in-meta' }, word, elapsed), error), kind, text, agent, word, elapsed, error };
   }
 
   function updateStep(node, e) {
     const live = isLive(e.s);
     const status = stepState(e, live);
+    const asking = asks(e.s);
     const said = stepText(e);
     setText(node.kind, said.kind);
     setText(node.text, said.text);
     setAttr(node.text, 'title', said.text);
     node.agent.hidden = !(e.type === 'tool' && e.agentType);
     setText(node.agent, e.agentType || '');
-    setClass(node.el, 'in-step is-' + e.type + (tone(status) ? ' is-' + tone(status) : ''));
+    setClass(node.el, 'in-step is-' + e.type + (tone(status, asking) ? ' is-' + tone(status, asking) : ''));
     let meta = '';
     if (e.type === 'tool') {
       meta = status === 'ok' ? took(e.durationMs || 0) : status === 'running' ? '' : phrase('in_step_', status);
       if (status === 'failed' && e.durationMs) meta += ' · ' + took(e.durationMs);
     } else if (e.type === 'permission') {
-      meta = phrase('in_answer_', status);
+      meta = status === 'waiting' && !asking ? t('in_answer_pending') : phrase('in_answer_', status);
       if (e.waitMs !== null && e.waitMs !== undefined) meta = t('in_after', { what: meta, time: took(e.waitMs) });
     } else if (e.type === 'subagent' || e.type === 'span') {
       meta = status === 'running' ? '' : status === 'unfinished' ? phrase('in_step_', status) : took(e.durationMs || 0);
       if (e.type === 'span' && status !== 'running' && status !== 'unfinished') meta += ' · ' + phrase('in_span_', status);
     }
-    const running = (status === 'running' || status === 'waiting') ? e.at : null;
-    setAttr(node.meta, 'data-since', running);
-    setText(node.meta, running ? took(Date.now() - e.at) : meta);
+    // What is still going on counts up.
+    const open = status === 'running' || status === 'waiting';
+    setText(node.word, status === 'running' ? '' : meta);
+    setAttr(node.elapsed, 'data-since', open ? e.at : null);
+    setText(node.elapsed, open ? took(Date.now() - e.at) : '');
     node.error.hidden = !e.error;
     setText(node.error, e.error || '');
   }
@@ -221,9 +253,10 @@ export function activityView(root, wsId, { onCheckpoints }) {
     const many = summary && summary.sessions && summary.sessions.length > 1;
     node.terminal.hidden = !many;
     setText(node.terminal, !many ? '' : live ? terminalLabel(turn.s, store.session(turn.s)) : t('in_endedTerminal', { n: store.sessionNumber(turn.s) }));
-    const word = status === 'waiting' ? t('in_waitingOn', { what: phrase('in_wait_', turn.waiting) }) : OUTCOMES.has(status) ? t('in_turn_' + status) : status;
+    const asking = status === 'waiting' && asks(turn.s);
+    const word = status === 'waiting' ? t(asking ? 'in_needsYou' : 'in_waitingOnPlain', { what: phrase('in_wait_', turn.waiting) }) : OUTCOMES.has(status) ? t('in_turn_' + status) : status;
     setText(node.outcome, word);
-    setClass(node.outcome, 'in-outcome' + (status === 'error' ? ' is-bad' : status === 'waiting' ? ' is-warn' : ''));
+    setClass(node.outcome, 'in-outcome' + (status === 'error' ? ' is-bad' : asking ? ' is-warn' : ''));
     const running = status === 'running' || status === 'waiting';
     setAttr(node.elapsed, 'data-since', running ? turn.at : null);
     setText(node.elapsed, running ? took(Date.now() - turn.at) : turn.durationMs !== null && turn.durationMs !== undefined ? took(turn.durationMs) : '');
@@ -266,10 +299,13 @@ export function activityView(root, wsId, { onCheckpoints }) {
     else state.replaceChildren(stateBlock(errorText(e), { kind: 'error', actions: [button(t('retry'), () => load())] }));
   }
 
+  // An entry is updated in place: an older copy (an answer that was on its way when the
+  // newer one arrived by the event stream) never replaces it.
   function add(list) {
     for (const e of list) {
-      entries.set(e.s + ' ' + e.id, e);
+      const key = e.s + ' ' + e.id;
       latest = Math.max(latest, e.updated || 0);
+      if ((entries.get(key)?.updated || 0) <= (e.updated || 0)) entries.set(key, e);
     }
   }
 
@@ -280,10 +316,12 @@ export function activityView(root, wsId, { onCheckpoints }) {
     renderLog();
   }
 
+  let summaries = 0; // only the answer to the latest request counts
   async function loadSummary() {
+    const mine = ++summaries;
     try {
       const next = await getJson('timeline/summary', { ws: wsId });
-      if (dead) return;
+      if (dead || mine !== summaries) return;
       summary = next;
       renderSummary();
       renderLog();
@@ -296,17 +334,22 @@ export function activityView(root, wsId, { onCheckpoints }) {
       state.hidden = false;
       state.replaceChildren(stateBlock(t('loading'), { kind: 'loading' }));
     }
+    const mine = ++summaries;
+    early = [];
     try {
       const [list, sum] = await Promise.all([getJson('timeline', { ws: wsId, limit: LIMIT }), getJson('timeline/summary', { ws: wsId })]);
       if (dead) return;
       entries.clear();
       latest = 0;
       add(list);
+      add(early);
       truncated = list.length >= LIMIT;
-      summary = sum;
+      if (mine === summaries) summary = sum;
       loaded = true;
       show();
+      if (early.length) summarySoon();
     } catch (e) { fail(e); }
+    early = null;
   }
 
   // What changed while the event stream was away (or the whole time, when polling).
@@ -319,18 +362,22 @@ export function activityView(root, wsId, { onCheckpoints }) {
     summarySoon();
   }
 
+  let early = null; // what arrives while the first answer is on its way
   const offTimeline = subscribe('timeline', (event) => {
-    if (event?.ws !== wsId || !loaded) return;
+    if (event?.ws !== wsId) return;
+    early?.push(event.entry);
+    if (!loaded) return;
     add([event.entry]);
     renderLog();
     summarySoon();
   });
-  const offSessions = store.on('sessions', () => { if (loaded) { renderLog(); summarySoon(); } });
+  const offSessions = store.on('sessions', () => { if (loaded) { renderStatus(); renderLog(); summarySoon(); } });
   const offWorkspaces = store.on('workspaces', () => { if (loaded) renderSummary(); });
   const stopCatchUp = whileShown(root, () => (streaming() ? 30000 : 5000), catchUp);
   // Elapsed times of what is still running.
   const stopClock = whileShown(root, 1000, () => {
     for (const el of root.querySelectorAll('[data-since]')) setText(el, took(Date.now() - Number(el.dataset.since)));
+    if (loaded) renderStatus();
   });
 
   load();

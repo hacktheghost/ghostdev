@@ -61,7 +61,7 @@ Opens a dev server that a workspace's process is listening on (ports 1024 and up
 sudo ./install/install.sh --preview-port 7690 --preview-origin https://preview.example.com
 ```
 
-In Docker, set `GHOSTDEV_PREVIEW_ORIGIN`. The preview opens in a new window at `/<workspace>/<port>/` on that origin. An app that assumes it is served at `/` may need its base path set to that prefix, with "keep prefix" turned on so the whole path is forwarded. Read [SECURITY.md](SECURITY.md#preview-proxy) first.
+In Docker, uncomment the 7690 port mapping in `docker-compose.yml` and set `GHOSTDEV_PREVIEW_ORIGIN`. The preview opens in a new window at `/<workspace>/<port>/` on that origin. An app that assumes it is served at `/` may need its base path set to that prefix, with "keep prefix" turned on so the whole path is forwarded. Read [SECURITY.md](SECURITY.md#preview-proxy) first.
 
 ## Install as an app, backgrounds
 

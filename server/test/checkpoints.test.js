@@ -299,3 +299,47 @@ test('old checkpoints go, the newest stays; an archived workspace still lists th
   const refused = await app.post('/checkpoints/create', { ws });
   assert.deepStrictEqual([refused.status, refused.json.code, refused.json.params], [409, 'checkpoint.notReady', { status: 'archived' }]);
 });
+
+test('untracked files that look like secrets are left out unless the project says otherwise', async () => {
+  app = await ctx.restart({});
+  const { id: ws, dir } = await make('secrets');
+  fs.writeFileSync(P.join(ctx.project.path, '.worktreeinclude'), 'config/*\n');
+  const files = ['.env', '.env.local', '.env.example', 'tls/server.pem', 'tls/server.key', 'id_ed25519', 'credentials.json',
+    'config/prod.tfvars', 'config/app.json', 'notes.md'];
+  for (const file of files) write(dir, file, `${file}\n`);
+  const saved = (commit) => git(dir, 'ls-tree', '-r', '--name-only', commit).split('\n');
+  const first = (await create(ws)).checkpoint;
+  const names = saved(first.commit);
+  assert.deepStrictEqual(files.filter((f) => names.includes(f)), ['.env.example', 'config/app.json', 'notes.md']);
+  assert.strictEqual(first.skipped, 7);
+  assert.deepStrictEqual(first.skippedPaths.map((s) => s.reason), Array(7).fill('secret'));
+  // Restoring never writes over or removes what was not saved.
+  write(dir, '.env', 'changed\n');
+  write(dir, 'notes.md', 'changed\n');
+  const back = await ok(app.post('/checkpoints/restore', { ws, id: first.id }));
+  assert.deepStrictEqual([back.restored, back.deleted], [['notes.md'], []]);
+  assert.strictEqual(fs.readFileSync(P.join(dir, '.env'), 'utf8'), 'changed\n');
+
+  const settings = () => ok(app.api('GET', `/checkpoints/settings?project=${ctx.project.id}`));
+  assert.deepStrictEqual(await settings(), { project: ctx.project.id, includeSecrets: false });
+  const bad = await app.post('/checkpoints/settings', { project: ctx.project.id, includeSecrets: 'yes' });
+  assert.deepStrictEqual([bad.status, bad.json.code], [400, 'checkpoint.settings']);
+  await ok(app.post('/checkpoints/settings', { project: ctx.project.id, includeSecrets: true }));
+  assert.strictEqual((await settings()).includeSecrets, true);
+  write(dir, 'notes.md', 'again\n');
+  const all = (await create(ws)).checkpoint;
+  assert.deepStrictEqual(files.filter((f) => !saved(all.commit).includes(f)), []);
+  assert.strictEqual(all.skipped, undefined);
+});
+
+test('a change that keeps the size, in the second of the last commit, is captured', async () => {
+  const { id: ws, dir } = await make('racy');
+  const nextSecond = () => new Promise((r) => setTimeout(r, 1030 - (Date.now() % 1000))); // just into it
+  await nextSecond(); // the commit and the change that follows share a second
+  write(dir, 'src/a.js', 'const a = 1;\nconst b = 7;\n');
+  git(dir, 'commit', '-qam', 'b is 7');
+  write(dir, 'src/a.js', 'const a = 1;\nconst b = 8;\n');
+  await nextSecond(); // and the snapshot is taken in a later one
+  const { checkpoint } = await create(ws);
+  assert.strictEqual(git(dir, 'show', `${checkpoint.commit}:src/a.js`).trim(), 'const a = 1;\nconst b = 8;');
+});

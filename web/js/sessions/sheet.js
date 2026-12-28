@@ -8,8 +8,8 @@ import { closeThen, createDialog, openDialog } from '../ui/dialog.js';
 import { coarsePointer } from '../terminal/keybar.js';
 import { backgroundText, contextPct, sessionLabel, stateText } from './labels.js';
 
-const PRIORITY = { perms: 0, error: 1, input: 2, done: 3, busy: 4, shell: 5 };
-const byUrgency = (a, b) => ((PRIORITY[a.state] ?? 6) - (PRIORITY[b.state] ?? 6)) || a.name.localeCompare(b.name);
+const PRIORITY = { perms: 0, error: 1, done: 2, busy: 3, input: 4, shell: 5 };
+const byUrgency = (a, b) => ((PRIORITY[store.sessionStatus(a)] ?? 6) - (PRIORITY[store.sessionStatus(b)] ?? 6)) || a.name.localeCompare(b.name);
 
 export function openSessionsSheet(api) {
   const existing = document.getElementById('sessions');
@@ -51,8 +51,8 @@ export function openSessionsSheet(api) {
 
   function updateRow({ el, refs }, info) {
     const label = sessionLabel(info.name, info);
-    setClass(el, 'sheet-row st-' + info.state);
-    setClass(refs.dot, 'dot st-' + info.state);
+    setClass(el, 'sheet-row st-' + store.sessionStatus(info));
+    setClass(refs.dot, 'dot st-' + store.sessionStatus(info));
     setText(refs.name, label);
     refs.name.classList.toggle('is-session', !info.workspaceId);
     // The background count sits beside the name, where a narrow row will not cut it off.

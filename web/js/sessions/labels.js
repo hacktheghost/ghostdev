@@ -58,7 +58,7 @@ export const backgroundText = (info) => (info?.background > 0 ? t('inBackground'
 
 export function stateText(info, { since = true, background = true } = {}) {
   if (!info) return t('st_unknown');
-  const label = stateName(info.state, info);
+  const label = stateName(store.sessionStatus(info), info);
   const timed = since && info.since ? label + ' · ' + t('forTime', { time: duration(Date.now() - info.since) }) : label;
   return background && info.background > 0 ? timed + ' · ' + backgroundText(info) : timed;
 }

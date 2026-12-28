@@ -50,7 +50,7 @@ test('hooks drive the state, the notices and the unread mark; the status line fe
   const idle = await app.session(session, (s) => s.state === 'input');
   assert.strictEqual(idle.detail, 'All tests pass.');
   assert.deepStrictEqual(idle.usage, { contextPct: 12, costUsd: 0.25, model: 'Fake 1' });
-  await waitFor(async () => (await notices(session)).includes('Waiting for you: All tests pass.'), { what: 'notice' });
+  await waitFor(async () => (await notices(session)).includes('Finished: All tests pass.'), { what: 'notice' });
   const usage = await app.get('/usage');
   assert.strictEqual(usage.fiveHour.pct, 40);
   assert.ok(usage.fiveHour.resetsAt > Date.now() / 1000);
@@ -66,7 +66,7 @@ test('background shells are reported while waiting; background subagents keep it
   const session = await open({ agent: 'fake-claude', prompt: 'shells:2' });
   const waiting = await app.session(session, (s) => s.state === 'input' && s.background === 2);
   assert.strictEqual(waiting.claude, 'input');
-  await waitFor(async () => (await notices(session)).includes('Waiting for you: All tests pass.'), { what: 'notice' });
+  await waitFor(async () => (await notices(session)).includes('Finished: All tests pass.'), { what: 'notice' });
   await app.post('/sessions/send', { s: session, text: 'agents:1 shells:2', enter: true });
   const busy = await app.session(session, (s) => s.state === 'busy' && s.background === 3);
   assert.strictEqual(busy.detail, '3 background tasks');
@@ -136,7 +136,7 @@ test('other agents: busy while printing, then waiting; exit status decides done 
   assert.strictEqual(busy.source, 'activity');
   const idle = await app.session(session, (s) => s.state === 'input', { timeout: 20000 });
   assert.strictEqual(idle.claude, 'input');
-  await waitFor(async () => (await notices(session)).includes('Waiting for you'), { timeout: 20000, what: 'notice' });
+  await waitFor(async () => (await notices(session)).includes('Finished'), { timeout: 20000, what: 'notice' });
 
   for (const [code, state, body] of [[0, 'done', 'Finished'], [3, 'error', 'Stopped with an error: exit status 3']]) {
     const exiting = await open({ agent: 'fake', prompt: `exit:${code}` });

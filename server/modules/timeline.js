@@ -107,7 +107,7 @@ exports.register = (app, options = {}) => {
   app.route('GET', '/timeline/summary', async (req, res, query) => {
     const ws = workspace(query.get('ws')).id;
     const [items, states] = await Promise.all([entries(ws), live()]);
-    return Object.assign({ ws }, summarize(items, { live: states.get(ws) }));
+    return Object.assign({ ws }, summarize(items, { live: states.get(ws), waits: app.humanWaits.of(ws) }));
   });
 
   // One row per active workspace of a project (or of all of them), for a dashboard.
@@ -117,11 +117,12 @@ exports.register = (app, options = {}) => {
       .filter((w) => w.status !== 'archived' && (!project || project === 'all' || w.projectId === project));
     const states = await live();
     return Promise.all(list.map(async (w) => {
-      const s = summarize(await entries(w.id), { live: states.get(w.id) });
+      const s = summarize(await entries(w.id), { live: states.get(w.id), waits: app.humanWaits.of(w.id) });
       return {
         ws: w.id, name: w.name, projectId: w.projectId, agent: w.agent, status: w.status, source: s.source,
         lastActivity: s.lastActivity, turns: s.turns.total, failures: s.tools.failed + s.turns.error, filesTouched: s.filesTouched,
-        costUsd: s.usage.costUsd, busyMs: s.busyMs, waitingMs: s.waitingMs, waitingNow: s.waitingNow
+        costUsd: s.usage.costUsd, busyMs: s.busyMs, waitingMs: s.waitingMs, idleMs: s.idleMs, waitingNow: s.waitingNow,
+        waitingFor: s.waitingFor
       };
     }));
   });

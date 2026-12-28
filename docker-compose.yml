@@ -13,11 +13,11 @@ services:
     # then change the host address. See docs/SECURITY.md and docs/reverse-proxy.md.
     ports:
       - "${GHOSTDEV_HOST_ADDR:-127.0.0.1}:${GHOSTDEV_HOST_PORT:-7680}:7680"
-      # Previews of dev servers, on an origin of their own. Nothing answers here unless the
-      # variables below are set; protect it exactly like the port above.
-      - "${GHOSTDEV_HOST_ADDR:-127.0.0.1}:${GHOSTDEV_PREVIEW_HOST_PORT:-7690}:7690"
-    # To turn previews on (here or in .env). The origin is what the browser uses to reach
-    # the preview port and must differ from the app's.
+      # Previews of dev servers (off by default), on an origin of their own. To turn them on,
+      # uncomment this line and set the two variables below (here or in .env). Protect the
+      # port exactly like the one above.
+      # - "${GHOSTDEV_HOST_ADDR:-127.0.0.1}:${GHOSTDEV_PREVIEW_HOST_PORT:-7690}:7690"
+    # The origin is what the browser uses to reach the preview port and must differ from the app's.
     # environment:
     #   GHOSTDEV_PREVIEW_PORT: "9091"                          # internal listener
     #   GHOSTDEV_PREVIEW_ORIGIN: "https://preview.example.com"

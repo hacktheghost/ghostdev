@@ -73,7 +73,7 @@ Off by default. A previewed program runs whatever scripts it likes, so it is ser
 
 - The Telegram token, basic auth password and Proxmox token are removed from the environment of terminal sessions, agents, checks and Claude runs started by the bot, but processes of the same user can still read them from `/proc/<pid>/environ`. ttyd also receives the basic auth credential on its command line.
 - The harness manager replaces secrets with placeholders, and the timeline and checkpoint prompts are redacted. **Both work by patterns** (key names and well-known token formats) and will miss some. They keep secrets off the screen; they are not access control. The file panel, diffs and terminals show files as they are.
-- **Checkpoints contain your files.** They are commits under `refs/ghostdev/*` in the repository, including untracked files that are not ignored (up to 20 MB each). A normal push does not send them, but **`git push --mirror` would publish them**, as would copying the repository. Add secrets to `.gitignore`.
+- **Checkpoints contain your files.** They are commits under `refs/ghostdev/*` in the repository, including untracked files that are not ignored (up to 20 MB each), except those whose name looks like a secret unless the project opts in. A normal push does not send them, but **`git push --mirror` would publish them**, as would copying the repository. The name check will miss some: add secrets to `.gitignore`.
 - The state directory (`~/.ghostdev`, mode 0700) holds prompts, messages, notices, command summaries, check output and session tokens.
 
 ## systemd units (native install)

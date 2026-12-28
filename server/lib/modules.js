@@ -8,6 +8,36 @@ const { run } = require('./exec');
 const copy = (value) => (value === null || value === undefined ? null : structuredClone(value));
 
 // Conditions other modules put on an action: add(fn), then run(info) throws the first refusal.
+// When the user owed a workspace an answer, for the modules that know more than "it is idle".
+// add(fn(workspaceId)) -> null (no say) or { windows: [[from, to|null]], asks: [[at,
+// answeredAt|null]] }; of(workspaceId) merges them. null: every idle turn is the user's.
+function createHumanWaits() {
+  const sources = [];
+  return {
+    add: (fn) => { sources.push(fn); },
+    of(workspaceId) {
+      let merged = null;
+      for (const fn of sources) {
+        const found = fn(workspaceId);
+        if (!found) continue;
+        if (!merged) merged = { windows: [], asks: [] };
+        merged.windows.push(...found.windows);
+        merged.asks.push(...found.asks);
+      }
+      return merged;
+    }
+  };
+}
+
+// Yes when any module says so: add(fn(workspaceId) -> boolean), of(workspaceId).
+function createFlags() {
+  const sources = [];
+  return {
+    add: (fn) => { sources.push(fn); },
+    of: (workspaceId) => !!workspaceId && sources.some((fn) => !!fn(workspaceId))
+  };
+}
+
 function createGuards() {
   const guards = new Set();
   return {
@@ -17,7 +47,7 @@ function createGuards() {
 }
 
 function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, gitStats, notices, hooks, agentAuth,
-  hookSettings, beforeComplete = createGuards() }) {
+  hookSettings, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags() }) {
   const key = (k) => `mod:${name}:${k}`;
   return {
     route: (method, path, handler) => router.route(method, path, handler),
@@ -81,7 +111,10 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     hooks: { on: (fn) => hooks.watch(fn), onStatusline: (fn) => hooks.watchStatusline(fn) },
     // What has to hold before a task counts as done: add(fn({ task, workspaceId })), which
     // throws the refusal; whoever completes tasks calls run({ task, workspaceId }).
-    beforeComplete
+    beforeComplete,
+    humanWaits,
+    // Turns that end without being news to the user: add(fn(workspaceId) -> boolean).
+    quietFinish
   };
 }
 
@@ -91,7 +124,7 @@ function loadModules(dir, deps) {
   try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.js')).sort(); }
   catch (e) { if (e.code !== 'ENOENT') console.error(`[modules] ${e.message}`); return []; }
 
-  const shared = Object.assign({ beforeComplete: createGuards() }, deps);
+  const shared = Object.assign({ beforeComplete: createGuards(), humanWaits: createHumanWaits(), quietFinish: createFlags() }, deps);
   const loaded = [];
   for (const file of files) {
     const name = file.slice(0, -3);
@@ -107,4 +140,4 @@ function loadModules(dir, deps) {
   return loaded;
 }
 
-module.exports = { loadModules, moduleApi };
+module.exports = { loadModules, moduleApi, createFlags };

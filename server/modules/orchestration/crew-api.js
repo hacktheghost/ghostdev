@@ -152,6 +152,11 @@ function createCrewSystem({ app, board, messages, valid }) {
     return !!crew && crew.autoAllowCrewCommands !== false;
   }));
 
+  // An idle member is not waiting for the user unless the mission says so, and finishing a
+  // turn is not news when the report goes to another agent.
+  app.humanWaits.add((workspaceId) => missions.humanWaits(workspaceId));
+  app.quietFinish.add((workspaceId) => missions.quietFinish(workspaceId));
+
   // ---- what happens elsewhere ------------------------------------------------
 
   app.events.on('workspace', (ws) => {
@@ -207,6 +212,7 @@ function createCrewSystem({ app, board, messages, valid }) {
       return here && missions.entryOf(here.m, to) ? here.m.id : null;
     },
     held: missions.held,
+    delegated: missions.delegated,
     taskChanged: missions.taskChanged,
     taskRemoved: missions.taskRemoved,
     beforeComplete: missions.beforeComplete

@@ -1,6 +1,6 @@
 /* Windows mode: floating windows over the desktop (the chosen background) and a taskbar
    along the bottom. Frames and grips live in the content layer beside the terminals, which
-   are only positioned over them. Every window is solid; only the focused one is marked. */
+   are only positioned over them. Only the focused window is marked. */
 :root { --taskbar: 36px; } /* workbench/index.js: TASKBAR */
 @media (pointer: coarse) {
   :root { --taskbar: 46px; }
@@ -26,6 +26,11 @@ body.windows-mode .view-tree + .view-state, body.windows-mode .view-tree + .view
 .win.focused { border-color: color-mix(in srgb, var(--accent) 50%, var(--line-strong)); box-shadow: 0 10px 32px rgba(0, 0, 0, .55); }
 .win.max { border: 0; border-radius: 0; box-shadow: none; }
 .win.min { display: none; }
+/* Translucent windows show the desktop picture, never the windows under them: each carries
+   its own slice of it, placed where the desktop has it (workbench/windows/wall.js). */
+.win-wall { display: none; position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; }
+.win-wall > div { position: absolute; }
+html[data-glass] .win-wall { display: block; }
 body.windows-mode .content { border-radius: 0 0 5px 5px; }
 .win.faded, .content.faded { opacity: .5; }
 
@@ -39,17 +44,17 @@ body.windows-mode .content { border-radius: 0 0 5px 5px; }
   padding: 0 3px 0 4px;
   border-bottom: 1px solid var(--line);
   border-radius: 5px 5px 0 0;
-  background: var(--chrome);
+  background: var(--bar-bg);
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
-.win.focused > .win-bar { background: var(--surface-2); }
+.win.focused > .win-bar { background: var(--bar-focus-bg); }
 .win.max > .win-bar { border-radius: 0; }
 .win-bar > .tablist { height: 100%; align-items: center; }
 .win-bar .tab { flex: 0 1 auto; height: calc(var(--tabs) - 8px); border: 1px solid transparent; border-radius: var(--radius); }
-.win-bar .tab.active { margin: 0; border-color: var(--line); background: var(--bg); color: var(--text-2); }
+.win-bar .tab.active { margin: 0; border-color: var(--line); background: var(--content-bg); color: var(--text-2); }
 .win.focused .win-bar .tab.active { color: var(--text); }
 .win-bar .tab:hover:not(.active) { background: var(--surface); }
 /* One tab is the window's title, not a tab. */
@@ -159,7 +164,6 @@ body.windows-mode .content { border-radius: 0 0 5px 5px; }
 .task-count:empty { display: none; }
 /* Needs you in amber, finished or waiting in the accent: a bar under the button. */
 .task.st-perms { box-shadow: inset 0 -2px 0 var(--warn); }
-.task.st-input, .task.st-done { box-shadow: inset 0 -2px 0 var(--accent); }
 .task.st-error { box-shadow: inset 0 -2px 0 var(--danger); }
 .task.st-perms .task-name { color: var(--warn); }
 

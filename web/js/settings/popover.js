@@ -6,7 +6,7 @@ import { keybarVisible, updateKeybar } from '../terminal/keybar.js';
 import { audioContext, beep, notificationsSupported } from '../app/attention.js';
 import { openAgents } from './agents.js';
 import { closePopovers } from '../ui/menu.js';
-import { BACKGROUNDS, currentBackground } from '../core/background.js';
+import { BACKGROUNDS, contrastForced, currentBackground, dimming, glassState, reducedByDefault, translucency } from '../core/background.js';
 import { IS_MAC } from '../core/platform.js';
 
 const DEFAULT_FONT = 14; // what config/ghostdev-ttyd starts terminals with
@@ -28,8 +28,25 @@ function syncBackgrounds() {
   $('bg-credit').textContent = current.credit ? t('bgCredit', { credit: current.credit }) : '';
 }
 
+const percent = (value) => new Intl.NumberFormat(lang(), { style: 'percent' }).format(value / 100);
+
+// The translucency and dimming controls, and the one thing worth telling about them.
+function syncGlass() {
+  const none = currentBackground().id === 'none';
+  for (const [input, out, value] of [['set-translucency', 'out-translucency', translucency()], ['set-dim', 'out-dim', dimming()]]) {
+    $(input).value = String(value);
+    $(input).disabled = none || contrastForced();
+    $(input).setAttribute('aria-valuetext', percent(value));
+    $(out).textContent = percent(value);
+  }
+  const note = none ? 'bgNeedsPicture' : contrastForced() ? 'bgContrast' : glassState().guarded ? 'bgGuard' : reducedByDefault() ? 'bgReduced' : 'bgTerminalsFrom';
+  $('glass-note').textContent = t(note);
+  $('glass-reset').disabled = settings.translucency === null && !settings.backgroundDim;
+}
+
 export function syncSettings() {
   syncBackgrounds();
+  syncGlass();
   $('set-lang').value = lang();
   $('set-font').value = String(settings.fontSize || DEFAULT_FONT);
   $('set-layout').value = settings.layoutDefault || 'auto';
@@ -39,6 +56,7 @@ export function syncSettings() {
   $('notif-note').hidden = !note;
   $('notif-note').textContent = note ? t(note) : '';
   $('set-sound').checked = settings.sound;
+  $('set-notif-finished').checked = !!settings.notifyFinished;
   $('set-keybar').checked = keybarVisible();
   $('set-hidden').checked = settings.showHidden;
   $('set-ctrlk').checked = settings.passCtrlK;
@@ -61,10 +79,19 @@ export function init({ shortcutList, onFontSize }) {
     saveSetting('sound', e.target.checked);
     if (e.target.checked) { audioContext(); setTimeout(beep, 50); }
   });
+  $('set-notif-finished').addEventListener('change', (e) => saveSetting('notifyFinished', e.target.checked));
   $('set-keybar').addEventListener('change', (e) => { saveSetting('keybar', e.target.checked); updateKeybar(); });
   $('set-hidden').addEventListener('change', (e) => saveSetting('showHidden', e.target.checked));
   $('set-ctrlk').addEventListener('change', (e) => saveSetting('passCtrlK', e.target.checked));
   $('set-layout').addEventListener('change', (e) => saveSetting('layoutDefault', e.target.value));
-  $('set-bg').addEventListener('change', (e) => { saveSetting('background', e.target.value); syncBackgrounds(); });
+  $('set-bg').addEventListener('change', (e) => { saveSetting('background', e.target.value); syncBackgrounds(); syncGlass(); });
+  // Applied while the slider moves; terminals need no reconnect.
+  $('set-translucency').addEventListener('input', (e) => { saveSetting('translucency', Number(e.target.value)); syncGlass(); });
+  $('set-dim').addEventListener('input', (e) => { saveSetting('backgroundDim', Number(e.target.value)); syncGlass(); });
+  $('glass-reset').addEventListener('click', () => {
+    saveSetting('translucency', null);
+    saveSetting('backgroundDim', 0);
+    syncGlass();
+  });
   $('set-agents').addEventListener('click', () => { closePopovers(); openAgents(); });
 }

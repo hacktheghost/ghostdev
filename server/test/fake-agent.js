@@ -4,6 +4,8 @@
 //   "busy:N"      keep printing for N seconds, then wait for input
 //   "permission"  (with --settings) ask for approval and wait for "y"
 //   "shells:N", "agents:N"  (with --settings) end the turn with N such tasks still running
+//   "ask:question"  (with --settings) ask a question and wait for an answer
+//   "fail:api"      (with --settings) end the turn with an API error
 // With --settings it behaves like Claude Code towards hooks and the status line.
 // `node --test` also loads this file, so without --agent it does nothing.
 const fs = require('fs');
@@ -102,6 +104,15 @@ async function main() {
     for (let i = 0; busy && i < Number(busy[1]) * 4; i++) {
       process.stdout.write('.');
       await new Promise((r) => setTimeout(r, 250));
+    }
+    if (/fail:api/.test(prompt)) return hook('StopFailure', { error: 'server_error' });
+    if (/ask:question/.test(prompt) && settings) {
+      const question = { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Red or blue?' }] } };
+      await hook('PreToolUse', question);
+      await hook('PermissionRequest', question);
+      console.log('Red or blue?\nEnter to select · ↑/↓ to navigate');
+      await nextLine();
+      await hook('PostToolUse', question);
     }
     const tool = { tool_name: 'Bash', tool_input: { command: 'npm test' } };
     await hook('PreToolUse', tool);

@@ -27,8 +27,8 @@ export async function loadBuffer(app, b, { force = false } = {}) {
       if (b.loaded && !force && file.hash === b.hash) { b.external = null; return; }
       if (b.loaded && !force && isDirty(b)) { b.external = file; return; }
       Object.assign(b, {
-        loaded: true, external: null, scope: file.scope, kind: file.kind, writable: file.writable, exists: file.exists,
-        masked: file.masked, hash: file.hash, base: file.content, problems: file.problems,
+        loaded: true, external: null, scope: file.scope, kind: file.kind, writable: file.writable, exists: file.exists, existed: b.existed || file.exists,
+        masked: file.masked, hash: file.hash, base: file.content, problems: file.problems, problemsFor: null,
       });
       b.saved = b.text = app.markers.show(unix(file.content));
     } catch (e) {
@@ -50,6 +50,7 @@ export function documentView(app, path) {
   const slot = h('div', { class: 'hn-ed-slot' });
   el.append(head, notes, meta, problems, slot);
   let editor = null;
+  let headShown = '';
   let saving = false;
   let dead = false;
   const save = button(t('hn_save'), () => doSave(), { kind: 'primary' });
@@ -70,7 +71,7 @@ export function documentView(app, path) {
   function paintNotes() {
     const out = [];
     if (!b.writable) out.push(h('p', { class: 'hn-note', text: app.readOnlyReason(b.scope) }));
-    if (!b.exists) out.push(h('p', { class: 'hn-note', text: b.hash === null && !item() ? t('hn_newFile') : t('hn_fileGone') }));
+    if (!b.exists) out.push(h('p', { class: 'hn-note', text: t(b.existed ? 'hn_fileGone' : 'hn_newFile') }));
     if (b.external) {
       out.push(h('div', { class: 'hn-note is-warn', role: 'status' }, h('span', { text: t('hn_changedDisk') }),
         button(t('hn_compare'), () => diffDialog({ path, before: app.markers.show(unix(b.external.content)), after: b.text, title: t('hn_diffMine'), choose: false })),
@@ -96,20 +97,32 @@ export function documentView(app, path) {
     meta.replaceChildren(...out);
   }
 
+  // A new title row, keeping the focus that was on the old one (narrow tabs put it there).
+  function setHead(row) {
+    const had = head.contains(document.activeElement);
+    head.replaceChildren(row);
+    if (had && !head.contains(document.activeElement)) row.querySelector('h2')?.focus({ preventScroll: true });
+  }
+
   function paint() {
     if (dead) return;
-    if (b.loading && !b.loaded) { head.replaceChildren(app.head(path)); slot.replaceChildren(stateNote(t('hn_loading'))); return; }
+    if (b.loading && !b.loaded) { headShown = ''; setHead(app.head(path)); slot.replaceChildren(stateNote(t('hn_loading'))); return; }
     if (b.error && !b.loaded) {
-      head.replaceChildren(app.head(path));
+      headShown = '';
+      setHead(app.head(path));
       slot.replaceChildren(stateNote(b.error, button(t('hn_retry'), () => start())));
       return;
     }
     const deletable = b.writable && b.exists && !['settings', 'mcp', 'script', 'skill-file'].includes(b.kind);
-    head.replaceChildren(app.head(path, {
-      mono: true,
-      chips: [scopeChip(b.scope), !b.writable ? h('span', { class: 'chip', text: t('hn_readOnly') }) : null],
-      actions: b.writable ? [save, revert, deletable ? remove : null] : [],
-    }));
+    const shape = `${b.scope} ${b.writable} ${deletable}`;
+    if (shape !== headShown) { // moving the buttons again would drop keyboard focus
+      headShown = shape;
+      setHead(app.head(path, {
+        mono: true,
+        chips: [scopeChip(b.scope), !b.writable ? h('span', { class: 'chip', text: t('hn_readOnly') }) : null],
+        actions: b.writable ? [save, revert, deletable ? remove : null] : [],
+      }));
+    }
     paintNotes();
     paintMeta();
     const list = problemList(b.problems, (line, column) => editor.goTo(line, column));
@@ -124,7 +137,7 @@ export function documentView(app, path) {
     }
     editor.value = b.text;
     editor.setReadOnly(!b.writable);
-    editor.setProblems(b.problems, b.saved);
+    editor.setProblems(b.problems, b.problemsFor ?? b.saved); // the text the lines refer to
     if (b.goto) { editor.goTo(b.goto.line, b.goto.column); b.goto = null; }
     refreshState();
   }
@@ -153,7 +166,7 @@ export function documentView(app, path) {
     refreshState();
     try {
       const res = await app.api.post('harness/file/save', { path, content, hash: b.hash, scope: scopeOf() });
-      Object.assign(b, { base: content, hash: res.hash, exists: true, external: null, problems: res.problems || [] });
+      Object.assign(b, { base: content, hash: res.hash, exists: true, existed: true, external: null, problems: res.problems || [], problemsFor: null });
       b.saved = text;
       toast(t('hn_saved', { path }), 'success');
       if (b.text === text) await loadBuffer(app, b, { force: true }); // as masked as the server shows it
@@ -162,6 +175,7 @@ export function documentView(app, path) {
       if (e.data?.code === 'harness.changed') { saving = false; await conflict(e.data.current); return; }
       if (e.data?.code === 'harness.json' && e.data.line) {
         b.problems = [{ severity: 'error', code: 'invalid-json', message: e.message, line: e.data.line, column: e.data.column }];
+        b.problemsFor = text;
         b.goto = { line: e.data.line, column: e.data.column };
       }
       toast(errorText(e), 'error');
@@ -207,6 +221,7 @@ export function documentView(app, path) {
   start();
   return {
     el,
+    save: () => doSave(),
     update: () => paint(),
     check: async () => { if (b.loaded) { const before = b.hash; await loadBuffer(app, b); if (before !== b.hash || b.external) paint(); else paintMeta(); } },
     destroy() { dead = true; },

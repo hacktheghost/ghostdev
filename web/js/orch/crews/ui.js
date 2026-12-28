@@ -40,8 +40,10 @@ export function setPortrait(el, avatar) {
   el.append(img);
 }
 
+export const rowView = (row) => stateView(row, row?.session ? store.sessionStatus(store.session(row.session)) : null);
+
 export function stateText(row) {
-  const view = stateView(row);
+  const view = rowView(row);
   return t(view.key) + (view.weak ? ` (${t('or_cw_' + view.weak)})` : '');
 }
 

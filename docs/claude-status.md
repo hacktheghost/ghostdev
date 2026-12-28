@@ -3,13 +3,25 @@
 | `state` in the API | Meaning |
 |---|---|
 | `busy` | The agent is working |
-| `input` | Waiting for your reply |
+| `input` | At its prompt: a turn finished, or none has started |
 | `perms` | Asking for permission, trust, or an answer to a question |
 | `done` | The agent program finished (agents without hooks) |
 | `error` | It stopped with an error |
 | `shell` | No agent is running in the session |
 
 The older `claude` field has `busy`, `input`, `perms` or `shell` (`done` and `error` appear as `input`). The duration of a state is kept in the server's memory and starts over when the server restarts.
+
+## Who needs you
+
+Being at the prompt is not the same as needing you, so each session also carries:
+
+| Field | Meaning |
+|---|---|
+| `attention` | `needs-you`: it cannot go on without you (a permission request, a question, a trust dialog). `error`: it stopped with an error. `finished`: a turn ended or the agent program exited. `null`: working, never started or interrupted |
+| `asked` | With `perms`: it is a question rather than a permission |
+| `quietFinish` | A finish here is not news: a crew member or helper reports to another agent, a lead is waiting for them, or the session is open on a screen |
+
+Notices follow the same split with their `level`: `attention` (needs you), `error`, and `info` for a finished turn (code `session.finished`), which only lands in the inbox. Claude Code's `Stop` payload does not say whether the last message asks for something, so a turn that ends with a question in plain text counts as finished; a question asked with `AskUserQuestion` or an elicitation counts as `needs-you`. For agents without hooks, silence cannot be told from a dialog, so they are reported as `finished` when their output stops.
 
 ## Sources
 

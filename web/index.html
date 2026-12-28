@@ -24,7 +24,10 @@
 <link rel="stylesheet" href="css/dialogs.css?v=3.0.0">
 <link rel="stylesheet" href="css/changes.css?v=3.0.0">
 <link rel="stylesheet" href="css/background.css?v=3.0.0">
+<link rel="stylesheet" href="css/paste.css?v=3.0.0">
 <link rel="stylesheet" href="css/orch.css?v=3.0.0">
+<link rel="stylesheet" href="css/insight.css?v=3.0.0">
+<link rel="stylesheet" href="css/harness.css?v=3.0.0">
 <script type="module" src="js/main.js?v=3.0.0"></script>
 </head>
 <body class="app">
@@ -195,10 +198,15 @@
       <legend class="field-label" data-i18n="background"></legend>
       <div id="set-bg" class="bg-options"></div>
       <p id="bg-credit" class="field-hint"></p>
+      <label class="bg-slider"><span data-i18n="bgTranslucency"></span><output id="out-translucency" for="set-translucency"></output><input type="range" id="set-translucency" min="0" max="100" step="5"></label>
+      <label class="bg-slider"><span data-i18n="bgDim"></span><output id="out-dim" for="set-dim"></output><input type="range" id="set-dim" min="0" max="100" step="5"></label>
+      <p id="glass-note" class="field-hint" role="status"></p>
+      <button type="button" class="btn" id="glass-reset" data-i18n="bgReset"></button>
     </fieldset>
     <label class="field check"><span data-i18n="notifications"></span><input type="checkbox" id="set-notif"></label>
     <p class="note" id="notif-note" hidden></p>
     <label class="field check"><span data-i18n="sound"></span><input type="checkbox" id="set-sound"></label>
+    <label class="field check"><span data-i18n="notifFinished"></span><input type="checkbox" id="set-notif-finished"></label>
     <label class="field check"><span data-i18n="keybar"></span><input type="checkbox" id="set-keybar"></label>
     <label class="field check"><span data-i18n="showHidden"></span><input type="checkbox" id="set-hidden"></label>
     <label class="field check"><span><span data-i18n="passCtrlK"></span><small data-i18n="passCtrlKHint"></small></span><input type="checkbox" id="set-ctrlk"></label>

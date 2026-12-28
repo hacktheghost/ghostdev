@@ -3,8 +3,8 @@
 import { h, setText } from '../../core/dom.js';
 import { t } from '../../i18n/index.js';
 import { durationText, when } from '../ui.js';
-import { activityView, buildTree, flattenTree, stateView, toolView } from './model.js';
-import { ago, portrait, roleName, stateText } from './ui.js';
+import { activityView, buildTree, flattenTree, toolView } from './model.js';
+import { ago, portrait, roleName, rowView, stateText } from './ui.js';
 import { refName } from './sentences.js';
 
 export const MARKS = { queued: 'or_cd_queued', delivered: 'or_cd_delivered', read: 'or_cd_read', undeliverable: 'or_cd_undeliverable' };
@@ -27,7 +27,7 @@ function content(node, incoming, api) {
         h('div', { class: 'cr-line muted', text: ghost.title })),
     ];
   }
-  const view = stateView(row);
+  const view = rowView(row);
   const tool = toolView(row);
   const last = activityView(row);
   const roleTitle = roleName(row.role) || row.roleTitle;
@@ -43,7 +43,7 @@ function content(node, incoming, api) {
       h('i', { class: 'cr-dot', 'aria-hidden': 'true' }),
       h('span', { class: 'cr-state-text', text: stateText(row) }),
       view.state === 'background' && row.background > 0 ? h('span', { class: 'muted', text: t(row.background === 1 ? 'or_crBackgroundOne' : 'or_crBackground', { n: row.background }) }) : null,
-      row.detail && view.state !== 'not-started' ? h('span', { class: 'muted cr-clip', title: row.detail, text: row.detail }) : null),
+      row.detail && !tool && view.state !== 'not-started' ? h('span', { class: 'muted cr-clip', title: row.detail, text: row.detail }) : null),
     waiting ? h('div', { class: 'cr-line cr-waiting', text: t('or_cwd_' + waiting.state) + ': ' + waiting.title }) : null,
     row.task ? h('div', { class: 'cr-line cr-task' },
       h('button', { type: 'button', class: 'cr-link', 'data-act': 'task', text: row.task.title, title: row.task.title, onclick: () => api.task(row.task.id) }),
@@ -95,10 +95,10 @@ export function createTeam(api) {
   function fill(node, incoming) {
     const item = itemFor(node.key);
     item.row = node.row;
-    const view = node.row ? stateView(node.row) : { tone: 'pending' };
+    const view = node.row ? rowView(node.row) : { tone: 'pending' };
     const sig = JSON.stringify([node.row && { ...node.row, observedAt: 0, lastActivityAt: Math.floor((node.row.lastActivityAt || 0) / 5000) },
       node.waiting && [node.waiting.state, node.waiting.title], node.ghost && node.ghost.name,
-      incoming && [incoming.key, incoming.entry.state], roleName(node.row?.role), t('or_crTerminal')]);
+      incoming && [incoming.key, incoming.entry.state], roleName(node.row?.role), t('or_crTerminal'), view.state]);
     if (sig === item.sig) return item;
     item.sig = sig;
     const active = item.card.contains(document.activeElement) ? document.activeElement.dataset.act : null;
@@ -106,7 +106,7 @@ export function createTeam(api) {
     item.card.className = 'cr-card tone-' + view.tone + (node.row?.lead ? ' is-lead' : '') + (node.row?.ws ? ' is-open' : '');
     item.card.dataset.ws = node.row?.ws || '';
     item.card.dataset.member = node.row?.member || '';
-    item.card.dataset.state = node.row ? stateView(node.row).state || 'unknown' : 'waiting';
+    item.card.dataset.state = node.row ? view.state || 'unknown' : 'waiting';
     item.card.replaceChildren(...content(node, incoming, api).filter(Boolean));
     if (open) item.card.querySelector('.cr-summary')?.setAttribute('open', '');
     if (active) item.card.querySelector(`[data-act="${active}"]`)?.focus();

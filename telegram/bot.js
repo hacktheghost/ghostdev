@@ -5,7 +5,8 @@
  * Text, photos and documents sent to the bot run through the Claude Code CLI in headless
  * mode (`claude -p`) and the answer comes back as a reply. The conversation continues
  * across messages (`--resume`) until /new. It can also list and peek at the tmux sessions
- * of the web terminal and, if enabled, notify you when one of them is waiting for you.
+ * of the web terminal and, if enabled, notify you when one of them needs you or fails (and,
+ * if you also ask for it, when one finishes).
  *
  * SECURITY: this is remote command execution on your machine by design. Only allowlisted
  * chats are served (in groups, the sender must be allowlisted too). Keep the bot token
@@ -63,9 +64,11 @@ const STR = {
     statsDown: (e) => `Cannot reach the ghostdev stats service: ${e}`,
     peekUsage: 'Usage: /peek <session>',
     peekFailed: (n, e) => `Cannot read session ${n}: ${e}`,
-    states: { busy: 'working', input: 'waiting for input', perms: 'needs permission', shell: 'shell' },
+    states: { busy: 'working', input: 'idle', finished: 'finished', error: 'stopped with an error', perms: 'needs permission', shell: 'shell' },
     needsPerms: (n) => `🔐 ${n} is asking for permission`,
     needsInput: (n) => `✅ ${n} is waiting for you`,
+    finished: (n) => `${n} finished`,
+    failed: (n) => `⚠️ ${n} stopped with an error`,
     peekButton: 'Peek',
     sent: 'Sent.',
     stale: 'That prompt is no longer waiting.',
@@ -113,9 +116,11 @@ const STR = {
     statsDown: (e) => `No puedo contactar al servicio de estadísticas de ghostdev: ${e}`,
     peekUsage: 'Uso: /peek <sesión>',
     peekFailed: (n, e) => `No pude leer la sesión ${n}: ${e}`,
-    states: { busy: 'trabajando', input: 'esperando instrucciones', perms: 'pide permiso', shell: 'shell' },
+    states: { busy: 'trabajando', input: 'en espera', finished: 'terminó', error: 'se detuvo con un error', perms: 'pide permiso', shell: 'shell' },
     needsPerms: (n) => `🔐 ${n} está pidiendo permiso`,
     needsInput: (n) => `✅ ${n} te está esperando`,
+    finished: (n) => `${n} terminó`,
+    failed: (n) => `⚠️ ${n} se detuvo con un error`,
     peekButton: 'Ver',
     sent: 'Enviado.',
     stale: 'Ese aviso ya no está esperando respuesta.',
@@ -169,6 +174,7 @@ function loadConfig(env, home = os.homedir()) {
     lang: (env.GHOSTDEV_TELEGRAM_LANG || 'en').toLowerCase().startsWith('es') ? 'es' : 'en',
     statsUrl: `http://127.0.0.1:${env.GHOSTDEV_STATS_PORT || 9090}`,
     notify: env.GHOSTDEV_TELEGRAM_NOTIFY === 'true',
+    notifyFinished: env.GHOSTDEV_TELEGRAM_NOTIFY_FINISHED === 'true',
     notifyAfterMs: positive('GHOSTDEV_TELEGRAM_NOTIFY_AFTER_SEC', 60) * 1000,
     warnings
   };
@@ -319,9 +325,15 @@ function createLineReader(onEvent, maxLine = MAX_LINE) {
   };
 }
 
+// What a session wants from the user: 'needs-you', 'error', 'finished' or null.
+const wants = (s) => s.attention !== undefined ? s.attention
+  : s.claude === 'perms' ? 'needs-you' : s.claude === 'input' ? 'finished' : null;
+const SETTLE_MS = 20000; // for the server to tell a finished turn from an interrupted one
+
 // One polling step of the notifier. A session is announced once when it goes from at least
-// `afterMs` of "busy" to "perms" or "input" and is still there on the next poll.
-function notifyStep(tracker, sessions, now, afterMs) {
+// `afterMs` of "busy" to needing the user (or failing) and is still there on the next poll. A
+// turn that merely finished is announced only if `finished` is set.
+function notifyStep(tracker, sessions, now, afterMs, { finished = false } = {}) {
   const events = [];
   const seen = new Set();
   const idle = { busyFrom: null, pending: null, pendingAt: 0, watch: false };
@@ -334,12 +346,18 @@ function notifyStep(tracker, sessions, now, afterMs) {
       t.pending = null;
     } else if (s.claude === 'perms' || s.claude === 'input') {
       if (t.busyFrom === null && !t.watch) continue;
-      if (t.pending !== s.claude) {
-        t.pending = s.claude;
+      const kind = wants(s);
+      if (!kind) {
+        if (now - (s.since || now) > SETTLE_MS) Object.assign(t, idle);
+        continue;
+      }
+      if (t.pending !== kind) {
+        t.pending = kind;
         t.pendingAt = s.since || now;
         continue;
       }
-      if (t.watch || t.pendingAt - t.busyFrom >= afterMs) events.push(s);
+      const news = kind !== 'finished' || (finished && !s.quietFinish);
+      if (news && (t.watch || t.pendingAt - t.busyFrom >= afterMs)) events.push(s);
       Object.assign(t, idle);
     } else {
       Object.assign(t, idle);
@@ -663,14 +681,19 @@ function createBot(cfg, deps = {}) {
     if (!list.length) return sendText(chatId, S.noSessions);
     return sendText(chatId, list.map((s) => {
       const minutes = s.since && s.claude !== 'shell' ? ` (${Math.max(0, Math.round((Date.now() - s.since) / 60000))} min)` : '';
-      return `**${s.name}**: ${S.states[s.claude] || s.claude}${minutes}${s.cwd ? '\n  ' + s.cwd : ''}`;
+      const kind = wants(s);
+      const state = s.claude === 'input' && (kind === 'finished' || kind === 'error') ? kind : s.claude;
+      return `**${s.name}**: ${S.states[state] || state}${minutes}${s.cwd ? '\n  ' + s.cwd : ''}`;
     }).join('\n'));
   }
 
   async function announce(session) {
     if (!SESSION_RE.test(session.name)) return;
     const perms = session.claude === 'perms';
-    const title = (perms ? S.needsPerms : S.needsInput)(session.name);
+    const kind = wants(session);
+    const say = kind === 'finished' ? S.finished : kind === 'error' ? S.failed
+      : perms && !session.asked ? S.needsPerms : S.needsInput;
+    const title = say(session.name);
     let tail = '';
     try { tail = (await peek(session.name, 20)).slice(-1500); } catch (e) { log('peek failed: ' + e.message); }
     const since = Number(session.since || 0).toString(36);
@@ -692,7 +715,7 @@ function createBot(cfg, deps = {}) {
       return;
     }
     statsFailing = false;
-    for (const s of notifyStep(tracker, list, Date.now(), cfg.notifyAfterMs)) await announce(s);
+    for (const s of notifyStep(tracker, list, Date.now(), cfg.notifyAfterMs, { finished: cfg.notifyFinished })) await announce(s);
   }
 
   // Inline button presses. A key is only sent if the prompt that was announced is still on
@@ -768,7 +791,7 @@ function createBot(cfg, deps = {}) {
           `session: ${cs.sessionId ? cs.sessionId.slice(0, 8) : '(new)'}`,
           `permission-mode: ${cfg.permissionMode}`,
           cfg.model ? `model: ${cfg.model}` : '',
-          `notifications: ${cfg.notify ? 'on' : 'off'}`,
+          `notifications: ${cfg.notify ? (cfg.notifyFinished ? 'on, also when a turn finishes' : 'on') : 'off'}`,
           `uptime: ${Math.round(process.uptime() / 60)} min`
         ].filter(Boolean).join('\n'));
       case '/sessions':

@@ -8,6 +8,8 @@ import { t } from '../../i18n/index.js';
 import { contextTrigger } from '../../ui/longpress.js';
 import * as W from '../../layout/windows.js';
 import { renderTabs, wireTablist } from '../tabs.js';
+import { onBackground } from '../../core/background.js';
+import { createWall, placeWall, shiftWall } from './wall.js';
 
 const BASE_Z = 10; // each window takes three levels: frame, contents, grips
 const DIRS = ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'];
@@ -23,12 +25,13 @@ export function createWindowView({ desktop, layerRoot, layer, api }) {
   const marker = h('div', { class: 'win-marker', hidden: true, 'aria-hidden': 'true' });
   layerRoot.append(preview, marker);
   new ResizeObserver(() => { if (layout) api.resized(); }).observe(desktop);
+  onBackground(() => { if (layout) api.resized(); });
 
   // The desktop in layer coordinates.
   function desk() {
     const base = layerRoot.getBoundingClientRect();
     const box = desktop.getBoundingClientRect();
-    return { x: Math.round(box.left - base.left), y: Math.round(box.top - base.top), w: Math.round(box.width), h: Math.round(box.height) };
+    return { x: Math.round(box.left - base.left), y: Math.round(box.top - base.top), w: Math.round(box.width), h: Math.round(box.height), layer: base };
   }
 
   const state = () => layout?.win;
@@ -55,7 +58,8 @@ export function createWindowView({ desktop, layerRoot, layer, api }) {
     const max = iconButton('win-max', t('win_maximize'), () => api.toggleMax(id), 'win-btn win-maximize');
     const close = iconButton('x', t('win_close'), () => api.closeWindow(id), 'win-btn win-close');
     const bar = h('div', { class: 'win-bar' }, tablist, h('span', { class: 'spacer' }), h('div', { class: 'win-buttons' }, menu, min, max, close));
-    const frame = h('section', { class: 'win', role: 'region', dataset: { win: id } }, bar);
+    const wall = createWall();
+    const frame = h('section', { class: 'win', role: 'region', dataset: { win: id } }, wall, bar);
     const grips = h('div', { class: 'win-grips', 'aria-hidden': 'true', dataset: { win: id } }, DIRS.map((dir) => h('div', { class: 'grip g-' + dir, dataset: { dir } })));
     const onBar = (e) => !e.target.closest('button, input, .tab');
     frame.addEventListener('pointerdown', () => api.raise(id), true);
@@ -76,7 +80,7 @@ export function createWindowView({ desktop, layerRoot, layer, api }) {
     });
     layerRoot.append(frame, grips);
     appear(frame);
-    return { frame, grips, bar, tablist, menu, min, max, close, rect: null, level: BASE_Z, busy: false, hidden: false };
+    return { frame, grips, wall, bar, tablist, menu, min, max, close, rect: null, level: BASE_Z, busy: false, hidden: false };
   }
 
   function frameAt(record, d, rect) {
@@ -87,6 +91,8 @@ export function createWindowView({ desktop, layerRoot, layer, api }) {
       s.width = rect.w + 'px';
       s.height = rect.h + 'px';
     }
+    const edge = record.frame.classList.contains('max') ? 0 : 1;
+    placeWall(record.wall, d.layer.left + d.x + rect.x + edge, d.layer.top + d.y + rect.y + edge);
   }
 
   function label(record, win) {
@@ -199,6 +205,7 @@ export function createWindowView({ desktop, layerRoot, layer, api }) {
     if (!record) return;
     const value = dx || dy ? `translate(${dx}px, ${dy}px)` : '';
     for (const el of [record.frame, record.grips, ...contents(id)]) el.style.transform = value;
+    shiftWall(record.wall, dx, dy);
   }
 
   // While resizing, the content keeps its size (no refit) and is clipped to the window;

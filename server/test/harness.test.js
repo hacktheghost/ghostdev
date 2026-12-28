@@ -401,7 +401,9 @@ test('only a person changes the harness, and every change is logged and announce
   } finally { stream.close(); }
 
   const { entries } = await app.get(`/harness/audit?project=${project.id}`);
-  assert.deepStrictEqual([entries[0].action, entries[0].path, entries[0].user, entries[0].ops], ['patch', '.claude/settings.local.json', 'daniel', ['permission.add']]);
+  // No trusted proxy is configured: what a header claims about the user is not recorded.
+  assert.deepStrictEqual([entries[0].action, entries[0].path, entries[0].user, entries[0].via, entries[0].ops],
+    ['patch', '.claude/settings.local.json', null, 'local', ['permission.add']]);
   assert.ok(entries.some((e) => e.action === 'delete') && entries.some((e) => e.action === 'restore') && entries.some((e) => e.action === 'create'));
   noSecrets(JSON.stringify(entries));
   assert.ok(!JSON.stringify(entries).includes('make test'), 'contents are not logged');

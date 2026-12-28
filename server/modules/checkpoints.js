@@ -24,8 +24,19 @@ exports.register = (app, options = {}) => {
   const env = app.cfg.env;
   const positive = (key, fallback) => (Number(env[key]) > 0 ? Number(env[key]) : fallback);
   const tmpDir = P.join(app.cfg.stateDir, 'tmp');
+  const settings = () => app.store.get('projects') || {};
+  const includeSecrets = (project) => !!(project && (settings()[project] || {}).includeSecrets);
   const store = createStore({
     app, dir: P.join(app.cfg.stateDir, 'checkpoints'), tmpDir,
+    // What a snapshot of this workspace leaves out.
+    options(ws) {
+      const found = app.workspaces.get(ws);
+      const project = found && found.projectId && app.projects.get(found.projectId);
+      return {
+        secrets: includeSecrets(found && found.projectId),
+        include: project && project.path ? P.join(project.path, '.worktreeinclude') : null
+      };
+    },
     keep: options.keep || positive('GHOSTDEV_CHECKPOINTS_KEEP', 50),
     maxAgeMs: positive('GHOSTDEV_CHECKPOINTS_DAYS', 14) * 86400000
   });
@@ -118,6 +129,22 @@ exports.register = (app, options = {}) => {
     return { checkpoint: taken.checkpoint, created: taken.created };
   });
   post('/checkpoints/restore', restore);
+
+  // Per project: whether untracked files that look like secrets are saved too.
+  function project(id) {
+    const found = typeof id === 'string' ? app.projects.get(id) : null;
+    if (!found) throw fail(404, 'no such project', 'project.notFound');
+    return found.id;
+  }
+  const settingsOf = (id) => ({ project: id, includeSecrets: includeSecrets(id) });
+  get('/checkpoints/settings', (query) => settingsOf(project(query.get('project'))));
+  post('/checkpoints/settings', (body) => {
+    const id = project(body.project);
+    if (typeof body.includeSecrets !== 'boolean') throw fail(400, 'includeSecrets must be true or false', 'checkpoint.settings');
+    app.store.update('projects', (map = {}) => Object.assign(map, { [id]: { includeSecrets: body.includeSecrets } }));
+    return settingsOf(id);
+  });
+  app.events.on('project-removed', ({ id }) => app.store.update('projects', (map = {}) => { delete map[id]; return map; }));
 
   app.events.on('workspace-removed', ({ id }) => store.drop(id));
   app.events.on('shutdown', ({ waitUntil }) => {

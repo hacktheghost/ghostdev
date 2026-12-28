@@ -98,6 +98,8 @@ export function jsonFacts(beforeText, afterText) {
     out.push(fact('helper', `${key}: ${typeof after[key] === 'string' ? after[key] : after[key]?.command || JSON.stringify(after[key])}`));
   }
   if (after.skipDangerousModePermissionPrompt === true && before.skipDangerousModePermissionPrompt !== true) out.push(fact('bypassPrompt', '', true));
+  if (before.sandbox?.enabled === true && after.sandbox?.enabled !== true) out.push(fact('sandboxOff', '', true));
+  for (const command of added(before.sandbox?.excludedCommands, after.sandbox?.excludedCommands)) out.push(fact('sandboxSkip', command));
   const sb = isObject(before.mcpServers) ? before.mcpServers : {};
   for (const [name, server] of Object.entries(isObject(after.mcpServers) ? after.mcpServers : {})) {
     if (!same(sb[name], server)) out.push(fact(server?.url ? 'connect' : 'start', `${name}: ${serverText(server)}`));
@@ -189,7 +191,8 @@ export function handlerFromForm(f) {
   return out;
 }
 
-// Only the fields the form manages: anything else in the hook stays as it is.
+// Only the fields the form manages: anything else in the hook stays as it is. `original` is what
+// the form produced before anything was typed, so an untouched field is never rewritten.
 export function hookPatch(original, next) {
   const keys = new Set(['type', ...COMMON, ...(TYPE_FIELDS[next.type] || [])]);
   if (original.type !== next.type) for (const key of TYPE_FIELDS[original.type] || []) keys.add(key);
@@ -210,16 +213,18 @@ export function serverFromForm(before, f, markers) {
     if (!stdio) out.type = f.transport;
     else if (before?.type !== undefined) out.type = null;
   }
-  const text = (key, value) => {
+  // A field left as it was filled in is not sent at all, whatever it looked like in the file.
+  const text = (key, raw) => {
     const old = before ? markers.show(before[key] || '') : '';
-    if (value !== old) out[key] = value === '' ? (before && before[key] !== undefined ? null : undefined) : markers.hide(value);
+    const value = raw.trim();
+    if (raw !== old && value !== old) out[key] = value === '' ? (before && before[key] !== undefined ? null : undefined) : markers.hide(value);
   };
   if (stdio) {
-    text('command', f.command.trim());
-    const args = lines(f.args);
+    text('command', f.command);
     const old = list(before?.args).map((a) => markers.show(a));
-    if (!same(args, old)) out.args = args.length ? args.map(markers.hide) : before?.args !== undefined ? null : undefined;
-  } else text('url', f.url.trim());
+    const args = lines(f.args);
+    if (f.args !== old.join('\n') && !same(args, old)) out.args = args.length ? args.map(markers.hide) : before?.args !== undefined ? null : undefined;
+  } else text('url', f.url);
   for (const key of stdio ? ['env'] : ['headers']) {
     const old = Object.keys(before?.[key] || {});
     const rows = f[key].filter((r) => r.key.trim());

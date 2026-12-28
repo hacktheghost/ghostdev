@@ -29,6 +29,9 @@
   --chrome-bg: var(--chrome);
   --center-bg: var(--bg);
   --card-bg: transparent;
+  --content-bg: var(--bg);
+  --bar-bg: var(--chrome);
+  --bar-focus-bg: var(--surface-2);
 }
 @media (pointer: coarse) {
   :root { --bar: 46px; --tabs: 40px; --row: 40px; --hit: 40px; }
@@ -127,7 +130,9 @@ input.inline[type="text"] { height: 24px; padding: 0 5px; border-color: var(--ac
 /* ---- state dots ---- */
 .dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--line-strong); }
 .dot.st-busy { background: var(--text-2); animation: pulse 1.6s ease-in-out infinite; }
-.dot.st-input, .dot.st-done { background: var(--accent); }
+/* Calm: an idle agent is grey, a finished turn a ring. The warm colour is only for "needs you". */
+.dot.st-input { background: var(--text-3); }
+.dot.st-done { background: transparent; border: 2px solid var(--accent); }
 .dot.st-perms { background: var(--warn); }
 .dot.st-error { background: var(--danger); }
 .dot.st-shell { background: transparent; border: 1.5px solid var(--text-3); }
@@ -158,6 +163,7 @@ input.inline[type="text"] { height: 24px; padding: 0 5px; border-color: var(--ac
   font-variant-numeric: tabular-nums;
 }
 .badge.perms { background: var(--warn); }
+.badge.error { background: var(--danger); }
 .badge.dot-badge { min-width: 8px; height: 8px; top: calc(50% - 11px); right: calc(50% - 11px); padding: 0; background: var(--warn); font-size: 0; }
 
 kbd { font: 11px/16px var(--mono); white-space: pre; color: var(--text-2); border: 1px solid var(--line-strong); border-radius: 4px; padding: 0 5px; }

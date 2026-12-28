@@ -65,7 +65,7 @@ docker compose up -d
 
 - The build needs BuildKit.
 - A second volume, `ghostdev-state`, is mounted at `/home/ghost/.ghostdev`.
-- Compose now also publishes port 7690 (previews) on `GHOSTDEV_HOST_ADDR`. Nothing answers there until `GHOSTDEV_PREVIEW_ORIGIN` is set. If the port is taken, set `GHOSTDEV_PREVIEW_HOST_PORT`.
+- Previews are not published by default. To use them, uncomment the 7690 mapping in `docker-compose.yml` and set `GHOSTDEV_PREVIEW_ORIGIN`.
 
 ## Rolling back
 

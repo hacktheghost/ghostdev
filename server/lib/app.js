@@ -8,7 +8,7 @@ const { pathResolver } = require('./exec');
 const { createTmux } = require('./tmux');
 const { createGit } = require('./git');
 const { createStats } = require('./stats');
-const { createNotices, createTracker } = require('./notices');
+const { createNotices, createTracker, createWatching } = require('./notices');
 const { createChanges } = require('./changes');
 const { createHookSettings, loopbackBase } = require('./hook-settings');
 const { createLaunches } = require('./launches');
@@ -23,7 +23,7 @@ const { createSessions } = require('./sessions');
 const { createMonitor } = require('./monitor');
 const { registerCore, registerFiles } = require('./routes');
 const { registerWork } = require('./routes-work');
-const { loadModules } = require('./modules');
+const { loadModules, createFlags } = require('./modules');
 const { createAgentAuth } = require('./agent-access');
 const { isBlockedAddress } = require('./fetchurl');
 
@@ -36,6 +36,11 @@ function createApp(cfg, version, options = {}) {
   const router = createRouter();
   const resolvePath = pathResolver(cfg);
   const notices = createNotices({ log, events });
+  // A turn that ends is not news when the session is on screen, or when a module says the
+  // report goes to another agent.
+  const watching = createWatching();
+  const quietTurns = createFlags();
+  const quietFinish = (name, workspaceId) => watching.has(name) || quietTurns.of(workspaceId);
   const git = createGit(cfg);
   const tmux = createTmux(cfg);
   const hookSettings = createHookSettings({ cfg, baseUrl: () => baseUrl });
@@ -52,10 +57,13 @@ function createApp(cfg, version, options = {}) {
   const fileChanges = createChanges(events, { exists: workspaces.has });
 
   const announce = ({ name, workspaceId, level, phrase, code, state, detail }) => {
+    const finished = code === 'session.finished';
+    if (finished && quietFinish(name, workspaceId)) return;
     const ws = workspaceId && workspaces.get(workspaceId);
     notices.add({ level, workspaceId, session: name, title: ws ? ws.name : name, body: detail ? `${phrase}: ${detail}` : phrase, state,
       code, params: { session: name, workspace: ws ? ws.name : null, detail: detail || '' } });
-    if (ws && level !== 'info') workspaces.markUnread(workspaceId);
+    // Unread is "there is something new to read", which a finished turn is too.
+    if (ws && (level !== 'info' || finished)) workspaces.markUnread(workspaceId);
   };
   const tracker = createTracker({
     announce,
@@ -70,25 +78,24 @@ function createApp(cfg, version, options = {}) {
     usage,
     onFilesChanged: (record) => fileChanges.changed(record.workspaceId),
     onState(record, next, quiet) {
-      const asked = /^(AskUserQuestion|ExitPlanMode)$/.test(next.permsKey || '');
       tracker.observe(record.session, {
-        state: next.state, source: 'hooks', detail: next.detail, asked, quiet, workspaceId: record.workspaceId
+        state: next.state, source: 'hooks', detail: next.detail, asked: !!next.asked, quiet, workspaceId: record.workspaceId
       });
       poke();
     }
   });
-  const sessions = createSessions({ tmux, launches, hooks, tracker, workspaces, fileChanges, changed: poke });
+  const sessions = createSessions({ tmux, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish });
   monitor = createMonitor({ sessions, events, observers: [workspaces.observe] });
   events.on('git', ({ ws } = {}) => { if (ws) gitStats.invalidate(ws); });
 
   const stats = createStats(cfg, { version, resolvePath });
-  registerCore(router.route, { version, stats, sessions, events, notices, usage });
+  registerCore(router.route, { version, stats, sessions, events, notices, usage, watching });
   registerFiles(router.route, cfg, { isBlockedAddress: options.isBlockedAddress || isBlockedAddress });
   registerWork(router.route, { agents, projects, workspaces, gitStats });
   hooks.register(router.route);
   const modules = loadModules(options.modulesDir || P.join(__dirname, '..', 'modules'),
     { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, gitStats, notices, hooks, hookSettings,
-      agentAuth: createAgentAuth({ launches, workspaces }) });
+      quietFinish: quietTurns, agentAuth: createAgentAuth({ launches, workspaces }) });
 
   let stopping = null;
   return {

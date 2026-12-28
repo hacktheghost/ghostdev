@@ -56,7 +56,7 @@ Edited messages are ignored.
 
 ## Notifications
 
-Set `GHOSTDEV_TELEGRAM_NOTIFY=true` to get a message when a web terminal session needs you. The bot asks the backend every 10 seconds. It notifies when a session that had been working for at least `GHOSTDEV_TELEGRAM_NOTIFY_AFTER_SEC` seconds (default 60) is waiting for input or permission and is still waiting at the next check. The message includes the last lines of the screen and goes to every allowed chat.
+Set `GHOSTDEV_TELEGRAM_NOTIFY=true` to get a message when a web terminal session needs you (a permission request or a question) or stops with an error. A turn that simply finishes is not announced unless you also set `GHOSTDEV_TELEGRAM_NOTIFY_FINISHED=true`; even then, not for crew members reporting to another agent, nor for a session that is open on your screen. The bot asks the backend every 10 seconds. It notifies when a session that had been working for at least `GHOSTDEV_TELEGRAM_NOTIFY_AFTER_SEC` seconds (default 60) is in one of those states and still is at the next check. The message includes the last lines of the screen and goes to every allowed chat.
 
 Permission notifications have buttons `1`, `2`, `3` and `Esc` that type that key into the session. **Pressing one can approve a command**, so read the excerpt, or use Peek. A button works once, and only while the same prompt is still waiting.
 

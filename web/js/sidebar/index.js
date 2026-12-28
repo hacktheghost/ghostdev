@@ -39,10 +39,10 @@ function looseRows() {
   const openTabs = wb.looseTabs().map((tab) => tab.session);
   const others = store.looseSessions().map((s) => s.name).filter((n) => !openTabs.includes(n)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const current = wb.currentKey() === wb.SESSIONS ? wb.activeSession() : null;
-  const notes = { perms: t('needsPermissionShort'), input: t('waitingShort'), done: t('finishedShort'), error: t('failedShort') };
+  const notes = { perms: t('needsPermissionShort'), input: t('idleShort'), done: t('finishedShort'), error: t('failedShort') };
   return [...openTabs, ...others].map((name) => {
     const info = store.session(name);
-    return { name, label: looseName(name), info, open: openTabs.includes(name), selected: name === current, state: info?.state || 'unknown', note: notes[info?.state] || '' };
+    return { name, label: looseName(name), info, open: openTabs.includes(name), selected: name === current, state: store.sessionStatus(info), note: notes[store.sessionStatus(info)] || '' };
   });
 }
 
@@ -74,7 +74,7 @@ const api = {
   rename: (row) => renameRow(row),
   retry: (row) => actions.retry(row.ws.id),
   remove: (row) => actions.remove(row.ws.id),
-  stateLabel: (row) => (row.state === 'idle' ? '' : ['creating', 'error', 'archived'].includes(row.state) ? t('ws_' + row.state) : stateName(row.state, row.sessions.find((s) => s.state === row.state))),
+  stateLabel: (row) => (row.state === 'idle' ? '' : ['creating', 'error', 'archived'].includes(row.state) ? t('ws_' + row.state) : stateName(row.state, row.sessions.find((s) => store.sessionStatus(s) === row.state))),
   sessionTitle: (row) => sessionTooltip(row.name, row.info || undefined),
 };
 

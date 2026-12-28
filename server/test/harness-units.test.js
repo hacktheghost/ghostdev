@@ -196,3 +196,21 @@ test('every starter is valid as written', () => {
     assert.ok(!text.includes('{{'), starter.id);
   }
 });
+
+test('a user name in a header counts only when the request came through the trusted proxy', () => {
+  const { createOrigin } = require('../modules/harness/origin');
+  const seen = (list, socket, headers = {}) => createOrigin(list)({ socket: { remoteAddress: socket }, headers });
+  const claim = { 'x-authentik-username': 'daniel' };
+  const via = (chain) => Object.assign({ 'x-forwarded-for': chain }, claim);
+  // Nothing configured, or a sender that is not listed: recorded as local, the claim ignored.
+  assert.deepStrictEqual(seen(undefined, '127.0.0.1', claim), { user: null, address: '127.0.0.1', via: 'local' });
+  assert.deepStrictEqual(seen('10.0.0.5', '127.0.0.1', via('10.0.0.5, 192.168.1.9')), { user: null, address: '192.168.1.9', via: 'local' });
+  // Through the local nginx: what it appended is the proxy, what the proxy appended is the client.
+  assert.deepStrictEqual(seen('10.0.0.5', '127.0.0.1', via('6.6.6.6, 192.168.1.9, 10.0.0.5')), { user: 'daniel', address: '192.168.1.9', via: 'proxy' });
+  assert.deepStrictEqual(seen('10.0.0.0/24', '::1', via('192.168.1.9, ::ffff:10.0.0.7')), { user: 'daniel', address: '192.168.1.9', via: 'proxy' });
+  // The proxy connecting by itself; X-Forwarded-For from elsewhere is not believed.
+  assert.deepStrictEqual(seen('10.0.0.5, fd00::/8', 'fd00::1', via('192.168.1.9')), { user: 'daniel', address: '192.168.1.9', via: 'proxy' });
+  assert.deepStrictEqual(seen('10.0.0.5', '192.168.1.9', via('10.0.0.5')), { user: null, address: '192.168.1.9', via: 'local' });
+  assert.strictEqual(seen('127.0.0.1', '127.0.0.1', { 'x-forwarded-user': 'ana' }).user, 'ana');
+  assert.strictEqual(seen('not an address, 10.0.0.5/99', '10.0.0.5', claim).via, 'local');
+});

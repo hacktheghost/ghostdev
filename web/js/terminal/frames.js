@@ -3,10 +3,15 @@
 // in the DOM, because moving one reloads it; splitting and dragging only move rectangles.
 import { h } from '../core/dom.js';
 import { settings } from '../core/settings.js';
+import { glassState, onBackground } from '../core/background.js';
 import { openExternal } from '../core/external.js';
 import { patchTerm } from './patches.js';
+import { watchImagePaste } from './paste-image.js';
 
 export const MAX_LIVE_TERMINALS = 12;
+
+// The keyboard is in a field: something that loads or reconnects must not take it away.
+export const typing = (el) => !!el?.matches?.('input:not([type="checkbox"], [type="radio"], [type="button"]), textarea, select, [contenteditable=""], [contenteditable="true"]');
 
 // disableResizeOverlay: xterm's "143x51" readout would flash in every pane on each refit.
 const frameUrl = (session) => 'tty/?arg=' + encodeURIComponent(session) + '&disableResizeOverlay=true' + (settings.fontSize ? '&fontSize=' + settings.fontSize : '');
@@ -14,6 +19,28 @@ const frameUrl = (session) => 'tty/?arg=' + encodeURIComponent(session) + '&disa
 export function createContentLayer(root, hooks) {
   const items = new Map();
   let clock = 0;
+  onBackground(() => { for (const item of items.values()) if (item.kind === 'terminal') glass(item); });
+
+  // A see-through terminal draws no background of its own: the element behind it carries the
+  // tint (.content), and xterm renders its text for a clear canvas. Changes apply live.
+  function glass(item) {
+    let term, doc;
+    try {
+      term = item.el.contentWindow.term;
+      doc = item.el.contentDocument;
+    } catch (e) { return; }
+    const on = glassState().seeThrough;
+    if (!term?.options || !doc?.body || on === item.glass) return;
+    const theme = term.options.theme || {};
+    if (on) item.solid = theme.background;
+    else if (item.solid === undefined) return; // never was see-through
+    item.glass = on;
+    term.options.allowTransparency = on;
+    term.options.theme = { ...theme, background: on ? 'rgba(15, 17, 23, 0)' : item.solid, cursorAccent: theme.cursorAccent || item.solid };
+    for (const el of [doc.documentElement, doc.body]) el.style.background = on ? 'transparent' : '';
+    // Without the app's colour scheme Chrome backs a clear frame with white.
+    doc.documentElement.style.colorScheme = on ? 'dark' : '';
+  }
 
   function terminal(tabId, { getSession, title }) {
     let item = items.get(tabId);
@@ -37,7 +64,13 @@ export function createContentLayer(root, hooks) {
     win.document.addEventListener('keydown', hooks.stickyKey, true);
     win.document.addEventListener('beforeinput', hooks.stickyInput, true);
     win.document.addEventListener('pointerdown', () => hooks.pointerDown(item.tabId), true);
-    win.addEventListener('focus', () => hooks.focus(item.tabId));
+    watchImagePaste({ win, frame: item.el, getSession: () => item.getSession() });
+    // Only the user or the workbench hands a terminal the keyboard. ttyd also focuses its
+    // terminal whenever it (re)connects, in view or not: that one is taken back.
+    win.addEventListener('focus', () => {
+      if (!item.visible || (item.opening && (!hooks.isActive(item.tabId) || typing(item.held)))) hooks.stray(item.el, item.held);
+      else hooks.focus(item.tabId);
+    });
     // Links in terminal output open the way links in the app do. xterm's link addon opens a
     // blank window first and then sets its address.
     win.open = (url) => {
@@ -52,6 +85,20 @@ export function createContentLayer(root, hooks) {
         const next = new URL(url, win.location.href);
         if (next.searchParams.has('arg')) next.searchParams.set('arg', item.getSession());
         super(next.href, protocols);
+        // ttyd sets its options, the theme among them, when the server sends them (message
+        // type '2') after every connect: see-through is applied again after that.
+        const prefs = (e) => {
+          if (typeof e.data === 'string' || new Uint8Array(e.data, 0, 1)[0] !== 0x32) return;
+          this.removeEventListener('message', prefs);
+          setTimeout(() => { item.glass = undefined; item.solid = undefined; glass(item); }, 0);
+        };
+        this.addEventListener('message', prefs);
+        // Added before ttyd's own listener, so it sees where the keyboard was.
+        this.addEventListener('open', () => {
+          item.held = document.activeElement;
+          item.opening = true;
+          setTimeout(() => { item.opening = false; item.held = null; }, 0);
+        });
       }
     };
     // ttyd creates its xterm only after fetching a token, which is later than the load event.
@@ -170,6 +217,7 @@ export function createContentLayer(root, hooks) {
         fresh.addEventListener('load', () => hookFrame(item));
         item.el.replaceWith(fresh);
         item.el = fresh;
+        item.glass = item.solid = undefined;
       }
     }
   }

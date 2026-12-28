@@ -37,7 +37,17 @@ function createFingerprints({ app, tmpDir }) {
     const root = app.workspaces.path(ws);
     const git = gitIn(app, root);
     const repo = await gitDirOf(git, root);
-    return repo ? (await snapshotTree({ git, root, gitDir: repo.gitDir, tmpDir })).tree : folderDigest(root);
+    if (!repo) return folderDigest(root);
+    const { tree, skipped } = await snapshotTree({ git, root, gitDir: repo.gitDir, tmpDir });
+    // Secrets are not copied into git; their size and time still tell that they changed.
+    const secrets = skipped.filter((s) => s.reason === 'secret');
+    if (!secrets.length) return tree;
+    const hash = crypto.createHash('sha1');
+    for (const { path } of secrets) {
+      const st = await fsp.lstat(P.join(root, path)).catch(() => null);
+      hash.update(`${path}\0${st && st.size}\0${st && st.mtimeMs}\n`);
+    }
+    return `${tree}:${hash.digest('hex')}`;
   }
 
   return {

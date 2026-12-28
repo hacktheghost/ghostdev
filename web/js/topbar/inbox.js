@@ -1,7 +1,9 @@
-// Inbox: what agents reported. "Needs you" keeps only notices whose session still waits.
+// Inbox: what agents reported. "Needs you" keeps only questions and dialogs still open; info
+// notices (a finished turn) land quietly and are not counted.
 import { $, h, reconcile, setAttr, setClass, setText } from '../core/dom.js';
 import * as store from '../core/store.js';
-import { readStore, writeStore } from '../core/settings.js';
+import { onSetting, readStore, settings, writeStore } from '../core/settings.js';
+import { alerts, sessionStatus, stillOpen } from '../core/status.js';
 import { ago, clock } from '../core/format.js';
 import { t } from '../i18n/index.js';
 import * as wb from '../workbench/index.js';
@@ -12,35 +14,33 @@ let seen = Number(readStore(SEEN, 0)) || 0;
 let filter = 'all';
 let openedSeen = 0; // what was unread when the popover opened stays marked while it is open
 
-export const unreadCount = () => store.data.notices.filter((n) => n.ts > seen).length;
+const unread = () => store.data.notices.filter((n) => n.ts > seen && alerts(n, settings.notifyFinished));
+export const unreadCount = () => unread().length;
 
 // Optional modules say what the server wrote itself in the user's language:
 // (notice) -> { title, body }, or null to show it as it came.
 export const noticeTexts = [];
 
-// A notice still "needs you" while its session waits and it is the latest one for it.
+// The latest question or dialog of each session that is still waiting for its answer.
 function waiting() {
   const latest = new Set();
   const out = [];
   for (const n of store.data.notices) {
-    if (n.level === 'info' && n.state !== 'done') continue;
-    const key = n.session || n.workspaceId || n.id;
-    if (latest.has(key)) continue;
-    latest.add(key);
-    const info = n.session ? store.session(n.session) : null;
-    if (info && store.needsYou(info.state)) out.push(n);
+    if (!n.session || latest.has(n.session) || !stillOpen(n, store.session(n.session))) continue;
+    latest.add(n.session);
+    out.push(n);
   }
   return out;
 }
 
 export function renderBadge() {
-  const count = unreadCount();
-  const needs = waiting();
+  const news = unread();
   const badge = $('inbox-badge');
-  const shown = count || 0;
+  const shown = news.length;
+  const needs = waiting().length > 0;
   badge.hidden = !shown;
   setText(badge, shown > 99 ? '99+' : shown);
-  setClass(badge, 'badge' + (needs.some((n) => store.session(n.session)?.state === 'perms') ? ' perms' : ''));
+  setClass(badge, 'badge' + (needs ? ' perms' : news.some((n) => n.level === 'error') ? ' error' : ''));
   setAttr($('inbox-button'), 'aria-label', shown ? t('inboxUnread', { n: shown }) : t('inbox'));
 }
 
@@ -68,7 +68,8 @@ function updateItem(node, n) {
   node.notice = n;
   const info = n.session ? store.session(n.session) : null;
   setClass(node.el, 'notice level-' + n.level + (n.ts > openedSeen ? ' unread' : ''));
-  setClass(node.dot, 'dot st-' + (info?.state || (n.level === 'error' ? 'error' : 'unknown')));
+  // The dot says what the notice is about; only an open question follows its session.
+  setClass(node.dot, 'dot st-' + (n.level === 'error' ? 'error' : n.level === 'info' ? 'done' : info ? sessionStatus(info) : 'unknown'));
   const text = noticeTexts.reduce((found, say) => found || say(n), null) || n;
   setText(node.title, text.title);
   setText(node.time, ago(n.ts));
@@ -124,5 +125,6 @@ export function init() {
     if (pop.matches(':popover-open')) markSeen();
   });
   store.on('sessions', () => { renderBadge(); renderInbox(); });
+  onSetting('notifyFinished', renderBadge);
   renderBadge();
 }

@@ -38,7 +38,7 @@ curl -X PUT -H 'X-Ghostdev: 1' --data-binary @notes.txt \
 
 ### GET /healthz
 
-`{ "ok": true, "version": "3.0.0" }` (development builds report `3.0.0-dev`). Not covered by basic auth.
+`{ "ok": true, "version": "3.0.0" }`. Not covered by basic auth.
 
 ### GET /stats
 
@@ -81,6 +81,9 @@ One object per tmux session:
   "workspaceId": null, "agent": "claude",
   "state": "busy",                      // busy | input | perms | shell | done | error
   "source": "hooks",                    // hooks | screen | activity
+  "attention": null,                    // needs-you | finished | error | null
+  "asked": false,                       // perms: a question rather than a permission
+  "quietFinish": false,                 // a finish here is not news to the user
   "detail": "", "usage": null, "background": 0 }
 ```
 
@@ -107,6 +110,7 @@ All fields except `s` are optional. They are sent in that order: text, keys, Ent
 - `text` is typed literally, at most 4096 characters.
 - `keys` is at most 64 entries from: `Enter Escape Tab BTab Space BSpace Up Down Left Right Home End PPage NPage DC C-c C-d C-z C-l C-a C-e C-r C-u C-w C-b`.
 - If the pane is in tmux copy mode, it leaves it first.
+- `paste: true` puts `text` in as a paste (bracketed when the program asked for that), even a single line.
 
 ## Files
 
@@ -141,13 +145,28 @@ The request body is the file. It is written to a temporary file and renamed into
 | `/fs/delete` | `{ path }` | `{ ok }` | Recursive; removes symlinks without following them |
 | `/fs/fetch-url` | `{ path, url }` | `{ ok, name, size }` | See [file-explorer.md](file-explorer.md) for limits |
 
+## Pasted images
+
+Images pasted or dropped on a terminal. Refused for agent tokens (403 `pastes.agent`) and when the file explorer is disabled or read-only.
+
+| Path | Body | Returns |
+|---|---|---|
+| `POST /pastes/upload?s=SESSION` or `?ws=ID` | the image bytes | `{ id, path, name, size, type, width?, height? }` |
+| `POST /pastes/insert` | `{ s, ids }` | `{ inserted: true, text }` or `{ inserted: false, reason }` |
+| `POST /pastes/remove` | `{ id }` | `{ ok, path }` |
+
+- Only PNG, JPEG, GIF and WebP, told by their first bytes (415 `pastes.notImage`), up to 32 MB and `GHOSTDEV_MAX_UPLOAD_MB` (413 `pastes.tooLarge`).
+- Stored in `<workspace>/.ghostdev/pastes/`, which is added to the repository's `.git/info/exclude`; sessions without a workspace use `<state dir>/pastes/<session>/`. Deleted after 7 days, or with their workspace.
+- `insert` pastes the escaped paths into the session as one bracketed paste, without Enter. It does not paste into a permission or approval dialog (`reason` is `approval`, `perms` or `dialog`).
+
 ## Events and notices
 
 `GET /events` is a server-sent event stream (at most 64 clients, a ping every 20 s). Event names: `sessions`, `usage`, `workspace`, `workspace-removed`, `project`, `project-removed`, `notice`, `git`, `task`, `task-removed`, `message`, `fanout`, `fanout-removed`, `automation`, `automation-removed`, `automation-run`, `crew`, `crew-removed`, `mission`, `mission-removed`, `mission-activity`, `check-run`, `checks`, `checkpoint`, `timeline`, `harness`.
 
 | Path | Notes |
 |---|---|
-| `GET /notices?since&limit` | Notice history (finished, waiting, failures, reviews) |
+| `GET /notices?since&limit` | Notice history. `level`: `attention` (something needs you), `error`, or `info` (finished turns, `session.finished`) |
+| `POST /sessions/watching` `{client, sessions}` | A page says which sessions it has on screen (`[]` when hidden); lasts 45 s (`ttlMs`). A turn that finishes in one of them raises no notice |
 | `GET /usage` | Context, cost and usage limits reported by Claude Code |
 
 ## Agents, projects, workspaces
@@ -270,6 +289,8 @@ See [checks-and-history.md](checks-and-history.md#checks).
 | `GET /checkpoints/diff` | `ws`, `id`, `to`, `path`, `context` |
 | `POST /checkpoints/create` | `{ ws, label? }`, label at most 80 characters |
 | `POST /checkpoints/restore` | `{ ws, id, paths?, force? }`; returns `undo`; 409 `checkpoint.busy`, `checkpoint.inProgress` |
+| `GET /checkpoints/settings` | `project`; returns `{ project, includeSecrets }` |
+| `POST /checkpoints/settings` | `{ project, includeSecrets }`: whether untracked files that look like secrets are saved |
 
 ## Timeline
 
@@ -278,6 +299,8 @@ See [checks-and-history.md](checks-and-history.md#checks).
 | `GET /timeline` | `ws` or `s`; `since`, `limit` (max 1000), `types` |
 | `GET /timeline/summary` | `ws` |
 | `GET /timeline/overview` | `project` (an id or `all`) |
+
+`waitingNow` and `waitingMs.reply` count only when the user is the one to act. A crew member at its prompt is not; its idle time is in `idleMs`. `waitingFor` is `human`, `none` (idle, nothing owed) or `null`.
 
 ## Harness
 

@@ -338,7 +338,7 @@ function createMissions(ctx) {
     m.summary = task.result || m.summary;
     setStatus(m, 'done', by);
     app.notify({
-      level: 'attention', workspaceId: m.lead, title: `Mission done: ${clip(m.title, 90)}`, body: clip(m.summary, 200),
+      level: 'info', workspaceId: m.lead, title: `Mission done: ${clip(m.title, 90)}`, body: clip(m.summary, 200),
       code: 'mission.done', params: { mission: m.id, crew: m.crew, title: m.title }
     });
   }
@@ -347,7 +347,7 @@ function createMissions(ctx) {
     cancel(m, unfinished(m), 'the mission failed');
     setStatus(m, 'failed', 'server', reason);
     app.notify({
-      level: 'attention', workspaceId: null, title: `Mission failed: ${clip(m.title, 90)}`, body: 'The lead can no longer work on it.',
+      level: 'error', workspaceId: null, title: `Mission failed: ${clip(m.title, 90)}`, body: 'The lead can no longer work on it.',
       code: 'mission.failed', params: { mission: m.id, crew: m.crew, title: m.title, reason }
     });
   }
@@ -561,8 +561,55 @@ function createMissions(ctx) {
     for (const m of [...missions.values()].filter((x) => x.project === id)) drop(m);
   }
 
+  // A turn that ends in `ws` is not news to the user: the report goes to another agent (a member
+  // or helper), or the lead is waiting for others, or the mission's own review notice says it.
+  const quietFinish = (ws) => holding(ws).some((m) => isOpen(m) &&
+    (m.lead !== ws || m.status === 'review' || unfinished(m).length > 0));
+
+  // A delegated task that is blocked is told to whoever delegated it, not to the user.
+  const delegated = (task) => {
+    const m = task.mission && missions.get(task.mission);
+    return !!m && isOpen(m) && task.id !== m.rootTask && m.delegations.some((d) => d.task === task.id && d.state === 'open');
+  };
+
+  // When the user owed the agent in `ws` an answer (see app.humanWaits): null when it is in no
+  // mission. A member or helper owes nothing by ending its turn, a lead only while its mission
+  // waits for review or its own task is blocked; anyone while a question to the user or a
+  // delegation request of theirs is unanswered.
+  function humanWaits(ws) {
+    const mine = holding(ws);
+    if (!mine.length) return null;
+    const windows = [];
+    for (const m of mine) {
+      const lead = m.lead === ws;
+      const since = new Map(); // what is owed -> from when
+      const open = (what, at) => { if (!since.has(what)) since.set(what, at); };
+      const close = (what, at) => {
+        if (since.has(what)) windows.push([since.get(what), at]);
+        since.delete(what);
+      };
+      for (const e of activity.all(m.id)) {
+        if (lead && e.type === 'status') (e.to === 'review' ? open : close)('review', e.at);
+        else if (lead && e.type === 'task' && e.task === m.rootTask) (e.to === 'blocked' ? open : close)('blocked', e.at);
+        else if (e.type === 'approval' && e.state !== 'requested') close(e.request, e.at);
+        else if (e.type === 'approval' && e.from && e.from.ws === ws) open(e.request, e.at);
+      }
+      for (const [what, at] of since) {
+        const d = m.delegations.find((x) => x.id === what);
+        // A request that was dropped, or a mission that ended meanwhile, is no longer owed.
+        windows.push([at, d && d.state !== 'pending' ? d.updatedAt : isOpen(m) ? null : m.updatedAt]);
+      }
+    }
+    const traffic = messages.list({ ws, limit: 500 });
+    const asks = traffic.filter((x) => x.from === ws && x.recipients.some((r) => r.id === 'human')).map((x) => {
+      const reply = traffic.find((y) => y.from === 'human' && y.createdAt >= x.createdAt && y.recipients.some((r) => r.id === ws));
+      return [x.createdAt, reply ? reply.createdAt : null];
+    });
+    return { windows, asks };
+  }
+
   return {
-    parts, OPEN, UNFINISHED,
+    parts, OPEN, UNFINISHED, humanWaits, quietFinish, delegated,
     find, view, emit, touch, persist, setStatus, refuse, isOpen, unfinished, entryOf, ref, refTarget, log, taskOf, openTasks,
     needSlot, hasSlot, isWorking, paused, send, cancel, lost, roster, leadBriefing, described, project,
     all: () => [...missions.values()],

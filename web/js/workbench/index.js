@@ -14,7 +14,8 @@ import { openMenu, menuOpen } from '../ui/menu.js';
 import { anyDialogOpen } from '../ui/dialog.js';
 import { inlineActive, inlineInput } from '../ui/inline.js';
 import { toast } from '../ui/toast.js';
-import { createContentLayer } from '../terminal/frames.js';
+import { createContentLayer, typing } from '../terminal/frames.js';
+import { attachItem } from '../terminal/paste-image.js';
 import { narrow, coarsePointer } from '../terminal/keybar.js';
 import { displayName, looseName, sessionTooltip, setTabNameSource, terminalLabel } from '../sessions/labels.js';
 import { createRenderer } from './render.js';
@@ -189,7 +190,7 @@ function tabInfo(id) {
   const info = store.session(tab.session);
   const title = workspaceIdOf(tab.session) ? terminalLabel(tab.session, info || { name: tab.session, agent: tab.agent }) : tab.name || displayName(tab.session);
   const tooltip = info ? sessionTooltip(tab.session, info).replace(/^[^:]*:/, title + ':') : title;
-  return { kind: 'terminal', title, state: info?.state || 'unknown', tooltip };
+  return { kind: 'terminal', title, state: store.sessionStatus(info), tooltip };
 }
 
 // ---- painting ----
@@ -706,6 +707,7 @@ function tabItems(id) {
   return {
     rename: loose && { label: t('rename'), icon: 'edit', action: () => renameTab(id) },
     peek: terminal && { label: t('peek'), icon: 'eye', action: () => actions.peek(tab.session) },
+    attach: terminal && attachItem(tab.session),
     kill: terminal && { label: t('killSession'), icon: 'trash', danger: true, action: () => actions.killSession(tab.session) },
     newHere: current === SESSIONS || currentWorkspace()?.status === 'ready',
   };
@@ -724,6 +726,7 @@ function tabMenu(id, ...at) {
   openMenu([
     loose && { label: t('rename'), icon: 'edit', action: () => renameTab(id) },
     terminal && { label: t('peek'), icon: 'eye', action: () => actions.peek(tab.session) },
+    terminal && attachItem(tab.session),
     '-',
     wideEnough && { label: t('splitRight'), icon: 'split-right', hint: keyLabel('Alt+Backslash'), action: () => split('right', { tabId: id }) },
     wideEnough && { label: t('splitDown'), icon: 'split-down', hint: keyLabel('Alt+Minus'), action: () => split('bottom', { tabId: id }) },
@@ -938,7 +941,15 @@ export function init({ actions: injected, terminalHooks }) {
     stickyInput: terminalHooks.stickyInput,
     pointerDown: (id) => { terminalHooks.pointerDown(); focusTabPane(id); },
     focus: (id) => focusTabPane(id),
-    ready: (id) => { if (activeTab()?.id === id) focusTerminal(); events.emit('ready', id); },
+    ready: (id) => { if (activeTab()?.id === id && !typing(document.activeElement)) focusTerminal(); events.emit('ready', id); },
+    isActive: (id) => activeTab()?.id === id,
+    // After the grabbing focus() call has finished, or it would win over this one.
+    stray: (frame, held) => setTimeout(() => {
+      if (document.activeElement !== frame) return;
+      frame.blur();
+      if (held && held !== frame && held !== document.body && held.tagName !== 'IFRAME' && held.isConnected) held.focus({ preventScroll: true });
+      else focusTerminal();
+    }, 0),
     isWatched: (id) => !document.hidden && activeTab()?.id === id,
   });
   renderer = createRenderer({

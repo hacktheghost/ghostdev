@@ -67,7 +67,7 @@ export function openPeek(session, { onOpen } = {}) {
     const info = store.session(session);
     name.textContent = sessionLabel(session, info || undefined);
     name.classList.toggle('is-session', !info?.workspaceId);
-    dot.className = 'dot st-' + (info?.state || 'unknown');
+    dot.className = 'dot st-' + store.sessionStatus(info);
     state.textContent = info ? stateText(info) + (info.detail ? ' · ' + info.detail : '') : t('peekGone');
   }
 
@@ -107,12 +107,12 @@ export function openPeek(session, { onOpen } = {}) {
   else input.focus();
 }
 
-const URGENCY = { perms: 0, error: 1, input: 2, done: 3 };
+const URGENCY = { perms: 0, error: 1 };
 
 // Alt+A: walk through the sessions that are waiting for the user.
 export function peekNextWaiting(current, onOpen) {
-  const waiting = store.allSessions().filter((s) => store.needsYou(s.state))
-    .sort((a, b) => URGENCY[a.state] - URGENCY[b.state] || a.name.localeCompare(b.name))
+  const waiting = store.allSessions().filter((s) => store.sessionStatus(s) in URGENCY)
+    .sort((a, b) => URGENCY[store.sessionStatus(a)] - URGENCY[store.sessionStatus(b)] || a.name.localeCompare(b.name))
     .map((s) => s.name);
   const from = view?.session || current;
   const next = waiting[(waiting.indexOf(from) + 1) % waiting.length];

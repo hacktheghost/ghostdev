@@ -52,7 +52,8 @@ exports.register = (app) => {
     app, valid, member, name, tell,
     changed: (task, from, by) => crews.taskChanged(task, from, by),
     removed: (task) => crews.taskRemoved(task),
-    beforeComplete: (task, by) => crews.beforeComplete(task, by)
+    beforeComplete: (task, by) => crews.beforeComplete(task, by),
+    delegated: (task) => crews.delegated(task)
   });
   const fanout = createFanout({ app, valid });
 

@@ -62,7 +62,6 @@ body:not(.sidebar-open) .sidebar { display: none; }
 .item-project { flex: 0 0 auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; font-family: var(--ui); color: var(--text-2); }
 .item-note { flex: none; font: 11px var(--ui); }
 .item-note.perms { color: var(--warn); }
-.item-note.input, .item-note.done { color: var(--accent); }
 .item-note.error { color: var(--danger); }
 .item-note.busy { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* While a workspace is being created, the step matters more than the branch. */
@@ -93,7 +92,7 @@ body:not(.sidebar-open) .sidebar { display: none; }
 .item.is-session:not(.open) .item-name { color: var(--text-2); }
 .item.is-session .item-name { font-family: var(--mono); font-size: 12px; }
 .item-stats.tone-perms { color: var(--warn); font-family: var(--ui); }
-.item-stats.tone-input, .item-stats.tone-done { color: var(--accent); font-family: var(--ui); }
+.item-stats.tone-input, .item-stats.tone-done { font-family: var(--ui); }
 .item-stats.tone-error { color: var(--danger); font-family: var(--ui); }
 
 @media (pointer: coarse) {

@@ -23,7 +23,15 @@ function claudeState(hook, screen, now) {
   const answered = hook.state === 'perms' && now - hook.at > DIALOG_MS && seen && seen.box && seen.state !== 'perms';
   const stale = now - hook.at > HOOK_STALE_MS && seen && seen.state !== hook.state && !(hook.state === 'shell');
   if (answered || stale) return { state: seen.state, source: 'screen', detail: '' };
-  return { state: hook.state, source: 'hooks', detail: hook.detail, asked: /^(AskUserQuestion|ExitPlanMode)$/.test(hook.permsKey || '') };
+  return { state: hook.state, source: 'hooks', detail: hook.detail, asked: !!hook.asked };
+}
+
+// What a session wants from the user. Only a dialog or a question needs them; a turn that ended
+// is just finished, and an idle agent that never had a turn (or was interrupted) is neither.
+function attentionOf(state, finished) {
+  if (state === 'perms') return 'needs-you';
+  if (state === 'error') return 'error';
+  return state === 'done' || (state === 'input' && finished) ? 'finished' : null;
 }
 
 // How an agent that is no longer running ended.
@@ -35,7 +43,7 @@ function exitState(record) {
 }
 
 // `changed()` is called after an action that alters the list, so that clients hear soon.
-function createSessions({ tmux, launches, hooks, tracker, workspaces, fileChanges, changed }) {
+function createSessions({ tmux, launches, hooks, tracker, workspaces, fileChanges, changed, quietFinish = () => false }) {
   const screens = createScreens(tmux.captureMany);
   const activity = createActivity();
   const procs = createClaudeDetector();
@@ -110,6 +118,9 @@ function createSessions({ tmux, launches, hooks, tracker, workspaces, fileChange
       state: verdict.state,
       source: verdict.source,
       detail: verdict.detail || '',
+      attention: attentionOf(verdict.state, tracker.finished(session.name)),
+      asked: verdict.state === 'perms' && !!verdict.asked,
+      quietFinish: quietFinish(session.name, workspaceId),
       background: (hook && hook.background) || 0,
       usage: (record && record.usage) || null
     });
@@ -219,4 +230,4 @@ function createSessions({ tmux, launches, hooks, tracker, workspaces, fileChange
   };
 }
 
-module.exports = { createSessions, claudeState, exitState };
+module.exports = { createSessions, claudeState, exitState, attentionOf };

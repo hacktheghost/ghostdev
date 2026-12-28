@@ -57,7 +57,7 @@ test('run, event trigger without chains, limits, and a missed schedule after a r
   // The first run still counts while its agent is young: a limit, with a notice.
   const again = (await app.post('/automations/run', { id: nightly.id })).json;
   assert.deepStrictEqual([again.status, again.reason], ['skipped', 'concurrency limit reached (1 still working)']);
-  const notice = await stream.wait('notice', (n) => n.title === 'Nightly check' && n.level === 'attention');
+  const notice = await stream.wait('notice', (n) => n.title === 'Nightly check' && n.level === 'info');
   assert.match(notice.data.body, /^Automation run skipped/);
   stream.close();
 

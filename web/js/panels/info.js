@@ -89,8 +89,8 @@ function workspaceView(ws, ctx) {
   };
   const updateTerm = (node, s) => {
     const label = terminalLabel(s.name, s);
-    setClass(node.el, 'term st-' + s.state);
-    setClass(node.dot, 'dot st-' + s.state);
+    setClass(node.el, 'term st-' + store.sessionStatus(s));
+    setClass(node.dot, 'dot st-' + store.sessionStatus(s));
     setText(node.name, label);
     const pct = contextPct(s);
     setText(node.state, [stateText(s), pct !== null ? t('contextShort', { pct }) : null].filter(Boolean).join(' · '));
@@ -109,7 +109,7 @@ function workspaceView(ws, ctx) {
     const state = store.workspaceState(w, sessions);
     if (nameEl.isConnected) setText(nameEl, w.name);
     setClass(stateDot, 'dot st-' + state);
-    setText(stateLabel, state === 'idle' ? t('noTerminalsShort') : ['creating', 'error', 'archived'].includes(state) ? t('ws_' + state) : stateName(state, sessions.find((s) => s.state === state)));
+    setText(stateLabel, state === 'idle' ? t('noTerminalsShort') : ['creating', 'error', 'archived'].includes(state) ? t('ws_' + state) : stateName(state, sessions.find((s) => store.sessionStatus(s) === state)));
     error.hidden = !w.error;
     setText(error, w.error || '');
     const project = store.project(w.projectId);
@@ -163,7 +163,7 @@ function sessionView() {
     if (!current) return;
     const info = store.session(current);
     setText(nameEl, looseName(current));
-    setClass(dot, 'dot st-' + (info?.state || 'unknown'));
+    setClass(dot, 'dot st-' + store.sessionStatus(info));
     setText(label, info ? stateText(info) : t('st_unknown'));
     facts.session.set(current, current);
     facts.folder.set(info?.cwd ? shortPath(info.cwd, 5) : null, info?.cwd, info?.cwd);

@@ -142,9 +142,10 @@ function createTmux(cfg) {
 
   // Put `text` into a pane or session without pressing Enter. One line is typed as keys. Several
   // lines go in as one paste, bracketed when the program asked for that (shells and agent TUIs
-  // do): typed, every newline would arrive as Enter and run the line before it.
-  async function insert(target, text) {
-    if (!/[\r\n]/.test(text)) return onSession(['send-keys', '-t', target, '-l', '--', escapeArg(text)]);
+  // do): typed, every newline would arrive as Enter and run the line before it. `paste` does the
+  // same for one line, for text a program should see as pasted (the path of a pasted image).
+  async function insert(target, text, paste = false) {
+    if (!paste && !/[\r\n]/.test(text)) return onSession(['send-keys', '-t', target, '-l', '--', escapeArg(text)]);
     const buffer = `gd-${crypto.randomBytes(8).toString('hex')}`;
     const input = text.replace(/\r\n?/g, '\n').replace(PASTE_UNSAFE, '');
     try {
@@ -207,7 +208,7 @@ function createTmux(cfg) {
       }
       return { ok: true, name };
     },
-    async send({ s, text, keys, enter }) {
+    async send({ s, text, keys, enter, paste }) {
       checkName(s);
       if (text != null && (typeof text !== 'string' || text.length > 4096 || text.includes('\0'))) throw new HttpError(400, 'invalid text', { code: 'session.badText', params: {} });
       if (keys != null && (!Array.isArray(keys) || keys.length > 64 || !keys.every((k) => SEND_KEYS.has(k)))) throw new HttpError(400, 'key not allowed', { code: 'session.badKey', params: {} });
@@ -215,7 +216,7 @@ function createTmux(cfg) {
       const mode = await onSession(['display-message', '-p', '-t', target, '#{session_name}|#{pane_in_mode}']);
       if (mode.trim() === `${s}|1`) await onSession(['send-keys', '-t', target, '-X', 'cancel']); // leave copy mode
       else if (mode.trim() !== `${s}|0`) throw new HttpError(404, 'no such session', { code: 'session.notFound', params: {} }); // display-message doesn't fail
-      if (text) await insert(target, text);
+      if (text) await insert(target, text, paste === true);
       if (keys && keys.length) await onSession(['send-keys', '-t', target, '--', ...keys]);
       if (enter === true) {
         // An Enter glued to the text is taken as part of a paste by TUIs such as Claude Code.

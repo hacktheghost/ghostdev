@@ -191,6 +191,28 @@ test('notifier announces once, after a long busy stretch and a confirming poll',
   assert.strictEqual(step('shell', 160000, 160000), 0);
 });
 
+test('notifier: a dialog and a failure are news, a finished turn only if asked for', () => {
+  const run = (sessions, options) => {
+    const tracker = new Map();
+    const at = (now, s) => B.notifyStep(tracker, [s], now, 1000, options).length;
+    at(1000, { name: 'a', claude: 'busy', since: 1000, attention: null });
+    return sessions.map(([now, s]) => at(now, Object.assign({ name: 'a' }, s)));
+  };
+  const twice = (s) => [[10000, s], [20000, s]];
+  const needs = { claude: 'perms', since: 9000, attention: 'needs-you' };
+  const failed = { claude: 'input', since: 9000, attention: 'error' };
+  const finished = { claude: 'input', since: 9000, attention: 'finished', quietFinish: false };
+  assert.deepStrictEqual(run(twice(needs)), [0, 1]);
+  assert.deepStrictEqual(run(twice(failed)), [0, 1]);
+  assert.deepStrictEqual(run(twice(finished)), [0, 0]);
+  assert.deepStrictEqual(run(twice(finished), { finished: true }), [0, 1]);
+  assert.deepStrictEqual(run(twice(Object.assign({}, finished, { quietFinish: true })), { finished: true }), [0, 0]);
+  // Not told apart yet: wait for it. Interrupted (never told apart): forget the turn.
+  const unsure = { claude: 'input', since: 9000, attention: null };
+  assert.deepStrictEqual(run([[10000, unsure], ...twice(finished)], { finished: true }), [0, 0, 1]);
+  assert.deepStrictEqual(run([[40000, unsure], [50000, needs], [60000, needs]]), [0, 0, 0]);
+});
+
 test('file names are sanitised', () => {
   assert.strictEqual(B.safeFileName('../../.bash rc'), 'bash_rc');
   assert.strictEqual(B.safeFileName('..'), 'file');

@@ -8,8 +8,8 @@ import { contextTrigger } from '../../ui/longpress.js';
 import { stateName } from '../../sessions/labels.js';
 import * as W from '../../layout/windows.js';
 
-// The most pressing state among a window's tabs wins its mark.
-const URGENT = ['perms', 'input', 'done', 'error'];
+// A window is marked for what needs you, else for a failure; finished and idle stay quiet.
+const URGENT = ['perms', 'error'];
 
 export function createTaskbar({ root, api }) {
   const add = iconButton('plus', t('newTerminal'), () => api.newTerminal(add), 'task-new');

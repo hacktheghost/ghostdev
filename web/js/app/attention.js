@@ -1,15 +1,17 @@
 // Tell the user when something needs them: title count, favicon dot, app badge, sound and
-// browser notifications. A session you are looking at never interrupts.
+// browser notifications. Only a question, a dialog or a failure interrupts (finished work too,
+// if asked for), and never a session you are looking at.
 import { $, h, setText } from '../core/dom.js';
 import * as store from '../core/store.js';
-import { settings } from '../core/settings.js';
-import { t } from '../i18n/index.js';
+import { onSetting, settings } from '../core/settings.js';
+import { alerts, failed, needsYou } from '../core/status.js';
 import * as wb from '../workbench/index.js';
 import { looseName, sessionLabel } from '../sessions/labels.js';
 import { setUnread } from '../workspaces/actions.js';
+import { noticeTexts } from '../topbar/inbox.js';
+import * as watching from './watching.js';
 
 const BASE_TITLE = 'GHOST.dev — terminal';
-const BODY = { perms: 'notifPerms', input: 'notifInput', done: 'notifDone', error: 'notifError' };
 
 export const notificationsSupported = () => 'Notification' in window && window.isSecureContext;
 
@@ -19,7 +21,6 @@ function notifiable(s) {
   const ws = store.workspace(s.workspaceId);
   return !!ws && ws.status !== 'archived';
 }
-const watched = (name) => !document.hidden && wb.visibleSessions().includes(name);
 
 // ---- sound ----
 let audio = null;
@@ -47,26 +48,38 @@ export function unlockSound() {
 }
 
 // ---- notifications ----
-function notify(previous) {
-  let sounded = false;
-  for (const s of store.allSessions()) {
-    const before = previous.get(s.name)?.state;
-    if (!store.needsYou(s.state) || before === s.state || !notifiable(s) || watched(s.name)) continue;
-    if (settings.sound && !sounded) { beep(); sounded = true; }
-    if (settings.notifications && notificationsSupported() && Notification.permission === 'granted') {
-      try {
-        const title = s.workspaceId ? sessionLabel(s.name, s) : looseName(s.name);
-        const note = new Notification(title, { body: t(BODY[s.state]) + (s.detail && s.state === 'perms' ? '\n' + s.detail : ''), icon: 'ghost-mark.png', tag: 'ghostdev-' + s.name });
-        note.onclick = () => { window.focus(); wb.openSession(s.name); note.close(); };
-      } catch (e) { /* Android only allows notifications from a service worker */ }
-    }
+let soundedAt = 0;
+function open(notice) {
+  if (notice.session && store.session(notice.session)) wb.openSession(notice.session);
+  else if (notice.workspaceId && store.workspace(notice.workspaceId)) wb.select(notice.workspaceId);
+}
+
+// The server's notices decide what is news; here only whether this browser speaks up.
+function announce(notice) {
+  if (!alerts(notice, settings.notifyFinished)) return;
+  if (notice.session) {
+    if (watching.onScreen().includes(notice.session)) return;
+    // Loose sessions count while open as tabs.
+    if (!notice.workspaceId && !wb.isOpen(notice.session)) return;
   }
+  if (notice.workspaceId && store.workspace(notice.workspaceId)?.status === 'archived') return;
+  if (settings.sound && Date.now() - soundedAt > 1000) { beep(); soundedAt = Date.now(); }
+  if (!settings.notifications || !notificationsSupported() || Notification.permission !== 'granted') return;
+  try {
+    const info = notice.session ? store.session(notice.session) : null;
+    const text = noticeTexts.reduce((found, say) => found || say(notice), null) || notice;
+    const own = info && /^session\./.test(notice.code || '');
+    const title = own ? (info.workspaceId ? sessionLabel(notice.session, info) : looseName(notice.session)) : text.title;
+    const note = new Notification(title, { body: text.body || '', icon: 'ghost-mark.png', tag: 'ghostdev-' + (notice.session || notice.id) });
+    note.onclick = () => { window.focus(); open(notice); note.close(); };
+  } catch (e) { /* Android only allows notifications from a service worker */ }
 }
 
 // ---- favicon, title, badge ----
 const mark = new Image();
 mark.src = 'ghost-mark.png';
 let faviconKey = '';
+const FAVICON = { perms: '#f5b544', error: '#ff7a84', done: '#3de3a0' };
 function drawFavicon(state) {
   const link = $('favicon');
   if (!state || !mark.complete || !mark.naturalWidth) { link.href = 'ghost-mark.png'; return; }
@@ -75,7 +88,7 @@ function drawFavicon(state) {
   g.drawImage(mark, 0, 0, 64, 64);
   g.beginPath();
   g.arc(46, 46, 17, 0, Math.PI * 2);
-  g.fillStyle = state === 'perms' ? '#f5b544' : '#3de3a0';
+  g.fillStyle = FAVICON[state];
   g.fill();
   g.lineWidth = 5;
   g.strokeStyle = '#0b0c0f';
@@ -84,13 +97,29 @@ function drawFavicon(state) {
 }
 
 let badgeCount = -1;
+// Finished turns already looked at; they count again only after the next one.
+const acknowledged = new Set();
+function counts(s, onScreen) {
+  const finished = s.attention === 'finished';
+  if (!finished) acknowledged.delete(s.name);
+  if (onScreen.includes(s.name)) {
+    if (finished) acknowledged.add(s.name);
+    return false;
+  }
+  if (!notifiable(s)) return false;
+  if (needsYou(s) || failed(s)) return true;
+  return finished && !!settings.notifyFinished && !s.quietFinish && !acknowledged.has(s.name);
+}
+
 function update() {
-  const waiting = store.allSessions().filter((s) => store.needsYou(s.state) && notifiable(s) && !watched(s.name));
+  const onScreen = watching.onScreen();
+  const waiting = store.allSessions().filter((s) => counts(s, onScreen));
   const ws = wb.currentWorkspace();
   const base = ws ? ws.name + ' · GHOST.dev' : BASE_TITLE;
   const title = (waiting.length ? '(' + waiting.length + ') ' : '') + base;
   if (document.title !== title) document.title = title;
-  const key = waiting.length ? (waiting.some((s) => s.state === 'perms') ? 'perms' : 'input') : '';
+  const worst = (list) => (list.some(needsYou) ? 'perms' : list.some(failed) ? 'error' : list.length ? 'done' : '');
+  const key = worst(waiting);
   if (key !== faviconKey) { faviconKey = key; drawFavicon(key); }
   if (waiting.length !== badgeCount && 'setAppBadge' in navigator) {
     badgeCount = waiting.length;
@@ -101,7 +130,8 @@ function update() {
   const badge = $('nav-badge');
   badge.hidden = !elsewhere.length;
   setText(badge, elsewhere.length);
-  badge.classList.toggle('perms', elsewhere.some((s) => s.state === 'perms'));
+  badge.classList.toggle('perms', worst(elsewhere) === 'perms');
+  badge.classList.toggle('error', worst(elsewhere) === 'error');
 }
 
 // Looking at a workspace reads it.
@@ -111,15 +141,15 @@ function markRead() {
 }
 
 export function init() {
-  store.on('sessions', ({ previous, first }) => {
-    if (!first) notify(previous);
-    update();
-  });
+  store.on('sessions', update);
+  store.on('notice', announce);
   store.on('workspaces', () => { markRead(); update(); });
   wb.onWorkbench('select', () => { markRead(); update(); });
   wb.onWorkbench('focus', update);
   document.addEventListener('visibilitychange', () => { markRead(); update(); });
   document.addEventListener('pointerdown', unlockSound, true);
+  onSetting('notifyFinished', update);
   mark.addEventListener('load', () => { faviconKey = null; update(); });
+  watching.init(update);
   update();
 }

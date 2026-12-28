@@ -115,7 +115,6 @@
 .or-card-state { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .or-card.st-perms .or-card-state { color: var(--warn); }
 .or-card.st-error .or-card-state { color: var(--danger); }
-.or-card.st-input .or-card-state, .or-card.st-done .or-card-state { color: var(--accent); }
 .or-card-time { flex: none; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .or-card-detail { max-height: 3.2em; overflow: auto; font-size: 11.5px; color: var(--text-2); overflow-wrap: anywhere; }
 .or-card-detail.code { font-family: var(--mono); }

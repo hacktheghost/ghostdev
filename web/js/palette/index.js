@@ -19,6 +19,9 @@ export function remember(id) {
 let source = () => [];
 // items: { id, group, title, subtitle?, keywords?, dot?, icon?, hint?, urgent?, current?, run }
 export const setPaletteSource = (fn) => { source = fn; };
+// Optional modules add entries of their own, whoever provides the main list.
+const extras = [];
+export const addPaletteSource = (fn) => extras.push(fn);
 
 export const paletteOpen = () => dialogShowing('palette');
 export function closePalette() {
@@ -38,11 +41,7 @@ function marked(text, positions) {
   return out;
 }
 
-// Permission first, then what broke, then what waits, then what is finished or unread.
-const URGENCY = ['perms', 'error', 'input', 'done'];
-const rank = (item) => { const at = URGENCY.indexOf(item.dot); return at < 0 ? URGENCY.length : at; };
-
-// With nothing typed: recent, what needs you, workspaces, sessions and actions.
+// With nothing typed: recent, what needs you, what failed, workspaces, sessions and actions.
 function browse(items) {
   const byId = new Map(items.map((x) => [x.id, x]));
   const used = new Set();
@@ -54,7 +53,8 @@ function browse(items) {
     for (const x of fresh) { used.add(x.id); out.push({ item: x, positions: [] }); }
   };
   section(t('paletteRecent'), recent().map((id) => byId.get(id)).filter((x) => x && !x.current).slice(0, 5));
-  section(t('paletteNeedsYou'), items.filter((x) => x.urgent && !x.current).sort((a, b) => rank(a) - rank(b)));
+  section(t('paletteNeedsYou'), items.filter((x) => x.urgent && !x.current));
+  section(t('paletteFailed'), items.filter((x) => x.failed && !x.current));
   section(t('workspaces'), items.filter((x) => x.group === 'workspace' && !x.current).slice(0, 8));
   section(t('sessions'), items.filter((x) => x.group === 'session' && !x.current).slice(0, 8));
   section(t('paletteActions'), items.filter((x) => x.group === 'action'));
@@ -78,7 +78,7 @@ function search(items, query) {
 export function openPalette() {
   if (paletteOpen()) return;
   closePopovers();
-  const items = source();
+  const items = [source(), ...extras.map((fn) => fn())].flat();
   let rows = [];
   let active = 0;
 

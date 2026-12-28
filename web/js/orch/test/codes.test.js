@@ -129,3 +129,13 @@ test('board messages are translated; people\'s words are not', () => {
   assert.equal(messageText({ code: 'task.brandNew', params: { title: 'T' }, body: 'as sent' }, x), 'as sent');
   for (const key of MESSAGE_KEYS) assert.ok(strings[key], key);
 });
+
+test('the core\'s notices and failures are said in the user\'s language', () => {
+  const x = tools(1);
+  assert.deepEqual(noticeText({ code: 'session.waiting', params: { session: 's', workspace: null, detail: '' }, title: 'api', body: 'Waiting for you' }, x), { title: 'api', body: 'Esperando por ti' });
+  assert.equal(noticeText({ code: 'session.approval', params: { detail: 'rm -rf build' }, title: 'api' }, x).body, 'Necesita tu aprobación: rm -rf build');
+  assert.match(noticeText({ code: 'workspace.createFailed', params: { workspace: 'w', message: 'x', reason: 'workspace.branchExists', reasonParams: { branch: 'main' } }, title: 'w' }, x).body, /rama main ya existe/);
+  assert.match(noticeText({ code: 'check.failed', params: { check: 'c', name: 'unit', run: 'r', exitCode: 2 }, title: 't' }, x).body, /«unit» falló \(salida 2\)/);
+  assert.equal(noticeText({ code: 'mission.done', params: { title: 'T' }, title: 'x', body: 'summary' }, x).title, 'Misión terminada: T');
+  assert.equal(errorText({ code: 'checkpoint.busy', params: {}, message: 'as sent' }, x), 'Hay otra operación de checkpoint en curso.');
+});

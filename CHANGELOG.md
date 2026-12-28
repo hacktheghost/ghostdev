@@ -24,6 +24,7 @@ ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-t
 ### Changed
 
 - The backend moved from `stats/` to `server/` (installed in `/opt/ghostdev-server/`) and keeps state in `~/.ghostdev`.
+- An agent that finishes a turn no longer counts as needing you: its notice is `session.finished` with level `info`, and the Telegram bridge announces it only with `GHOSTDEV_TELEGRAM_NOTIFY_FINISHED=true`. Permission requests and questions stay `attention`, failures `error`.
 - Node.js 20 or newer is required.
 - Tab names starting with `gw-` are reserved for workspace sessions and only attach to existing ones.
 - Docker has a second volume for state and publishes a preview port.

@@ -172,7 +172,7 @@ function createEngine(app, options = {}) {
   async function execute(a, source) {
     const skip = (code, params, reason) => {
       const run = record(a, source, 'skipped', { why: [code, params, reason] });
-      notify(a, 'attention', code, `Automation run skipped: ${reason}`, 'automation.skipped', run);
+      notify(a, 'info', code, `Automation run skipped: ${reason}`, 'automation.skipped', run);
       return run;
     };
     const fail = (code, params, reason) => {

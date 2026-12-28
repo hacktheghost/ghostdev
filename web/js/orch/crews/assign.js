@@ -47,7 +47,11 @@ export async function openAssign({ projectId, crewId, task, onDone, onNewCrew } 
       el.disabled = !takes(c, project.value);
       return el;
     }));
-    if (crewSelect.selectedOptions[0]?.disabled) crewSelect.value = list.find((c) => takes(c, project.value))?.id || '';
+    // With nothing chosen yet, start on a crew that can actually take it.
+    const chosen = data.crews.get(crewSelect.value);
+    if (!wanted || !chosen || !takes(chosen, project.value)) {
+      crewSelect.value = (list.find((c) => !c.paused && takes(c, project.value)) || list.find((c) => takes(c, project.value)))?.id || '';
+    }
     paintWho();
   }
   function paintWho() {

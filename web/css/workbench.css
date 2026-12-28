@@ -4,7 +4,7 @@
 .center:focus { outline: none; }
 .views { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .layer { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
-.content { position: absolute; visibility: hidden; border: 0; margin: 0; background: var(--bg); pointer-events: auto; }
+.content { position: absolute; visibility: hidden; border: 0; margin: 0; background: var(--content-bg); pointer-events: auto; }
 .content.on { visibility: visible; }
 .content.panel-tab { display: flex; flex-direction: column; overflow: hidden; }
 .content.panel-tab:focus { outline: none; }
@@ -68,14 +68,13 @@
   -webkit-touch-callout: none;
 }
 .tab:hover { background: var(--surface); color: var(--text); }
-.tab.active { background: var(--bg); border-color: var(--line); color: var(--text-2); margin-bottom: -1px; }
+.tab.active { background: var(--content-bg); border-color: var(--line); color: var(--text-2); margin-bottom: -1px; }
 .group.focused .tab.active { color: var(--text); }
 .tab-main { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 7px; padding: 0 2px 0 10px; font-size: 12px; text-align: left; }
 .tab-lead { flex: none; display: grid; place-items: center; width: 10px; }
 .tab-lead .icon { width: 13px; height: 13px; margin: 0 -2px; }
 .tab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab.st-perms .tab-name { color: var(--warn); }
-.tab.st-input:not(.active) .tab-name, .tab.st-done:not(.active) .tab-name { color: var(--accent); }
 .tab.st-error .tab-name { color: var(--danger); }
 .tab.dragged { opacity: .45; }
 .tab .inline { flex: none; align-self: center; width: 130px; margin: 0 6px; }

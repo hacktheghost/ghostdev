@@ -51,7 +51,7 @@ const noteFor = (row) => {
   const busy = row.sessions.find((s) => s.state === 'busy');
   switch (row.state) {
     case 'perms': return { text: t('needsPermission'), cls: 'perms' };
-    case 'input': return { text: t('waitingReply'), cls: 'input' };
+    case 'input': return { text: t('agentIdle'), cls: 'input' };
     case 'error': return { text: t('stoppedError'), cls: 'error' };
     case 'done': return { text: t('finished'), cls: 'done' };
     case 'busy': return { text: busy?.detail || '', cls: 'busy' };
@@ -95,7 +95,7 @@ function updateWorkspace(node, row, api) {
       h('button', { type: 'button', class: 'item-link', tabindex: '-1', text: t('del'), onclick: (e) => { e.stopPropagation(); api.remove(node.row); } }));
   }
   // When something waits for you, that note matters more than the commit counters.
-  if (arrows && !['perms', 'input', 'error'].includes(note.cls)) parts.push(h('span', { class: 'item-arrows', text: arrows, title: t('aheadBehind', { ahead: git.ahead, behind: git.behind }) }));
+  if (arrows && !['perms', 'error'].includes(note.cls)) parts.push(h('span', { class: 'item-arrows', text: arrows, title: t('aheadBehind', { ahead: git.ahead, behind: git.behind }) }));
   node.sub.replaceChildren(...parts);
 }
 
@@ -115,7 +115,7 @@ export function updateRow(node, row, api) {
   setAttr(el, 'aria-expanded', row.expanded === undefined ? null : String(row.expanded));
   node.twisty.classList.toggle('none', row.expanded === undefined);
   node.dot.hidden = row.type === 'archived' || (row.type === 'project' && row.expanded);
-  setClass(node.dot, 'dot st-' + (row.state || row.info?.state || 'unknown'));
+  setClass(node.dot, 'dot st-' + (row.state || store.sessionStatus(row.info)));
 
   if (row.type === 'workspace') {
     updateWorkspace(node, row, api);
@@ -137,7 +137,7 @@ export function updateRow(node, row, api) {
     setText(node.name, row.label);
     el.classList.toggle('open', !!row.open);
     setText(node.stats, row.note || '');
-    setClass(node.stats, 'item-stats tone-' + (row.info?.state || 'unknown'));
+    setClass(node.stats, 'item-stats tone-' + store.sessionStatus(row.info));
     setAttr(el, 'title', api.sessionTitle(row));
   }
   const menu = node.actions.querySelector('.item-menu');

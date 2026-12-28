@@ -70,6 +70,6 @@ test('a failed creation and the core\'s notices are coded too', async () => {
   assert.deepStrictEqual(approval.params, { session: ws.session, workspace: 'asking', detail: 'Bash: npm test' });
   assert.strictEqual(approval.body, 'Needs your approval: Bash: npm test');
   await ctx.ok(app.post('/sessions/send', { s: ws.session, text: 'y', enter: true }));
-  const waiting = await notice('session.waiting', (n) => n.session === ws.session);
-  assert.deepStrictEqual(waiting.params, { session: ws.session, workspace: 'asking', detail: 'All tests pass.' });
+  const finished = await notice('session.finished', (n) => n.session === ws.session);
+  assert.deepStrictEqual(finished.params, { session: ws.session, workspace: 'asking', detail: 'All tests pass.' });
 });

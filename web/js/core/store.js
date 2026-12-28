@@ -3,6 +3,7 @@
 import { createEmitter } from './emitter.js';
 import { readStore, writeStore } from './settings.js';
 import { toMs } from './format.js';
+import { aggregate, sessionStatus } from './status.js';
 
 const events = createEmitter();
 export const on = events.on;
@@ -111,17 +112,10 @@ export function sessionsByWorkspace() {
 export const looseSessions = () => allSessions().filter((s) => !s.workspaceId);
 
 // ---- state helpers ----
-const RANK = { perms: 6, error: 5, input: 4, busy: 3, done: 2, shell: 1, unknown: 0 };
-export const rank = (state) => RANK[state] ?? 0;
-export function aggregate(states) {
-  let best = null;
-  for (const s of states) if (best === null || rank(s) > rank(best)) best = s;
-  return best;
-}
-export const needsYou = (state) => state === 'perms' || state === 'input' || state === 'done' || state === 'error';
+export { aggregate, needsYou, rank, sessionStatus } from './status.js';
 export function workspaceState(ws, sessions = sessionsOf(ws.id)) {
   if (ws.status === 'creating' || ws.status === 'error' || ws.status === 'archived') return ws.status;
-  return aggregate(sessions.map((s) => s.state)) || 'idle';
+  return aggregate(sessions.map(sessionStatus)) || 'idle';
 }
 
 // ---- workspaces ----
@@ -272,12 +266,17 @@ export function setStats(stats) {
   emit('stats');
 }
 const noticeTs = (n) => ({ ...n, ts: toMs(n.ts) });
+let noticesLoaded = false;
 export function setNotices(list) {
   if (!Array.isArray(list)) return;
   const known = new Map(data.notices.map((n) => [n.id, n]));
+  // Polling and reconnects bring notices the event stream did not: announce the recent ones.
+  const missed = noticesLoaded ? list.filter((n) => !known.has(n.id)).map(noticeTs).filter((n) => Date.now() - n.ts < 60000) : [];
+  noticesLoaded = true;
   for (const n of list) known.set(n.id, noticeTs(n));
   data.notices = [...known.values()].sort((a, b) => b.ts - a.ts).slice(0, 200);
   emit('notices');
+  for (const n of missed) emit('notice', n);
 }
 export function addNotice(n) {
   if (!n || !n.id || data.notices.some((x) => x.id === n.id)) return;

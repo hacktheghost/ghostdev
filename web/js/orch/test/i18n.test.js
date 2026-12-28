@@ -17,7 +17,7 @@ const code = sources.map(read).join('\n');
 
 // Keys built from a value: the prefix in the source, and every value it can take.
 const families = {
-  or_cs_: ['not_started', 'starting', 'busy', 'permission', 'waiting', 'background', 'quiet', 'error', 'ended', 'archived', 'removed', 'unknown'],
+  or_cs_: ['not_started', 'starting', 'busy', 'permission', 'waiting', 'background', 'quiet', 'error', 'ended', 'archived', 'removed', 'finished', 'unknown'],
   or_ms_: ['planning', 'running', 'review', 'done', 'stopped', 'failed'],
   or_cwd_: ['pending', 'queued', 'starting'],
   or_cw_: ['screen', 'activity'],

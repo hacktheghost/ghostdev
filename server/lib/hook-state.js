@@ -4,7 +4,7 @@
 //   SessionStart (not compact)                          input
 //   UserPromptSubmit, PreToolUse, PostToolUse           busy
 //   PermissionRequest, AskUserQuestion, ExitPlanMode,
-//     Notification (permission or elicitation)          perms  (subagents' too)
+//     Notification that needs an answer                 perms  (subagents' too)
 //   Stop with nothing but shells in the background      input
 //   Stop with subagents or other background tasks       busy
 //   Notification idle_prompt while busy                 input
@@ -13,11 +13,17 @@
 //   SessionEnd (not clear or resume)                    shell
 //   any other event of a subagent (agent_id)            ignored
 //
-// `background` is the number of background tasks the last Stop reported.
+// `background` is the number of background tasks the last Stop reported. `asked` marks a `perms`
+// that is a question rather than a permission.
+//
+// Stop says nothing about whether the last message asks for something, so a turn that ends is
+// just a finished turn; only what stops Claude from going on is `perms`.
 const P = require('path');
 const { truncate, firstLine } = require('./util');
 
 const QUESTION_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
+// Notification types after which Claude waits for an answer, other than a permission.
+const RE_ASKS = /^(elicitation_dialog|elicitation_url_dialog|agent_needs_input|quota_auto_resume_stale)$/;
 const DETAIL = 200;
 
 const toolInput = (input) => (input && typeof input === 'object' ? input : {});
@@ -48,7 +54,7 @@ function applyEvent(previous, event, now = Date.now()) {
   const background = (previous && previous.background) || 0;
   const to = (state, detail = '', extra) => ({ next: Object.assign({ state, detail, at: now, background }, extra), quiet: false });
   const quietly = (state, extra) => ({ next: Object.assign({ state, detail: '', at: now, background }, extra), quiet: true });
-  const perms = (detail, key) => to('perms', detail, { permsKey: key, permsAgent: agent });
+  const perms = (detail, key, asked = QUESTION_TOOLS.has(key)) => to('perms', detail, { permsKey: key, permsAgent: agent, asked });
 
   switch (event.hook_event_name) {
     case 'SessionStart':
@@ -71,8 +77,8 @@ function applyEvent(previous, event, now = Date.now()) {
       return waiting && agent && previous.permsAgent === agent ? to('busy') : null;
     case 'Notification': {
       const type = String(event.notification_type || '');
-      if (/^(permission_prompt|elicitation_dialog|elicitation_url_dialog)$/.test(type)) {
-        return waiting ? null : perms(truncate(firstLine(event.message), DETAIL), null);
+      if (type === 'permission_prompt' || RE_ASKS.test(type)) {
+        return waiting ? null : perms(truncate(firstLine(event.message), DETAIL), null, RE_ASKS.test(type));
       }
       if (/^elicitation_(complete|response)$/.test(type)) return waiting ? to('busy') : null;
       // A missed Stop: Claude says it has been waiting for a minute.

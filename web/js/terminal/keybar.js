@@ -91,8 +91,14 @@ export function onStickyInput(e) {
   if (ctrlArmed && e.data && e.data.length === 1) sendControl(e, e.data);
 }
 
+// The keys type into a terminal, so they go away while another kind of tab is in front.
+let overTerminal = true;
+export function showKeybarFor(terminal) {
+  overTerminal = terminal;
+  updateKeybar();
+}
 export function updateKeybar() {
-  $('keybar').hidden = !keybarVisible();
+  $('keybar').hidden = !keybarVisible() || !overTerminal;
 }
 
 export function initKeybar(getTarget) {

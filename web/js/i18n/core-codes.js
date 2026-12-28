@@ -138,7 +138,7 @@ export default {
   or_c_checkpoint_tooMany: ['Too many files to take a checkpoint.', 'Demasiados archivos para crear un checkpoint.', 'Arquivos demais para criar um checkpoint.', 'Trop de fichiers pour un point de contrôle.'],
   or_c_checkpoint_paths: ['The chosen paths are not valid.', 'Las rutas elegidas no son válidas.', 'Os caminhos escolhidos não são válidos.', 'Les chemins choisis ne sont pas valides.'],
   or_c_checkpoint_label: ['The label is not valid.', 'La etiqueta no es válida.', 'O rótulo não é válido.', 'Libellé non valide.'],
-  or_c_checkpoint_busy: ['Another checkpoint operation is running.', 'Hay otra operación de checkpoint en curso.', 'Há outra operação de checkpoint em andamento.', 'Une autre opération de point de contrôle est en cours.'],
+  or_c_checkpoint_busy: ['The agent is working. Wait for it to finish, or restore anyway.', 'El agente está trabajando. Espera a que termine o restaura de todos modos.', 'O agente está trabalhando. Espere terminar ou restaure mesmo assim.', "L'agent travaille. Attendez qu'il termine ou restaurez quand même."],
   or_c_checkpoint_notReady: ['The workspace is not ready ({status}).', 'El espacio no está listo ({status}).', 'O espaço não está pronto ({status}).', 'L’espace n’est pas prêt ({status}).'],
   or_c_checkpoint_notFound: ['That checkpoint no longer exists.', 'Ese checkpoint ya no existe.', 'Esse checkpoint não existe mais.', 'Ce point de contrôle n’existe plus.'],
   or_c_checkpoint_inProgress: ['A git {operation} is in progress: finish or abort it first.', 'Hay un {operation} de git en curso: termínalo o abórtalo antes.', 'Há um {operation} do git em andamento: conclua ou aborte antes.', 'Un {operation} git est en cours : terminez-le ou annulez-le d’abord.'],

@@ -8,7 +8,7 @@ import { initBackground } from './core/background.js';
 import { initExternalLinks } from './core/external.js';
 import { closeMenu, closePopovers, initMenus, releaseFrame, setTerminalFocus } from './ui/menu.js';
 import { fail } from './ui/toast.js';
-import { initKeybar, onStickyInput, onStickyKey } from './terminal/keybar.js';
+import { initKeybar, onStickyInput, onStickyKey, showKeybarFor } from './terminal/keybar.js';
 import * as wb from './workbench/index.js';
 import * as sidebar from './sidebar/index.js';
 import * as topbar from './topbar/index.js';
@@ -86,6 +86,8 @@ document.addEventListener('keydown', onShortcut, true);
 for (const type of ['dragover', 'drop']) {
   window.addEventListener(type, (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
 }
+
+for (const event of ['rendered', 'select', 'focus']) wb.onWorkbench(event, () => showKeybarFor(!!wb.activeSession()));
 
 // Remember where the user goes, so the palette lists it first.
 wb.onWorkbench('select', (key) => { if (key !== wb.SESSIONS) remember('ws:' + key); });
