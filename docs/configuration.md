@@ -1,0 +1,137 @@
+# Configuration
+
+Docker reads `.env` next to `docker-compose.yml`. The native install reads `/etc/ghostdev.env` (the bot also `/etc/ghostdev-telegram.env`); run the installer again, or restart the services, after editing it. [`.env.example`](../.env.example) has the same variables with comments.
+
+## App and ports
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GHOSTDEV_HOST_ADDR` | `127.0.0.1` | Docker only: host address the ports are published on |
+| `GHOSTDEV_HOST_PORT` | `7680` | Docker only: host port of the app |
+| `GHOSTDEV_NODE_LABEL` | hostname | Name in the top bar |
+| `GHOSTDEV_SHOW_PUBLIC_IP` | `true` | Look up the public IP at api.ipify.org |
+| `GHOSTDEV_BASIC_AUTH` | none | `user:password`, no spaces, over the whole app |
+| `GHOSTDEV_CHECK_ORIGIN` | `true` | Refuse terminal websockets from another origin |
+| `GHOSTDEV_SHELL` | `tmux new-session -A -s` | Command a tab runs; the session name is appended. Ignored for `gw-` names |
+| `GHOSTDEV_STATS_PORT` | `9090` | Port of the ghostdev server |
+| `GHOSTDEV_STATS_BIND` | `127.0.0.1` | Its listen address. The units and the container force `127.0.0.1` |
+| `GHOSTDEV_TTYD_PORT` | `7681` | Port of ttyd |
+| `GHOSTDEV_TMUX_USER` | none | A server running as root reads this user's tmux. Workspaces cannot be started in that setup |
+
+## Agent workspaces
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GHOSTDEV_STATE_DIR` | `~/.ghostdev` | State: workspaces, events, tasks, hook files, history |
+| `GHOSTDEV_WORKTREES_DIR` | `worktrees/` in the state directory, or `.ghostdev-worktrees` in the files root when the state directory is outside it | Where worktrees are created; must be inside `GHOSTDEV_FILES_ROOT` |
+| `GHOSTDEV_LOGIN_PATH` | `true` | Also look for agents and tools on the login shell's `PATH` |
+| `GHOSTDEV_CLI_BIN` | the installed `ghostdev` | The command given to agents |
+| `GHOSTDEV_SKILL_DIR` | the installed skill | Claude Code skill given to agents; `off` leaves it out |
+| `GHOSTDEV_STATUSLINE_BIN` | the installed `ghostdev-statusline` | Status line wrapper that reports context and usage |
+| `GHOSTDEV_GIT_TIMEOUT_MS` | `120000` | Longest a fetch, pull or push may take |
+| `GHOSTDEV_AI_CMD` | `claude -p`, small model, no tools | Writes commit messages: prompt on stdin, message on stdout; split on spaces |
+
+## Crews, automations, messages
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GHOSTDEV_CREW_MAX` | `12` | Most crew agents at work at once, across all crews |
+| `GHOSTDEV_AUTO_MAX` | `4` | Most workspaces started by automations working at once |
+| `GHOSTDEV_DELIVERY` | on | `off` stops ghostdev from typing queued messages into agents |
+| `GHOSTDEV_DELIVERY_RETRY_MS` | `2000` | How often a queued message is retried |
+| `GHOSTDEV_DELIVERY_COOLDOWN_MS` | `6000` | Least time between two lines typed into one agent |
+
+## Checks and history
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GHOSTDEV_CHECKS_MAX` | `4` | Checks running at once |
+| `GHOSTDEV_CHECK_OUTPUT_KB` | `16` | Output tail kept per run |
+| `GHOSTDEV_CHECK_DEBOUNCE_MS` | `2000` | Wait after a turn ends before `onStop` checks run |
+| `GHOSTDEV_CHECKPOINTS_KEEP` | `50` | Checkpoints kept per workspace |
+| `GHOSTDEV_CHECKPOINTS_DAYS` | `14` | Days checkpoints are kept (the newest always stays) |
+| `GHOSTDEV_TIMELINE_DAYS` | `14` | Days of activity kept |
+| `GHOSTDEV_HARNESS_USER_WRITE` | `false` | Let the harness manager write `~/.claude` |
+
+## Preview
+
+Off unless a port and an origin are set. See [workspaces.md](workspaces.md#preview) and [reverse-proxy.md](reverse-proxy.md#previews).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GHOSTDEV_PREVIEW_PORT` | none (Docker: `9091` when the origin is set) | Internal port of the preview proxy; not the public one |
+| `GHOSTDEV_PREVIEW_ORIGIN` | none | Address browsers use to reach previews, such as `https://preview.example.com`. Must differ from the app's |
+| `GHOSTDEV_PREVIEW_BIND` | `127.0.0.1` | Listen address of the preview proxy |
+| `GHOSTDEV_PREVIEW_TIMEOUT_MS` | `60000` | Wait for a dev server to start answering |
+| `GHOSTDEV_PUBLIC_ORIGIN` | none | Address(es) of the app; a preview origin equal to one is refused |
+| `GHOSTDEV_PREVIEW_HOST_PORT` | `7690` | Docker only: host port for previews |
+
+## Files
+
+See [file-explorer.md](file-explorer.md).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GHOSTDEV_FILES_ENABLED` | `true` | `false` removes the file panel, its API and the harness manager |
+| `GHOSTDEV_FILES_ROOT` | user's home | Directory that files and projects are confined to |
+| `GHOSTDEV_FILES_READONLY` | `false` | Browse and download only; the harness manager cannot write |
+| `GHOSTDEV_MAX_UPLOAD_MB` | `2048` | Largest upload |
+| `GHOSTDEV_FETCH_URL` | `true` | "Download from URL" |
+
+## Host stats
+
+See [host-stats.md](host-stats.md).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GHOSTDEV_PROXMOX_ENABLED` | `false` | Read a Proxmox host's stats |
+| `GHOSTDEV_PROXMOX_HOST` | none | Proxmox address |
+| `GHOSTDEV_PROXMOX_TOKEN_ID` | none | Read-only API token ID |
+| `GHOSTDEV_PROXMOX_TOKEN_SECRET` | none | Its secret |
+| `GHOSTDEV_PROXMOX_NODE` | first node | Node name |
+| `GHOSTDEV_HOST_STATS_MODULE` | none | Your own provider; replaces Proxmox |
+
+## Telegram bridge
+
+See [telegram-bridge.md](telegram-bridge.md). Off unless a token is set.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GHOSTDEV_TELEGRAM_TOKEN` (or `TELEGRAM_BOT_TOKEN`) | none | Bot token |
+| `GHOSTDEV_TELEGRAM_CHAT_IDS` (or `TELEGRAM_CHAT_ID`) | none | Allowed chats, comma-separated; required |
+| `GHOSTDEV_TELEGRAM_WORKDIR` | user's home | Where Claude runs |
+| `GHOSTDEV_TELEGRAM_PERMISSION_MODE` | `default` | Passed to `claude` |
+| `GHOSTDEV_TELEGRAM_MODEL` | Claude's own | Passed to `claude --model` |
+| `GHOSTDEV_TELEGRAM_SYSTEM_PROMPT` | none | Appended to the system prompt |
+| `GHOSTDEV_TELEGRAM_TIMEOUT_MIN` | `30` | Minutes before a run is stopped |
+| `GHOSTDEV_TELEGRAM_LANG` | `en` | `en` or `es` |
+| `GHOSTDEV_TELEGRAM_CLAUDE_BIN` | `claude` | Claude Code executable |
+| `GHOSTDEV_TELEGRAM_STATE` | `~/.ghostdev-telegram.json` | Bot state file |
+| `GHOSTDEV_TELEGRAM_NOTIFY` | `false` | Message you when a session waits |
+| `GHOSTDEV_TELEGRAM_NOTIFY_AFTER_SEC` | `60` | Only after at least this long working |
+
+## Variables ghostdev sets itself
+
+Do not configure these. Workspace sessions get `GHOSTDEV_URL`, `GHOSTDEV_WS`, `GHOSTDEV_TOKEN`, `GHOSTDEV_SESSION`, `GHOSTDEV_WORKSPACE`, `GHOSTDEV_API`, `GHOSTDEV_CLI`, `GHOSTDEV_SKILL` and `GHOSTDEV_AGENT_HINT`. Checks get `GHOSTDEV_WORKSPACE` and `GHOSTDEV_CHECK`. `GHOSTDEV_FAKE_AGENT` and `GHOSTDEV_TMUX_SOCKET` exist for the tests.
+
+## Installer options
+
+`sudo ./install/install.sh [options]`. Options are remembered in `/etc/ghostdev/install.conf` or written to the settings files, so a later run without options keeps them.
+
+| Option | Meaning |
+|---|---|
+| `--user USER` | Owner of the sessions (default: `$SUDO_USER`, else `ghost`) |
+| `--port PORT` | nginx port (7680) |
+| `--bind ADDR` | nginx listen address (127.0.0.1) |
+| `--label LABEL` | Name in the top bar |
+| `--allow LIST`, `--no-allow` | Only these client addresses or CIDRs, plus localhost; remove the restriction |
+| `--preview-port PORT`, `--preview-origin URL`, `--no-preview` | nginx port and browser address for previews; turn them off |
+| `--public-origin URL` | Address of the app (`GHOSTDEV_PUBLIC_ORIGIN`) |
+| `--basic-auth U:P`, `--no-basic-auth` | Password over the whole app; remove it |
+| `--ttyd-version VER` | ttyd release (1.7.7) |
+| `--telegram-token T`, `--telegram-chat IDS` | Set up the bot |
+| `--dry-run` | Show what would change |
+| `--uninstall` | Remove services and app files; keeps settings, dotfiles and state |
+| `--force` | Replace a foreign `ttyd.service` or an edited nginx site (both backed up) |
+| `--root DIR` | Stage files under a directory; no packages, downloads or services |
+| `-h`, `--help` | Help |

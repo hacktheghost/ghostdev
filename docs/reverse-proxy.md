@@ -64,6 +64,29 @@ With Authentik, Authelia, oauth2-proxy or Cloudflare Access, protect the whole h
 
 Notifications and clipboard access in the browser only work over HTTPS (or on `localhost`).
 
+## Live updates
+
+The app receives updates from `/api/events` (server-sent events). The server asks proxies not to buffer it (`X-Accel-Buffering: no`). If the app only updates every few seconds, check that your proxy does not buffer or time out that request.
+
+## Previews
+
+The optional [preview proxy](workspaces.md#preview) listens on its own port and **must be published as a separate origin**, preferably its own host name. Never mount it under a path of the app's host name: the programs it serves could then control your terminals. It needs the same login as the app.
+
+```caddy
+preview.example.com {
+    basic_auth {
+        youruser $2a$14$replace-with-your-bcrypt-hash
+    }
+    reverse_proxy 127.0.0.1:7690
+}
+```
+
+`7690` is the port given with `--preview-port` (or the Docker preview port). With nginx, use a second `server` block with the same `proxy_pass`, `Host`, `Upgrade` and `Connection` settings as above. Set `--preview-origin https://preview.example.com` and `--public-origin https://term.example.com` so the server can refuse an overlap. The preview proxy removes `Authorization` and common identity headers before the request reaches the dev server.
+
+## Proxy on another machine
+
+Bind nginx to the network address and name the proxy as the only client: `sudo ./install/install.sh --bind 192.0.2.5 --allow 192.0.2.10`. The hop between them is plain HTTP, so use a trusted network.
+
 ## If the terminal stays blank or keeps reconnecting
 
 Check the `Host` header first. `GHOSTDEV_CHECK_ORIGIN=false` confirms whether that is the cause, but it lets any web page open the terminal websocket, so fix the proxy and turn the check back on.

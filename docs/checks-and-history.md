@@ -1,0 +1,35 @@
+# Checks, checkpoints and timeline
+
+**Status: the server side of all three is complete; the interface is still in progress.** Use the [API](api.md) until then. Checks also have [agent commands](agent-cli.md#checks), and the app's task board tells you when a check blocks a task and lets you finish it anyway.
+
+## Checks
+
+A check is a command that says whether the work is done, such as the tests. Each project has up to 20. They are set through the API, never read from the repository.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `name`, `command` | | The command runs with `bash -c` in the workspace folder, after a login shell |
+| `timeoutSec` | 300 (max 3600) | |
+| `when` | `manual` | `manual`, `onStop` (after a turn, if the code changed) or `beforeDone` |
+| `required` | `false` | Must pass before a task counts as done |
+
+A task cannot be marked done while a required check is failing, still running or has not run on the current code. `beforeDone` checks that are required and have not run are part of that gate. You can force it from the app; an agent cannot through `ghostdev`. This is a workflow guard, not a security boundary.
+
+With the project's `feedback` setting on, the end of a failing run's output is typed into the agent's terminal, at most five times in a row. Output is kept as a tail of 16 KB; runs are kept 14 days, 20 per check and 200 per workspace.
+
+## Checkpoints
+
+A checkpoint is a snapshot of a workspace's work tree: at the start of each turn (Claude Code hooks), when an agent without hooks goes quiet, or on demand. You can list them, diff one against the present or another, and restore all files or some.
+
+- Stored as commits under `refs/ghostdev/checkpoints/<workspace>/<n>`. Your branch, index and stash are not touched. **`git push --mirror` would publish these refs**, including untracked files. See [SECURITY.md](SECURITY.md#secrets).
+- Ignored files are never saved or touched. Untracked files over 20 MB and nested repositories are left out.
+- Only workspaces that are the root of a git work tree. The newest 50 per workspace, for 14 days. Deleting a workspace deletes its checkpoints.
+- A restore first saves the present state and returns its number as `undo`. It is refused while the agent is working, or during a merge, rebase, cherry-pick or revert, unless forced.
+
+Checkpoints are not a backup: they live in the same repository.
+
+## Timeline
+
+What happened in each workspace: turns with their prompts, tool calls, permission requests and how long they waited for you, subagents, context and cost. It comes from Claude Code hooks and the status line; other agents only show busy and quiet periods. It also gives a summary per workspace and an overview per project.
+
+File contents and tool output are not stored. Command summaries and prompts are redacted by patterns, which can miss secrets. Entries are kept 14 days, up to 4000 per workspace.

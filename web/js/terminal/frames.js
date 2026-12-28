@@ -1,0 +1,184 @@
+// The content layer: one element per tab (terminal iframe or panel view) in a flat
+// container, positioned over the slot of the pane that shows it. Iframes are never moved
+// in the DOM, because moving one reloads it; splitting and dragging only move rectangles.
+import { h } from '../core/dom.js';
+import { settings } from '../core/settings.js';
+import { openExternal } from '../core/external.js';
+import { patchTerm } from './patches.js';
+
+export const MAX_LIVE_TERMINALS = 12;
+
+// disableResizeOverlay: xterm's "143x51" readout would flash in every pane on each refit.
+const frameUrl = (session) => 'tty/?arg=' + encodeURIComponent(session) + '&disableResizeOverlay=true' + (settings.fontSize ? '&fontSize=' + settings.fontSize : '');
+
+export function createContentLayer(root, hooks) {
+  const items = new Map();
+  let clock = 0;
+
+  function terminal(tabId, { getSession, title }) {
+    let item = items.get(tabId);
+    if (item) return item;
+    const frame = h('iframe', { class: 'content terminal', title, src: frameUrl(getSession()), allow: 'clipboard-read; clipboard-write', id: 'content-' + tabId });
+    item = { tabId, kind: 'terminal', el: frame, getSession, shownAt: ++clock, visible: false, rect: '' };
+    frame.addEventListener('load', () => hookFrame(item));
+    items.set(tabId, item);
+    root.append(frame);
+    return item;
+  }
+
+  function hookFrame(item) {
+    let win;
+    try {
+      win = item.el.contentWindow;
+      win.document.addEventListener('keydown', hooks.key, true);
+    } catch (e) {
+      return; // not same origin (a proxy error page, for instance)
+    }
+    win.document.addEventListener('keydown', hooks.stickyKey, true);
+    win.document.addEventListener('beforeinput', hooks.stickyInput, true);
+    win.document.addEventListener('pointerdown', () => hooks.pointerDown(item.tabId), true);
+    win.addEventListener('focus', () => hooks.focus(item.tabId));
+    // Links in terminal output open the way links in the app do. xterm's link addon opens a
+    // blank window first and then sets its address.
+    win.open = (url) => {
+      if (url) openExternal(String(url));
+      return url ? null : { opener: null, location: { set href(next) { openExternal(String(next)); } } };
+    };
+    // ttyd reconnects with the URL it booted with. Point that at the current name, so a
+    // renamed session is re-attached instead of the old name being recreated.
+    const Native = win.WebSocket;
+    win.WebSocket = class extends Native {
+      constructor(url, protocols) {
+        const next = new URL(url, win.location.href);
+        if (next.searchParams.has('arg')) next.searchParams.set('arg', item.getSession());
+        super(next.href, protocols);
+      }
+    };
+    // ttyd creates its xterm only after fetching a token, which is later than the load event.
+    let tries = 300;
+    const whenTerm = () => {
+      if (!item.el.isConnected || items.get(item.tabId) !== item) return;
+      const term = item.el.contentWindow?.term;
+      if (term) {
+        patchTerm({ term, win, isWatched: () => hooks.isWatched(item.tabId) });
+        hooks.ready(item.tabId);
+      } else if (tries-- > 0) setTimeout(whenTerm, 100);
+    };
+    whenTerm();
+  }
+
+  function panel(tabId, def, rect) {
+    let item = items.get(tabId);
+    if (item) return item;
+    const el = h('div', { class: 'content panel-tab', id: 'content-' + tabId, role: 'tabpanel', tabindex: '-1' });
+    // Working in a view focuses its pane or window, as a click in a terminal does.
+    el.addEventListener('pointerdown', () => hooks.focus(tabId), true);
+    el.addEventListener('focusin', () => hooks.focus(tabId));
+    root.append(el);
+    item = { tabId, kind: 'panel', el, visible: false, rect: '', shownAt: ++clock, instance: null };
+    items.set(tabId, item);
+    if (rect) place(tabId, rect);
+    try {
+      item.instance = def.mount(el) || null;
+    } catch (e) {
+      console.error(e);
+      el.append(h('p', { class: 'pad muted', text: e.message }));
+    }
+    return item;
+  }
+
+  function place(tabId, rect) {
+    const item = items.get(tabId);
+    if (!item) return;
+    const key = rect.left + ' ' + rect.top + ' ' + rect.width + ' ' + rect.height;
+    if (item.rect === key) return;
+    item.rect = key;
+    const style = item.el.style;
+    style.left = rect.left + 'px';
+    style.top = rect.top + 'px';
+    style.width = rect.width + 'px';
+    style.height = rect.height + 'px';
+  }
+
+  function setVisible(tabId, on) {
+    const item = items.get(tabId);
+    if (!item || item.visible === on) return;
+    item.visible = on;
+    item.el.classList.toggle('on', on);
+    if (on) item.shownAt = ++clock;
+  }
+
+  function remove(tabId) {
+    const item = items.get(tabId);
+    if (!item) return;
+    items.delete(tabId);
+    try { item.instance?.destroy?.(); } catch (e) { console.error(e); }
+    item.el.remove();
+  }
+
+  // Least recently shown terminals are unloaded first; tmux keeps them running. `keep`
+  // names hidden ones that must stay connected (minimised windows).
+  function evict(keep = new Set()) {
+    const terms = [...items.values()].filter((i) => i.kind === 'terminal');
+    let extra = terms.length - MAX_LIVE_TERMINALS;
+    if (extra <= 0) return;
+    for (const item of terms.filter((i) => !i.visible && !keep.has(i.tabId)).sort((a, b) => a.shownAt - b.shownAt)) {
+      remove(item.tabId);
+      if (--extra <= 0) break;
+    }
+  }
+
+  // Overlapping windows order their contents; panes never overlap and need no order.
+  function stack(tabId, z) {
+    const item = items.get(tabId);
+    const value = z === null ? '' : String(z);
+    if (item && item.el.style.zIndex !== value) item.el.style.zIndex = value;
+  }
+
+  const termOf = (tabId) => {
+    const item = items.get(tabId);
+    try { return item?.kind === 'terminal' ? item.el.contentWindow.term || null : null; } catch (e) { return null; }
+  };
+
+  function focus(tabId) {
+    const item = items.get(tabId);
+    if (!item || !item.visible) return;
+    if (item.kind === 'panel') {
+      if (item.el.contains(document.activeElement)) return;
+      if (item.instance?.focus) item.instance.focus();
+      else item.el.focus({ preventScroll: true });
+      return;
+    }
+    const term = termOf(tabId);
+    // Not item.el.focus(): Chrome then keeps naming that frame as the focused one after a
+    // click in another terminal, and a dialog closed later would give the keyboard back to it.
+    item.el.contentWindow?.focus();
+    term?.focus?.();
+  }
+
+  function applyFontSize() {
+    for (const item of [...items.values()]) {
+      if (item.kind !== 'terminal') continue;
+      const term = termOf(item.tabId);
+      if (term && term.options && term.fit) {
+        term.options.fontSize = settings.fontSize;
+        term.fit();
+      } else {
+        // Replace the element rather than setting src, which would add a history entry.
+        const fresh = item.el.cloneNode();
+        fresh.src = frameUrl(item.getSession());
+        fresh.addEventListener('load', () => hookFrame(item));
+        item.el.replaceWith(fresh);
+        item.el = fresh;
+      }
+    }
+  }
+
+  return {
+    terminal, panel, place, stack, setVisible, remove, evict, termOf, focus, applyFontSize,
+    get: (tabId) => items.get(tabId),
+    has: (tabId) => items.has(tabId),
+    ids: () => [...items.keys()],
+    liveTerminals: () => [...items.values()].filter((i) => i.kind === 'terminal').length,
+  };
+}

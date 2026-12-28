@@ -1,0 +1,108 @@
+// Giving a mission to a crew: a new one, or a task that is already on the board.
+import { h, setText } from '../../core/dom.js';
+import * as store from '../../core/store.js';
+import { t } from '../../i18n/index.js';
+import { createDialog, dialogHead, openDialog } from '../../ui/dialog.js';
+import { button, field, isSubmitKey, option } from '../ui.js';
+import { errorText } from '../text.js';
+import * as data from './data.js';
+import { portrait, projectName, roleName } from './ui.js';
+
+const takes = (crew, projectId) => crew.projects === 'all' || crew.projects.includes(projectId);
+
+/** { projectId, crewId, task, onDone(mission), onNewCrew } */
+export async function openAssign({ projectId, crewId, task, onDone, onNewCrew } = {}) {
+  if (data.status.crews !== 'ready') await data.loadCrews();
+  data.loadCatalogue().catch(() => {});
+
+  const dialog = createDialog('modal cr-assign');
+  dialog.setAttribute('aria-labelledby', 'cr-assign-title');
+  const head = dialogHead(task ? t('or_crAssignTaskTitle', { title: task.title }) : t('or_crAssignTitle'), dialog, 'cr-assign-title');
+  if (!data.crews.size) {
+    dialog.append(head, h('div', { class: 'ask' }, h('p', { text: t('or_crNoCrewsYet') }),
+      h('div', { class: 'ask-actions' }, button(t('cancel'), () => dialog.close()),
+        button(t('or_crNew'), () => { dialog.close(); onNewCrew?.(); }, { kind: 'primary' }))));
+    openDialog(dialog);
+    return;
+  }
+
+  const crewSelect = h('select', { id: 'cr-as-crew' });
+  const project = h('select', { id: 'cr-as-project' }, store.projects().map((p) => option(p.id, p.name, p.id === (task?.project || projectId))));
+  if (task) project.disabled = true;
+  const who = h('div', { class: 'cr-as-who' });
+  const note = h('p', { class: 'or-banner is-warn', role: 'status', hidden: true });
+  const title = h('input', { type: 'text', id: 'cr-as-title', maxlength: '200', autocomplete: 'off' });
+  const body = h('textarea', { rows: '6', maxlength: '8000', id: 'cr-as-body', placeholder: t('or_crBodyPlaceholder') });
+  const base = h('input', { type: 'text', id: 'cr-as-base', autocomplete: 'off', spellcheck: 'false', placeholder: t('or_crBasePlaceholder') });
+  const gate = h('input', { type: 'checkbox', id: 'cr-as-gate' });
+  gate.checked = task?.gate === 'human';
+  const error = h('p', { class: 'or-banner is-warn', role: 'alert', hidden: true });
+  const submit = h('button', { type: 'submit', class: 'btn primary', text: t('or_crAssign') });
+
+  function paintCrews() {
+    const wanted = crewSelect.value || crewId;
+    const list = [...data.crews.values()].sort((a, b) => a.name.localeCompare(b.name));
+    crewSelect.replaceChildren(...list.map((c) => {
+      const el = option(c.id, takes(c, project.value) ? c.name : t('or_crNotForProject', { name: c.name }), c.id === wanted);
+      el.disabled = !takes(c, project.value);
+      return el;
+    }));
+    if (crewSelect.selectedOptions[0]?.disabled) crewSelect.value = list.find((c) => takes(c, project.value))?.id || '';
+    paintWho();
+  }
+  function paintWho() {
+    const crew = data.crews.get(crewSelect.value);
+    who.replaceChildren(...(crew?.members || []).map((m) => h('span', { class: 'cr-as-member' },
+      portrait(m.avatar, m.name, { size: 's' }),
+      h('span', { text: m.name + (m.lead ? ` · ${t('or_crLead')}` : '') }),
+      h('span', { class: 'muted', text: roleName(m.role) }))));
+    note.hidden = !crew?.paused && !!crew;
+    setText(note, !crew ? t('or_crNoneForProject', { name: projectName(project.value) }) : crew.paused ? t('or_c_crew_paused') : '');
+    submit.disabled = !crew || crew.paused;
+  }
+  crewSelect.addEventListener('change', paintWho);
+  project.addEventListener('change', paintCrews);
+
+  const form = h('form', { class: 'cr-as-form', novalidate: true },
+    field(t('or_crCrew'), crewSelect), who, note,
+    field(t('or_crProject'), project),
+    task ? null : field(t('or_crMissionTitle'), title),
+    task ? null : field(t('or_crMissionBody'), body),
+    field(t('or_crBase'), base),
+    h('label', { class: 'check-row' }, gate, h('span', { text: t('or_crGate') })),
+    h('p', { class: 'muted', text: t('or_crAssignNote') }),
+    error,
+    h('div', { class: 'form-actions' }, button(t('cancel'), () => dialog.close()), submit));
+  form.addEventListener('keydown', (e) => { if (isSubmitKey(e)) { e.preventDefault(); form.requestSubmit(); } });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!task && !title.value.trim()) {
+      setText(error, errorText({ code: 'field.required', params: { field: t('or_crMissionTitle') } }));
+      error.hidden = false;
+      title.setAttribute('aria-invalid', 'true');
+      title.focus();
+      return;
+    }
+    error.hidden = true;
+    submit.disabled = true;
+    setText(submit, t('or_crAssigning'));
+    try {
+      const request = { crew: crewSelect.value, project: project.value, gate: gate.checked ? 'human' : 'none' };
+      if (base.value.trim()) request.base = base.value.trim();
+      if (task) request.task = task.id;
+      else Object.assign(request, { title: title.value.trim(), body: body.value.trim() });
+      const mission = await data.assignMission(request);
+      dialog.close();
+      onDone?.(mission);
+    } catch (err) {
+      setText(error, errorText(err));
+      error.hidden = false;
+      submit.disabled = false;
+      setText(submit, t('or_crAssign'));
+    }
+  });
+  paintCrews();
+  dialog.append(head, form);
+  openDialog(dialog);
+  (task ? crewSelect : title).focus();
+}

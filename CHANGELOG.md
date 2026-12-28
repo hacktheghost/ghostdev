@@ -2,6 +2,37 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.0.0] - 2026-12-28 (unreleased)
+
+ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-to-v3.md](docs/upgrading-v2-to-v3.md) before upgrading. Crews, the harness manager, the timeline, checks and checkpoints have a complete server API; their interface is still in progress. Real phones, Safari and Firefox have not been tested, and the Docker image has not been built.
+
+### Added
+
+- Projects and workspaces: one git worktree and branch per task, with archive, restore and delete, a setup command and `.worktreeinclude`.
+- Agents: Claude Code, Codex, Gemini CLI, opencode, shell and user-defined command lines. Claude Code sessions report their state, context, cost and usage limits through hooks and a status line wrapper.
+- New interface: sidebar, command palette, inbox, split tiles and floating windows, installable as a PWA, optional backgrounds.
+- Changes panel and diff viewer: stage, unstage and discard by file, hunk and line; commit, push, pull, compare with base, history, pull requests through `gh`, generated commit messages, review notes sent to the agent.
+- Fan-out of one prompt to several agents, comparison and pick.
+- Task board with dependencies and human approval, messages between agents and the user, the `ghostdev` command and a Claude Code skill.
+- Crews with a role catalogue, templates, missions, delegation, limits and approvals.
+- Automations on schedules, intervals, events or by hand.
+- Preview proxy for dev servers on a separate origin (off by default).
+- Activity timeline, checks as a definition of done, checkpoints and rewind, harness manager for Claude Code configuration.
+- Server-sent events at `/events`.
+- Installer: `--allow`, `--no-allow`, `--preview-port`, `--preview-origin`, `--no-preview`, `--public-origin`.
+
+### Changed
+
+- The backend moved from `stats/` to `server/` (installed in `/opt/ghostdev-server/`) and keeps state in `~/.ghostdev`.
+- Node.js 20 or newer is required.
+- Tab names starting with `gw-` are reserved for workspace sessions and only attach to existing ones.
+- Docker has a second volume for state and publishes a preview port.
+
+### Security
+
+- `ghostdev-stats.service` no longer sets `NoNewPrivileges`, `RestrictSUIDSGID`, `SystemCallArchitectures` or `RestrictAddressFamilies`, so that terminals it starts behave as normal shells. Details in [docs/SECURITY.md](docs/SECURITY.md).
+- Agent routes are authenticated by per-session tokens. Browser routes still have no authentication of their own: keep the app behind an authenticating proxy.
+
 ## [2.0.0] - 2026-12-28
 
 See [docs/upgrading.md](docs/upgrading.md) before upgrading from 1.x.
@@ -73,5 +104,6 @@ First release.
 - Interface in English, Spanish, Portuguese and French.
 - Docker image and native installer.
 
-[2.0.0]: https://github.com/hacktheghost/ghostdev/commits/main
+[3.0.0]: https://github.com/hacktheghost/ghostdev/commits/v3
+[2.0.0]: https://github.com/hacktheghost/ghostdev/commit/0bb8e89
 [1.0.0]: https://github.com/hacktheghost/ghostdev/commit/a9f5332

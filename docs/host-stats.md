@@ -49,7 +49,7 @@ A minimal module that reports another directory's filesystem next to this machin
 ```js
 // /opt/ghostdev-local/host-stats.js
 const os = require('os');
-const { statfs } = require('fs/promises'); // Node 18.15 or newer
+const { statfs } = require('fs/promises');
 
 exports.hostStats = async () => {
   const disk = await statfs('/mnt/data');

@@ -1,0 +1,57 @@
+// Windows mode: title bars, the taskbar, snapping, the window menu and the layout setting.
+// Each row: key: [en, es, pt, fr].
+export default {
+  win_layout: ['Layout', 'Diseño', 'Layout', 'Disposition'],
+  win_tiles: ['Tiles', 'Mosaico', 'Mosaico', 'Mosaïque'],
+  win_windows: ['Windows', 'Ventanas', 'Janelas', 'Fenêtres'],
+  win_toWindows: ['Switch to windows', 'Cambiar a ventanas', 'Mudar para janelas', 'Passer aux fenêtres'],
+  win_toTiles: ['Switch to tiles', 'Cambiar a mosaico', 'Mudar para mosaico', 'Passer en mosaïque'],
+  win_defaultLayout: ['Default layout', 'Diseño inicial', 'Layout inicial', 'Disposition par défaut'],
+  win_layoutLast: ['Last used', 'El último usado', 'O último usado', 'La dernière utilisée'],
+  win_tooNarrow: ['Windows need a wider screen', 'Las ventanas necesitan una pantalla más ancha', 'As janelas precisam de uma tela mais larga', 'Les fenêtres demandent un écran plus large'],
+
+  win_minimize: ['Minimize', 'Minimizar', 'Minimizar', 'Réduire'],
+  win_maximize: ['Maximize', 'Maximizar', 'Maximizar', 'Agrandir'],
+  win_restore: ['Restore', 'Restaurar', 'Restaurar', 'Restaurer'],
+  win_close: ['Close window', 'Cerrar ventana', 'Fechar janela', 'Fermer la fenêtre'],
+  win_menu: ['Window menu', 'Menú de ventana', 'Menu da janela', 'Menu de la fenêtre'],
+  win_menuNamed: ['Window menu of {name}', 'Menú de la ventana {name}', 'Menu da janela {name}', 'Menu de la fenêtre {name}'],
+  win_minimized: ['minimized', 'minimizada', 'minimizada', 'réduite'],
+  win_tabCount: ['{n} tabs', '{n} pestañas', '{n} abas', '{n} onglets'],
+
+  win_snapLeft: ['Snap left', 'Acoplar a la izquierda', 'Encaixar à esquerda', 'Ancrer à gauche'],
+  win_snapRight: ['Snap right', 'Acoplar a la derecha', 'Encaixar à direita', 'Ancrer à droite'],
+  win_snapUp: ['Snap up', 'Acoplar hacia arriba', 'Encaixar para cima', 'Ancrer vers le haut'],
+  win_snapDown: ['Snap down', 'Acoplar hacia abajo', 'Encaixar para baixo', 'Ancrer vers le bas'],
+  win_snapTL: ['Snap top left', 'Acoplar arriba a la izquierda', 'Encaixar no canto superior esquerdo', 'Ancrer en haut à gauche'],
+  win_snapTR: ['Snap top right', 'Acoplar arriba a la derecha', 'Encaixar no canto superior direito', 'Ancrer en haut à droite'],
+  win_snapBL: ['Snap bottom left', 'Acoplar abajo a la izquierda', 'Encaixar no canto inferior esquerdo', 'Ancrer en bas à gauche'],
+  win_snapBR: ['Snap bottom right', 'Acoplar abajo a la derecha', 'Encaixar no canto inferior direito', 'Ancrer en bas à droite'],
+
+  win_move: ['Move with arrow keys', 'Mover con las flechas', 'Mover com as setas', 'Déplacer avec les flèches'],
+  win_resize: ['Resize with arrow keys', 'Cambiar el tamaño con las flechas', 'Redimensionar com as setas', 'Redimensionner avec les flèches'],
+  win_moving: ['Moving {name}', 'Moviendo {name}', 'Movendo {name}', 'Déplacement de {name}'],
+  win_resizing: ['Resizing {name}', 'Cambiando el tamaño de {name}', 'Redimensionando {name}', 'Redimensionnement de {name}'],
+  win_keysHint: [
+    'Arrow keys, with Shift for bigger steps. Enter keeps it, Esc puts it back.',
+    'Usa las flechas; con Mayús, a pasos grandes. Intro lo deja así, Esc lo devuelve.',
+    'Use as setas; com Shift, em passos maiores. Enter mantém, Esc desfaz.',
+    'Utilisez les flèches, Maj par grands pas. Entrée garde, Échap annule.',
+  ],
+
+  win_newTerminalHere: ['New terminal in this window', 'Nueva terminal en esta ventana', 'Novo terminal nesta janela', 'Nouveau terminal dans cette fenêtre'],
+  win_moveToNew: ['Move to a new window', 'Mover a una ventana nueva', 'Mover para uma nova janela', 'Déplacer dans une nouvelle fenêtre'],
+  win_showInTiles: ['Show in tiles', 'Ver en mosaico', 'Ver em mosaico', 'Voir en mosaïque'],
+  win_taskbar: ['Taskbar', 'Barra de tareas', 'Barra de tarefas', 'Barre des tâches'],
+  win_showDesktop: ['Show desktop', 'Mostrar el escritorio', 'Mostrar a área de trabalho', 'Afficher le bureau'],
+  win_restoreAll: ['Restore all windows', 'Restaurar todas las ventanas', 'Restaurar todas as janelas', 'Restaurer toutes les fenêtres'],
+  win_cascade: ['Cascade windows', 'Ventanas en cascada', 'Janelas em cascata', 'Fenêtres en cascade'],
+  win_grid: ['Arrange windows in a grid', 'Organizar las ventanas en cuadrícula', 'Organizar janelas em grade', 'Disposer les fenêtres en grille'],
+  win_next: ['Next window', 'Ventana siguiente', 'Próxima janela', 'Fenêtre suivante'],
+  win_prev: ['Previous window', 'Ventana anterior', 'Janela anterior', 'Fenêtre précédente'],
+
+  sc_winMode: ['Tiles or windows', 'Mosaico o ventanas', 'Mosaico ou janelas', 'Mosaïque ou fenêtres'],
+  sc_winSnap: ['Snap the window', 'Acoplar la ventana', 'Encaixar a janela', 'Ancrer la fenêtre'],
+  sc_winCycle: ['Next or previous window', 'Ventana siguiente o anterior', 'Próxima janela ou anterior', 'Fenêtre suivante ou précédente'],
+  sc_winArrange: ['Cascade or grid', 'En cascada o en cuadrícula', 'Em cascata ou em grade', 'En cascade ou en grille'],
+};

@@ -1,39 +1,103 @@
 # Security
 
-ghostdev gives a browser a shell on the host, and Claude Code with whatever that user can do. Treat access to it like SSH access to that account.
+**ghostdev gives a shell to whoever reaches it**, and runs coding agents with whatever that user can do. Treat access to it like SSH access to that account.
 
-Do not expose it to a network you do not trust without authentication and TLS in front of it.
+It must sit behind a reverse proxy that authenticates users and serves HTTPS, or be reachable only over a VPN or from the machine itself. Never expose it directly.
 
 ## Defaults
 
-- Docker publishes the port on `127.0.0.1` (`GHOSTDEV_HOST_ADDR`). The native install makes nginx listen on `127.0.0.1` (`--bind`).
-- ttyd and the backend listen on `127.0.0.1` behind nginx.
+- Docker publishes the ports on `127.0.0.1` (`GHOSTDEV_HOST_ADDR`). The native install makes nginx listen on `127.0.0.1` (`--bind`).
+- ttyd and the server listen on `127.0.0.1` behind nginx.
 - There is **no authentication** until you add it.
-- The container runs as the unprivileged user `ghost` (uid 1000). The native install runs as the user given with `--user`. Do not use root.
+- The container runs as the unprivileged user `ghost` (uid 1000) with `no-new-privileges`. The native install runs as the user given with `--user`. Do not use root.
 
 ## Exposing it
 
 1. VPN or overlay network (WireGuard, Tailscale and similar). Nothing is public.
 2. A reverse proxy with TLS and a login (SSO, forward auth or basic auth). See [reverse-proxy.md](reverse-proxy.md).
-3. Built-in basic auth: `GHOSTDEV_BASIC_AUTH=user:password`. It covers the UI, the API and the terminal; only `/api/healthz` is open. Without TLS the password is sent in clear text. There is no rate limiting or lockout, so use a long random password. After changing it, run the installer again or recreate the container (`docker compose up -d`).
+3. Built-in basic auth: `GHOSTDEV_BASIC_AUTH=user:password`. It covers the UI, the API and the terminal, and the preview port; only `/api/healthz` is open. Without TLS the password is sent in clear text. There is no rate limiting or lockout, so use a long random password. After changing it, run the installer again or recreate the container (`docker compose up -d`).
+
+When the proxy is on another machine and nginx therefore listens on the network, `--allow ADDR[,ADDR]` makes the native install answer only those client addresses (and localhost). It limits who can connect; it does not identify anyone.
+
+## What authenticates what
+
+| Who calls | How it is recognised |
+|---|---|
+| Browser routes (`/api/...`) | **Nothing.** Only the header `X-Ghostdev: 1` on requests that change something, and refusal of requests the browser marks as cross-site. This protects a logged-in browser against other web sites. It does not identify the caller |
+| Agent routes (`/api/agent/...`) | A secret token per session, accepted only from this machine and only while its workspace is not archived |
+| Claude Code hooks and status line | Another per-session token, accepted only from this machine |
+| Preview port | A single-use ticket, then a cookie for one workspace and port |
+
+**Any local process can call the browser routes**, including processes of other users on the machine and the agents themselves. Basic auth and the proxy's login do not apply to the server port (9090). Do not run the native install on a shared multi-user host.
+
+### Agent tokens
+
+A token identifies the calling workspace. With it, the `/agent/*` routes can: read the workspace's status, its project's other workspaces and task board; add, claim, finish, block and release tasks; send messages; read the inbox; delegate, spawn and report inside a crew mission; and list and run the project's checks. It gives access to nothing outside its own project.
+
+The scope limits what the `ghostdev` command does. It does not contain an agent: an agent is a process of the same user as the server. It can call the browser routes without any token, type into other sessions, read other sessions' tokens from the state directory, and edit the state files.
+
+### Approvals are workflow guards
+
+The task approval gate (`gate: human`), crew spawn approvals, crew limits, message rate limits, required checks and the harness manager's refusal of agents keep cooperating agents on course and put decisions in front of you. **They are not security boundaries.** An agent that can run `curl` can approve its own task or request through the browser routes, define a check, or change the harness by leaving out the `X-Ghostdev-Agent` header. What actually restricts an agent is its own permission system, the operating system user it runs as, and what that user can reach.
+
+## Agents running without asking
+
+- Every Claude Code session that ghostdev starts gets allow rules for `ghostdev status`, `peers`, `inbox`, `task list`, `task show`, `checks` and `crew` (read only). Reading the inbox marks messages as read.
+- Sessions of the members and helpers of a running or stopped crew mission also get allow rules for `ghostdev delegate`, `spawn`, `report`, `crew say`, `task block`, `check`, `checks` and `msg send`, when the crew's `autoAllowCrewCommands` setting is on (the default). Claude Code refuses command substitution, chaining and redirection through those rules (verified against a real session on 2026-12-28; a different Claude Code version may behave differently).
+- With those rules an agent can, without a prompt: run the project's checks, which execute project-defined commands on code the agent may just have changed; hand work to a crew member configured with a **wider permission mode than the lead's**; and write to other agents. Spawned helpers get the permission mode of whoever starts them, members get their own.
+- Rules are written when a session starts. Changing the setting or ending the mission does not change sessions that are already running.
+- Automations start agents on a schedule with the permission mode you gave them. `yolo` means no permission prompts at all.
+- A project's setup command runs in every new worktree, checks with `onStop` run after a turn, and both run as the ghostdev user. `.worktreeinclude` copies the ignored files it lists, often secrets, into new worktrees.
+
+## Preview proxy
+
+Off by default. A previewed program runs whatever scripts it likes, so it is served from a separate origin (`GHOSTDEV_PREVIEW_ORIGIN`). **Never mount it on the app's origin**, not even under a path: a previewed page could then call the API and type into your terminals. The server refuses a preview origin it knows to be the app's (set `GHOSTDEV_PUBLIC_ORIGIN`), but it cannot know every name your proxy answers to.
+
+- Opening a preview takes a ticket that works once, for 60 seconds, and sets a cookie limited to that workspace and port for 12 hours. A server restart revokes both.
+- Only ports that a process of that workspace is listening on are forwarded. Cookies, `Authorization` and common proxy identity headers are removed before the request reaches the program.
+- Use a separate host name rather than only another port. Browsers share cookies between ports of one host, so scripts of a previewed program could read non-`HttpOnly` cookies of the app's host.
+- Keep `GHOSTDEV_CHECK_ORIGIN` on; without it a previewed page could open the terminal websocket.
+- The preview origin needs the same authentication as the app.
 
 ## What the app does to protect the browser session
 
 - The terminal websocket is refused when the page's `Origin` does not match the `Host` header (`ttyd -O`, `GHOSTDEV_CHECK_ORIGIN`).
-- Every state-changing API request needs the header `X-Ghostdev: 1`, and requests the browser marks as cross-site are refused.
-- Only the first `?arg=` of a terminal URL is used, and it must be a valid session name.
+- State-changing browser requests need the header `X-Ghostdev: 1`, and requests the browser marks as cross-site are refused.
+- Only the first `?arg=` of a terminal URL is used, and it must be a valid session name. Names starting with `gw-` only attach to an existing workspace session.
 - File paths are resolved, symlinks included, and must stay inside `GHOSTDEV_FILES_ROOT`.
 - Files are served with `nosniff`. HTML, JavaScript and other text are sent as plain text, SVG is sandboxed, unknown types are downloads.
 - "Download from URL" refuses loopback, link-local, unspecified, multicast and NAT64 addresses and the machine's own addresses, on each redirect. Private LAN addresses are **allowed**, so it can reach services on your network. Set `GHOSTDEV_FETCH_URL=false` to turn it off.
 - nginx sends a same-origin Content Security Policy for the UI, `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy: no-referrer`.
 
-## Limits you should know
+## Secrets
 
-- **Anyone who passes authentication has a shell.** `GHOSTDEV_FILES_ROOT` and `GHOSTDEV_FILES_READONLY` restrict the file panel, not the terminal. They are not a sandbox.
-- **Other local users.** The backend on port 9090 has no authentication, even when basic auth is set, and it can type into sessions. Any account on the same machine can reach it. Do not run the native install on a shared multi-user host.
+- The Telegram token, basic auth password and Proxmox token are removed from the environment of terminal sessions, agents, checks and Claude runs started by the bot, but processes of the same user can still read them from `/proc/<pid>/environ`. ttyd also receives the basic auth credential on its command line.
+- The harness manager replaces secrets with placeholders, and the timeline and checkpoint prompts are redacted. **Both work by patterns** (key names and well-known token formats) and will miss some. They keep secrets off the screen; they are not access control. The file panel, diffs and terminals show files as they are.
+- **Checkpoints contain your files.** They are commits under `refs/ghostdev/*` in the repository, including untracked files that are not ignored (up to 20 MB each). A normal push does not send them, but **`git push --mirror` would publish them**, as would copying the repository. Add secrets to `.gitignore`.
+- The state directory (`~/.ghostdev`, mode 0700) holds prompts, messages, notices, command summaries, check output and session tokens.
+
+## systemd units (native install)
+
+Hardening of `ghostdev-stats.service` is **weaker than in 2.0**, because terminals and agents can now be started by this service and inherit its restrictions.
+
+| Directive | 2.0 | 3.0 |
+|---|---|---|
+| `NoNewPrivileges=true` | set | removed (`sudo` and setuid programs work in workspace terminals) |
+| `RestrictSUIDSGID=true` | set | removed |
+| `SystemCallArchitectures=native` | set | removed |
+| `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK` | set | removed |
+| `RestrictRealtime=true` | set | set |
+| `LockPersonality=true` | set | set |
+| `KillMode=process` | not set | set (restarting the server does not kill agents) |
+| `OOMPolicy=continue` | not set | set |
+
+`ttyd.service` had no hardening in 2.0 and has none now; it gained `OOMPolicy=continue`. If the user ghostdev runs as has `sudo` rights without a password, every agent has them too. To restore `NoNewPrivileges` use `systemctl edit ghostdev-stats`, accepting that `sudo` stops working in terminals this service starts.
+
+## Other limits
+
+- `GHOSTDEV_FILES_ROOT` and `GHOSTDEV_FILES_READONLY` restrict the file panel and the harness manager, not terminals, agents or git operations. They are not a sandbox.
 - **No host name check.** nginx answers for any `Host`. A malicious web page could use DNS rebinding to reach an unauthenticated instance on localhost or your LAN. Turn on authentication if that matters to you.
-- **Secrets are not hidden from the same user.** The Telegram token, basic auth password and Proxmox token are removed from the environment of terminal sessions and of Claude runs started by the bot, but processes of the same user can still read them from `/proc/<pid>/environ`. ttyd also receives the basic auth credential on its command line.
-- **Outbound requests.** With `GHOSTDEV_SHOW_PUBLIC_IP=true` (default) the backend asks api.ipify.org for the public IP. The optional Telegram bridge sends messages, and screen excerpts, to Telegram.
+- **Outbound requests.** With `GHOSTDEV_SHOW_PUBLIC_IP=true` (default) the server asks api.ipify.org for the public IP. Git fetch, pull and push and `gh` contact your remotes. "Generate" for a commit message sends the staged diff to Claude. The optional Telegram bridge sends messages, and screen excerpts, to Telegram. Agents have their own network access.
 - The Proxmox host stats provider does not verify the TLS certificate. See [host-stats.md](host-stats.md).
 
 ## Reporting

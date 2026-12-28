@@ -1,0 +1,26 @@
+/* Forms in dialogs: new workspace, add project, project settings and agents. */
+.linklike { font: inherit; color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.form-dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(var(--app-height, 100vh) - 32px); top: calc(var(--app-top, 0px) + min(56px, var(--app-height, 100vh) * .07)); }
+.form-dialog .dialog-head h2 { font-size: 14px; }
+.form-dialog .form-body section { display: flex; flex-direction: column; gap: 8px; }
+.form-dialog .form-body section + section { padding-top: 12px; border-top: 1px solid var(--line); }
+.form-dialog .form-body > * { flex: none; }
+#nw-kind + .field-hint { margin-top: -6px; }
+#ap-filter { width: 100%; }
+.repo-list { display: flex; flex-direction: column; max-height: 240px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.repo-list:empty { display: none; }
+.repo, .agent { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px; }
+.repo + .repo, .agent + .agent { border-top: 1px solid var(--line); }
+.repo-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.repo-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.repo-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px var(--mono); color: var(--text-3); }
+.agent-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); }
+.agent .chip { flex: none; }
+.agent-form { display: flex; flex-direction: column; gap: 12px; }
+.agent-form .form-actions { border-top: 0; padding: 0; }
+.agent-form textarea { font-family: var(--mono); font-size: 12.5px; }
+@media (max-width: 799px) {
+  .form-dialog { width: 100vw; height: var(--app-height, 100%); max-height: none; top: var(--app-top, 0px); border: 0; border-radius: 0; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  .form-dialog .form { flex: 1; min-height: 0; }
+  .form-dialog .form-body { flex: 1; }
+}

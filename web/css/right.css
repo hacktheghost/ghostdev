@@ -1,0 +1,57 @@
+/* The right panel: tabs for the registered panels and their bodies. Docked on wide
+   screens, an overlay below 1200px and a full-screen sheet on phones. */
+.right {
+  flex: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: var(--right-width, 400px);
+  max-width: 60vw;
+  background: var(--chrome-bg);
+  border-left: 1px solid var(--line);
+}
+#right-resize { position: absolute; top: 0; bottom: 0; left: 0; width: 0; }
+.right-head { flex: none; display: flex; align-items: flex-end; gap: 2px; height: var(--tabs); padding: 0 4px 0 8px; border-bottom: 1px solid var(--line); }
+.right-tabs { flex: 1; min-width: 0; display: flex; align-self: stretch; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.right-tabs::-webkit-scrollbar { display: none; }
+.panel-tab-button { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 9px; border-bottom: 2px solid transparent; border-top: 2px solid transparent; font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.panel-tab-button:hover { color: var(--text); }
+.panel-tab-button.active { color: var(--text); border-bottom-color: var(--text-2); font-weight: 600; }
+.tab-badge { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--surface-2); color: var(--text-2); font-size: 10.5px; font-weight: 600; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+.right-head > .iconbtn { align-self: center; width: calc(var(--tabs) - 6px); height: calc(var(--tabs) - 6px); color: var(--text-3); }
+.right-head > .iconbtn:hover { color: var(--text); }
+.right-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.panel-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+
+@media (max-width: 1199px) {
+  .right {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    z-index: 5;
+    width: min(var(--right-width, 420px), calc(100% - 48px));
+    max-width: none;
+    border-left: 1px solid var(--line-strong);
+    box-shadow: var(--shadow);
+    background: var(--chrome); /* lies over a terminal: opaque */
+  }
+}
+@media (max-width: 799px) {
+  /* A full-screen sheet, over the top bar and key bar too, following the visual viewport. */
+  .right {
+    position: fixed;
+    top: var(--app-top, 0px);
+    bottom: auto;
+    left: 0;
+    right: 0;
+    height: var(--app-height, 100%);
+    width: auto;
+    z-index: 9;
+    border-left: 0;
+    box-shadow: none;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  #right-resize { display: none; }
+}

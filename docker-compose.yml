@@ -13,13 +13,25 @@ services:
     # then change the host address. See docs/SECURITY.md and docs/reverse-proxy.md.
     ports:
       - "${GHOSTDEV_HOST_ADDR:-127.0.0.1}:${GHOSTDEV_HOST_PORT:-7680}:7680"
+      # Previews of dev servers, on an origin of their own. Nothing answers here unless the
+      # variables below are set; protect it exactly like the port above.
+      - "${GHOSTDEV_HOST_ADDR:-127.0.0.1}:${GHOSTDEV_PREVIEW_HOST_PORT:-7690}:7690"
+    # To turn previews on (here or in .env). The origin is what the browser uses to reach
+    # the preview port and must differ from the app's.
+    # environment:
+    #   GHOSTDEV_PREVIEW_PORT: "9091"                          # internal listener
+    #   GHOSTDEV_PREVIEW_ORIGIN: "https://preview.example.com"
     volumes:
       # Persists $HOME: your files, shell history, tmux overrides and Claude Code login
       # (~/.claude and ~/.claude.json). Running tmux sessions do not survive a restart.
       - ghostdev-home:/home/ghost
+      # ghostdev's own state (workspaces, events), kept apart so it can be backed up or
+      # reset on its own. Worktrees live here by default.
+      - ghostdev-state:/home/ghost/.ghostdev
     security_opt:
       - no-new-privileges:true
-    # The health check is defined in the Dockerfile.
+    # The health check (GET /api/healthz) is defined in the Dockerfile.
 
 volumes:
   ghostdev-home:
+  ghostdev-state:

@@ -1,0 +1,78 @@
+'use strict';
+// Start an agent (or a plain shell) in a new tmux session, through lib/run-agent.sh.
+const fsp = require('fs').promises;
+const P = require('path');
+const crypto = require('crypto');
+const { HttpError } = require('./http');
+const { findAgentFiles, agentEnv } = require('./agent-access');
+
+const WRAPPER = P.join(__dirname, 'run-agent.sh');
+
+// ghostdev can watch another user's tmux (as root, through runuser), but agents, worktrees and
+// hook files would then belong to the wrong user.
+function assertCanLaunch(cfg) {
+  if (cfg.canLaunch) return;
+  throw new HttpError(501, 'workspaces need the ghostdev server and tmux to run as the same user ' +
+    '(GHOSTDEV_TMUX_USER names another one)', { code: 'workspace.tmuxUser', params: {} });
+}
+
+async function writeLaunchDir(dir, { cwd, label, env, argv, stdin, setup }) {
+  await fsp.rm(dir, { recursive: true, force: true });
+  await fsp.mkdir(P.join(dir, 'env'), { recursive: true, mode: 0o700 });
+  await fsp.mkdir(P.join(dir, 'argv'), { mode: 0o700 });
+  const write = (name, value) => fsp.writeFile(P.join(dir, name), value, { mode: 0o600 });
+  await Promise.all([
+    write('cwd', cwd),
+    write('label', label),
+    ...Object.entries(env).map(([key, value]) => write(P.join('env', key), value)),
+    ...argv.map((value, i) => write(P.join('argv', String(i)), value)),
+    ...(typeof stdin === 'string' ? [write('stdin', stdin)] : []),
+    ...(setup ? [write('setup', setup)] : [])
+  ]);
+}
+
+// started() is called once a new session exists, so that the next listing includes it.
+function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUrl, started = () => {} }) {
+  // agent: { id, name, detect }; command(settingsFile, { pluginDir }) -> { argv, stdin }
+  async function start({ workspaceId, agent, cwd, command, setup, prompted = false }) {
+    assertCanLaunch(cfg);
+    const taken = (await tmux.list()).map((s) => s.name);
+    const path = await resolvePath();
+    const files = await findAgentFiles(cfg.env);
+
+    for (let attempt = 0; ; attempt++) {
+      const session = launches.reserve(workspaceId, taken);
+      const record = {
+        session, workspaceId, agent: agent.id, detect: agent.detect, token: crypto.randomBytes(24).toString('base64url'), agentToken: crypto.randomBytes(24).toString('base64url'),
+        created: 0, argc: 0, paneId: null, exitCode: null, claudeSessionId: null, usage: null, prompted
+      };
+      try {
+        const settingsFile = agent.detect === 'claude-hooks' ? await hookSettings.write(record, cwd) : null;
+        const { argv, stdin } = await command(settingsFile, { pluginDir: files.skillDir });
+        const shared = { GHOSTDEV_SESSION: session, GHOSTDEV_WORKSPACE: workspaceId, GHOSTDEV_API: baseUrl() };
+        const dir = launches.runDir(session);
+        await writeLaunchDir(dir, {
+          cwd, label: agent.name, argv, stdin, setup,
+          env: Object.assign(agentEnv({ url: baseUrl(), workspaceId, token: record.agentToken, path, files }), shared)
+        });
+        Object.assign(record, { created: Date.now(), argc: argv.length, command: argv[0] || '' });
+        launches.put(record); // before the agent runs, so that its first hook is accepted
+        record.paneId = await tmux.newSession(session, ['bash', '-l', WRAPPER, dir], { cwd, env: shared });
+        launches.patch(session, { paneId: record.paneId });
+        started();
+        return record;
+      } catch (e) {
+        await launches.remove(session);
+        if (attempt >= 3 || !/duplicate session/i.test(e.stderr || '')) {
+          if (e instanceof HttpError) throw e;
+          throw new HttpError(500, `could not start the session: ${e.stderr || e.message}`, { code: 'session.startFailed', params: { detail: e.stderr || e.message } });
+        }
+        taken.push(session);
+      }
+    }
+  }
+
+  return { start };
+}
+
+module.exports = { createLauncher, assertCanLaunch };

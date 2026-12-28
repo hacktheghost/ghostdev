@@ -1,0 +1,182 @@
+/* Windows mode: floating windows over the desktop (the chosen background) and a taskbar
+   along the bottom. Frames and grips live in the content layer beside the terminals, which
+   are only positioned over them. Every window is solid; only the focused one is marked. */
+:root { --taskbar: 36px; } /* workbench/index.js: TASKBAR */
+@media (pointer: coarse) {
+  :root { --taskbar: 46px; }
+}
+
+.desktop, .taskbar { display: none; }
+body.windows-mode .view-tree { display: none; }
+body.windows-mode .desktop { display: block; flex: 1; min-height: 0; }
+body.windows-mode .taskbar { display: flex; }
+body.windows-mode .view-tree + .view-state, body.windows-mode .view-tree + .view-state.full { inset: 0 0 var(--taskbar) 0; }
+
+/* ---- windows ---- */
+.win {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .4);
+  pointer-events: auto;
+}
+.win.focused { border-color: color-mix(in srgb, var(--accent) 50%, var(--line-strong)); box-shadow: 0 10px 32px rgba(0, 0, 0, .55); }
+.win.max { border: 0; border-radius: 0; box-shadow: none; }
+.win.min { display: none; }
+body.windows-mode .content { border-radius: 0 0 5px 5px; }
+.win.faded, .content.faded { opacity: .5; }
+
+.win-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--tabs);
+  min-width: 0;
+  padding: 0 3px 0 4px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 5px 5px 0 0;
+  background: var(--chrome);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.win.focused > .win-bar { background: var(--surface-2); }
+.win.max > .win-bar { border-radius: 0; }
+.win-bar > .tablist { height: 100%; align-items: center; }
+.win-bar .tab { flex: 0 1 auto; height: calc(var(--tabs) - 8px); border: 1px solid transparent; border-radius: var(--radius); }
+.win-bar .tab.active { margin: 0; border-color: var(--line); background: var(--bg); color: var(--text-2); }
+.win.focused .win-bar .tab.active { color: var(--text); }
+.win-bar .tab:hover:not(.active) { background: var(--surface); }
+/* One tab is the window's title, not a tab. */
+.win.single .win-bar .tab { min-width: 0; max-width: none; }
+.win.single .win-bar .tab, .win.single .win-bar .tab:hover { border-color: transparent; background: none; }
+.win.single .win-bar .tab-main { padding-left: 6px; }
+.win.single .win-bar .tab-btn { display: none; }
+.win-bar > .spacer { align-self: stretch; min-width: 12px; }
+.win-buttons { flex: none; display: flex; gap: 1px; }
+.win-bar .win-btn { width: calc(var(--tabs) - 8px); height: calc(var(--tabs) - 8px); color: var(--text-3); }
+.win-bar .win-btn .icon { width: 14px; height: 14px; }
+.win.focused .win-bar .win-btn { color: var(--text-2); }
+.win-bar .win-btn:hover { background: var(--surface); color: var(--text); }
+.win.focused .win-bar .win-btn:hover { background: var(--line); }
+.win-bar .win-close:hover, .win.focused .win-bar .win-close:hover { color: var(--danger); }
+
+/* ---- resize grips, above the window's content ---- */
+.win-grips { position: absolute; pointer-events: none; }
+.win-grips.off { display: none; }
+.grip { position: absolute; pointer-events: auto; touch-action: none; }
+.g-n, .g-s { left: 10px; right: 10px; height: 7px; cursor: ns-resize; }
+.g-w, .g-e { top: 10px; bottom: 10px; width: 7px; cursor: ew-resize; }
+.g-n { top: -4px; }
+.g-s { bottom: -4px; }
+.g-w { left: -4px; }
+.g-e { right: -4px; }
+.g-nw, .g-ne, .g-sw, .g-se { width: 14px; height: 14px; }
+.g-nw { top: -4px; left: -4px; cursor: nwse-resize; }
+.g-ne { top: -4px; right: -4px; cursor: nesw-resize; }
+.g-sw { bottom: -4px; left: -4px; cursor: nesw-resize; }
+.g-se { bottom: -4px; right: -4px; cursor: nwse-resize; }
+@media (pointer: coarse) {
+  .g-n, .g-s { height: 14px; }
+  .g-w, .g-e { width: 14px; }
+  .g-nw, .g-ne, .g-sw, .g-se { width: 24px; height: 24px; }
+}
+
+/* ---- gestures ---- */
+.win-shield { position: fixed; inset: 0; z-index: 60; touch-action: none; }
+.win-preview {
+  position: absolute;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 12%, rgba(11, 12, 15, .35));
+  pointer-events: none;
+}
+.win-marker { position: absolute; z-index: 10000; border-radius: 1px; background: var(--accent); pointer-events: none; }
+/* The arrow-key move and resize modes. */
+.win-keys {
+  position: absolute;
+  z-index: 10001;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  max-width: calc(100% - 16px);
+  padding: 7px 12px;
+  transform: translateX(-50%);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.win-keys span { overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
+.win-keys:focus-visible { outline-offset: 0; }
+
+/* ---- taskbar ---- */
+.taskbar {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: var(--taskbar);
+  min-width: 0;
+  padding: 0 6px;
+  border-top: 1px solid var(--line);
+  background: var(--chrome-bg);
+}
+.taskbar > .iconbtn { width: calc(var(--taskbar) - 8px); height: calc(var(--taskbar) - 8px); color: var(--text-3); }
+.taskbar > .iconbtn:hover:not(:disabled) { color: var(--text); }
+.tasks { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.tasks::-webkit-scrollbar { display: none; }
+.task {
+  flex: 0 1 184px;
+  min-width: 108px;
+  height: calc(var(--taskbar) - 8px);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  color: var(--text-2);
+  font-size: 12px;
+  text-align: left;
+}
+.task:hover { background: var(--surface); color: var(--text); }
+.task.focused { border-color: var(--line-strong); background: var(--surface-2); color: var(--text); }
+.task.min { color: var(--text-3); }
+.task-lead { flex: none; display: grid; place-items: center; width: 12px; }
+.task-lead .icon { width: 13px; height: 13px; }
+.task-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-count { flex: none; color: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+.task-count:empty { display: none; }
+/* Needs you in amber, finished or waiting in the accent: a bar under the button. */
+.task.st-perms { box-shadow: inset 0 -2px 0 var(--warn); }
+.task.st-input, .task.st-done { box-shadow: inset 0 -2px 0 var(--accent); }
+.task.st-error { box-shadow: inset 0 -2px 0 var(--danger); }
+.task.st-perms .task-name { color: var(--warn); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .win, .win-preview, body.windows-mode .content { transition: opacity .11s ease-out; }
+}
+/* The switch between tiles and windows, only where windows fit. */
+.mode-switch { flex: none; display: flex; gap: 1px; padding: 1px; border: 1px solid var(--line); border-radius: var(--radius); }
+.mode-switch > .iconbtn { width: 26px; height: 22px; border-radius: 4px; color: var(--text-3); }
+.mode-switch > .iconbtn .icon { width: 14px; height: 14px; }
+.mode-switch > .iconbtn[aria-pressed="true"] { background: var(--surface-2); color: var(--text); }
+@media (pointer: coarse) {
+  .mode-switch > .iconbtn { width: 36px; height: 32px; }
+}
+@media (max-width: 799px) {
+  .mode-switch { order: 4; }
+}
+@media (max-width: 719px) {
+  .mode-switch { display: none; }
+}

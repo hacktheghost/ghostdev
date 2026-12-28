@@ -1,0 +1,126 @@
+// Every action with a name: the palette lists them, shortcuts run them, Settings shows them.
+import * as store from '../core/store.js';
+import { t } from '../i18n/index.js';
+import { copyWithToast } from '../ui/clipboard.js';
+import { keyLabel } from '../core/platform.js';
+import * as wb from '../workbench/index.js';
+import * as panels from '../panels/host.js';
+import { setPaletteSource } from '../palette/index.js';
+import { backgroundText, looseName, sessionLabel, stateName } from '../sessions/labels.js';
+import { allSessions, nextWaiting } from '../sessions/actions.js';
+import * as actions from '../workspaces/actions.js';
+import { openNewWorkspace } from '../workspaces/new-dialog.js';
+import { openAddProject, openProjectSettings } from '../workspaces/projects.js';
+import { openAgents } from '../settings/agents.js';
+import { openInbox, openSettings } from '../topbar/index.js';
+import { windowCommands } from './window-commands.js';
+import { toggleSidebar } from './shell.js';
+
+const addProjectThenWorkspace = () => openAddProject({ onAdded: (p) => openNewWorkspace({ projectId: p.id }) });
+
+/*
+ * { id, title(), run(), key?: {code, shift?}, hint?, icon?, when?(), passthrough? }
+ * `key` shortcuts are Alt (Option on a Mac) + physical key, so layouts and Option
+ * characters agree; `hint` is how it reads here. A `passthrough` command whose `when` says
+ * no leaves its keys to the terminal.
+ */
+export const COMMANDS = [
+  { id: 'workspace.new', title: () => t('newWorkspace'), icon: 'plus', key: { code: 'KeyN', shift: true }, hint: keyLabel('Alt+Shift+N'), run: () => openNewWorkspace(), when: () => store.data.supported },
+  { id: 'project.add', title: () => t('addProject'), icon: 'folder-plus', run: addProjectThenWorkspace, when: () => store.data.supported },
+  { id: 'terminal.new', title: () => t('newTerminal'), icon: 'terminal', key: { code: 'KeyN' }, hint: keyLabel('Alt+N'), run: () => wb.newTab() },
+  { id: 'session.new', title: () => t('newSession'), icon: 'terminal', run: () => wb.newLooseSession(), when: () => !!wb.currentWorkspace() },
+  { id: 'tab.close', title: () => t('closeTabShort'), icon: 'x', key: { code: 'KeyW' }, hint: keyLabel('Alt+W'), run: () => { const tab = wb.activeTab(); if (tab) wb.closeTab(tab.id); }, when: () => !!wb.activeTab() },
+  { id: 'pane.splitRight', title: () => t('splitRight'), icon: 'split-right', key: { code: 'Backslash' }, hint: keyLabel('Alt+Backslash'), run: () => wb.split('right') },
+  { id: 'pane.splitDown', title: () => t('splitDown'), icon: 'split-down', key: { code: 'Minus' }, hint: keyLabel('Alt+Minus'), run: () => wb.split('bottom') },
+  { id: 'pane.maximize', title: () => t('maximizeOrRestore'), icon: 'maximize', key: { code: 'KeyZ' }, hint: keyLabel('Alt+Z'), run: () => wb.toggleMaximize() },
+  { id: 'view.sidebar', title: () => t('toggleSidebar'), icon: 'sidebar', key: { code: 'KeyB' }, hint: keyLabel('Alt+B'), run: toggleSidebar },
+  { id: 'view.panel', title: () => t('toggleRightPanel'), icon: 'panel', run: () => panels.toggle() },
+  { id: 'view.files', title: () => t('toggleFiles'), icon: 'folder', key: { code: 'KeyE' }, hint: keyLabel('Alt+E'), run: () => panels.toggle('files'), when: () => panels.hasPanel('files') },
+  { id: 'view.changes', title: () => t('showChanges'), icon: 'git', key: { code: 'KeyG' }, hint: keyLabel('Alt+G'), run: () => panels.toggle('changes'), when: () => panels.hasPanel('changes') },
+  { id: 'view.info', title: () => t('showInfo'), icon: 'info', run: () => panels.open('info') },
+  { id: 'sessions.next', title: () => t('peekNextWaiting'), icon: 'eye', key: { code: 'KeyA' }, hint: keyLabel('Alt+A'), run: nextWaiting },
+  { id: 'sessions.all', title: () => t('allSessions'), icon: 'sessions', run: allSessions },
+  { id: 'inbox.open', title: () => t('openInbox'), icon: 'inbox', run: openInbox },
+  { id: 'settings.open', title: () => t('openSettings'), icon: 'settings', run: openSettings },
+  { id: 'agents.manage', title: () => t('manageAgents'), icon: 'agent', run: openAgents, when: () => store.data.supported },
+  { id: 'ws.unread', title: () => t('markUnread'), icon: 'unread', run: () => actions.setUnread(wb.currentKey(), true), when: () => !!wb.currentWorkspace() },
+  { id: 'ws.copyPath', title: () => t('copyWorkspacePath'), icon: 'copy', run: () => copyWithToast(wb.currentWorkspace().path), when: () => !!wb.currentWorkspace()?.path },
+  { id: 'ws.child', title: () => t('newChildWorkspace'), icon: 'branch', run: () => { const ws = wb.currentWorkspace(); openNewWorkspace({ projectId: ws.projectId, parentId: ws.id, base: ws.branch || '' }); }, when: () => wb.currentWorkspace()?.status === 'ready' && !!wb.currentWorkspace()?.projectId },
+  { id: 'ws.archive', title: () => t('archiveWorkspaceNamed', { name: wb.currentWorkspace().name }), icon: 'archive', run: () => actions.archive(wb.currentKey()), when: () => wb.currentWorkspace()?.status === 'ready' },
+  { id: 'ws.delete', title: () => t('deleteWorkspaceNamed', { name: wb.currentWorkspace().name }), icon: 'trash', run: () => actions.remove(wb.currentKey()), when: () => !!wb.currentWorkspace() },
+  ...windowCommands,
+];
+
+const keys = (...specs) => specs.map(keyLabel).join('  ');
+export const shortcutList = () => [
+  [keys('Mod+K', 'Alt+K'), t('sc_palette')],
+  [keyLabel('Alt+1–9'), t('sc_tab')], [keys('Alt+[', 'Alt+]'), t('sc_cycle')], [keys('Alt+N'), t('sc_new')], [keys('Alt+W'), t('sc_close')],
+  [keys('Alt+Backslash', 'Alt+Minus'), t('sc_split')], [keyLabel('Alt+←↑↓→'), t('sc_focus')], [keys('Alt+Z'), t('sc_max')],
+  [keys('Alt+B'), t('sc_sidebar')], [keys('Alt+E'), t('sc_files')], [keys('Alt+G'), t('sc_changes')],
+  [keys('Alt+A'), t('sc_attention')], [keys('Alt+Shift+N'), t('sc_workspace')],
+  [keys('Alt+Shift+W'), t('sc_winMode')],
+  [keyLabel('Ctrl+Alt+←↑↓→'), t('sc_winSnap')],
+  [keys('Alt+Backquote', 'Alt+Shift+Backquote'), t('sc_winCycle')],
+  [keys('Alt+Shift+D', 'Alt+Shift+C', 'Alt+Shift+G'), t('sc_winArrange')],
+  [keys('Alt+Shift+X'), t('win_close')],
+  [keys('Alt+Shift+M'), t('win_menu')],
+];
+
+const URGENT = new Set(['perms', 'input', 'done', 'error']);
+
+function workspaceItems(current) {
+  return store.workspaces()
+    .filter((ws) => !store.isTemp(ws.id))
+    .sort((a, b) => (b.lastActive || 0) - (a.lastActive || 0))
+    .map((ws) => {
+      const archived = ws.status === 'archived';
+      const state = store.workspaceState(ws);
+      const project = store.project(ws.projectId);
+      return {
+        id: 'ws:' + ws.id, group: archived ? 'archived' : 'workspace', title: ws.name,
+        subtitle: [archived ? t('archived') : null, project?.name, ws.branch].filter(Boolean).join(' · '),
+        keywords: ws.path, dot: archived ? 'shell' : state,
+        urgent: !archived && (URGENT.has(state) || ws.unread), current: current === ws.id,
+        run: () => wb.select(ws.id),
+      };
+    });
+}
+
+function sessionItems(current) {
+  const active = current === wb.SESSIONS ? wb.activeSession() : null;
+  const open = wb.looseTabs().map((tab) => tab.session);
+  const loose = store.looseSessions().map((s) => s.name);
+  const names = [...new Set([...open, ...loose])];
+  const items = names.map((name) => {
+    const info = store.session(name);
+    return {
+      id: 's:' + name, group: 'session', title: looseName(name),
+      subtitle: [t('session'), info && stateName(info.state, info), backgroundText(info)].filter(Boolean).join(' · '), keywords: name + ' ' + (info?.cwd || ''),
+      dot: info?.state || 'unknown', urgent: !!info && URGENT.has(info.state), current: name === active,
+      run: () => wb.openSession(name),
+    };
+  });
+  for (const s of store.allSessions()) {
+    if (!s.workspaceId) continue;
+    items.push({
+      id: 's:' + s.name, group: 'terminal', title: sessionLabel(s.name, s), subtitle: [t('terminal'), stateName(s.state, s), backgroundText(s)].filter(Boolean).join(' · '),
+      keywords: s.name, dot: s.state, current: s.name === wb.activeSession(), run: () => wb.openSession(s.name),
+    });
+  }
+  return items;
+}
+
+export function paletteItems() {
+  const current = wb.currentKey();
+  const projects = store.projects().flatMap((p) => [
+    { id: 'project:new:' + p.id, group: 'project', title: t('newWorkspaceIn', { name: p.name }), subtitle: t('project'), icon: 'plus', run: () => openNewWorkspace({ projectId: p.id }) },
+    { id: 'project:settings:' + p.id, group: 'project', title: t('projectSettings', { name: p.name }), subtitle: t('project'), icon: 'settings', run: () => openProjectSettings(p.id) },
+  ]);
+  const panelItems = panels.panelList().map((p) => ({ id: 'panel:' + p.id, group: 'panel', title: t('showPanelNamed', { name: p.title(t) }), subtitle: t('panel'), icon: p.icon, run: () => panels.open(p.id) }));
+  const commands = COMMANDS.filter((c) => !c.when || c.when()).map((c) => ({ id: 'cmd:' + c.id, group: 'action', title: c.title(), icon: c.icon, hint: c.hint, run: c.run }));
+  return [...workspaceItems(current), ...sessionItems(current), ...projects, ...panelItems, ...commands];
+}
+
+export function init() {
+  setPaletteSource(paletteItems);
+}

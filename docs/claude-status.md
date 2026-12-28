@@ -1,17 +1,27 @@
-# Claude state detection
+# Session state detection
 
-| Dot | `claude` in the API | Meaning |
-|---|---|---|
-| grey, slow pulse | `busy` | Claude is working |
-| green | `input` | Claude is waiting for your reply |
-| amber | `perms` | Claude is asking for permission, trust, or an answer to a question |
-| hollow | `shell` | Claude is not running in the session |
+| `state` in the API | Meaning |
+|---|---|
+| `busy` | The agent is working |
+| `input` | Waiting for your reply |
+| `perms` | Asking for permission, trust, or an answer to a question |
+| `done` | The agent program finished (agents without hooks) |
+| `error` | It stopped with an error |
+| `shell` | No agent is running in the session |
 
-A tooltip on the tab gives the state and how long it has lasted. The timer is kept in the backend's memory and starts over when the backend restarts.
+The older `claude` field has `busy`, `input`, `perms` or `shell` (`done` and `error` appear as `input`). The duration of a state is kept in the server's memory and starts over when the server restarts.
 
-## How it works
+## Sources
 
-Claude Code has no API for this, so the backend (`stats/server.js`) infers it. For each tmux session:
+Each session says where its state came from in `source`:
+
+- **`hooks`**: Claude Code sessions that ghostdev starts report their own events (prompt submitted, tool use, permission request, stop, failure, end). This does not depend on the look of the screen. If the screen clearly disagrees with an old hook state (a dialog that was answered, or nothing for 10 minutes), the screen wins.
+- **`screen`**: Claude Code started by hand in a session. The rules below apply.
+- **`activity`**: other agents. Busy while the terminal content changed in the last 4 seconds, otherwise waiting; `done` or `error` from the exit status. Idle and thinking cannot be told apart.
+
+## Screen rules
+
+For a Claude Code session without hooks:
 
 1. It looks for a pane running Claude Code: the pane's command is `claude`, or its process tree contains the `claude` binary or the Claude Code script run by `node` or `bun`. The active pane is checked first. If there is none, the state is `shell`. Where `/proc` cannot be read, a pane running `node` counts as Claude.
 2. It reads the visible screen of that pane with `tmux capture-pane`.
@@ -19,14 +29,12 @@ Claude Code has no API for this, so the backend (`stats/server.js`) infers it. F
    - **The input box is there** (a `❯` or `!` line between two horizontal rules): `busy` if the footer says `esc to interrupt` or a spinner line is just above the box, otherwise `input`.
    - **No input box** (a dialog has replaced it): `perms` if it matches a permission, trust or question dialog; `busy` if it shows a spinner; `input` for other menus; otherwise `busy`.
 
-The browser polls every 3 seconds (15 when the page is hidden), so a change shows up with a few seconds of delay.
+The app receives changes over server-sent events and falls back to polling.
 
 ## Limits
 
-- The patterns were checked against Claude Code **2.1.358**. A new release can change the interface and make states wrong.
+- The screen patterns were checked against Claude Code **2.1.358**. A new release can change the interface and make screen-read states wrong.
 - Screens that match nothing are reported as `busy`.
-- It only follows Claude Code, not other command line agents.
-- Notifications, sound and the title count apply to sessions open as tabs. The sessions button shows a separate count for other sessions that are waiting.
 
 ## Fixing a wrong state
 
@@ -36,4 +44,4 @@ Capture the screen while the dot is wrong:
 tmux capture-pane -p -t <session>
 ```
 
-The patterns are the `RE_PERMS`, `RE_BUSY`, `RE_READY`, `RE_RULE` and `RE_PROMPT` constants at the top of `stats/server.js`, used by `classifyPane()`. Add a case to `stats/test/api.test.js` and run `npm test` in `stats/`. In a bug report, include the capture (without private content) and `claude --version`.
+The screen patterns are the `RE_PERMS`, `RE_BUSY`, `RE_READY`, `RE_RULE` and `RE_PROMPT` constants in `server/lib/detect.js`, used by `classifyPane()`; the hook rules are in `server/lib/hook-state.js`. Add a case to `server/test/api.test.js` (or `server/test/hook-state.test.js`) and run `npm test` in `server/`. In a bug report, include the capture (without private content) and `claude --version`.

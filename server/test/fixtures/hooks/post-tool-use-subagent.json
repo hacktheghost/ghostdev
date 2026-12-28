@@ -1,0 +1,33 @@
+{
+ "session_id": "3e0ed486-32de-45ad-a68f-81bcaacf159d",
+ "transcript_path": "/home/user/.claude/projects/-home-user--ghostdev-worktrees-repo-verify/3e0ed486-32de-45ad-a68f-81bcaacf159d.jsonl",
+ "cwd": "/home/user/.ghostdev/worktrees/repo/verify",
+ "scratchpad_dir": "/tmp/claude-1000/scratchpad",
+ "prompt_id": "9cc83697-0067-4a09-bd6c-52dbd31f1e8e",
+ "permission_mode": "default",
+ "agent_id": "a71fdb4ba15b42471",
+ "agent_type": "general-purpose",
+ "effort": {
+  "level": "medium"
+ },
+ "model": "claude-haiku-5-5",
+ "context_window": {
+  "context_window_size": 1000000
+ },
+ "hook_event_name": "PostToolUse",
+ "tool_name": "Bash",
+ "tool_input": {
+  "command": "touch y.txt",
+  "description": "Create empty file y.txt in the working directory",
+  "run_in_background": false
+ },
+ "tool_response": {
+  "stdout": "",
+  "stderr": "",
+  "interrupted": false,
+  "isImage": false,
+  "noOutputExpected": true
+ },
+ "tool_use_id": "toolu_01BN3bZoWwch7bbmHjxX77Jx",
+ "duration_ms": 29
+}

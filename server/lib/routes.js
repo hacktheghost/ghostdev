@@ -1,0 +1,53 @@
+'use strict';
+// Core routes: health, stats, events, notices, usage, tmux sessions and the file explorer.
+const { HttpError, readJson } = require('./http');
+const fsapi = require('./fsapi');
+const { resolveDir } = require('./paths');
+const { fetchToDir } = require('./fetchurl');
+
+const SAVE_BODY = 8 * 1024 * 1024;
+
+function registerCore(route, { version, stats, sessions, events, notices, usage }) {
+  route('GET', '/healthz', () => ({ ok: true, version }));
+  route('GET', '/stats', () => stats());
+  route('GET', '/usage', () => usage.get());
+  route('GET', '/notices', (req, res, query) => notices.since(query.get('since'), query.get('limit')));
+  route('GET', '/events', async (req, res) => {
+    const initial = [['sessions', await sessions.list()], ['usage', usage.get()]];
+    events.attach(req, res, initial);
+  });
+
+  route('GET', '/sessions', () => sessions.list());
+  route('GET', '/sessions/peek', (req, res, query) => sessions.peek(query.get('s'), query.get('lines')));
+  route('POST', '/sessions/kill', async (req) => sessions.kill((await readJson(req)).s));
+  route('POST', '/sessions/rename', async (req) => { const j = await readJson(req); return sessions.rename(j.s, j.to); });
+  route('POST', '/sessions/send', async (req) => sessions.send(await readJson(req)));
+}
+
+// All confined to GHOSTDEV_FILES_ROOT, symlinks included.
+function registerFiles(route, cfg, { isBlockedAddress }) {
+  const guard = (write, handler) => (req, res, query) => {
+    if (!cfg.filesEnabled) throw new HttpError(403, 'file explorer disabled', { code: 'files.disabled', params: {} });
+    if (write && !cfg.filesRw) throw new HttpError(403, 'read-only mode', { code: 'files.readOnly', params: {} });
+    return handler(req, res, query);
+  };
+  const json = (path, operation, cap) => route('POST', path, guard(true, async (req) => operation(cfg, await readJson(req, cap))));
+
+  route('GET', '/fs/list', guard(false, (req, res, query) => fsapi.list(cfg, query.get('path'))));
+  route('GET', '/fs/read', guard(false, async (req, res, query) => { await fsapi.read(cfg, req, res, query); }));
+  route('PUT', '/fs/upload', guard(true, (req, res, query) => fsapi.upload(cfg, req, query)));
+  json('/fs/save', fsapi.save, SAVE_BODY);
+  json('/fs/create', fsapi.create);
+  json('/fs/mkdir', fsapi.mkdir);
+  json('/fs/rename', fsapi.rename);
+  json('/fs/move', fsapi.move);
+  json('/fs/delete', fsapi.remove);
+  route('POST', '/fs/fetch-url', guard(true, async (req, res) => {
+    const j = await readJson(req);
+    if (!cfg.fetchUrl) throw new HttpError(403, 'URL fetch is disabled', { code: 'files.fetchDisabled', params: {} });
+    const dir = await resolveDir(cfg.filesRoot, j.path);
+    return Object.assign({ ok: true }, await fetchToDir(isBlockedAddress, res, dir, String(j.url || '')));
+  }));
+}
+
+module.exports = { registerCore, registerFiles };

@@ -1,0 +1,275 @@
+// New workspace: project, name, base, branch, agent, permissions and a first prompt.
+import { h, setText } from '../core/dom.js';
+import * as store from '../core/store.js';
+import { get } from '../core/api.js';
+import { refresh } from '../core/live.js';
+import { settings, saveSetting } from '../core/settings.js';
+import { IS_MAC, keyLabel } from '../core/platform.js';
+import { t } from '../i18n/index.js';
+import { createDialog, dialogHead, dialogShowing, openDialog } from '../ui/dialog.js';
+import { combobox } from '../ui/combobox.js';
+import { coarsePointer } from '../terminal/keybar.js';
+import * as wb from '../workbench/index.js';
+import { createWorkspace } from './actions.js';
+
+const FOLDER = '~folder';
+const ADD = '~add';
+let draft = null; // what was typed in a dialog that got cancelled
+
+// The branch the server derives from a name (server/lib/names.js), so the preview matches.
+export function branchSlug(name) {
+  const base = String(name).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}_.]+/gu, '-').replace(/\.{2,}/g, '.').replace(/-{2,}/g, '-');
+  return Array.from(base).slice(0, 48).join('').replace(/^[-._]+/, '').replace(/(\.lock)+$/, '').replace(/[-.]+$/, '');
+}
+export const validBranch = (b) => /^[^\s~^:?*[\\\x00-\x1f\x7f]+$/.test(b) && !/\.\.|@\{|\/\/|^[-/.]|[/.]$|\.lock$/.test(b);
+
+let addProjectDialog = null;
+export const setAddProject = (fn) => { addProjectDialog = fn; };
+
+function defaults(preset) {
+  const projects = store.projects();
+  const ws = wb.currentWorkspace();
+  const projectId = preset.projectId !== undefined ? preset.projectId
+    : ws?.projectId || (store.project(settings.lastProject) ? settings.lastProject : projects[0]?.id) || null;
+  return { projectId, name: '', base: '', branch: '', kind: 'worktree', agent: null, permission: settings.lastPermission || 'manual', model: '', prompt: '', path: '', ...preset };
+}
+
+const availableAgents = () => {
+  const list = store.data.agents.filter((a) => a.available);
+  return list.some((a) => a.id === 'shell') ? list : [...list, { id: 'shell', name: 'Shell', promptArg: 'none', permissionModes: null }];
+};
+const pickAgent = (wanted) => {
+  const list = availableAgents();
+  return [wanted, settings.lastAgent, 'claude'].find((id) => list.some((a) => a.id === id)) || list[0]?.id || 'shell';
+};
+
+const field = (label, control, hint) => h('label', { class: 'field-block' }, h('span', { class: 'field-label', text: label }), control, hint || null);
+const option = (value, label, selected) => {
+  const el = h('option', { value, text: label });
+  el.selected = selected;
+  return el;
+};
+
+// Extra buttons of the dialog: ({ current, close }) => element.
+export const newWorkspaceActions = [];
+
+export function openNewWorkspace(preset = {}, error = null) {
+  if (dialogShowing('new-workspace')) return;
+  const state = defaults(preset.name === undefined && !preset.parentId && draft ? { ...draft, ...preset } : preset);
+  state.agent = pickAgent(state.agent);
+  let refs = null;
+  let branchEdited = !!state.branch && state.branch !== branchSlug(state.name);
+  let baseEdited = !!state.base;
+  let submitted = false;
+
+  const project = h('select', { id: 'nw-project' });
+  const kindRadios = ['worktree', 'main'].map((kind) => h('input', { type: 'radio', name: 'nw-kind', value: kind }));
+  const kindBox = h('fieldset', { class: 'segmented', id: 'nw-kind' }, h('legend', { class: 'field-label', text: t('where') }),
+    ['worktree', 'main'].map((kind, i) => h('label', {}, kindRadios[i], h('span', { text: t(kind === 'worktree' ? 'newWorktree' : 'projectFolder') }))));
+  const kindHint = h('p', { class: 'field-hint' });
+  const name = h('input', { type: 'text', id: 'nw-name', maxlength: '60', autocomplete: 'off', spellcheck: 'false', required: true });
+  const base = h('input', { type: 'text', id: 'nw-base', class: 'mono', spellcheck: 'false', autocapitalize: 'off' });
+  const branch = h('input', { type: 'text', id: 'nw-branch', class: 'mono', spellcheck: 'false', autocapitalize: 'off', maxlength: '120', placeholder: t('branchAuto') });
+  const path = h('input', { type: 'text', id: 'nw-path', class: 'mono', spellcheck: 'false', autocapitalize: 'off' });
+  const agent = h('select', { id: 'nw-agent' });
+  const permission = h('select', { id: 'nw-permission' });
+  const permissionNote = h('p', { class: 'field-hint warn', text: t('yoloWarning'), hidden: true });
+  const model = h('input', { type: 'text', id: 'nw-model', class: 'mono', spellcheck: 'false', autocapitalize: 'off', placeholder: t('modelDefault') });
+  const prompt = h('textarea', { id: 'nw-prompt', rows: '4', spellcheck: 'true' });
+  const promptHint = h('span', { class: 'field-hint', text: t(IS_MAC ? 'submitHintMac' : 'submitHint', { key: keyLabel('Mod+Enter') }) });
+  const alert = h('p', { class: 'form-error', role: 'alert', hidden: true });
+  const submit = h('button', { type: 'submit', class: 'btn primary', id: 'nw-create', text: t('createWorkspaceButton') });
+
+  const gitFields = h('div', { class: 'field-row' }, field(t('baseBranch'), base), field(t('branchName'), branch));
+  const pathField = field(t('folderPath'), path, h('span', { class: 'field-hint', text: t('folderPathHint') }));
+  const agentRow = h('div', { class: 'field-row' }, field(t('agent'), agent), field(t('permissions'), permission), field(t('model'), model));
+  const promptField = field(t('firstPrompt'), prompt, promptHint);
+
+  const form = h('form', { class: 'form', novalidate: true },
+    h('div', { class: 'form-body' },
+      field(t('project'), project), kindBox, kindHint, field(t('workspaceName'), name), pathField, gitFields, agentRow, permissionNote, promptField, alert),
+    h('div', { class: 'form-actions' },
+      // Other ways to start from what was typed; closing this way keeps no draft.
+      newWorkspaceActions.map((make) => make({ current: () => current(), close: () => { submitted = true; draft = null; dialog.close(); } })),
+      h('button', { type: 'button', class: 'btn', text: t('cancel'), onclick: () => dialog.close() }),
+      submit));
+
+  const dialog = createDialog('modal form-dialog', form);
+  dialog.id = 'new-workspace';
+  dialog.dataset.sticky = '1';
+  dialog.prepend(dialogHead(t(state.parentId ? 'newChildWorkspace' : 'newWorkspace'), dialog, 'nw-title'));
+  dialog.setAttribute('aria-labelledby', 'nw-title');
+
+  const isFolder = () => project.value === FOLDER;
+  const kindValue = () => (isFolder() ? 'dir' : kindRadios[1].checked ? 'main' : 'worktree');
+  const agentDef = () => availableAgents().find((a) => a.id === agent.value);
+
+  function fillProjects() {
+    const list = store.projects();
+    project.replaceChildren(
+      ...list.map((p) => option(p.id, p.name, p.id === state.projectId)),
+      ...(list.length ? [] : [option('', t('noProjectsYet'), true)]),
+      option(ADD, t('addProjectEllipsis'), false),
+      option(FOLDER, t('folderWithoutGit'), state.kind === 'dir'));
+  }
+
+  function fillAgents() {
+    agent.replaceChildren(...availableAgents().map((a) => option(a.id, a.id === 'shell' ? t('shellTerminal') : a.name, a.id === state.agent)));
+  }
+
+  function syncAgent() {
+    const def = agentDef();
+    const modes = def?.permissionModes ? Object.keys(def.permissionModes) : [];
+    permission.parentElement.hidden = !modes.length;
+    permission.replaceChildren(...['manual', 'auto', 'yolo'].filter((m) => modes.includes(m)).map((m) => option(m, t('perm_' + m), m === state.permission)));
+    permissionNote.hidden = !modes.length || permission.value !== 'yolo';
+    model.parentElement.hidden = !(def && (def.modelArg || (def.modelArg === undefined && def.id === 'claude')));
+    promptField.hidden = !def || def.id === 'shell' || def.promptArg === 'none';
+    prompt.setAttribute('placeholder', def && def.id !== 'shell' ? t('promptPlaceholder', { agent: def.name }) : '');
+  }
+
+  function syncKind() {
+    const kind = kindValue();
+    kindBox.hidden = kind === 'dir';
+    gitFields.hidden = kind !== 'worktree';
+    pathField.hidden = kind !== 'dir';
+    const info = store.project(project.value);
+    setText(kindHint, kind === 'worktree' ? t('worktreeHint') : kind === 'main' ? t('mainHint', { path: info?.path || '' }) : '');
+    kindHint.hidden = kind === 'dir';
+  }
+
+  async function loadRefs() {
+    refs = null;
+    const info = store.project(project.value);
+    if (!info) return;
+    if (!baseEdited) base.value = info.defaultBase || '';
+    try {
+      const data = await get('projects/refs', { id: info.id }, { timeout: 15000 });
+      if (project.value !== info.id) return;
+      refs = data;
+      if (!baseEdited && !base.value) base.value = data.defaultBase || data.current || '';
+      baseList.refresh();
+    } catch (e) { /* free text still works */ }
+  }
+
+  const baseList = combobox(base, {
+    label: t('baseBranch'),
+    getOptions: () => (refs ? [...(refs.branches || []).map((value) => ({ value, group: t('localBranches') })), ...(refs.remotes || []).map((value) => ({ value, group: t('remoteBranches') }))] : []),
+    onPick: () => { baseEdited = true; },
+  });
+
+  fillProjects();
+  fillAgents();
+  kindRadios[state.kind === 'main' ? 1 : 0].checked = true;
+  name.value = state.name || '';
+  base.value = state.base || '';
+  branch.value = state.branch || branchSlug(state.name || '');
+  path.value = state.path || '';
+  model.value = state.model || '';
+  prompt.value = state.prompt || '';
+
+  project.addEventListener('change', () => {
+    if (project.value === ADD) {
+      project.value = state.projectId || '';
+      dialog.close();
+      addProjectDialog?.({ onAdded: (p) => openNewWorkspace({ ...current(), projectId: p.id, base: '' }) });
+      return;
+    }
+    state.projectId = project.value === FOLDER ? null : project.value;
+    baseEdited = false;
+    syncKind();
+    loadRefs();
+  });
+  kindRadios.forEach((r) => r.addEventListener('change', syncKind));
+  agent.addEventListener('change', () => { state.agent = agent.value; syncAgent(); });
+  permission.addEventListener('change', () => { state.permission = permission.value; permissionNote.hidden = permission.value !== 'yolo'; });
+  name.addEventListener('input', () => { if (!branchEdited) branch.value = branchSlug(name.value); });
+  branch.addEventListener('input', () => { branchEdited = branch.value !== '' && branch.value !== branchSlug(name.value); });
+  prompt.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit(); }
+  });
+
+  function current() {
+    const kind = kindValue();
+    const def = agentDef();
+    return {
+      projectId: isFolder() ? null : project.value || null,
+      name: name.value.trim(),
+      kind,
+      base: kind === 'worktree' ? base.value.trim() : '',
+      // An untouched branch is left to the server, which adds -2, -3 when it is taken.
+      branch: kind === 'worktree' && branchEdited ? branch.value.trim() : '',
+      path: kind === 'dir' ? path.value.trim() : '',
+      agent: agent.value,
+      permission: def?.permissionModes ? permission.value : undefined,
+      model: model.parentElement.hidden ? '' : model.value.trim(),
+      prompt: promptField.hidden ? '' : prompt.value,
+      parentId: state.parentId || undefined,
+    };
+  }
+
+  function showError(message, control, action) {
+    setText(alert, message);
+    if (action) alert.append(' ', h('button', { type: 'button', class: 'linklike', text: action.label, onclick: action.run }));
+    alert.hidden = false;
+    for (const el of form.querySelectorAll('[aria-invalid]')) el.removeAttribute('aria-invalid');
+    if (control) {
+      control.setAttribute('aria-invalid', 'true');
+      control.focus();
+    }
+  }
+
+  // A refused creation reopens the dialog with what was typed and says what to change.
+  function showServerError(e) {
+    if (e.branch) return showError(t('branchExists', { branch: state.branch }), branch);
+    const other = e.id && store.workspace(e.id);
+    if (other) return showError(t('folderTaken'), null, { label: t('openNamed', { name: other.name }), run: () => { dialog.close(); wb.select(other.id); } });
+    return showError(e.message || String(e), null);
+  }
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = current();
+    if (v.kind !== 'dir' && !v.projectId) return showError(t('needProject'), project);
+    if (!v.name) return showError(t('needName'), name);
+    if (v.branch && !validBranch(v.branch)) return showError(t('badBranch'), branch);
+    if (v.kind === 'dir' && !v.path) return showError(t('needPath'), path);
+    saveSetting('lastProject', v.projectId);
+    saveSetting('lastAgent', v.agent);
+    // Skipping permission checks is chosen on purpose each time.
+    if (v.permission && v.permission !== 'yolo') saveSetting('lastPermission', v.permission);
+    const params = Object.fromEntries(Object.entries(v).filter(([, value]) => value !== '' && value !== undefined));
+    if (v.projectId === null) {
+      // A folder workspace is described by projectId null and its path.
+      params.projectId = null;
+      delete params.kind;
+    }
+    submitted = true;
+    draft = null;
+    dialog.close();
+    createWorkspace(params, { branchHint: branchSlug(v.name) }).then((result) => {
+      if (!result.ok) openNewWorkspace(v, result.error);
+    });
+    return undefined;
+  });
+
+  dialog.addEventListener('close', () => {
+    if (!submitted && (name.value.trim() || prompt.value.trim())) draft = current();
+  });
+
+  syncAgent();
+  syncKind();
+  // A CLI installed or an agent added meanwhile should be offered now, not in two minutes.
+  const offAgents = store.on('agents', () => {
+    state.agent = pickAgent(agent.value);
+    fillAgents();
+    syncAgent();
+  });
+  dialog.addEventListener('close', offAgents);
+  refresh('agents');
+  openDialog(dialog);
+  loadRefs();
+  if (error) showServerError(error);
+  else if (!coarsePointer.matches) name.focus();
+}

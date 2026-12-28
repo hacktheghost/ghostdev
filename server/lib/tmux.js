@@ -1,0 +1,231 @@
+'use strict';
+// tmux access: one runner (as this user, or through runuser) plus the session commands.
+const crypto = require('crypto');
+const P = require('path');
+const { execFile } = require('child_process');
+const { HttpError } = require('./http');
+const { cached, logLimited, sleep } = require('./util');
+const { cleanEnv } = require('./exec');
+
+const SEP = '|~|';
+// pane_current_path goes last: a path may contain the separator.
+const PANE_FORMAT = ['session_name', 'session_windows', 'session_attached', 'session_created', 'session_activity',
+  'window_active', 'pane_active', 'pane_pid', 'pane_id', 'pane_current_command', 'window_activity',
+  'pane_width', 'pane_height', 'pane_current_path'].map((f) => `#{${f}}`).join(SEP);
+
+const SESS_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$/;
+const SEND_KEYS = new Set(('Enter Escape Tab BTab Space BSpace Up Down Left Right Home End PPage NPage DC ' +
+  'C-c C-d C-z C-l C-a C-e C-r C-u C-w C-b').split(' '));
+
+// Control characters other than tab and newline. Inside a paste an escape sequence could end
+// the bracket early, and what followed would be typed, newlines and all.
+const PASTE_UNSAFE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+
+const noServer = (e) => /no server running|error connecting to .*\((?:No such file|Connection refused)|no sessions/i.test(e.stderr || '');
+const noTarget = (e) => noServer(e) || /can't find|session not found|no such session/i.test(e.stderr || '');
+// tmux reads a trailing ";" in an argument as a command separator unless it is escaped.
+const escapeArg = (a) => (a.endsWith(';') ? a.slice(0, -1) + '\\;' : a);
+const stripAnsi = (text) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+
+function checkName(s) {
+  if (typeof s !== 'string' || !SESS_RE.test(s)) throw new HttpError(400, 'invalid session name', { code: 'session.badName', params: {} });
+  return s;
+}
+
+function createTmux(cfg) {
+  const asUser = !cfg.canLaunch;
+  // A server started from here hands this environment to every session.
+  const env = cleanEnv(cfg.env);
+  if (!env.LANG && !env.LC_ALL && !env.LC_CTYPE) env.LANG = 'C.UTF-8';
+  if (!env.TERM) env.TERM = 'xterm-256color';
+
+  function run(args, options = {}) {
+    // -u: without a UTF-8 locale tmux replaces tabs and "❯" with "_".
+    const argv = ['-u'].concat(args);
+    return new Promise((resolve, reject) => {
+      const child = execFile(asUser ? '/usr/sbin/runuser' : 'tmux',
+        asUser ? ['-u', cfg.tmuxUser, '--', 'tmux'].concat(argv) : argv,
+        { encoding: 'utf8', maxBuffer: 16 << 20, timeout: 10000, env, cwd: options.cwd },
+        (err, stdout, stderr) => {
+          if (!err) return resolve(stdout);
+          err.stderr = String(stderr || '').trim();
+          reject(err);
+        });
+      if (options.input !== undefined) {
+        child.stdin.on('error', () => {}); // tmux may exit without reading
+        child.stdin.end(options.input);
+      }
+    });
+  }
+
+  // Sessions with their panes, the active pane of the active window first.
+  const list = cached(1000, async () => {
+    let out = '';
+    try { out = await run(['list-panes', '-a', '-F', PANE_FORMAT]); }
+    catch (e) { if (!noServer(e)) { logLimited('tmux', e.stderr || e); throw new HttpError(500, 'tmux unavailable', { code: 'session.tmuxUnavailable', params: {} }); } }
+    const sessions = new Map();
+    for (const line of out.split('\n')) {
+      const f = line.split(SEP);
+      if (f.length < 14) continue;
+      const [name, windows, attached, created, activity, winActive, paneActive, pid, id, cmd, outputAt, width, height] = f;
+      if (!sessions.has(name)) {
+        sessions.set(name, { name, windows: +windows || 1, attached: +attached > 0, created: +created, activity: +activity, cwd: '', cmd: '', panes: [] });
+      }
+      const s = sessions.get(name);
+      const pane = { pid, id, cmd, outputAt: +outputAt || 0, size: `${width}x${height}` };
+      if (winActive === '1' && paneActive === '1') {
+        s.cwd = f.slice(13).join(SEP);
+        s.cmd = cmd;
+        s.panes.unshift(pane);
+      } else s.panes.push(pane);
+    }
+    return [...sessions.values()];
+  });
+
+  const capture = async (paneId) => run(['capture-pane', '-p', '-t', paneId]);
+
+  // Visible screens of several panes with one tmux process. Missing panes are left out.
+  async function captureMany(paneIds) {
+    const result = new Map();
+    if (!paneIds.length) return result;
+    const mark = `gd-${crypto.randomBytes(6).toString('hex')}:`;
+    const args = [];
+    paneIds.forEach((id, i) => {
+      if (i) args.push(';');
+      args.push('display-message', '-p', '-t', id, mark + i, ';', 'capture-pane', '-p', '-t', id);
+    });
+    try {
+      let current = null;
+      for (const line of (await run(args)).split('\n')) {
+        if (line.startsWith(mark)) {
+          current = paneIds[Number(line.slice(mark.length))];
+          result.set(current, []);
+        } else if (current) result.get(current).push(line);
+      }
+      for (const [id, lines] of result) result.set(id, lines.join('\n'));
+    } catch (e) { // one pane vanished and aborted the chain: capture them one by one
+      result.clear();
+      await Promise.all(paneIds.map(async (id) => {
+        try { result.set(id, await capture(id)); } catch (err) { /* gone */ }
+      }));
+    }
+    return result;
+  }
+
+  // Run tmux against one session, turning "can't find" into 404. `=` forces exact matching.
+  async function onSession(args, options) {
+    try { return await run(args, options); }
+    catch (e) {
+      if (noTarget(e)) throw new HttpError(404, 'no such session', { code: 'session.notFound', params: {} });
+      logLimited('tmux', e.stderr || e);
+      throw new HttpError(500, 'tmux command failed', { code: 'session.tmuxFailed', params: {} });
+    }
+  }
+
+  async function has(name) {
+    try { await run(['has-session', '-t', '=' + name]); return true; }
+    catch (e) { if (noTarget(e)) return false; throw e; }
+  }
+
+  // Start a detached session running `argv` and return its pane id. The directory is inherited
+  // from the tmux client on purpose: tmux expands "#(command)" in a -c argument.
+  // `env` ({NAME: value}) is also set for windows the user opens later; it must not hold secrets.
+  async function newSession(name, argv, { cwd, env = {} }) {
+    const command = argv.map(escapeArg);
+    if (command.length < 2) throw new Error('a command needs at least two arguments to skip the shell');
+    const args = ['new-session', '-d', '-s', checkName(name), '-x', '200', '-y', '50', '-P', '-F', '#{pane_id}', '--', ...command];
+    for (const [key, value] of Object.entries(env)) args.push(';', 'set-environment', '-t', `=${name}:`, key, escapeArg(value));
+    const out = await run(args, { cwd });
+    list.invalidate();
+    return out.split('\n')[0].trim();
+  }
+
+  // Put `text` into a pane or session without pressing Enter. One line is typed as keys. Several
+  // lines go in as one paste, bracketed when the program asked for that (shells and agent TUIs
+  // do): typed, every newline would arrive as Enter and run the line before it.
+  async function insert(target, text) {
+    if (!/[\r\n]/.test(text)) return onSession(['send-keys', '-t', target, '-l', '--', escapeArg(text)]);
+    const buffer = `gd-${crypto.randomBytes(8).toString('hex')}`;
+    const input = text.replace(/\r\n?/g, '\n').replace(PASTE_UNSAFE, '');
+    try {
+      await onSession(['load-buffer', '-b', buffer, '-'], { input });
+      await onSession(['paste-buffer', '-p', '-d', '-b', buffer, '-t', target]);
+    } catch (e) {
+      await run(['delete-buffer', '-b', buffer]).catch(() => {}); // -d did not get to it
+      throw e;
+    }
+  }
+
+  // With colour and style sequences, to tell typed text from placeholders.
+  const captureStyled = (paneId) => run(['capture-pane', '-p', '-e', '-t', paneId]);
+
+  // Type one line into a particular pane and press Enter. False when the pane is gone or the
+  // user is scrolling it (copy mode): they are not to be interrupted.
+  async function typeInto(paneId, text) {
+    const mode = await onSession(['display-message', '-p', '-t', paneId, '#{pane_in_mode}']);
+    if (mode.trim() !== '0') return false;
+    await insert(paneId, text);
+    await sleep(text.length > 500 ? 400 : 150);
+    await onSession(['send-keys', '-t', paneId, 'Enter']);
+    list.invalidate();
+    return true;
+  }
+
+  return {
+    list,
+    capture,
+    captureStyled,
+    typeInto,
+    captureMany,
+    has,
+    newSession,
+    async peek(s, lines) {
+      checkName(s);
+      const n = Math.max(1, Math.min(200, parseInt(lines, 10) || 40));
+      const out = await onSession(['capture-pane', '-p', '-t', `=${s}:`, '-S', '-200']);
+      const all = stripAnsi(out).split('\n');
+      while (all.length && !all[all.length - 1].trim()) all.pop();
+      return { name: s, text: all.slice(-n).join('\n') };
+    },
+    async kill(s) {
+      await onSession(['kill-session', '-t', '=' + checkName(s)]);
+      list.invalidate();
+      return { ok: true };
+    },
+    async rename(s, to) {
+      checkName(s); checkName(to);
+      const name = to.replace(/\./g, '_'); // tmux does not allow "." in session names
+      await onSession(['has-session', '-t', '=' + s]);
+      if (name !== s) {
+        if (await has(name)) throw new HttpError(409, 'session already exists', { code: 'session.exists', params: {} });
+        try { await run(['rename-session', '-t', '=' + s, name]); }
+        catch (e) {
+          if (/duplicate session/i.test(e.stderr)) throw new HttpError(409, 'session already exists', { code: 'session.exists', params: {} });
+          throw new HttpError(noTarget(e) ? 404 : 500, 'rename failed', { code: 'session.renameFailed', params: {} });
+        }
+        list.invalidate();
+      }
+      return { ok: true, name };
+    },
+    async send({ s, text, keys, enter }) {
+      checkName(s);
+      if (text != null && (typeof text !== 'string' || text.length > 4096 || text.includes('\0'))) throw new HttpError(400, 'invalid text', { code: 'session.badText', params: {} });
+      if (keys != null && (!Array.isArray(keys) || keys.length > 64 || !keys.every((k) => SEND_KEYS.has(k)))) throw new HttpError(400, 'key not allowed', { code: 'session.badKey', params: {} });
+      const target = `=${s}:`;
+      const mode = await onSession(['display-message', '-p', '-t', target, '#{session_name}|#{pane_in_mode}']);
+      if (mode.trim() === `${s}|1`) await onSession(['send-keys', '-t', target, '-X', 'cancel']); // leave copy mode
+      else if (mode.trim() !== `${s}|0`) throw new HttpError(404, 'no such session', { code: 'session.notFound', params: {} }); // display-message doesn't fail
+      if (text) await insert(target, text);
+      if (keys && keys.length) await onSession(['send-keys', '-t', target, '--', ...keys]);
+      if (enter === true) {
+        // An Enter glued to the text is taken as part of a paste by TUIs such as Claude Code.
+        if (text) await sleep(120);
+        await onSession(['send-keys', '-t', target, 'Enter']);
+      }
+      list.invalidate();
+      return { ok: true };
+    }
+  };
+}
+
+module.exports = { createTmux, checkName, SESS_RE };

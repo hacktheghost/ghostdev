@@ -28,7 +28,7 @@ server {
     gzip on;
     gzip_vary on;
     gzip_proxied any;
-    gzip_types text/plain text/css text/javascript application/javascript application/json image/svg+xml;
+    gzip_types text/plain text/css text/javascript application/javascript application/json application/manifest+json image/svg+xml;
 
     add_header X-Frame-Options SAMEORIGIN always;
     add_header X-Content-Type-Options nosniff always;
@@ -70,6 +70,15 @@ server {
         proxy_read_timeout 3600s;
     }
 
+    # Live updates (server-sent events): pass every frame on at once.
+    location = /api/events {
+        proxy_pass http://127.0.0.1:${GHOSTDEV_STATS_PORT}/events;
+        proxy_buffering off;
+        proxy_cache off;
+        gzip off;                         # compression would hold events back
+        proxy_read_timeout 1h;            # the server pings well within this
+    }
+
     # ttyd (terminal) under base-path /tty, with websocket upgrade.
     location ^~ /tty {
         proxy_pass http://127.0.0.1:${GHOSTDEV_TTYD_PORT};
@@ -83,8 +92,37 @@ server {
         proxy_send_timeout 86400s;
     }
 
-    # CSS, JS and images are referenced with a version query string.
-    location ~* \.(css|js|png|svg|ico)$ {
+    # The app has no build step and no hashed file names (ES modules import each other by
+    # plain name), so the browser revalidates pages, scripts, styles, the service worker and
+    # the manifest every time: "expires -1" sends Cache-Control: no-cache. A missing file is
+    # a 404, never index.html.
+    location ~* \.mjs$ {
+        types {}                          # not in every distribution's mime.types
+        default_type text/javascript;
+        try_files $uri =404;
+        expires -1;
+    }
+    location ~* \.webmanifest$ {
+        types {}
+        default_type application/manifest+json;
+        try_files $uri =404;
+        expires -1;
+    }
+    location ~* \.(html|js|css|json)$ {
+        try_files $uri =404;
+        expires -1;
+    }
+
+    # Pictures. ^~ keeps the rules above away from these directories.
+    location ^~ /assets/ {
+        try_files $uri =404;
+        expires 30d;
+    }
+    location ^~ /icons/ {
+        try_files $uri =404;
+        expires 30d;
+    }
+    location ~* \.(png|svg|ico|webp)$ {
         try_files $uri =404;
         expires 7d;
     }

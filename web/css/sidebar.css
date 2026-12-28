@@ -1,0 +1,128 @@
+/* Sidebar: workspaces by project, loose sessions and archived workspaces. */
+.sidebar {
+  flex: none;
+  width: var(--sidebar-width, 264px);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--chrome-bg);
+  border-right: 1px solid var(--line);
+}
+body:not(.sidebar-open) .sidebar { display: none; }
+.side-top { flex: none; padding: 6px 6px 2px; }
+.side-top input { width: 100%; height: var(--hit); font-size: 12px; }
+.side-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 4px 16px; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+/* Section titles stay while their rows scroll. */
+.side-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 2px; min-height: 30px; padding: 8px 2px 2px 8px; background: var(--chrome); }
+.side-section .item { scroll-margin-top: 36px; }
+.side-head h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--text-3); }
+.side-head .iconbtn { width: 24px; height: 24px; color: var(--text-3); }
+.side-head .iconbtn:hover { color: var(--text); }
+.side-empty { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 4px 6px 10px; }
+.side-empty p { color: var(--text-3); font-size: 12px; margin-bottom: 4px; }
+#side-nomatch { font-size: 12px; }
+#side-archived { margin-top: 8px; }
+
+.item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: var(--row);
+  padding: 4px 8px 4px 4px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.item.l2 { padding-left: 14px; }
+.item.l3 { padding-left: 24px; }
+.item.l4 { padding-left: 34px; }
+.item.l5 { padding-left: 44px; }
+.item:hover { background: var(--surface); }
+.item.selected { background: var(--surface-2); }
+.item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.item .twisty { flex: none; display: grid; place-items: center; width: 12px; height: 20px; color: var(--text-3); }
+.item .twisty .icon { width: 12px; height: 12px; transition: transform .12s; }
+.item[aria-expanded="true"] .twisty .icon { transform: rotate(90deg); }
+.item .twisty.none { visibility: hidden; }
+.item > .dot { margin-top: 6px; }
+.item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.item-line { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 20px; }
+.item-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item.unread .item-name { font-weight: 700; }
+.item.unread .item-line::after { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.item-stats { flex: none; display: inline-flex; align-items: center; gap: 5px; font: 11px var(--mono); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.item-sub { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; font: 11px/16px var(--mono); color: var(--text-3); }
+.item-sub:empty { display: none; }
+.item-branch { flex: 0 1 auto; min-width: 6ch; overflow: hidden; text-overflow: ellipsis; }
+/* Longer languages need a second line for the reason, Retry and Delete. */
+.item.failed .item-sub { flex-wrap: wrap; row-gap: 0; }
+.item-project { flex: 0 0 auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; font-family: var(--ui); color: var(--text-2); }
+.item-note { flex: none; font: 11px var(--ui); }
+.item-note.perms { color: var(--warn); }
+.item-note.input, .item-note.done { color: var(--accent); }
+.item-note.error { color: var(--danger); }
+.item-note.busy { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* While a workspace is being created, the step matters more than the branch. */
+.item-note.creating { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.item-sub:has(> .item-note.creating) > .item-branch { flex-shrink: 100; }
+.item-arrows { flex: none; font-variant-numeric: tabular-nums; }
+.item-link { font: 11px var(--ui); color: var(--text-2); text-decoration: underline; text-underline-offset: 2px; }
+.item-link:hover { color: var(--text); }
+.item-actions {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: none;
+  gap: 1px;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.item.selected .item-actions { background: var(--surface-2); }
+.item-actions .iconbtn { width: 24px; height: 24px; }
+.item:hover .item-actions, .item:focus-visible .item-actions, .item:focus-within .item-actions { display: flex; }
+
+.item.is-project { min-height: 26px; margin-top: 2px; }
+.item.is-project .item-name { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.item.is-project .item-main { justify-content: center; }
+.item.is-group .item-name, .item.is-archived .item-name { color: var(--text-2); }
+.item.is-archived { margin-top: 4px; }
+.item.is-workspace.st-archived .item-name { color: var(--text-2); }
+.item.is-session:not(.open) .item-name { color: var(--text-2); }
+.item.is-session .item-name { font-family: var(--mono); font-size: 12px; }
+.item-stats.tone-perms { color: var(--warn); font-family: var(--ui); }
+.item-stats.tone-input, .item-stats.tone-done { color: var(--accent); font-family: var(--ui); }
+.item-stats.tone-error { color: var(--danger); font-family: var(--ui); }
+
+@media (pointer: coarse) {
+  .item { padding-top: 8px; padding-bottom: 8px; padding-right: 44px; }
+  .item-actions { display: flex; top: 0; right: 0; background: none; }
+  .item.selected .item-actions { background: none; }
+  .item.is-project { padding-right: 84px; }
+  .item-actions .iconbtn { width: 40px; height: 40px; }
+  .item.is-group, .item.is-archived { padding-right: 8px; }
+  .side-head .iconbtn { width: 40px; height: 36px; }
+}
+
+/* The count on the menu button is for when the sidebar is hidden. */
+body.sidebar-open #nav-badge { display: none; }
+
+/* Narrow screens: a drawer over the terminals. */
+.scrim { position: absolute; inset: 0; z-index: 6; background: rgba(4, 5, 7, .55); }
+@media (max-width: 799px) {
+  .sidebar {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 7;
+    width: min(320px, 86vw);
+    border-right: 1px solid var(--line-strong);
+    box-shadow: var(--shadow);
+    background: var(--chrome); /* lies over a terminal: opaque */
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  #sidebar-resize { display: none; }
+}

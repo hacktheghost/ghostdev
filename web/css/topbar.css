@@ -1,0 +1,132 @@
+/* Top bar: navigation, search, usage, machine stats, inbox and panel buttons. */
+.bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: calc(var(--bar) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 6px 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--chrome-bg);
+}
+.bar > .iconbtn .badge { pointer-events: none; }
+.brand { flex: none; display: flex; align-items: center; gap: 7px; height: var(--hit); padding: 0 8px; border-radius: var(--radius); font-weight: 600; }
+.brand:hover, .stats:hover, .usage:hover { background: var(--surface); }
+.brand img { display: block; }
+#node-label { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#node-label:empty { display: none; }
+.nav-title { display: none; }
+.bar-spacer { display: none; }
+
+.search {
+  flex: 0 1 400px;
+  min-width: 120px;
+  height: 26px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 0 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text-3);
+  font-size: 12px;
+}
+.search:hover { border-color: var(--line-strong); color: var(--text-2); }
+.search .icon { width: 14px; height: 14px; }
+.search-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.search kbd { flex: none; border-color: var(--line); color: var(--text-3); }
+
+.offline { flex: none; height: 24px; margin-right: 4px; padding: 0 8px; border: 1px solid var(--warn); border-radius: var(--radius); color: var(--warn); font-size: 12px; white-space: nowrap; }
+
+.usage { flex: none; display: flex; align-items: baseline; gap: 6px; height: var(--hit); padding: 0 8px; border-radius: var(--radius); font-size: 12px; font-variant-numeric: tabular-nums; line-height: var(--hit); }
+.usage-label { color: var(--text-3); }
+.usage-value { color: var(--text-2); }
+.usage-sep { color: var(--line-strong); }
+.usage-part.mid .usage-value { color: var(--warn); }
+.usage-part.high .usage-value { color: var(--danger); font-weight: 600; }
+
+.stats { flex: none; display: flex; align-items: center; gap: 12px; height: var(--hit); padding: 0 8px; border-radius: var(--radius); }
+.meters { display: flex; align-items: center; gap: 10px; }
+.meters.host { padding-left: 12px; border-left: 1px solid var(--line); }
+.meter-group { color: var(--text-3); font-size: 11px; }
+.meter { display: grid; grid-template-columns: auto auto; column-gap: 4px; align-items: baseline; font-size: 11px; line-height: 14px; }
+.meter-label { color: var(--text-3); }
+.meter-value { min-width: 4ch; text-align: right; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.meter-bar { grid-column: 1 / -1; display: block; height: 2px; background: var(--line); }
+.meter-bar span { display: block; height: 100%; background: var(--text-3); }
+.meter.mid .meter-value { color: var(--warn); }
+.meter.mid .meter-bar span { background: var(--warn); }
+.meter.high .meter-value { color: var(--danger); }
+.meter.high .meter-bar span { background: var(--danger); }
+.stale .stats, .stale .usage { opacity: .45; }
+
+#more-button { display: none; }
+.topbar-tabs { display: none; }
+
+/* ---- popover contents ---- */
+#status-body section + section { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+#status-body h3 { margin-bottom: 4px; }
+#status-body dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 12px; }
+#status-body dt { color: var(--text-3); }
+#status-body dd { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.limit + .limit { margin-top: 12px; }
+.limit-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
+.limit-head h3 { font-weight: 500; }
+.limit-value { font-variant-numeric: tabular-nums; }
+.limit .meter-bar { height: 4px; border-radius: 2px; overflow: hidden; }
+.limit p { margin-top: 4px; font-size: 11.5px; }
+.limit.mid .meter-bar span { background: var(--warn); }
+.limit.mid .limit-value { color: var(--warn); }
+.limit.high .meter-bar span { background: var(--danger); }
+.limit.high .limit-value { color: var(--danger); }
+
+@media (max-width: 1359px) { .meters.host { display: none; } }
+@media (max-width: 1099px) { .stats { display: none; } }
+@media (max-width: 899px) { #node-label { display: none; } }
+
+/* Narrow screens: menu, where you are, inbox and overflow; the tabs sit in the bar. */
+@media (max-width: 799px) {
+  .bar { flex-wrap: wrap; height: auto; gap: 0; padding: env(safe-area-inset-top) 2px 0; }
+  .brand, .search, .usage, .stats, #files-toggle, #right-toggle, #settings-button { display: none; }
+  #nav-toggle { order: 1; height: var(--bar); }
+  .nav-title {
+    order: 2;
+    flex: 1 1 0;
+    min-width: 0;
+    display: block;
+    height: var(--bar);
+    padding: 0 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+    font-weight: 600;
+  }
+  .offline { order: 4; max-width: 84px; overflow: hidden; text-overflow: ellipsis; }
+  #inbox-button { order: 5; height: var(--bar); }
+  #more-button { display: grid; order: 6; height: var(--bar); }
+  .topbar-tabs { display: flex; order: 3; flex: 1 1 0; min-width: 0; height: var(--bar); }
+  /* Loose sessions: one row, as in ghostdev 2. A workspace gets its name above its tabs. */
+  body:not(.in-workspace) .nav-title { display: none; }
+  body.in-workspace .topbar-tabs { order: 9; flex-basis: 100%; height: var(--tabs); border-top: 1px solid var(--line); }
+}
+
+/* Installed as an app, or inside a desktop shell, the bar is the window's title bar: its
+   empty areas move the window and everything you can press stays clickable. With the
+   window-controls overlay it leaves room for the system's buttons. */
+.bar { -webkit-app-region: drag; app-region: drag; }
+.bar button, .bar a, .bar input, .bar select, .bar [tabindex], .bar .topbar-tabs, .bar .mode-switch {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+@media (display-mode: window-controls-overlay) {
+  .bar {
+    height: max(var(--bar), env(titlebar-area-height, var(--bar)));
+    padding-left: max(6px, env(titlebar-area-x, 0px));
+    padding-right: max(6px, calc(100% - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100%)));
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}

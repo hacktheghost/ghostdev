@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# ghostdev container entrypoint: renders the nginx config, then runs the stats backend,
-# ttyd, nginx and (optionally) the Telegram bridge. If stats, ttyd or nginx exits, the
+# ghostdev container entrypoint: renders the nginx config, then runs the ghostdev server,
+# ttyd, nginx and (optionally) the Telegram bridge. If the server, ttyd or nginx exits, the
 # container exits non-zero so Docker restarts it; the bridge is just restarted.
 set -euo pipefail
 
@@ -8,6 +8,9 @@ export GHOSTDEV_NODE_LABEL="${GHOSTDEV_NODE_LABEL:-$(hostname)}"
 export GHOSTDEV_STATS_PORT="${GHOSTDEV_STATS_PORT:-9090}"
 export GHOSTDEV_STATS_BIND=127.0.0.1
 export GHOSTDEV_TTYD_PORT="${GHOSTDEV_TTYD_PORT:-7681}"
+export GHOSTDEV_STATE_DIR="${GHOSTDEV_STATE_DIR:-$HOME/.ghostdev}"
+(umask 077; mkdir -p "$GHOSTDEV_STATE_DIR")
+chmod 0700 "$GHOSTDEV_STATE_DIR" || echo "ghostdev: cannot make $GHOSTDEV_STATE_DIR private" >&2
 
 # Everything written at runtime outside $HOME lives under /tmp.
 RUN_DIR=/tmp/ghostdev
@@ -22,10 +25,27 @@ if [ -n "${GHOSTDEV_BASIC_AUTH:-}" ]; then
   AUTH_DIRECTIVES="auth_basic \"ghostdev\"; auth_basic_user_file $RUN_DIR/htpasswd;"
 fi
 
+# Previews: off unless GHOSTDEV_PREVIEW_ORIGIN says where browsers reach container port 7690.
+PREVIEW_SERVER=""
+if [ -n "${GHOSTDEV_PREVIEW_ORIGIN:-}" ]; then
+  export GHOSTDEV_PREVIEW_PORT="${GHOSTDEV_PREVIEW_PORT:-9091}"
+  export GHOSTDEV_PREVIEW_BIND=127.0.0.1
+  [[ $GHOSTDEV_PREVIEW_PORT =~ ^[0-9]+$ ]] || { echo "GHOSTDEV_PREVIEW_PORT must be a number" >&2; exit 1; }
+  case "$GHOSTDEV_PREVIEW_PORT" in
+    7680|7690|"$GHOSTDEV_STATS_PORT"|"$GHOSTDEV_TTYD_PORT")
+      echo "GHOSTDEV_PREVIEW_PORT $GHOSTDEV_PREVIEW_PORT is already used in the container" >&2; exit 1 ;;
+  esac
+  # shellcheck disable=SC2016  # envsubst takes the variable names literally
+  PREVIEW_SERVER="$(PREVIEW_PORT="$GHOSTDEV_PREVIEW_PORT" AUTH_DIRECTIVES="$AUTH_DIRECTIVES" \
+    envsubst '${PREVIEW_PORT} ${AUTH_DIRECTIVES}' < /etc/nginx/templates/ghostdev-preview.conf.tmpl)"
+else
+  unset GHOSTDEV_PREVIEW_PORT
+fi
+
 # shellcheck disable=SC2016  # envsubst takes the variable names literally
 NGINX_LISTEN=7680 STATS_PORT="$GHOSTDEV_STATS_PORT" TTYD_PORT="$GHOSTDEV_TTYD_PORT" \
-  AUTH_DIRECTIVES="$AUTH_DIRECTIVES" \
-  envsubst '${NGINX_LISTEN} ${STATS_PORT} ${TTYD_PORT} ${AUTH_DIRECTIVES}' \
+  AUTH_DIRECTIVES="$AUTH_DIRECTIVES" PREVIEW_SERVER="$PREVIEW_SERVER" \
+  envsubst '${NGINX_LISTEN} ${STATS_PORT} ${TTYD_PORT} ${AUTH_DIRECTIVES} ${PREVIEW_SERVER}' \
   < /etc/nginx/templates/ghostdev.conf.tmpl > "$RUN_DIR/nginx.conf"
 
 stopping=0
@@ -40,7 +60,7 @@ start_telegram() {
 }
 
 env -u GHOSTDEV_TELEGRAM_TOKEN -u TELEGRAM_BOT_TOKEN -u GHOSTDEV_BASIC_AUTH \
-  node /opt/ghostdev-stats/server.js &
+  node /opt/ghostdev-server/index.js &
 STATS_PID=$!
 ghostdev-ttyd &
 TTYD_PID=$!

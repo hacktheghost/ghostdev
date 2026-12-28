@@ -1,0 +1,351 @@
+'use strict';
+/*
+ * The preview module over the real Module API, router and /proc, with its own proxy listener:
+ * listening processes stand in for the panes of workspace sessions.
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const P = require('path');
+const http = require('http');
+const { spawn } = require('child_process');
+const { createRouter, sendError } = require('../lib/http');
+const { createStore } = require('../lib/store');
+const { createEvents } = require('../lib/events');
+const { moduleApi } = require('../lib/modules');
+const preview = require('../modules/preview');
+const { listPorts, parseAddress, loopbackFor } = require('../modules/preview/ports');
+
+const tmp = fs.mkdtempSync(P.join(os.tmpdir(), 'gdprev-'));
+const children = [];
+const servers = [];
+
+// A port of this author's range that is free right now (other test files use it too).
+function listen(server, from = 19350) {
+  return new Promise((resolve, reject) => {
+    const attempt = (port) => {
+      if (port > 19399) return reject(new Error('no free port'));
+      const failed = () => { server.removeListener('listening', listening); attempt(port + 1); };
+      const listening = () => { server.removeListener('error', failed); resolve(port); };
+      server.once('error', failed);
+      server.once('listening', listening);
+      server.listen(port, '127.0.0.1');
+    };
+    attempt(from);
+  });
+}
+
+// A dev server on the first free port at or after `from`, answering with its name.
+const SERVER = `
+  const [host, from, name] = process.argv.slice(1);
+  const http = require('http');
+  let port = Number(from);
+  const server = http.createServer((q, r) => r.end(name + ' ' + q.url));
+  server.on('error', () => server.listen(++port, host));
+  server.on('listening', () => console.log(server.address().port));
+  server.listen(port, host);
+`;
+
+// Resolves { pid, port }. With `nested`, the server is a grandchild of the returned pid.
+function devServer(name, { host = '127.0.0.1', from = 19370, nested = false } = {}) {
+  const args = ['-e', SERVER, host, String(from), name];
+  // Its own process group, so that a grandchild can be stopped too.
+  const child = nested
+    ? spawn('/bin/sh', ['-c', '"$0" "$@" & wait', process.execPath, ...args], { detached: true, stdio: ['ignore', 'pipe', 'inherit'] })
+    : spawn(process.execPath, args, { detached: true, stdio: ['ignore', 'pipe', 'inherit'] });
+  children.push(child);
+  return new Promise((resolve, reject) => {
+    child.stdout.once('data', (d) => resolve({ pid: child.pid, port: Number(String(d).trim()), child }));
+    child.on('error', reject);
+    child.on('exit', () => reject(new Error(`${name} did not start`)));
+  });
+}
+const stop = (child) => { try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { /* gone */ } };
+
+const panes = new Map(); // session name -> pid
+const workspaces = new Map();
+
+// A port that is free at this moment.
+async function freePort(from) {
+  const probe = http.createServer();
+  const port = await listen(probe, from);
+  await new Promise((r) => probe.close(r));
+  return port;
+}
+
+const modules = [];
+const logged = [];
+
+// env: the preview variables; by default the listener runs on a free port.
+async function boot({ env, cfg = {}, state = 'state', options = {} } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    const router = createRouter();
+    const store = createStore(P.join(tmp, state));
+    const events = createEvents();
+    const previewPort = env ? Number(env.GHOSTDEV_PREVIEW_PORT) : await freePort();
+    const origin = `http://127.0.0.1:${previewPort}`;
+    const api = moduleApi('preview', {
+      router, store, events, resolvePath: async () => '', projects: {}, sessions: {},
+      cfg: Object.assign({ env: env || { GHOSTDEV_PREVIEW_PORT: String(previewPort), GHOSTDEV_PREVIEW_ORIGIN: origin }, port: 9090, canLaunch: true }, cfg),
+      workspaces: { get: (id) => workspaces.get(id) || null, list: () => [...workspaces.values()] }
+    });
+    api.exec = async (cmd, args) => {
+      assert.deepStrictEqual([cmd, args[1]], ['tmux', 'list-panes']);
+      return { code: 0, stderr: '', stdout: [...panes].map(([name, pid]) => `${name}|${pid}\n`).join('') };
+    };
+    const error = console.error;
+    console.error = (...args) => logged.push(args.join(' '));
+    let module, ready;
+    try {
+      module = preview.register(api, Object.assign({ cacheMs: 200 }, options));
+      ready = await module.ready;
+    } finally { console.error = error; }
+    if (!env && !ready && attempt < 5) continue; // somebody took the port meanwhile
+    modules.push(module);
+
+    const server = http.createServer((req, res) => router.dispatch(req, res).catch((e) => sendError(req, res, e)));
+    const port = await listen(server);
+    servers.push(server);
+
+    const send = async (base, method, path, body, headers) => {
+      const res = await fetch(`${base}${path}`, {
+        method, redirect: 'manual', body: body === undefined ? undefined : JSON.stringify(body),
+        headers: Object.assign({ Connection: 'close' }, method === 'GET' ? {} : { 'X-Ghostdev': '1' }, headers)
+      });
+      const text = await res.text();
+      let json = null;
+      try { json = JSON.parse(text); } catch (e) { /* not json */ }
+      return { status: res.status, headers: res.headers, text, json };
+    };
+    const call = (method, path, body, headers) => send(`http://127.0.0.1:${port}`, method, path, body, headers);
+    const browse = (path, cookie, method = 'GET') => send(origin, method, path, undefined, cookie ? { Cookie: cookie } : {});
+    const ticket = (ws, devPort, headers) => call('POST', '/preview/ticket', { ws, port: devPort }, headers);
+    const list = async (ws) => (await call('GET', `/preview/ports?ws=${ws}`)).json;
+    // Open a preview as a browser does: ticket, redirect, cookie.
+    const enter = async (ws, devPort) => {
+      const issued = await ticket(ws, devPort);
+      assert.strictEqual(issued.status, 200, issued.text);
+      const reply = await browse(issued.json.url.slice(origin.length));
+      assert.strictEqual(reply.status, 303);
+      return reply.headers.get('set-cookie').split(';')[0];
+    };
+    return { call, browse, ticket, list, enter, port, previewPort, origin, module, store, events, api };
+  }
+}
+
+let one, two, nested, six;
+test.before(async () => {
+  one = await devServer('one');
+  two = await devServer('two');
+  nested = await devServer('nested', { nested: true });
+  six = await devServer('six', { host: '::1', from: 19380 }).catch(() => null); // no IPv6 loopback
+  for (const id of ['aaaaaaaa', 'bbbbbbbb', 'cccccccc', 'dddddddd', 'eeeeeeee']) workspaces.set(id, { id, status: 'ready' });
+  workspaces.get('dddddddd').status = 'archived';
+  panes.set('gw-aaaaaaaa-1', one.pid);
+  panes.set('gw-aaaaaaaa-2', nested.pid);
+  if (six) panes.set('gw-aaaaaaaa-3', six.pid);
+  panes.set('gw-bbbbbbbb-1', two.pid);
+  panes.set('gw-cccccccc-1', process.pid); // the server itself
+  panes.set('gw-dddddddd-1', one.pid);
+  panes.set('g-main', two.pid); // the owner's own session belongs to no workspace
+});
+
+// The range is small and shared with other test files: give the ports back after each test.
+test.afterEach(async () => {
+  for (const module of modules.splice(0)) module.close();
+  for (const server of servers.splice(0)) { server.closeAllConnections(); await new Promise((r) => server.close(r)); }
+});
+test.after(() => {
+  for (const child of children) stop(child);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('address parsing', () => {
+  assert.strictEqual(parseAddress('0100007F'), '127.0.0.1');
+  assert.strictEqual(parseAddress('00000000'), '0.0.0.0');
+  assert.strictEqual(parseAddress('00000000000000000000000000000000'), '::');
+  assert.strictEqual(parseAddress('00000000000000000000000001000000'), '::1');
+  assert.strictEqual(parseAddress('0000000000000000FFFF00000100007F'), '::ffff:127.0.0.1');
+  assert.deepStrictEqual(['0.0.0.0', '::', '::1', '127.0.0.53', '::ffff:127.0.0.1', '192.168.1.5', 'fe80:0:0:0:1:2:3:4'].map(loopbackFor),
+    ['127.0.0.1', '::1', '::1', '127.0.0.53', '127.0.0.1', null, null]);
+});
+
+test('lists what the processes below the sessions of a workspace listen on', async () => {
+  const app = await boot();
+  const reply = await app.call('GET', '/preview/ports?ws=aaaaaaaa');
+  assert.strictEqual(reply.status, 200);
+  assert.deepStrictEqual(Object.keys(reply.json).sort(), ['ports', 'proxy', 'ws']);
+  assert.deepStrictEqual([reply.json.ws, reply.json.proxy], ['aaaaaaaa', true]);
+  const list = reply.json.ports;
+  const expected = [one.port, nested.port].concat(six ? [six.port] : []).sort((a, b) => a - b);
+  assert.deepStrictEqual(list.map((p) => p.port), expected);
+  const first = list.find((p) => p.port === one.port);
+  assert.deepStrictEqual(first, {
+    port: one.port, pid: one.pid, command: first.command, address: '127.0.0.1',
+    url: `${app.origin}/aaaaaaaa/${one.port}/`, keepPrefix: false
+  });
+  assert.match(first.command, /createServer/);
+  assert.ok(first.command.length <= 200);
+  assert.notStrictEqual(list.find((p) => p.port === nested.port).pid, nested.pid, 'the grandchild owns it');
+  assert.deepStrictEqual((await app.list('eeeeeeee')).ports, []);
+});
+
+test('never lists the server own ports, the preview one, low ports or an excluded one', async () => {
+  const app = await boot();
+  const seen = (await app.list('cccccccc')).ports.map((p) => p.port);
+  assert.ok(!seen.includes(app.port) && !seen.includes(app.previewPort));
+  const mine = await listPorts([process.pid], { ownPid: process.pid });
+  assert.ok(!mine.some((p) => p.port === app.port || p.port === app.previewPort));
+  // Seen as somebody else's process, the same listener would be listed.
+  const theirs = await listPorts([process.pid], { ownPid: 0 });
+  assert.ok(theirs.some((p) => p.port === app.port));
+  assert.ok(!(await listPorts([one.pid], { exclude: [one.port] })).length);
+  assert.ok(!(await listPorts([one.pid], { minPort: one.port + 1 })).length);
+});
+
+test('ports and ticket route errors', async () => {
+  const app = await boot();
+  assert.strictEqual((await app.call('GET', '/preview/ports')).status, 400);
+  assert.strictEqual((await app.call('GET', '/preview/ports?ws=zzzzzzzz')).status, 404);
+  assert.strictEqual((await app.call('GET', '/preview/ports?ws=../etc')).status, 404);
+  for (const [body, status] of [
+    [{ port: one.port }, 400], [{ ws: 'zzzzzzzz', port: one.port }, 404], [{ ws: 'aaaaaaaa' }, 400],
+    [{ ws: 'aaaaaaaa', port: '3000' }, 400], [{ ws: 'aaaaaaaa', port: 80 }, 400], [{ ws: 'aaaaaaaa', port: 70000 }, 400]
+  ]) assert.strictEqual((await app.call('POST', '/preview/ticket', body)).status, status, JSON.stringify(body));
+  assert.strictEqual((await app.ticket('aaaaaaaa', one.port, { 'X-Ghostdev': '0' })).status, 403);
+  assert.strictEqual((await app.ticket('aaaaaaaa', one.port, { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+  // The app itself served from the preview origin: refused.
+  const same = await app.ticket('aaaaaaaa', one.port, { Origin: app.origin });
+  assert.deepStrictEqual([same.status, same.json.proxy, same.json.sameOrigin, same.json.code], [409, false, true, 'preview.sameOrigin']);
+  assert.deepStrictEqual((await app.call('GET', '/preview/ports')).json, { error: 'ws is required', code: 'preview.wsRequired', params: {} });
+  assert.strictEqual((await app.call('GET', '/preview/ports?ws=zzzzzzzz')).json.code, 'preview.noWorkspace');
+  assert.deepStrictEqual((await app.ticket('aaaaaaaa', 80)).json.params, { min: 1024, max: 65535 });
+  assert.strictEqual((await app.ticket('dddddddd', one.port)).json.code, 'preview.archived');
+  assert.strictEqual((await app.ticket('aaaaaaaa', 9090)).json.code, 'preview.portForbidden');
+  assert.strictEqual((await app.call('POST', '/preview/options', { ws: 'aaaaaaaa', port: one.port })).json.code, 'preview.keepPrefix');
+});
+
+test('proxies an allowed port; no ticket for any other', async () => {
+  const app = await boot();
+  const issued = (await app.ticket('aaaaaaaa', one.port)).json.url;
+  assert.match(issued, new RegExp(`^${app.origin}/aaaaaaaa/${one.port}/\\?gdp_ticket=\\d+\\.[\\w-]+\\.[\\w-]+$`));
+  const cookie = await app.enter('aaaaaaaa', one.port);
+  const ok = await app.browse(`/aaaaaaaa/${one.port}/x?y=1`, cookie);
+  assert.deepStrictEqual([ok.status, ok.text], [200, 'one /x?y=1']);
+  assert.strictEqual((await app.browse(`/aaaaaaaa/${one.port}/x`)).status, 401);
+  assert.strictEqual((await app.browse(`/aaaaaaaa/${nested.port}/`, cookie)).status, 401, 'the cookie is for one port');
+  assert.strictEqual((await app.browse(`/aaaaaaaa/${nested.port}/`, await app.enter('aaaaaaaa', nested.port))).text, 'nested /');
+  if (six) assert.strictEqual((await app.browse(`/aaaaaaaa/${six.port}/`, await app.enter('aaaaaaaa', six.port))).text, 'six /');
+
+  const refused = async (ws, devPort, what) => {
+    assert.strictEqual((await app.ticket(ws, devPort)).status, 403, what);
+    assert.strictEqual((await app.browse(`/${ws}/${devPort}/`, cookie)).status, 401, what);
+  };
+  await refused('aaaaaaaa', two.port, 'a port of another workspace');
+  await refused('bbbbbbbb', one.port, 'and the other way round');
+  await refused('aaaaaaaa', app.port, 'the API server');
+  await refused('cccccccc', app.port, 'the API server, even from a pane of it');
+  await refused('cccccccc', app.previewPort, 'the preview listener itself');
+  await refused('aaaaaaaa', 19399, 'a port nothing listens on');
+  await refused('aaaaaaaa', 9090, 'the configured port');
+  await refused('dddddddd', one.port, 'an archived workspace');
+  const unlisted = (await app.ticket('aaaaaaaa', two.port)).json;
+  assert.deepStrictEqual([unlisted.notListening, unlisted.code, unlisted.params], [true, 'preview.notListening', { port: two.port }]);
+});
+
+test('a port that opens is usable at once, one that closes is refused despite the cookie', async () => {
+  const app = await boot();
+  assert.strictEqual((await app.ticket('eeeeeeee', 19389)).status, 403);
+  const late = await devServer('late', { from: 19385 });
+  panes.set('gw-eeeeeeee-1', late.pid);
+  await new Promise((r) => setTimeout(r, 600));
+  const cookie = await app.enter('eeeeeeee', late.port);
+  assert.strictEqual((await app.browse(`/eeeeeeee/${late.port}/`, cookie)).status, 200);
+  panes.delete('gw-eeeeeeee-1'); // its session is gone, the process still listens
+  await new Promise((r) => setTimeout(r, 300));
+  assert.strictEqual((await app.browse(`/eeeeeeee/${late.port}/`, cookie)).status, 403);
+  stop(late.child);
+});
+
+test('options: keepPrefix is validated, persisted and dropped with the workspace', async () => {
+  const app = await boot({ state: 'options' });
+  const set = (body, headers) => app.call('POST', '/preview/options', body, headers);
+  assert.deepStrictEqual((await set({ ws: 'aaaaaaaa', port: one.port, keepPrefix: true })).json, { ws: 'aaaaaaaa', port: one.port, keepPrefix: true });
+  const cookie = await app.enter('aaaaaaaa', one.port);
+  assert.strictEqual((await app.browse(`/aaaaaaaa/${one.port}/p`, cookie)).text, `one /aaaaaaaa/${one.port}/p`);
+  assert.strictEqual((await app.list('aaaaaaaa')).ports.find((p) => p.port === one.port).keepPrefix, true);
+
+  for (const [body, status] of [
+    [{ port: one.port, keepPrefix: true }, 400], [{ ws: 'zzzzzzzz', port: one.port, keepPrefix: true }, 404],
+    [{ ws: 'aaaaaaaa', port: 80, keepPrefix: true }, 400], [{ ws: 'aaaaaaaa', port: '3000', keepPrefix: true }, 400],
+    [{ ws: 'aaaaaaaa', port: 70000, keepPrefix: true }, 400], [{ ws: 'aaaaaaaa', port: one.port }, 400]
+  ]) assert.strictEqual((await set(body)).status, status, JSON.stringify(body));
+  assert.strictEqual((await set({ ws: 'aaaaaaaa', port: one.port, keepPrefix: true }, { 'X-Ghostdev': '0' })).status, 403);
+
+  await set({ ws: 'aaaaaaaa', port: one.port, keepPrefix: false });
+  assert.deepStrictEqual(app.api.store.get('keepPrefix'), {});
+  await set({ ws: 'aaaaaaaa', port: one.port, keepPrefix: true });
+  app.events.emit('workspace-removed', { id: 'aaaaaaaa' });
+  assert.deepStrictEqual(app.api.store.get('keepPrefix'), {});
+});
+
+test('the listener closes on shutdown', async () => {
+  const app = await boot();
+  assert.strictEqual((await app.browse('/aaaaaaaa/19389/')).status, 401);
+  app.events.emit('shutdown', {});
+  assert.strictEqual(app.module.serving(), false);
+  await assert.rejects(app.browse('/aaaaaaaa/19389/'));
+  assert.strictEqual((await app.list('bbbbbbbb')).proxy, false);
+});
+
+test('without a port the proxy is simply off', async () => {
+  logged.length = 0;
+  const app = await boot({ env: { GHOSTDEV_PREVIEW_ORIGIN: 'http://127.0.0.1:19349' } });
+  assert.deepStrictEqual(logged, []);
+  const list = await app.list('bbbbbbbb');
+  assert.deepStrictEqual([list.proxy, list.ports[0].port, list.ports[0].url], [false, two.port, null]);
+  const ticket = await app.ticket('bbbbbbbb', two.port);
+  assert.deepStrictEqual([ticket.status, ticket.json.proxy, ticket.json.code], [409, false, 'preview.off']);
+});
+
+test('refuses to start, and says why, when the origin is not a separate one', async () => {
+  const port = await freePort(19392); // out of the way of the servers this test starts
+  const base = { GHOSTDEV_PREVIEW_PORT: String(port) };
+  const cases = [
+    [base, {}, /ORIGIN is not set/],
+    [{ ...base, GHOSTDEV_PREVIEW_ORIGIN: 'preview.example.com' }, {}, /must be an origin/],
+    [{ ...base, GHOSTDEV_PREVIEW_ORIGIN: 'ftp://preview.example.com' }, {}, /must be an origin/],
+    [{ ...base, GHOSTDEV_PREVIEW_ORIGIN: 'https://dev.example.com/preview' }, {}, /must be an origin/],
+    [{ ...base, GHOSTDEV_PREVIEW_ORIGIN: 'http://host:9090' }, {}, /port of the API server/],
+    [{ ...base, GHOSTDEV_PREVIEW_ORIGIN: 'https://Dev.Example.com:443', GHOSTDEV_PUBLIC_ORIGIN: 'https://dev.example.com' }, {}, /origin of the app itself/],
+    [{ ...base, GHOSTDEV_PREVIEW_ORIGIN: 'http://host:7680' }, { publicOrigin: 'http://other:1 http://host:7680' }, /origin of the app itself/],
+    [{ GHOSTDEV_PREVIEW_PORT: '9090', GHOSTDEV_PREVIEW_ORIGIN: 'http://host:7690' }, {}, /port of the API server/],
+    [{ GHOSTDEV_PREVIEW_PORT: 'x', GHOSTDEV_PREVIEW_ORIGIN: 'http://host:7690' }, {}, /is not a port/]
+  ];
+  for (const [env, cfg, why] of cases) {
+    logged.length = 0;
+    const app = await boot({ env, cfg });
+    assert.strictEqual(app.module.serving(), false, JSON.stringify(env));
+    assert.match(logged.join('\n'), why);
+    assert.match(logged.join('\n'), /\[preview\] proxy off/);
+    assert.strictEqual((await app.list('bbbbbbbb')).ports[0].url, null);
+    assert.strictEqual((await app.ticket('bbbbbbbb', two.port)).status, 409);
+  }
+  await assert.rejects(fetch(`http://127.0.0.1:${port}/`), 'nothing listens');
+
+  // A different port on the same host, or another name, is a different origin.
+  const fine = await boot({ env: { ...base, GHOSTDEV_PREVIEW_ORIGIN: 'https://preview.example.com/', GHOSTDEV_PUBLIC_ORIGIN: 'https://dev.example.com' } });
+  assert.strictEqual(fine.module.serving(), true);
+  assert.strictEqual((await fine.list('bbbbbbbb')).ports[0].url, `https://preview.example.com/bbbbbbbb/${two.port}/`);
+  logged.length = 0;
+  const taken = await boot({ env: { ...base, GHOSTDEV_PREVIEW_ORIGIN: 'http://host:7690' } });
+  assert.strictEqual(taken.module.serving(), false);
+  assert.match(logged.join('\n'), /cannot listen/);
+  fine.module.close();
+});
+
+test('nothing is detected when tmux belongs to another user', async () => {
+  const app = await boot({ cfg: { canLaunch: false } });
+  assert.deepStrictEqual((await app.list('aaaaaaaa')).ports, []);
+});

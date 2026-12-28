@@ -1,0 +1,204 @@
+// The right panel: tabs for the registered panels, mounted on first use and updated when
+// the selected workspace changes. Docked on wide screens, an overlay or sheet below.
+import { $, h, reconcile, setAttr, setClass, setText } from '../core/dom.js';
+import * as store from '../core/store.js';
+import { settings, saveSetting } from '../core/settings.js';
+import { schedule } from '../core/emitter.js';
+import { lang, t } from '../i18n/index.js';
+import { narrow } from '../terminal/keybar.js';
+import * as wb from '../workbench/index.js';
+import { panels, ready } from './index.js';
+import { createCtx, panelWorkspace } from './ctx.js';
+
+const WIDE = window.matchMedia('(min-width: 1280px)');
+
+let aside = null;
+let tablist = null;
+let body = null;
+let sheetOpen = false; // narrow screens: not remembered
+const mounted = new Map(); // id -> { el, instance }
+let signature = '';
+let listeners = () => {};
+
+const available = () => panels.filter((p) => p.where === 'right' && (p.id !== 'files' || store.data.stats?.files !== false));
+export const panelList = available;
+export const hasPanel = (id) => available().some((p) => p.id === id);
+
+export function isOpen() {
+  if (narrow.matches) return sheetOpen;
+  if (settings.rightOpen !== null) return settings.rightOpen;
+  return WIDE.matches && !!wb.currentWorkspace();
+}
+export function activeId() {
+  const list = available();
+  return list.find((p) => p.id === settings.rightPanel)?.id || list[0]?.id || null;
+}
+
+export function open(id) {
+  if (id && hasPanel(id)) saveSetting('rightPanel', id);
+  if (narrow.matches) sheetOpen = true;
+  else saveSetting('rightOpen', true);
+  render(true);
+}
+export function close() {
+  if (narrow.matches) sheetOpen = false;
+  else saveSetting('rightOpen', false);
+  const hadFocus = aside.contains(document.activeElement);
+  render();
+  if (hadFocus) wb.focusTerminal();
+}
+export function toggle(id) {
+  if (isOpen() && (!id || id === activeId())) close();
+  else open(id);
+}
+const showTerminal = () => {
+  if (narrow.matches && sheetOpen) close();
+};
+const hostApi = { showPanel: (id) => open(id), close, showTerminal };
+
+const titleOf = (panel) => {
+  try { return panel.title(t); } catch (e) { return panel.id; }
+};
+
+function guard(panel, what, fn) {
+  try {
+    return fn();
+  } catch (e) {
+    console.error(`panel ${panel.id} ${what}:`, e);
+    return null;
+  }
+}
+
+function mountPanel(panel) {
+  let record = mounted.get(panel.id);
+  if (record) return record;
+  const el = h('div', { class: 'panel-body', id: 'panel-' + panel.id, role: 'tabpanel', 'aria-labelledby': 'panel-tab-' + panel.id });
+  body.append(el);
+  record = { el, instance: null };
+  mounted.set(panel.id, record);
+  record.instance = guard(panel, 'mount', () => panel.mount(el, createCtx(panel.id, hostApi)));
+  if (!record.instance) el.append(h('p', { class: 'muted pad', text: t('panelFailed') }));
+  return record;
+}
+
+function unmount(id) {
+  const record = mounted.get(id);
+  if (!record) return;
+  mounted.delete(id);
+  guard({ id }, 'destroy', () => record.instance?.destroy?.());
+  record.el.remove();
+}
+
+// Everything a panel could care about, minus what changes constantly.
+function contextSignature() {
+  const ws = panelWorkspace();
+  if (!ws) return 'none ' + lang();
+  const { lastActive, sessions, ...rest } = ws;
+  return JSON.stringify([rest, store.project(ws.projectId), lang()]);
+}
+
+function renderTabs() {
+  const list = available();
+  const current = activeId();
+  reconcile(tablist, list, (p) => p.id, (p) => {
+    const label = h('span', {});
+    const badge = h('span', { class: 'tab-badge', hidden: true });
+    const el = h('button', { type: 'button', role: 'tab', class: 'panel-tab-button', id: 'panel-tab-' + p.id, 'aria-controls': 'panel-' + p.id, onclick: () => open(p.id) }, label, badge);
+    return { el, label, badge };
+  }, (node, p) => {
+    setText(node.label, titleOf(p));
+    const selected = p.id === current;
+    setAttr(node.el, 'aria-selected', selected ? 'true' : 'false');
+    setAttr(node.el, 'tabindex', selected ? '0' : '-1');
+    setClass(node.el, 'panel-tab-button' + (selected ? ' active' : ''));
+    const count = p.badge ? guard(p, 'badge', () => p.badge(createCtx(p.id, hostApi))) : null;
+    node.badge.hidden = !count;
+    setText(node.badge, count > 99 ? '99+' : count || '');
+  });
+}
+
+function renderNow(focusPanel) {
+  const visible = isOpen();
+  const wasHidden = aside.hidden;
+  aside.hidden = !visible;
+  document.body.classList.toggle('right-open', visible);
+  setSheet(narrow.matches && visible);
+  const next = contextSignature();
+  if (next !== signature) {
+    signature = next;
+    for (const [id, record] of mounted) {
+      const panel = panels.find((p) => p.id === id);
+      if (panel && record.instance?.update) guard(panel, 'update', () => record.instance.update(createCtx(id, hostApi)));
+    }
+  }
+  renderTabs();
+  if (visible) {
+    const id = activeId();
+    const panel = available().find((p) => p.id === id);
+    if (panel) {
+      const fresh = !mounted.has(id);
+      const record = mountPanel(panel);
+      const switched = record.el.hidden;
+      for (const [other, entry] of mounted) entry.el.hidden = other !== id;
+      if (!fresh && (switched || wasHidden)) guard(panel, 'shown', () => record.instance?.shown?.());
+      if (focusPanel && narrow.matches && !aside.contains(document.activeElement)) (record.el.querySelector('input, button, [tabindex]') || $('right-close')).focus({ preventScroll: true });
+    }
+  }
+  for (const id of [...mounted.keys()]) if (!available().some((p) => p.id === id)) unmount(id);
+  listeners();
+}
+
+// On phones the panel is a full-screen sheet: what it covers is out of reach.
+function setSheet(on) {
+  document.body.classList.toggle('sheet-open', on);
+  $('topbar').inert = on;
+  $('keybar').inert = on;
+  $('center').inert = on || document.body.classList.contains('drawer-open');
+}
+
+let pendingFocus = false;
+function paint() {
+  const focus = pendingFocus;
+  pendingFocus = false;
+  renderNow(focus);
+}
+export function render(focusPanel = false) {
+  pendingFocus = pendingFocus || focusPanel;
+  schedule(paint);
+}
+
+// Language changes remount, so every label is rebuilt.
+export function relabel() {
+  for (const id of [...mounted.keys()]) unmount(id);
+  signature = '';
+  render();
+}
+
+export function init({ onChange }) {
+  aside = $('right');
+  tablist = $('right-tabs');
+  body = $('right-body');
+  listeners = onChange || listeners;
+  tablist.addEventListener('keydown', (e) => {
+    const tabs = [...tablist.querySelectorAll('[role="tab"]')];
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    const next = e.key === 'ArrowRight' ? tabs[(i + 1) % tabs.length] : e.key === 'ArrowLeft' ? tabs[(i - 1 + tabs.length) % tabs.length] : e.key === 'Home' ? tabs[0] : e.key === 'End' ? tabs[tabs.length - 1] : null;
+    if (!next) return;
+    e.preventDefault();
+    next.focus();
+    next.click();
+  });
+  aside.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !e.defaultPrevented && !e.target.closest('textarea, input, dialog')) { e.preventDefault(); close(); }
+  });
+  $('right-close').addEventListener('click', close);
+  wb.onWorkbench('select', () => render());
+  store.on('workspaces', () => render());
+  store.on('projects', () => render());
+  store.on('stats', () => render());
+  narrow.addEventListener('change', () => { sheetOpen = false; render(); });
+  WIDE.addEventListener('change', () => render());
+  ready.then((panel) => { if (panel) render(); });
+  render();
+}

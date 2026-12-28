@@ -7,6 +7,10 @@
 #
 # Environment: GHOSTDEV_TTYD_PORT (7681), GHOSTDEV_BASIC_AUTH (user:pass),
 # GHOSTDEV_CHECK_ORIGIN (true), GHOSTDEV_SHELL (tmux new -A -s).
+# GHOSTDEV_TMUX_SOCKET (tests only): tmux socket path to use instead of the default server.
+#
+# Names starting with "gw-" belong to agent workspaces: the ghostdev server creates those tmux
+# sessions, and this script only ever attaches to them.
 set -euo pipefail
 
 if [ "${1:-}" = "session" ]; then
@@ -20,7 +24,23 @@ if [ "${1:-}" = "session" ]; then
   fi
   # Service secrets must not reach the shell, tmux or anything started from them.
   unset GHOSTDEV_BASIC_AUTH GHOSTDEV_TELEGRAM_TOKEN TELEGRAM_BOT_TOKEN GHOSTDEV_PROXMOX_TOKEN_SECRET
-  read -r -a cmd <<<"${GHOSTDEV_SHELL:-tmux new -A -s}"
+  tmux=(tmux)
+  [ -z "${GHOSTDEV_TMUX_SOCKET:-}" ] || tmux+=(-S "$GHOSTDEV_TMUX_SOCKET")
+  if [[ $name == gw-* ]]; then
+    # A plain shell under a workspace name would pose as that workspace's agent, so attach
+    # or stop. "=" asks tmux for this exact name, not a prefix of another one.
+    if "${tmux[@]}" has-session -t "=$name" 2>/dev/null; then
+      exec "${tmux[@]}" attach-session -t "=$name"
+    fi
+    echo "ghostdev: workspace session '$name' is not running" >&2
+    sleep 5   # ttyd reconnects when the command ends: do not spin
+    exit 1
+  fi
+  if [ -n "${GHOSTDEV_SHELL:-}" ]; then
+    read -r -a cmd <<<"$GHOSTDEV_SHELL"
+  else
+    cmd=("${tmux[@]}" new-session -A -s)
+  fi
   exec "${cmd[@]}" "$name"
 fi
 

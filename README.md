@@ -1,15 +1,17 @@
 # ghostdev
 
-A self-hosted web terminal for Claude Code: each browser tab is a tmux session, and a dot on the tab shows whether Claude is working, waiting for your reply, or asking for permission.
+A self-hosted web workspace for coding agents: Claude Code and other command-line agents run in tmux on your own machine, each task in its own git worktree, and you drive them from a browser.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/hacktheghost/ghostdev)](https://github.com/hacktheghost/ghostdev/commits/main)
 
-![ghostdev with several tabs, one waiting for a permission answer](assets/terminal.png)
+![ghostdev 2.0 with several tabs, one waiting for a permission answer](assets/terminal.png)
+
+The screenshots in this file are from 2.0. The 3.0 interface looks different.
 
 ## Quick start
 
-Needs Docker with Compose 2.24 or newer.
+Needs Docker with Compose 2.24 or newer and BuildKit (the default in current Docker). The Docker image of 3.0 has not been built or tested yet; the [native install](#native-install) is the path that has been.
 
 ```bash
 git clone https://github.com/hacktheghost/ghostdev.git
@@ -17,48 +19,75 @@ cd ghostdev
 docker compose up -d
 ```
 
-Open <http://127.0.0.1:7680>, run `claude` in the first tab and log in. The first start builds the image, which takes a few minutes. The login and your files are kept in the `ghostdev-home` volume.
+Open <http://127.0.0.1:7680>, run `claude` in the first tab and log in. The first start builds the image, which takes a few minutes. The login and your files are kept in the `ghostdev-home` volume, ghostdev's own state in `ghostdev-state`.
 
 ## Security
 
-This is a remote shell. Anyone who can reach the page and pass whatever authentication you put in front of it can run commands as the ghostdev user.
+This is a remote shell. Anyone who can reach the app can run commands as the ghostdev user.
 
-- It listens on `127.0.0.1` only, both in Docker and in the native install. It has no authentication by default.
+- It listens on `127.0.0.1` only, both in Docker and in the native install. It has no authentication of its own.
 - To use it from another machine, keep it on a VPN, or put it behind a reverse proxy that requires a login and serves HTTPS. `GHOSTDEV_BASIC_AUTH=user:password` adds basic auth over the whole app, but over plain HTTP the password travels unencrypted.
-- Do not publish it on a public interface without one of those.
+- Never expose it directly.
 
-Details and known limits: [docs/SECURITY.md](docs/SECURITY.md). Proxy configuration: [docs/reverse-proxy.md](docs/reverse-proxy.md).
+Read [docs/SECURITY.md](docs/SECURITY.md) before running agents unattended: approvals inside the app guide the work, they are not security boundaries. Proxy configuration: [docs/reverse-proxy.md](docs/reverse-proxy.md).
+
+## Concepts
+
+| Term | Meaning |
+|---|---|
+| Project | A git repository inside the files root that you have added |
+| Workspace | One task: a git worktree on its own branch. A workspace can also be the project's own checkout or a plain folder |
+| Session | A tmux session. A workspace has its own (`gw-<id>-<n>`), running an agent or a shell. Sessions outside workspaces work as in 2.0 |
+| Layout | How a workspace's tabs are arranged: split tiles, or floating windows |
+| Task | A card on a project's board, with dependencies and an optional human approval |
+| Crew | A named team of agents with roles, one of them the lead, that works on a mission by delegating |
+| Check | A command that says whether the work is done (tests, lint) |
+| Checkpoint | A snapshot of a workspace's files that you can return to |
+
+## Status of the features
+
+"UI + API" means the feature has screens in the app. "API only" means the server side is complete, the interface is still in progress and nothing in the app's menus should be relied on for it.
+
+| Feature | Status | Documentation |
+|---|---|---|
+| Projects, workspaces, sessions | UI + API | [workspaces.md](docs/workspaces.md) |
+| Tiles and floating windows | UI | [workspaces.md](docs/workspaces.md#layouts) |
+| Changes panel and diff viewer | UI + API | [workspaces.md](docs/workspaces.md#changes-and-diffs) |
+| Fan-out, compare, pick | UI + API | [workspaces.md](docs/workspaces.md#fan-out-compare-pick) |
+| Task board, agent messages | UI + API, agent CLI | [workspaces.md](docs/workspaces.md#task-board) |
+| Automations | UI + API | [workspaces.md](docs/workspaces.md#automations) |
+| Preview of dev servers | UI + API, off by default | [workspaces.md](docs/workspaces.md#preview) |
+| File panel, peek, inbox, PWA, backgrounds | UI | [file-explorer.md](docs/file-explorer.md), [workspaces.md](docs/workspaces.md) |
+| Crews | API and agent CLI only for now | [crews.md](docs/crews.md) |
+| Checks (definition of done) | API and agent CLI only for now | [checks-and-history.md](docs/checks-and-history.md#checks) |
+| Checkpoints and rewind | API only for now | [checks-and-history.md](docs/checks-and-history.md#checkpoints) |
+| Activity timeline | API only for now | [checks-and-history.md](docs/checks-and-history.md#timeline) |
+| Harness manager (Claude Code configuration) | API only for now | [harness.md](docs/harness.md) |
+
+Not tested: real phones and tablets (only narrow browser windows), Safari, Firefox, and building the Docker image. There is no desktop app.
 
 ## What you get
 
-- Tabs backed by tmux. Closing a tab or the browser leaves the session running.
-- A state dot per tab:
-
-  | Dot | Meaning |
-  |---|---|
-  | grey, slow pulse | Claude is working |
-  | green | Claude is waiting for your reply |
-  | amber | Claude is asking for permission |
-  | hollow | Claude is not running in this session |
-
-- A count in the page title and a marked favicon when a background tab needs you. Browser notifications and a sound are optional.
-- A sessions panel listing every tmux session, and a "peek" view that shows its last lines and lets you answer a prompt without switching tabs.
-- A file panel: browse, upload, download, fetch from a URL, rename, move, delete, and edit text files. [docs/file-explorer.md](docs/file-explorer.md)
-- A key bar and full-screen panels on phones.
+- One git worktree and branch per task, so agents do not overwrite each other. A project can have a setup command for new worktrees, and a `.worktreeinclude` file lists ignored files (such as `.env`) to copy into them.
+- Agents: Claude Code, Codex, Gemini CLI, opencode and a plain shell when their command is installed, plus your own command lines.
+- A state per session: working, waiting for you, asking for permission, finished, failed. For Claude Code sessions that ghostdev starts it comes from Claude Code hooks; otherwise it is inferred. [docs/claude-status.md](docs/claude-status.md)
+- Source control for each workspace: stage, unstage and discard by file, hunk or line, commit, push, pull, compare with the base branch, history, pull requests through `gh`.
+- The same prompt sent to 2 to 8 agents, compared side by side.
+- A task board and messages between agents, and between agents and you, through the [`ghostdev` command](docs/agent-cli.md).
+- An inbox, a title count, a marked favicon and optional browser notifications and sound.
+- A file panel: browse, upload, download, fetch from a URL, rename, move, delete, and edit text files.
 - CPU, memory and disk in the top bar, optionally also for a Proxmox host or your own source. [docs/host-stats.md](docs/host-stats.md)
 - An optional Telegram bot that runs Claude Code and can tell you when a session is waiting. [docs/telegram-bridge.md](docs/telegram-bridge.md)
 - Interface in English, Spanish, Portuguese and French.
 
 | | |
 |---|---|
-| ![Sessions panel](assets/sessions.png) | ![Peek view answering a permission prompt](assets/peek.png) |
-| ![File panel with the text editor](assets/file-explorer.png) | <img src="assets/mobile.png" alt="Phone view with the key bar" width="260"> |
-
-The state dot is a heuristic: the backend reads the visible terminal screen and matches it against the current Claude Code interface (checked with 2.1.358). A Claude Code update can make it wrong until the patterns are updated. See [docs/claude-status.md](docs/claude-status.md).
+| ![Sessions panel in 2.0](assets/sessions.png) | ![Peek view in 2.0 answering a permission prompt](assets/peek.png) |
+| ![File panel with the text editor in 2.0](assets/file-explorer.png) | <img src="assets/mobile.png" alt="Phone view of 2.0 with the key bar" width="260"> |
 
 ## Native install
 
-For a Linux host with systemd and apt, dnf or pacman. It installs ttyd, nginx, tmux and the backend as services. It needs Node.js 18 or newer, and it does not install Claude Code: install that for the user who will own the sessions.
+For a Linux host with systemd and apt, dnf or pacman. It installs ttyd, nginx, tmux, git and the ghostdev server as services. It needs Node.js 20 or newer in `/usr/local/bin` or `/usr/bin` (or the user's `~/.local/bin`), and it does not install Claude Code or other agents: install those for the user who will own the sessions.
 
 ```bash
 git clone https://github.com/hacktheghost/ghostdev.git
@@ -70,13 +99,13 @@ Add `--dry-run` to see what it would change. `./install/install.sh --help` lists
 
 Upgrade: `git pull`, then `sudo ./install/install.sh`. Options you passed before are remembered.
 
-Uninstall: `sudo ./install/install.sh --uninstall`. Settings files, your dotfiles, the ttyd binary, installed packages and backups are kept.
+Uninstall: `sudo ./install/install.sh --uninstall`. Settings files, your dotfiles, the state directory, the ttyd binary, installed packages and backups are kept.
 
-Coming from 1.x? Read [docs/upgrading.md](docs/upgrading.md) first. It also covers Docker upgrades.
+Coming from 2.0? Read [docs/upgrading-v2-to-v3.md](docs/upgrading-v2-to-v3.md). Coming from 1.x, read [docs/upgrading.md](docs/upgrading.md) as well.
 
 ## Configuration
 
-Docker reads `.env` next to `docker-compose.yml`; the native install reads `/etc/ghostdev.env`. [`.env.example`](.env.example) lists every variable with its default. The common ones:
+Docker reads `.env` next to `docker-compose.yml`; the native install reads `/etc/ghostdev.env`. Every variable and installer option is in [docs/configuration.md](docs/configuration.md). The common ones:
 
 | Variable | Default | Effect |
 |---|---|---|
@@ -84,65 +113,77 @@ Docker reads `.env` next to `docker-compose.yml`; the native install reads `/etc
 | `GHOSTDEV_HOST_PORT` | `7680` | Docker: host port |
 | `GHOSTDEV_NODE_LABEL` | hostname | Name in the top bar |
 | `GHOSTDEV_BASIC_AUTH` | none | `user:password` over the whole app |
-| `GHOSTDEV_FILES_ROOT` | user's home | Directory the file panel is confined to |
-| `GHOSTDEV_FILES_READONLY` | `false` | File panel without writes |
+| `GHOSTDEV_FILES_ROOT` | user's home | Directory projects and the file panel are confined to |
+| `GHOSTDEV_FILES_READONLY` | `false` | File panel and harness manager without writes |
 | `GHOSTDEV_SHOW_PUBLIC_IP` | `true` | Look up the public IP at api.ipify.org |
 
 To build the image without Claude Code: `docker compose build --build-arg INSTALL_CLAUDE=false`. Other build arguments are `CLAUDE_CHANNEL` (`latest` or `stable`), `TTYD_VERSION` and `NODE_IMAGE`.
 
 ## Using it
 
-Tabs: `+` opens a new session, double-click renames it (this renames the tmux session), middle-click closes the tab, drag reorders, right-click opens the menu (peek, close, kill). Closing a tab only detaches.
+Add a project (a git repository under the files root), then create a workspace: name, base branch, agent, permission mode and an optional first prompt. `Ctrl`/`Cmd`+`K` opens the command palette, which finds workspaces, sessions and actions. Closing a tab only detaches.
 
 | Shortcut | Action |
 |---|---|
-| `Alt`+`1`…`9` | Go to tab |
-| `Alt`+`[`, `Alt`+`]` | Previous, next tab |
-| `Alt`+`N` | New tab |
-| `Alt`+`W` | Close tab |
-| `Alt`+`K` | Find a session |
-| `Alt`+`E` | Open or close the file panel |
+| `Ctrl`/`Cmd`+`K`, `Alt`+`K` | Command palette |
+| `Alt`+`1`…`9`, `Alt`+`[`, `Alt`+`]` | Go to tab, previous, next |
+| `Alt`+`N`, `Alt`+`W` | New terminal, close tab |
+| `Alt`+`Shift`+`N` | New workspace |
+| `Alt`+`\`, `Alt`+`-` | Split right, split down |
+| `Alt`+arrows | Focus the pane in that direction |
+| `Alt`+`Z` | Maximize or restore the pane |
+| `Alt`+`B`, `Alt`+`E`, `Alt`+`G` | Sidebar, file panel, changes panel |
 | `Alt`+`A` | Peek at the next session waiting for you |
+| `Alt`+`Shift`+`W` | Tiles or windows |
+| `Ctrl`+`Alt`+arrows | Snap the window |
+| ``Alt`+` `` , ``Alt`+`Shift`+` `` | Next, previous window |
+| `Alt`+`Shift`+`D` / `C` / `G` | Show desktop, cascade, grid |
+| `Alt`+`Shift`+`X` / `M` | Close window, window menu |
 | `Shift`+`Enter` | New line in Claude Code |
 | `Ctrl`+`V` | Paste from the browser clipboard (`Cmd`+`V` on macOS; `Ctrl`+`Shift`+`V` also works) |
 | `Ctrl`/`Cmd`+`S` | Save in the file editor |
 
-Selecting text: tmux handles the mouse, and what you drag over is copied by tmux. Hold `Shift` while dragging (`Option` on macOS) to use the browser's own selection. Browser notifications and clipboard access need HTTPS or `localhost`.
+Selecting text: tmux handles the mouse, and what you drag over is copied by tmux. Hold `Shift` while dragging (`Option` on macOS) to use the browser's own selection. Browser notifications, clipboard access and installing the app need HTTPS or `localhost`.
 
-On phones, drag a finger over the terminal to scroll. The key bar provides Esc, Tab, Shift-Tab, a sticky Ctrl, arrows, Ctrl-C, `/`, `-`, `|` and Enter. Long-press a tab for its menu.
+On narrow screens the panes collapse into one group of tabs. A finger drag scrolls the terminal, and a key bar provides Esc, Tab, Shift-Tab, a sticky Ctrl, arrows, Ctrl-C, `/`, `-`, `|` and Enter.
 
-Sessions survive browser reloads and dropped connections. They do not survive a reboot, or a restart of the Docker container. A native upgrade restarts ttyd but leaves tmux running.
+Sessions survive browser reloads and dropped connections. They do not survive a reboot, or a restart of the Docker container. A native upgrade restarts the services and leaves tmux running.
 
 ## How it works
 
 ```
 browser -> nginx -> /      static UI (web/)
                  -> /tty   ttyd -> tmux session named after the tab
-                 -> /api/  Node backend (stats/): stats, sessions, files
+                 -> /api/  ghostdev server (server/): workspaces, git, agents, files, events
+agents  -> ghostdev CLI and Claude Code hooks -> ghostdev server on 127.0.0.1
 ```
 
-The backend has no dependencies and no authentication of its own; nginx is the only thing meant to reach it. Its endpoints are documented in [docs/api.md](docs/api.md).
+The server has no dependencies and no authentication of its own for browser routes; nginx is the only thing meant to reach it from outside the machine. Its endpoints are documented in [docs/api.md](docs/api.md). State is kept in `GHOSTDEV_STATE_DIR` (`~/.ghostdev`).
 
 ## Development
 
 ```bash
-cd stats && npm test          # backend; the tmux test is skipped without tmux
-cd telegram && node --test    # bot
+cd server && npm test                  # server; Node 20 or newer, tmux and git
+cd telegram && node --test             # bot
+bash install/test/install.test.sh      # installer, staged into a temporary directory
+bash config/test/ghostdev-ttyd.test.sh # ttyd launcher
 ```
 
 | Path | Contents |
 |---|---|
-| `web/` | Frontend, plain HTML, CSS and JavaScript, no build step |
-| `stats/` | Backend (`server.js`) and tests |
+| `web/` | Frontend, plain HTML, CSS and JavaScript modules, no build step |
+| `server/` | Server (`index.js`, `lib/`, feature modules in `modules/`) and tests |
+| `bin/` | `ghostdev` agent command and the status line wrapper |
+| `agent-skill/` | Claude Code skill that teaches agents the command |
 | `telegram/` | Telegram bot and tests |
 | `config/` | tmux and bash settings, ttyd launcher |
 | `docker/`, `Dockerfile`, `docker-compose.yml` | Container image |
-| `install/` | Native installer, systemd units, nginx site |
+| `install/` | Native installer, systemd units, nginx sites |
 | `docs/` | Documentation |
 
-Bug reports and pull requests are welcome. For a wrong state dot, include the output of `tmux capture-pane -p -t <session>` (remove anything private) and your Claude Code version.
+Bug reports and pull requests are welcome. For a wrong state, include the output of `tmux capture-pane -p -t <session>` (remove anything private) and your Claude Code version.
 
-Changes are listed in [CHANGELOG.md](CHANGELOG.md). ghostdev builds on [ttyd](https://github.com/tsl0922/ttyd), [tmux](https://github.com/tmux/tmux) and [nginx](https://nginx.org).
+Changes are listed in [CHANGELOG.md](CHANGELOG.md). ghostdev builds on [ttyd](https://github.com/tsl0922/ttyd), [tmux](https://github.com/tmux/tmux) and [nginx](https://nginx.org). Background images and crew portraits are credited in [web/assets/backgrounds/CREDITS.md](web/assets/backgrounds/CREDITS.md) and [web/assets/crew/CREDITS.md](web/assets/crew/CREDITS.md).
 
 ## License
 

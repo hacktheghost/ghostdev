@@ -1,0 +1,126 @@
+'use strict';
+// The per-session `claude --settings` file: hooks and status line that report to this server.
+const fsp = require('fs').promises;
+const os = require('os');
+const P = require('path');
+const { logLimited } = require('./util');
+const { READ_COMMANDS, EXACT_READ_COMMANDS, CREW_COMMANDS } = require('./agent-access');
+
+// SessionStart does not support http hooks, so it posts through curl.
+const HTTP_EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest',
+  'PermissionDenied', 'Notification', 'Stop', 'StopFailure', 'Interrupt', 'SubagentStart', 'SubagentStop', 'SessionEnd'];
+
+const shellQuote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+const curlQuote = (s) => `"${String(s).replace(/[\\"]/g, '\\$&')}"`;
+
+// Where a process on this machine reaches the server.
+function loopbackBase(bind, port) {
+  const host = !bind || bind === '0.0.0.0' || bind === '::' || bind === 'localhost' ? '127.0.0.1' : bind.includes(':') ? `[${bind}]` : bind;
+  return `http://${host}:${port}`;
+}
+
+async function findStatusline(env) {
+  const candidates = [env.GHOSTDEV_STATUSLINE_BIN, P.join(__dirname, '..', '..', 'bin', 'ghostdev-statusline'), '/usr/local/bin/ghostdev-statusline'];
+  for (const file of candidates.filter(Boolean)) {
+    try { if ((await fsp.stat(file)).isFile()) return P.resolve(file); } catch (e) { /* next */ }
+  }
+  return null;
+}
+
+// The main checkout of the repository holding `dir` (`dir` itself outside one). A worktree's
+// ".git" is a file pointing at <main>/.git/worktrees/<name>.
+async function mainCheckout(dir) {
+  for (let cur = dir; cur !== P.dirname(cur); cur = P.dirname(cur)) {
+    const dot = P.join(cur, '.git');
+    const stat = await fsp.stat(dot).catch(() => null);
+    if (!stat) continue;
+    if (stat.isDirectory()) return cur;
+    try {
+      const gitDir = P.resolve(cur, (await fsp.readFile(dot, 'utf8')).replace(/^gitdir:/, '').trim());
+      const common = P.resolve(gitDir, (await fsp.readFile(P.join(gitDir, 'commondir'), 'utf8')).trim());
+      return P.basename(common) === '.git' ? P.dirname(common) : cur;
+    } catch (e) { return cur; } // a submodule
+  }
+  return dir;
+}
+
+// Project settings that may define a status line for a session in `dir`, strongest first, as
+// Claude Code 2.1.358 resolves them: local settings of the main checkout, then the folder's.
+async function projectSettingsFiles(dir) {
+  const at = (root, name) => P.join(root, '.claude', name);
+  const root = await mainCheckout(dir);
+  return [...new Set([at(root, 'settings.local.json'), at(dir, 'settings.local.json'), at(dir, 'settings.json')])];
+}
+
+// The effective status line's options (padding etc.) are kept; only its command is wrapped.
+async function statusLineOptions(env, projectFiles) {
+  const home = env.CLAUDE_CONFIG_DIR || P.join(env.HOME || os.homedir(), '.claude');
+  for (const file of [...projectFiles, P.join(home, 'settings.json')]) {
+    try {
+      const { statusLine } = JSON.parse(await fsp.readFile(file, 'utf8'));
+      if (!statusLine) continue;
+      const keep = {};
+      for (const key of ['padding', 'refreshInterval', 'hideVimModeIndicator']) {
+        if (statusLine[key] !== undefined) keep[key] = statusLine[key];
+      }
+      return keep;
+    } catch (e) { /* missing or unreadable: the next one */ }
+  }
+  return {};
+}
+
+function createHookSettings({ cfg, baseUrl }) {
+  const dir = P.join(cfg.stateDir, 'hooks');
+  const files = (session) => ({
+    settings: P.join(dir, `${session}.json`),
+    curl: P.join(dir, `${session}.curl`),
+    statusline: P.join(dir, `${session}.statusline.json`)
+  });
+
+  // Who may run CREW_COMMANDS without asking: any of these predicates says so for a workspace.
+  const crewWorkspaces = new Set();
+  const inCrew = (workspaceId) => [...crewWorkspaces].some((fn) => {
+    try { return fn(workspaceId) === true; } catch (e) { logLimited('crew-access', e); return false; }
+  });
+  // A trailing ":*" stops at a word boundary, and Claude Code checks every part of a compound
+  // command on its own, so a rule never lets another command through behind "&&", ";" or "|".
+  const rules = (commands) => commands.flatMap((c) => [`Bash(ghostdev ${c})`, `Bash(ghostdev ${c}:*)`]);
+
+  // `cwd` is where Claude will start: its project settings are chained into the status line.
+  async function write({ session, token, workspaceId }, cwd) {
+    const f = files(session);
+    const base = baseUrl();
+    const url = `${base}/hooks/claude?s=${encodeURIComponent(session)}`;
+    const headers = { 'X-Ghostdev-Hook': token };
+    await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
+    const put = (file, text) => fsp.writeFile(file, text, { mode: 0o600 });
+
+    await put(f.curl, `url = ${curlQuote(url)}\nheader = ${curlQuote('X-Ghostdev-Hook: ' + token)}\n` +
+      'header = "Content-Type: application/json"\nnoproxy = "*"\n');
+    const hooks = {
+      SessionStart: [{ hooks: [{ type: 'command', command: `curl -sS -m 3 -K ${shellQuote(f.curl)} --data-binary @- >/dev/null 2>&1 || true`, timeout: 5 }] }]
+    };
+    for (const event of HTTP_EVENTS) hooks[event] = [{ hooks: [{ type: 'http', url, headers, timeout: 5 }] }];
+    const allow = [...new Set(rules(READ_COMMANDS)
+      .concat(EXACT_READ_COMMANDS.map((c) => `Bash(ghostdev ${c})`), inCrew(workspaceId) ? rules(CREW_COMMANDS) : []))];
+    const settings = { hooks, permissions: { allow } };
+
+    const bin = await findStatusline(cfg.env);
+    if (bin) {
+      const projectSettings = cwd ? await projectSettingsFiles(cwd) : [];
+      await put(f.statusline, JSON.stringify({ url: `${base}/hooks/statusline?s=${encodeURIComponent(session)}`, token, projectSettings }));
+      settings.statusLine = Object.assign(await statusLineOptions(cfg.env, projectSettings), {
+        type: 'command', command: [process.execPath, bin, f.statusline].map(shellQuote).join(' ')
+      });
+    } else logLimited('statusline', 'bin/ghostdev-statusline not found: context and usage will not be reported');
+
+    await put(f.settings, JSON.stringify(settings, null, 1));
+    return f.settings;
+  }
+
+  const remove = (session) => Promise.all(Object.values(files(session)).map((file) => fsp.rm(file, { force: true }).catch(() => {})));
+
+  return { write, remove, files, allowCrewCommandsWhen: (fn) => { crewWorkspaces.add(fn); } };
+}
+
+module.exports = { createHookSettings, loopbackBase, HTTP_EVENTS };

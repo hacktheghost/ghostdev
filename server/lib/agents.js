@@ -1,0 +1,195 @@
+'use strict';
+// Agent registry: built-in CLIs, user-defined ones, and how each is started.
+const P = require('path');
+const { HttpError } = require('./http');
+const { which } = require('./exec');
+const { cached, newId } = require('./util');
+
+const MAX_PROMPT = 64 * 1024;
+const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/[\]@-]{0,100}$/;
+const ID_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+const FLAG_RE = /^flag:--?[A-Za-z0-9][A-Za-z0-9-]{0,39}$/;
+const PERMISSIONS = ['manual', 'auto', 'yolo'];
+
+const BUILTINS = [
+  {
+    id: 'claude', name: 'Claude Code', command: 'claude', args: [], promptArg: 'positional', resumeArgs: ['--continue'],
+    permissionModes: { manual: ['--permission-mode', 'manual'], auto: ['--permission-mode', 'auto'], yolo: ['--dangerously-skip-permissions'] },
+    modelArg: 'flag:--model', detect: 'claude-hooks'
+  },
+  {
+    id: 'codex', name: 'Codex', command: 'codex', args: [], promptArg: 'positional', resumeArgs: ['resume', '--last'],
+    permissionModes: {
+      manual: ['--sandbox', 'read-only', '--ask-for-approval', 'on-request'],
+      auto: ['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'],
+      yolo: ['--dangerously-bypass-approvals-and-sandbox']
+    },
+    modelArg: 'flag:--model', detect: 'activity'
+  },
+  {
+    id: 'gemini', name: 'Gemini CLI', command: 'gemini', args: [], promptArg: 'flag:--prompt-interactive', resumeArgs: ['--resume', 'latest'],
+    permissionModes: { manual: ['--approval-mode', 'default'], auto: ['--approval-mode', 'auto_edit'], yolo: ['--approval-mode', 'yolo'] },
+    modelArg: 'flag:--model', detect: 'activity'
+  },
+  {
+    id: 'opencode', name: 'opencode', command: 'opencode', args: [], promptArg: 'flag:--prompt', resumeArgs: ['--continue'],
+    permissionModes: { manual: [], auto: [], yolo: ['--auto'] }, modelArg: 'flag:--model', detect: 'activity'
+  },
+  {
+    id: 'shell', name: 'Shell', command: '', args: [], promptArg: 'none', resumeArgs: null, permissionModes: null,
+    modelArg: null, detect: 'activity'
+  }
+];
+
+const FAKE = {
+  id: 'fake', name: 'Fake agent', command: process.execPath, args: [P.join(__dirname, '..', 'test', 'fake-agent.js'), '--agent'],
+  promptArg: 'positional', resumeArgs: ['--resume'],
+  permissionModes: { manual: ['--mode=manual'], auto: ['--mode=auto'], yolo: ['--mode=yolo'] },
+  modelArg: 'flag:--model', detect: 'activity'
+};
+
+function stringList(value, name, max = 64) {
+  if (!Array.isArray(value) || value.length > max || !value.every((a) => typeof a === 'string' && a.length <= 4096 && !a.includes('\0'))) {
+    throw new HttpError(400, `${name} must be a list of at most ${max} strings`, { code: 'agent.list', params: { field: name, max } });
+  }
+  return value.slice();
+}
+
+// Validates a user-defined agent; unknown fields are dropped.
+function customDefinition(input) {
+  const name = typeof input.name === 'string' ? input.name.trim() : '';
+  if (!name || name.length > 60) throw new HttpError(400, 'name is required (at most 60 characters)', { code: 'agent.name', params: { max: 60 } });
+  const command = typeof input.command === 'string' ? input.command.trim() : '';
+  const bare = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/.test(command);
+  if (!command || command.length > 1024 || command.includes('\0') || !(bare || P.isAbsolute(command))) {
+    throw new HttpError(400, 'command must be a program name or an absolute path (put arguments in args)', { code: 'agent.command', params: {} });
+  }
+  const promptArg = input.promptArg === undefined ? 'positional' : input.promptArg;
+  if (!['positional', 'stdin', 'none'].includes(promptArg) && !FLAG_RE.test(promptArg)) {
+    throw new HttpError(400, 'promptArg must be positional, stdin, none or flag:<option>', { code: 'agent.promptArg', params: {} });
+  }
+  if (input.modelArg && !FLAG_RE.test(input.modelArg)) throw new HttpError(400, 'modelArg must be flag:<option>', { code: 'agent.modelArg', params: {} });
+  const detect = input.detect === undefined ? 'activity' : input.detect;
+  if (!['activity', 'claude-hooks'].includes(detect)) throw new HttpError(400, 'detect must be activity or claude-hooks', { code: 'agent.detect', params: {} });
+  let permissionModes = null;
+  if (input.permissionModes) {
+    permissionModes = {};
+    for (const mode of PERMISSIONS) {
+      if (input.permissionModes[mode] != null) permissionModes[mode] = stringList(input.permissionModes[mode], `permissionModes.${mode}`, 16);
+    }
+  }
+  return {
+    name, command, promptArg, detect, permissionModes,
+    args: stringList(input.args || [], 'args'),
+    resumeArgs: input.resumeArgs == null ? null : stringList(input.resumeArgs, 'resumeArgs', 16),
+    modelArg: input.modelArg || null
+  };
+}
+
+const flagName = (spec) => spec.slice('flag:'.length);
+// "--flag=value" keeps a value that starts with "-" from being read as another option.
+const withFlag = (flag, value) => (value.startsWith('-') && flag.startsWith('--') ? [`${flag}=${value}`] : [flag, value]);
+
+function checkOptions(def, { prompt, permission, model, resume }) {
+  if (prompt != null && typeof prompt !== 'string') throw new HttpError(400, 'prompt must be a string', { code: 'agent.promptType', params: {} });
+  const text = prompt && prompt.trim() ? prompt : null;
+  if (text && (Buffer.byteLength(text) > MAX_PROMPT || text.includes('\0'))) throw new HttpError(400, 'prompt is too long (64 KB at most)', { code: 'agent.promptTooLong', params: { maxKb: 64 } });
+  if (text && def.promptArg === 'none') throw new HttpError(400, `${def.name} does not take a prompt`, { code: 'agent.noPrompt', params: { agent: def.name } });
+  if (permission != null && permission !== '') {
+    if (!PERMISSIONS.includes(permission)) throw new HttpError(400, 'permission must be manual, auto or yolo', { code: 'agent.permission', params: { values: PERMISSIONS } });
+    if (def.id !== 'shell' && !(def.permissionModes && def.permissionModes[permission])) {
+      throw new HttpError(400, `${def.name} has no ${permission} permission mode`, { code: 'agent.noPermissionMode', params: { agent: def.name, permission } });
+    }
+  }
+  if (model != null && model !== '' && (typeof model !== 'string' || !MODEL_RE.test(model))) throw new HttpError(400, 'invalid model name', { code: 'agent.model', params: {} });
+  if (model && !def.modelArg) throw new HttpError(400, `${def.name} does not take a model`, { code: 'agent.noModel', params: { agent: def.name } });
+  if (resume && !def.resumeArgs) throw new HttpError(400, `${def.name} cannot resume a conversation`, { code: 'agent.noResume', params: { agent: def.name } });
+  return { prompt: text, permission: permission || null, model: model || null, resume: !!resume };
+}
+
+// The argv (and stdin) that starts `def`. `options` come from checkOptions().
+function buildCommand(def, options, settingsFile, { pluginDir } = {}) {
+  if (def.id === 'shell') return { argv: [], stdin: null };
+  const { prompt, permission, model, resume } = options;
+  // def.args may name a script or package ("npx x"), so everything else follows them.
+  const argv = [def.path, ...def.args, ...(resume ? def.resumeArgs : [])];
+  if (permission) argv.push(...def.permissionModes[permission]);
+  if (model) argv.push(...withFlag(flagName(def.modelArg), model));
+  if (settingsFile) argv.push('--settings', settingsFile);
+  // The ghostdev skill, for this session only: nothing is written to ~/.claude or the repository.
+  if (settingsFile && pluginDir) argv.push('--plugin-dir', pluginDir);
+  let stdin = null;
+  if (prompt) {
+    if (def.promptArg === 'positional') {
+      if (def.id === 'claude' || def.id === 'codex' || prompt.startsWith('-')) argv.push('--');
+      argv.push(prompt);
+    } else if (def.promptArg === 'stdin') stdin = prompt;
+    else argv.push(...withFlag(flagName(def.promptArg), prompt));
+  }
+  return { argv, stdin };
+}
+
+function createAgents({ cfg, store, resolvePath }) {
+  const builtins = (cfg.fakeAgent ? BUILTINS.concat(FAKE) : BUILTINS).map((d) => Object.assign({ builtin: true }, d));
+  const custom = () => store.get('agents') || {};
+  const found = new Map(); // command -> cached lookup
+
+  const get = (id) => builtins.find((d) => d.id === id) ||
+    (Object.prototype.hasOwnProperty.call(custom(), id) ? Object.assign({ id, builtin: false }, custom()[id]) : null);
+
+  function lookup(command) {
+    if (!found.has(command)) found.set(command, cached(30000, async () => which(command, await resolvePath())));
+    return found.get(command)();
+  }
+
+  async function describe(def) {
+    return Object.assign({}, def, { available: def.id === 'shell' || !!(await lookup(def.command)) });
+  }
+
+  return {
+    get,
+    list: () => Promise.all(builtins.concat(Object.keys(custom()).map(get)).map(describe)),
+
+    // Everything needed to start `id`; throws a 400 the user can act on.
+    async prepare(id, options) {
+      const def = typeof id === 'string' ? get(id) : null;
+      if (!def) throw new HttpError(400, 'unknown agent', { code: 'agent.unknown', params: {} });
+      const checked = checkOptions(def, options);
+      let path = null;
+      if (def.id !== 'shell') {
+        path = await lookup(def.command);
+        if (!path) {
+          found.delete(def.command);
+          throw new HttpError(400, `${def.name} is not installed (no "${def.command}" on PATH)`, { code: 'agent.notInstalled', params: { agent: def.name, command: def.command } });
+        }
+      }
+      const resolved = Object.assign({ path }, def);
+      return { agent: resolved, prompted: !!checked.prompt, command: (settingsFile, extra) => buildCommand(resolved, checked, settingsFile, extra) };
+    },
+
+    save(input) {
+      const body = input && typeof input.agentDef === 'object' && input.agentDef ? input.agentDef : input;
+      let id = body.id;
+      if (id !== undefined && (typeof id !== 'string' || !ID_RE.test(id))) throw new HttpError(400, 'id may use a-z, 0-9 and "-"', { code: 'agent.id', params: {} });
+      if (id && (builtins.some((d) => d.id === id) || id === 'fake')) throw new HttpError(400, 'built-in agents cannot be changed', { code: 'agent.builtin', params: {} });
+      const def = customDefinition(body);
+      id = id || newId();
+      store.update('agents', (all = {}) => {
+        if (Object.keys(all).length >= 50 && !all[id]) throw new HttpError(400, 'too many agents', { code: 'agent.tooMany', params: { max: 50 } });
+        all[id] = def;
+        return all;
+      });
+      found.delete(def.command);
+      return describe(get(id));
+    },
+
+    remove(id) {
+      if (builtins.some((d) => d.id === id)) throw new HttpError(400, 'built-in agents cannot be removed', { code: 'agent.builtinRemove', params: {} });
+      if (!get(id)) throw new HttpError(404, 'no such agent', { code: 'agent.notFound', params: {} });
+      store.update('agents', (all) => { delete all[id]; });
+      return { ok: true };
+    }
+  };
+}
+
+module.exports = { createAgents, buildCommand, checkOptions, MAX_PROMPT };

@@ -1,0 +1,131 @@
+// Every server code of the contract is said in four languages, and nothing else is guessed.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { CODES, MESSAGE_KEYS, codeText, errorText, messageText, noticeText, reasonText } from '../codes.js';
+
+const js = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const table = async (path) => (await import('data:text/javascript,' + encodeURIComponent(readFileSync(join(js, path), 'utf8')))).default;
+const strings = Object.assign({}, await table('i18n/common.js'), await table('i18n/workspaces.js'), await table('i18n/shell.js'), await table('i18n/orch.js'), await table('i18n/crews.js'), await table('i18n/core-codes.js'));
+
+const tools = (lang) => ({
+  has: (key) => key in strings,
+  t: (key, vars = {}) => (strings[key] ? strings[key][lang].replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m)) : key),
+  list: (items) => items.join(', '),
+  date: (ms, zone) => 'date(' + ms + ',' + zone + ')',
+  span: (ms) => ms / 60000 + 'm',
+});
+
+// The list of the contract, with the parameters the server sends.
+const CONTRACT = {
+  'limit.daily': { max: 10, hours: 24 }, 'limit.concurrent': { max: 1 }, 'limit.global': { max: 8 },
+  missed: { due: 1700000000000, tz: 'Europe/Madrid', graceMinutes: 60 }, 'project.gone': {}, 'create.failed': { message: 'disk full' }, 'workspace.failed': { message: 'locked' },
+  'trigger.required': {}, 'trigger.type': {}, 'interval.range': { min: 5, max: 10080 }, 'event.on': { values: ['notice', 'workspace_ready'] },
+  'filter.object': {}, 'filter.unknown': { filter: 'x', allowed: ['project', 'agent'] }, 'filter.text': { filter: 'contains', max: 200 }, 'filter.level': { values: ['info', 'error'] },
+  'name.invalid': { max: 60 }, 'project.required': {}, 'project.unknown': {}, 'agent.required': {}, 'agent.shell': {}, 'prompt.invalid': { maxBytes: 65536 },
+  'model.invalid': {}, 'base.invalid': {}, 'permission.invalid': { values: ['manual', 'auto', 'yolo'] }, 'enabled.invalid': {}, 'limits.object': {}, 'number.range': { min: 1, max: 10 },
+  'cron.required': {}, 'cron.fields': { count: 4 }, 'cron.range': { field: 'hour', value: '25', min: 0, max: 23 }, 'cron.number': { field: 'minute', value: 'x' },
+  'cron.name': { field: 'month', value: 'foo' }, 'cron.syntax': { field: 'day-of-month', value: '1//2' }, 'cron.emptyItem': { field: 'day-of-week' },
+  'cron.backwards': { field: 'hour', value: '5-1' }, 'cron.stepNeedsRange': { field: 'minute', value: '5/2', example: '5-59/2' }, 'cron.step': { field: 'minute', value: '99', min: 1, max: 59 },
+  'cron.never': { day: 31 }, 'tz.invalid': {}, 'tz.unknown': { tz: 'Mars/Olympus' },
+  'automation.notFound': {}, 'automation.limit': { max: 100 }, 'automation.gone': {},
+  'preview.wsRequired': {}, 'preview.noWorkspace': {}, 'preview.archived': {}, 'preview.port': { min: 1024, max: 65535 }, 'preview.portForbidden': { port: 22 },
+  'preview.notListening': { port: 3000 }, 'preview.off': {}, 'preview.sameOrigin': {}, 'preview.keepPrefix': {},
+  // orchestration, crews and the core
+  'check.blocking': { checks: ['a', 'b'] }, 'field.required': { field: 'x' }, 'field.type': { field: 'x' }, 'field.tooLong': { field: 'x', max: 3 }, 'field.ids': { field: 'x', max: 3 },
+  'request.invalidJson': {}, 'request.tooLarge': {}, 'request.failed': { message: 'x' }, 'project.notFound': {}, 'workspace.notFound': {},
+  'workspace.archived': { name: 'x' }, 'workspace.noProject': {}, 'workspace.ambiguous': { to: 'x' }, 'peer.notFound': { to: 'x' }, 'agent.invalid': { agent: 'x', message: 'x' },
+  'agent.auth': {}, 'agent.notLocal': {}, 'agent.workspaceGone': {}, 'task.notFound': {}, 'task.conflict': {},
+  'task.selfDependency': {}, 'task.cycle': {}, 'task.boardFull': { max: 3 }, 'task.closed': { status: 'done' }, 'task.needsApproval': {},
+  'task.claimed': { name: 'x' }, 'task.otherWorkspace': {}, 'task.notAssignee': {}, 'task.notClaimed': {}, 'task.notReview': {},
+  'task.mission': {}, 'message.rate': { retryAfter: 5 }, 'message.full': { name: 'x', max: 3 }, 'message.noRecipients': {}, 'crew.text': {},
+  'crew.required': {}, 'crew.tooLong': { max: 3 }, 'crew.boolean': {}, 'crew.member': {}, 'crew.nameReserved': { name: 'x' },
+  'crew.permission': {}, 'crew.agent': { agent: 'x', message: 'x' }, 'crew.members': { max: 3 }, 'crew.nameTaken': { name: 'x' }, 'crew.lead': {},
+  'crew.projects': {}, 'crew.project': {}, 'crew.limits': {}, 'crew.range': { min: 1, max: 3 }, 'crew.notFound': {},
+  'crew.tooMany': { max: 3 }, 'crew.busy': {}, 'mission.notFound': {}, 'mission.gate': {}, 'mission.notRunning': {},
+  'mission.notStopped': {}, 'mission.done': {}, 'mission.noLead': {}, 'mission.running': {}, 'mission.stopped': {},
+  'mission.closed': {}, 'crew.paused': {}, 'crew.gone': {}, 'crew.notInProject': {}, 'crew.taskStatus': {},
+  'crew.inMission': {}, 'crew.claimed': {}, 'crew.dependencies': {}, 'crew.notPending': {}, 'crew.noMission': {},
+  'crew.cannotSpawn': {}, 'crew.limit.active': { max: 3 }, 'crew.limit.global': { max: 3 }, 'crew.limit.depth': { max: 3 }, 'crew.limit.spawns': { max: 3 },
+  'crew.limit.tasks': { max: 3 }, 'crew.duplicate': {}, 'crew.self': {}, 'crew.loop': { name: 'x' }, 'crew.noTask': {},
+  'crew.uncommitted': { count: 2 }, 'crew.openDelegations': {}, 'crew.noRecipients': {}, 'crew.memberGone': {}, 'crew.noMember': { to: 'x' },
+  'crew.rate': { retryAfter: 5 }, 'message.toHuman': {}, 'message.idsRequired': {}, 'files.disabled': {}, 'files.readOnly': {},
+  'files.fetchDisabled': {}, 'server.internal': {}, 'request.aborted': {}, 'request.crossSite': {}, 'request.header': {},
+  'request.notFound': {}, 'request.method': {}, 'request.tooManyStreams': {}, 'session.badName': {}, 'session.tmuxUnavailable': {},
+  'session.notFound': {}, 'session.tmuxFailed': {}, 'session.exists': {}, 'session.badText': {}, 'session.badKey': {},
+  'session.renameFailed': {}, 'session.workspaceRename': {}, 'session.startFailed': { detail: 'x' }, 'agent.command': {}, 'agent.promptArg': {},
+  'agent.modelArg': {}, 'agent.detect': {}, 'agent.promptType': {}, 'agent.model': {}, 'agent.unknown': {},
+  'agent.id': {}, 'agent.builtin': {}, 'agent.builtinRemove': {}, 'agent.list': { field: 'x', max: 3 }, 'agent.name': { max: 3 },
+  'agent.promptTooLong': { maxKb: 64 }, 'agent.noPrompt': { agent: 'x' }, 'agent.noModel': { agent: 'x' }, 'agent.noResume': { agent: 'x' }, 'agent.noPermissionMode': { agent: 'x', permission: 'x' },
+  'agent.permission': { values: ['a', 'b'] }, 'agent.notInstalled': { agent: 'x', command: 'x' }, 'agent.tooMany': { max: 3 }, 'agent.notFound': {}, 'workspace.worktreesOutside': {},
+  'workspace.noParent': {}, 'workspace.noCommits': {}, 'workspace.badBranch': {}, 'workspace.notFailed': {}, 'workspace.ownParent': {},
+  'workspace.restoreFirst': {}, 'workspace.creating': {}, 'workspace.folderMissing': {}, 'workspace.notArchived': {}, 'workspace.folderInUse': {},
+  'workspace.notCreated': {}, 'workspace.tmuxUser': {}, 'workspace.setupClosed': {}, 'workspace.locked': {}, 'workspace.submodules': {},
+  'workspace.branchExists': { branch: 'x' }, 'workspace.branchGone': { branch: 'x' }, 'workspace.branchInUse': { branch: 'x' }, 'workspace.protectedBranch': { branch: 'x' }, 'workspace.kind': { values: ['a', 'b'] },
+  'workspace.noBase': { base: 'x' }, 'workspace.baseGone': { base: 'x' }, 'workspace.inUse': { kind: 'x' }, 'workspace.noteTooLong': { max: 3 }, 'workspace.setupFailed': { status: 'done' },
+  'workspace.folderExists': { path: 'x' }, 'workspace.unsaved': { branch: 'x', dirty: 4, commits: 2 }, 'workspace.removeFailed': { detail: 'x' }, 'workspace.createFailed': { message: 'x' }, 'workspace.interrupted': { step: 'x' },
+  'project.isWorkspace': {}, 'project.notRepo': {}, 'project.exists': {}, 'project.notRoot': { root: 'x' }, 'project.noBase': { base: 'x' },
+  'project.setup': { max: 3 }, 'project.hasWorkspaces': { count: 2 }, 'git.notInstalled': {}, 'git.timeout': { command: 'x' }, 'git.failed': { command: 'x' },
+  'fetch.badUrl': {}, 'fetch.protocol': {}, 'fetch.notAllowed': {}, 'fetch.badRedirect': {}, 'fetch.timeout': {},
+  'fetch.redirects': { max: 3 }, 'fetch.status': { status: 'done' }, 'fetch.failed': { detail: 'x' }, 'fs.notFound': {}, 'fs.exists': {},
+  'fs.notEmpty': {}, 'fs.notDirectory': {}, 'fs.isDirectory': {}, 'fs.denied': {}, 'fs.readOnly': {},
+  'fs.noSpace': {}, 'fs.nameTooLong': {}, 'fs.invalid': {}, 'fs.loop': {}, 'fs.tooLarge': {},
+  'fs.aborted': {}, 'fs.folderExists': {}, 'fs.tooManyNames': {}, 'fs.content': {}, 'fs.badPath': {},
+  'fs.notFile': {}, 'fs.intoItself': {}, 'fs.brokenLink': {}, 'fs.outsideRoot': {}, 'fs.isRoot': {},
+  'fs.pathRequired': {}, 'fs.folderNotFound': {}, 'fs.badName': {}, 'name.required': {}, 'name.control': {},
+  'name.tooLong': { max: 3 }, 'name.tooMany': { name: 'x' }, 'timeline.wsRequired': {}, 'timeline.session': {}, 'check.wsRequired': {},
+  'check.none': {}, 'check.limit': { max: 3 }, 'check.duplicate': { name: 'x' }, 'check.notFound': {}, 'check.notActive': {},
+  'check.noProject': {}, 'check.notReady': { status: 'done' }, 'check.noRun': {}, 'check.failed': { name: 'x', exitCode: 1 }, 'checkpoint.wsRequired': {},
+  'checkpoint.noGit': {}, 'checkpoint.tooMany': {}, 'checkpoint.paths': {}, 'checkpoint.label': {}, 'checkpoint.busy': {},
+  'checkpoint.notReady': { status: 'done' }, 'checkpoint.notFound': {}, 'checkpoint.inProgress': { operation: 'x' },
+};
+
+test('every code of the contract, in every language, with nothing left unfilled', () => {
+  assert.deepEqual([...CODES].sort(), Object.keys(CONTRACT).sort());
+  for (let lang = 0; lang < 4; lang++) {
+    for (const [code, params] of Object.entries(CONTRACT)) {
+      const said = codeText(code, params, tools(lang));
+      assert.ok(said, code);
+      assert.ok(!/\{\w+\}|undefined|NaN|or_/.test(said), code + ': ' + said);
+    }
+  }
+});
+
+test('a cron refusal reads as help', () => {
+  assert.equal(codeText('cron.range', CONTRACT['cron.range'], tools(0)), 'Hour must be between 0 and 23, got 25.');
+  assert.equal(codeText('cron.never', {}, tools(0)), 'This never runs.');
+  assert.equal(codeText('prompt.invalid', { maxBytes: 65536 }, tools(0)), 'Write a prompt of at most 64 KB.');
+  assert.match(codeText('missed', CONTRACT.missed, tools(1)), /date\(1700000000000,Europe\/Madrid\).*60m/);
+});
+
+test('the server\'s English stands when a code is unknown or incomplete', () => {
+  const x = tools(1);
+  assert.equal(errorText({ code: 'brand.new', params: {}, message: 'as sent' }, x), 'as sent');
+  assert.equal(errorText({ code: 'cron.range', params: { field: 'hour' }, message: 'as sent' }, x), 'as sent');
+  assert.equal(errorText({ code: 'cron.range', params: { field: 'second', value: 1, min: 0, max: 1 }, message: 'as sent' }, x), 'as sent');
+  assert.equal(errorText({ message: 'no code' }, x), 'no code');
+  assert.equal(errorText({ code: 'toString', message: 'as sent' }, x), 'as sent');
+  assert.equal(reasonText({ reason: 'free text', reasonCode: null }, x), 'free text');
+  assert.equal(reasonText(null, x), '');
+});
+
+test('notices are translated; what an agent wrote is not', () => {
+  const x = tools(1);
+  assert.deepEqual(noticeText({ code: 'message.to_human', params: { name: 'api' }, title: 'Message from api', body: 'Stripe?' }, x), { title: 'Mensaje de api', body: 'Stripe?' });
+  assert.equal(noticeText({ code: 'task.review', params: { title: 'T', result: '' }, body: 'A task is waiting for your approval.' }, x).body, 'Una tarea espera tu aprobación.');
+  assert.deepEqual(noticeText({ code: 'task.blocked', params: { title: 'T', reason: 'no token' }, body: 'no token' }, x), { title: 'Bloqueada: T', body: 'no token' });
+  const run = noticeText({ code: 'automation.skipped', params: { name: 'Nightly', reasonCode: 'limit.concurrent', reasonParams: { max: 1 } }, title: 'Nightly', body: 'x' }, x);
+  assert.match(run.body, /^Ejecución omitida\. .*máximo 1/);
+  assert.equal(noticeText({ code: 'automation.failed', params: { name: 'N', reasonCode: 'brand.new' } }, x), null);
+  assert.equal(noticeText({ title: 'Waiting for you' }, x), null);
+});
+
+test('board messages are translated; people\'s words are not', () => {
+  const x = tools(2);
+  assert.equal(messageText({ code: 'task.approved', params: { title: 'T', note: 'bom' }, body: 'Task x was approved.' }, x), 'Tarefa aprovada: T\nbom');
+  assert.equal(messageText({ code: null, body: 'as written' }, x), 'as written');
+  assert.equal(messageText({ code: 'task.brandNew', params: { title: 'T' }, body: 'as sent' }, x), 'as sent');
+  for (const key of MESSAGE_KEYS) assert.ok(strings[key], key);
+});

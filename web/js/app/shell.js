@@ -1,0 +1,99 @@
+// The frame around the workbench: sidebar (a drawer on small screens), resizable columns and
+// the visual viewport, so the on-screen keyboard never covers the terminal.
+import { $ } from '../core/dom.js';
+import { settings, saveSetting } from '../core/settings.js';
+import { narrow } from '../terminal/keybar.js';
+import { resizer } from '../ui/resizer.js';
+import * as sidebar from '../sidebar/index.js';
+import * as wb from '../workbench/index.js';
+
+const SIDEBAR = [208, 440];
+const RIGHT_MIN = 280;
+const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+let drawer = false;
+
+const setVar = (name, px) => document.documentElement.style.setProperty(name, Math.round(px) + 'px');
+
+function applySidebar() {
+  const open = narrow.matches ? drawer : settings.sidebarOpen;
+  document.body.classList.toggle('sidebar-open', open);
+  document.body.classList.toggle('drawer-open', narrow.matches && drawer);
+  $('sidebar').inert = !open;
+  $('nav-toggle').setAttribute('aria-expanded', String(open));
+  $('scrim').hidden = !(narrow.matches && drawer);
+  $('center').inert = (narrow.matches && drawer) || document.body.classList.contains('sheet-open');
+  $('sidebar-resize').hidden = narrow.matches || !open;
+  requestAnimationFrame(() => wb.render());
+}
+
+export function toggleSidebar() {
+  if (narrow.matches) {
+    drawer = !drawer;
+    applySidebar();
+    if (drawer) sidebar.focus();
+    else wb.focusTerminal();
+    return;
+  }
+  const open = !settings.sidebarOpen;
+  const hadFocus = $('sidebar').contains(document.activeElement);
+  saveSetting('sidebarOpen', open);
+  applySidebar();
+  if (!open && hadFocus) wb.focusTerminal();
+}
+
+export function closeDrawer() {
+  if (!drawer) return;
+  drawer = false;
+  applySidebar();
+}
+
+export function revealSidebar() {
+  if (narrow.matches ? !drawer : !settings.sidebarOpen) toggleSidebar();
+  else sidebar.focus();
+}
+
+const maxRight = () => Math.max(RIGHT_MIN, window.innerWidth * 0.6);
+
+export function fitViewport() {
+  const vv = window.visualViewport;
+  if (!vv || vv.scale > 1.01) return;
+  document.documentElement.style.setProperty('--app-height', vv.height + 'px');
+  document.documentElement.style.setProperty('--app-top', vv.offsetTop + 'px');
+}
+
+export function init() {
+  setVar('--sidebar-width', clamp(settings.sidebarWidth, ...SIDEBAR));
+  setVar('--right-width', clamp(settings.rightWidth, RIGHT_MIN, maxRight()));
+  $('nav-toggle').addEventListener('click', toggleSidebar);
+  // On phones the workspace name in the bar is a second way into the drawer.
+  $('nav-title').addEventListener('click', toggleSidebar);
+  $('skip').addEventListener('click', (e) => { e.preventDefault(); wb.focusTerminal(); });
+  $('scrim').addEventListener('click', closeDrawer);
+  $('sidebar').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && drawer && !e.defaultPrevented) { e.preventDefault(); closeDrawer(); $('nav-toggle').focus(); }
+  });
+
+  let sidebarWidth = settings.sidebarWidth;
+  resizer($('sidebar-resize'), {
+    onMove: (e) => { sidebarWidth = clamp(e.clientX - $('sidebar').getBoundingClientRect().left, ...SIDEBAR); setVar('--sidebar-width', sidebarWidth); },
+    onEnd: () => saveSetting('sidebarWidth', sidebarWidth),
+    onStep: (n) => { sidebarWidth = clamp($('sidebar').offsetWidth + n * 16, ...SIDEBAR); setVar('--sidebar-width', sidebarWidth); },
+    onReset: () => { sidebarWidth = 264; setVar('--sidebar-width', sidebarWidth); saveSetting('sidebarWidth', sidebarWidth); },
+  });
+  let rightWidth = settings.rightWidth;
+  const setRight = (px) => { rightWidth = clamp(px, RIGHT_MIN, maxRight()); setVar('--right-width', rightWidth); };
+  resizer($('right-resize'), {
+    onMove: (e) => setRight($('right').getBoundingClientRect().right - e.clientX),
+    onEnd: () => saveSetting('rightWidth', rightWidth),
+    // The panel is on the right, so the left arrow makes it wider.
+    onStep: (n) => setRight($('right').offsetWidth - n * 16),
+    onReset: () => { setRight(380); saveSetting('rightWidth', rightWidth); },
+  });
+
+  narrow.addEventListener('change', () => { drawer = false; applySidebar(); });
+  applySidebar();
+
+  fitViewport();
+  window.visualViewport?.addEventListener('resize', fitViewport);
+  window.visualViewport?.addEventListener('scroll', fitViewport);
+}

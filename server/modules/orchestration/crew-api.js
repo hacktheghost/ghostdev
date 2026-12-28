@@ -1,0 +1,216 @@
+'use strict';
+// Crews, put together: the routes the UI calls (/crews*), the ones the CLI calls from inside a
+// mission (/agent/crew*), and what they listen to.
+const { coded } = require('./common');
+const { createRoles } = require('./roles');
+const { createCrews } = require('./crews');
+const { createActivity } = require('./activity');
+const { createMissions } = require('./missions');
+const { createDispatch } = require('./dispatch');
+const { createPresence } = require('./presence');
+
+const BODY = 64 * 1024;
+const CREW_BODY = 512 * 1024; // twelve members with long instructions
+
+// ctx: { app, board, messages, valid }
+function createCrewSystem({ app, board, messages, valid }) {
+  const roles = createRoles();
+  const activity = createActivity(app);
+  let missions = null, dispatch = null, presence = null;
+  const crews = createCrews({
+    app, roles,
+    busy: (crew) => missions.busy(crew),
+    changed: () => { if (dispatch) dispatch.kick(); }
+  });
+  missions = createMissions({ app, board, messages, crews, roles, activity, valid });
+  dispatch = createDispatch({ app, board, messages, crews, roles, valid, missions });
+  presence = createPresence({
+    app,
+    tracked: () => missions.tracked(),
+    changed: (ids) => missions.observed(ids),
+    logState: (ws, facts) => missions.logState(ws, facts),
+    logTool: (ws, tool) => missions.logTool(ws, tool)
+  });
+  Object.assign(missions.parts, { dispatch, presence });
+
+  const { HttpError } = app;
+  const route = (method, path, handler) => app.route(method, path, coded(HttpError, handler));
+  const get = (path, handler) => route('GET', path, (req, res, query) => handler(query));
+  const post = (path, handler, cap = BODY) => route('POST', path, async (req) => handler(await app.readJson(req, cap)));
+  // With what the agents are doing right now.
+  const fresh = async (build) => {
+    await presence.refresh();
+    return build();
+  };
+
+  const missionView = (m) => Object.assign(missions.view(m), { tasks: board.list(m.project).filter((t) => t.mission === m.id) });
+
+  // What each member of a crew is doing, in every mission it is on. No instance: never started.
+  function crewRoster(id) {
+    const crew = crews.find(id);
+    const open = missions.all().filter((m) => m.crew === crew.id && (missions.isOpen(m) || m.status === 'stopped'));
+    const rows = open.flatMap((m) => missions.roster(m).filter((r) => r.ws).map((r) => Object.assign({ mission: m.id, missionStatus: m.status }, r)));
+    return {
+      crew: crew.id,
+      members: crew.members.map((member) => ({
+        member: member.id, name: member.name, role: member.role, roleTitle: roles.title(member.role), avatar: member.avatar, lead: member.lead,
+        instances: rows.filter((r) => r.member === member.id)
+      })),
+      helpers: rows.filter((r) => r.adhoc),
+      at: Date.now()
+    };
+  }
+
+  get('/crews', () => crews.list());
+  get('/crews/get', (query) => crews.view(crews.find(query.get('id'))));
+  get('/crews/roles', () => roles.all());
+  get('/crews/templates', () => crews.templates());
+  get('/crews/roster', (query) => fresh(() => crewRoster(query.get('id'))));
+  post('/crews/create', crews.create, CREW_BODY);
+  post('/crews/update', crews.update, CREW_BODY);
+  post('/crews/delete', crews.remove);
+  post('/crews/assign', missions.assign);
+
+  get('/crews/missions', (query) => fresh(() => missions.list({ crew: query.get('crew'), project: query.get('project') })));
+  get('/crews/missions/get', (query) => {
+    const id = query.get('id');
+    missions.find(id);
+    return fresh(() => missionView(missions.find(id)));
+  });
+  get('/crews/missions/activity', (query) => {
+    const m = missions.find(query.get('id'));
+    return activity.list(m.id, { since: query.get('since'), limit: query.get('limit') });
+  });
+  post('/crews/missions/stop', missions.stop);
+  post('/crews/missions/resume', missions.resume);
+  post('/crews/missions/remove', missions.remove);
+
+  get('/crews/requests', (query) => (query.get('mission') ? [missions.find(query.get('mission'))] : missions.all())
+    .flatMap((m) => missions.view(m).requests.map((r) => Object.assign({ mission: m.id, crew: m.crew }, r))));
+  post('/crews/requests/approve', dispatch.approve);
+  post('/crews/requests/deny', dispatch.deny);
+
+  // ---- inside a mission ------------------------------------------------------
+  // The token says which workspace is calling; nothing in a request can name another mission.
+
+  // What the caller sees: its own mission, itself, the others and the limits.
+  async function agentView(workspaceId) {
+    await presence.refresh();
+    const { m, entry, crew } = dispatch.locate(workspaceId);
+    const depth = entry.depth;
+    const maxDepth = crew ? crew.limits.maxDepth : depth;
+    const deeper = !!crew && !crew.paused && missions.isOpen(m) && depth < maxDepth;
+    const view = missions.view(m);
+    return {
+      mission: { id: m.id, title: m.title, status: m.status, paused: view.paused, rootTask: m.rootTask },
+      you: {
+        member: entry.member, name: entry.name, role: entry.role, depth, lead: m.lead === workspaceId,
+        canDelegate: deeper && !entry.adhoc, canSpawn: deeper && dispatch.canSpawn(crew, entry)
+      },
+      members: view.members.map((r) => ({
+        member: r.member, name: r.name, role: r.role, roleTitle: r.roleTitle, lead: r.lead, adhoc: r.adhoc, ws: r.ws, branch: r.branch,
+        state: r.state, stateSource: r.stateSource, task: r.task
+      })),
+      waiting: m.delegations.filter((d) => d.from === workspaceId && missions.UNFINISHED.includes(d.state))
+        .map((d) => ({ task: d.task, name: d.name, title: d.title, state: d.state })),
+      limits: crew ? {
+        active: view.limits.active, maxActive: crew.limits.maxActive, spawns: m.spawns,
+        maxSpawns: crew.limits.maxSpawnsPerMission, depth, maxDepth
+      } : null
+    };
+  }
+
+  // Every refusal is a fact of the mission too.
+  function refused(workspaceId, action, e) {
+    let here;
+    try { here = dispatch.locate(workspaceId); } catch (x) { return; }
+    const { m } = here;
+    if (!missions.isOpen(m) && m.status !== 'stopped') return;
+    const extra = e.extra || {};
+    missions.log(m, 'refused', { member: missions.ref(m, workspaceId), action, reason: extra.code || 'request.failed', params: extra.params || {} });
+  }
+
+  app.agentRoute('GET', '/agent/crew', coded(HttpError, (req, res, query, agent) => agentView(agent.workspaceId)));
+  const act = (path, action, handler) => app.agentRoute('POST', path, coded(HttpError, async (req, res, query, agent) => {
+    const body = await app.readJson(req, BODY);
+    try { return await handler(agent.workspaceId, body); } catch (e) {
+      if (e instanceof HttpError) refused(agent.workspaceId, action, e);
+      throw e;
+    }
+  }));
+  act('/agent/crew/delegate', 'delegate', (ws, { to, brief, title, depends, fromBase }) =>
+    dispatch.request('delegate', ws, { to, brief, title, depends, fromBase }));
+  act('/agent/crew/spawn', 'spawn', (ws, { brief, title, depends, fromBase, agent, model }) =>
+    dispatch.request('spawn', ws, { brief, title, depends, fromBase, agent, model }));
+  act('/agent/crew/report', 'report', (ws, { text, task, uncommitted, force }) => dispatch.report(ws, { text, task, uncommitted, force }));
+  act('/agent/crew/say', 'say', (ws, { body }) => dispatch.say(ws, { text: body }));
+
+  // Members of a mission that is running (or stopped, and still to report) coordinate without
+  // a permission prompt, unless their crew says no. Asked when a session is started.
+  app.agents.allowCrewCommands((workspaceId) => missions.all().some((m) => {
+    const crew = (missions.isOpen(m) || m.status === 'stopped') && missions.entryOf(m, workspaceId) && crews.peek(m.crew);
+    return !!crew && crew.autoAllowCrewCommands !== false;
+  }));
+
+  // ---- what happens elsewhere ------------------------------------------------
+
+  app.events.on('workspace', (ws) => {
+    if (ws.status === 'archived') missions.workspaceLost(ws.id, 'archived');
+    else if (ws.status === 'error') missions.workspaceLost(ws.id, 'create.failed');
+    else presence.kick();
+  });
+  app.events.on('workspace-removed', ({ id }) => {
+    missions.workspaceLost(id, 'removed');
+    presence.forget(id);
+  });
+  app.events.on('sessions', () => {
+    presence.kick();
+    dispatch.kick();
+  });
+  app.events.on('message', (message) => missions.messageSeen(message));
+  app.events.on('check-run', (run) => missions.logCheck(run));
+  app.events.on('project-removed', ({ id }) => {
+    missions.dropProject(id);
+    crews.dropProject(id);
+  });
+  app.events.on('shutdown', () => {
+    dispatch.stop();
+    presence.stop();
+  });
+
+  // The mission (and member) names, for `ghostdev msg send <name>` and the status of a caller.
+  function context(workspaceId) {
+    try {
+      const { m, entry } = dispatch.locate(workspaceId);
+      return missions.isOpen(m) || m.status === 'stopped' ? { m, entry } : null;
+    } catch (e) { return null; }
+  }
+
+  return {
+    start() {
+      missions.reconcile();
+      presence.kick();
+      dispatch.kick();
+    },
+    context,
+    // A member of the caller's mission by name -> workspace id, or null.
+    resolveName(workspaceId, name) {
+      const here = context(workspaceId);
+      if (!here) return null;
+      const key = String(name).toLowerCase();
+      const found = here.m.agents.find((a) => a.ws !== workspaceId && a.name.toLowerCase() === key);
+      return found ? found.ws : null;
+    },
+    // The mission both are on, to file a direct message under it.
+    missionOf(from, to) {
+      const here = context(from);
+      return here && missions.entryOf(here.m, to) ? here.m.id : null;
+    },
+    held: missions.held,
+    taskChanged: missions.taskChanged,
+    taskRemoved: missions.taskRemoved,
+    beforeComplete: missions.beforeComplete
+  };
+}
+
+module.exports = { createCrewSystem };

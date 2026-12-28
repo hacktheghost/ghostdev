@@ -1,0 +1,330 @@
+'use strict';
+// Workspaces: a folder (git worktree, project checkout or plain directory) with its sessions.
+const P = require('path');
+const fsp = require('fs').promises;
+const { HttpError } = require('./http');
+const { createMutex, newId, truncate, exists } = require('./util');
+const { confineDir, resolveIn, inside } = require('./paths');
+const { cleanName, slug, firstFree } = require('./names');
+const { createWorktrees } = require('./worktree');
+const { createProvisioner, Cancelled } = require('./provision');
+const { assertCanLaunch } = require('./launch');
+
+const KINDS = ['worktree', 'main', 'dir'];
+const MAX_NOTE = 4000;
+
+function createWorkspaces({ cfg, store, events, git, projects, agents, launcher, launches, tmux, notices }) {
+  const items = new Map(Object.entries(store.get('workspaces') || {}));
+  const jobs = new Map(); // id -> { cancelled, done }
+  const lock = createMutex();
+  const worktrees = createWorktrees({ git, lock });
+  let stats = { get: () => null, invalidate() {}, forget() {} }; // set by attachStats()
+
+  const persist = () => store.set('workspaces', Object.fromEntries(items));
+  const has = (id) => items.has(id);
+  const find = (id) => {
+    const ws = typeof id === 'string' ? items.get(id) : null;
+    if (!ws) throw new HttpError(404, 'no such workspace', { code: 'workspace.notFound', params: {} });
+    return ws;
+  };
+  const view = (ws) => {
+    const { launch, setupSession, ...rest } = ws;
+    return Object.assign(rest, { sessions: launches.ofWorkspace(ws.id).map((r) => r.session), git: stats.get(ws.id) });
+  };
+  const emit = (ws) => events.emit('workspace', view(ws));
+  const patch = (id, fields) => {
+    const ws = items.get(id);
+    if (!ws) return null;
+    Object.assign(ws, fields);
+    persist();
+    emit(ws);
+    return ws;
+  };
+  const provisioner = createProvisioner({ git, worktrees, projects, agents, launcher, launches, tmux, lock, patch });
+
+  function fail(id, error) {
+    const ws = items.get(id);
+    if (!ws) return;
+    const message = truncate((error && error.message) || String(error), 500);
+    const { code = null, params = {} } = (error && error.extra) || {};
+    patch(id, { status: 'error', error: message, errorCode: code, errorParams: code ? params : undefined, unread: true });
+    notices.add({ level: 'error', workspaceId: id, title: ws.name, body: `Could not create the workspace: ${message}`, state: 'error',
+      code: 'workspace.createFailed', params: { workspace: ws.name, message, reason: code, reasonParams: params } });
+  }
+
+  // Run `work(job)` in the background as the one job of workspace `id`.
+  function start(id, work) {
+    const job = { cancelled: false, done: null };
+    jobs.set(id, job);
+    job.done = work(job)
+      .then(() => {
+        patch(id, { status: 'ready', step: null, error: null, errorCode: undefined, errorParams: undefined, launch: undefined, setupSession: undefined });
+        stats.invalidate(id);
+      })
+      .catch((e) => { if (!(e instanceof Cancelled)) fail(id, e); })
+      .finally(() => { if (jobs.get(id) === job) jobs.delete(id); });
+  }
+  const provision = (ws) => start(ws.id, (job) => provisioner.provision(ws, job));
+
+  async function cancel(id) {
+    const job = jobs.get(id);
+    if (!job) return;
+    job.cancelled = true;
+    await job.done;
+  }
+
+  async function killSessions(id) {
+    const names = new Set(launches.ofWorkspace(id).map((r) => r.session));
+    for (const s of await tmux.list()) if (s.name.startsWith(`gw-${id}-`)) names.add(s.name);
+    for (const name of names) {
+      try { await tmux.kill(name); } catch (e) { if (e.status !== 404) throw e; }
+      await launches.remove(name);
+    }
+  }
+
+  // ---- creation ------------------------------------------------------------
+
+  // Choose a free branch and folder; callers hold the project lock.
+  async function reserveWorktree(project, name, requested, id) {
+    const used = (key, value) => [...items.values()].some((w) => w[key] === value && w.projectId === project.id);
+    const taken = async (branch) => used('branch', branch) || worktrees.branchConflict(project, branch);
+    let branch = requested;
+    if (branch) {
+      if (await taken(branch)) throw new HttpError(409, `branch "${branch}" already exists; choose another name`, { branch: true, code: 'workspace.branchExists', params: { branch } });
+    } else {
+      let base = slug(name);
+      if (!base || !await git.isBranchName(project.path, base)) base = `task-${id}`;
+      branch = await firstFree(base, taken);
+    }
+    const parent = P.join(cfg.worktreesDir, slug(project.name) || project.id);
+    if (!inside(cfg.filesRoot, parent)) throw new HttpError(400, 'GHOSTDEV_WORKTREES_DIR must be inside GHOSTDEV_FILES_ROOT', { code: 'workspace.worktreesOutside', params: {} });
+    await resolveIn(cfg.filesRoot, P.relative(cfg.filesRoot, parent)); // no symlink out of the root
+    await fsp.mkdir(parent, { recursive: true });
+    const real = await resolveIn(cfg.filesRoot, P.relative(cfg.filesRoot, parent));
+    const folder = await firstFree(slug(branch.replace(/\//g, '-')) || id, async (dir) => {
+      const path = P.join(real, dir);
+      return [...items.values()].some((w) => w.path === path) || exists(path);
+    });
+    return { branch, path: P.join(real, folder) };
+  }
+
+  const activeAt = (kind, path) => [...items.values()].find((w) => w.kind === kind && w.path === path && w.status !== 'archived');
+
+  // `internal.groupId` is for modules (fan-out); it is not part of the request body.
+  async function create(body, internal = {}) {
+    assertCanLaunch(cfg);
+    const kind = body.kind || (body.projectId ? 'worktree' : 'dir');
+    if (!KINDS.includes(kind)) throw new HttpError(400, 'kind must be worktree, main or dir', { code: 'workspace.kind', params: { values: KINDS } });
+    const project = kind === 'dir' ? null : projects.require(body.projectId);
+    const launch = { prompt: body.prompt, permission: body.permission, model: body.model };
+    await agents.prepare(body.agent || 'shell', launch); // fail now, not in the background
+    if (body.parentId && !has(body.parentId)) throw new HttpError(400, 'no such parent workspace', { code: 'workspace.noParent', params: {} });
+
+    const id = newId();
+    const ws = {
+      id, projectId: project && project.id, name: '', kind, path: null, branch: null, base: null,
+      parentId: body.parentId || null, groupId: internal.groupId || null, agent: body.agent || null, status: 'creating', step: 'queued',
+      error: null, created: Date.now(), lastActive: Date.now(), unread: false, note: '', launch
+    };
+    const save = () => { items.set(id, ws); persist(); };
+
+    if (kind === 'worktree') {
+      ws.name = cleanName(body.name);
+      ws.base = body.base || project.defaultBase || await git.currentBranch(project.path);
+      if (!ws.base) throw new HttpError(400, 'the repository has no commits yet', { code: 'workspace.noCommits', params: {} });
+      if (!await git.isCommit(project.path, ws.base)) throw new HttpError(400, `base "${ws.base}" does not exist`, { code: 'workspace.noBase', params: { base: ws.base } });
+      const requested = body.branch || null;
+      if (requested && !await git.isBranchName(project.path, requested)) throw new HttpError(400, 'not a valid branch name', { code: 'workspace.badBranch', params: {} });
+      await lock(project.id, async () => {
+        Object.assign(ws, await reserveWorktree(project, ws.name, requested, id));
+        save();
+      });
+    } else {
+      ws.path = kind === 'main' ? project.path : await confineDir(cfg.filesRoot, body.path);
+      ws.name = cleanName(body.name, kind === 'main' ? project.name : P.basename(ws.path));
+      // A folder inside some other repository has no branch of its own.
+      ws.branch = await exists(P.join(ws.path, '.git')) ? await git.currentBranch(ws.path).catch(() => null) : null;
+      ws.base = kind === 'main' ? project.defaultBase : null;
+      const other = activeAt(kind, ws.path);
+      if (other) throw new HttpError(409, kind === 'main' ? 'this project checkout already has a workspace' : 'this folder already has a workspace', { id: other.id, code: 'workspace.inUse', params: { kind } });
+      save();
+    }
+    emit(ws);
+    provision(ws);
+    return view(ws);
+  }
+
+  // ---- other operations ----------------------------------------------------
+
+  async function retry({ id }) {
+    const ws = find(id);
+    if (ws.status !== 'error' || jobs.has(id)) throw new HttpError(409, 'only a failed workspace can be retried', { code: 'workspace.notFailed', params: {} });
+    await killSessions(id);
+    patch(id, { status: 'creating', step: 'queued', error: null, errorCode: undefined, errorParams: undefined, unread: false });
+    provision(ws);
+    return view(ws);
+  }
+
+  function update({ id, name, note, unread, parentId }) {
+    const ws = find(id);
+    const changes = {};
+    if (name !== undefined) changes.name = cleanName(name);
+    if (note !== undefined) {
+      if (typeof note !== 'string' || note.length > MAX_NOTE) throw new HttpError(400, `note must be text of at most ${MAX_NOTE} characters`, { code: 'workspace.noteTooLong', params: { max: MAX_NOTE } });
+      changes.note = note;
+    }
+    if (unread !== undefined) changes.unread = unread === true;
+    if (parentId !== undefined) {
+      for (let p = parentId; p; p = (items.get(p) || {}).parentId) {
+        if (p === id) throw new HttpError(400, 'a workspace cannot be its own parent', { code: 'workspace.ownParent', params: {} });
+        if (!has(p)) throw new HttpError(400, 'no such parent workspace', { code: 'workspace.noParent', params: {} });
+      }
+      changes.parentId = parentId || null;
+    }
+    patch(ws.id, changes);
+    return view(ws);
+  }
+
+  // Tag or untag a workspace with a fan-out group.
+  function setGroup(id, groupId) {
+    find(id);
+    patch(id, { groupId: groupId || null });
+  }
+
+  async function isDirectory(path) {
+    try { return (await fsp.stat(path)).isDirectory(); } catch (e) { return false; }
+  }
+
+  async function terminal({ id, agent, prompt, permission, model, resume }) {
+    const ws = find(id);
+    if (ws.status === 'archived') throw new HttpError(409, 'restore the workspace first', { archived: true, code: 'workspace.restoreFirst', params: {} });
+    if (ws.status === 'creating') throw new HttpError(409, 'the workspace is still being created', { creating: true, code: 'workspace.creating', params: {} });
+    if (!await isDirectory(ws.path)) throw new HttpError(409, 'the workspace folder is missing', { missing: true, code: 'workspace.folderMissing', params: {} });
+    const prepared = await agents.prepare(agent || (resume ? ws.agent : null) || 'shell', { prompt, permission, model, resume });
+    const record = await launcher.start({
+      workspaceId: id, agent: prepared.agent, cwd: ws.path, command: prepared.command, prompted: prepared.prompted
+    });
+    patch(id, { lastActive: Date.now() });
+    return { session: record.session };
+  }
+
+  // Stop everything but keep the folder and the branch.
+  async function archive({ id }) {
+    const ws = find(id);
+    await cancel(id);
+    await killSessions(id);
+    stats.forget(id);
+    patch(id, { status: 'archived', step: null, error: null, errorCode: undefined, errorParams: undefined, unread: false, launch: undefined });
+    return view(ws);
+  }
+
+  async function restore({ id }) {
+    const ws = find(id);
+    if (ws.status !== 'archived') throw new HttpError(409, 'the workspace is not archived', { code: 'workspace.notArchived', params: {} });
+    if (ws.kind === 'worktree') await worktrees.restore(projects.require(ws.projectId), ws);
+    else if (!await isDirectory(ws.path)) throw new HttpError(409, 'the workspace folder is missing', { missing: true, code: 'workspace.folderMissing', params: {} });
+    const other = ws.kind !== 'worktree' && activeAt(ws.kind, ws.path);
+    if (other) throw new HttpError(409, 'another workspace already uses this folder', { id: other.id, code: 'workspace.folderInUse', params: {} });
+    patch(id, { status: 'ready' });
+    return view(ws);
+  }
+
+  function drop(id) {
+    const ws = items.get(id);
+    if (!ws) return;
+    for (const child of items.values()) if (child.parentId === id) patch(child.id, { parentId: ws.parentId });
+    items.delete(id);
+    stats.forget(id);
+    persist();
+    events.emit('workspace-removed', { id });
+  }
+
+  // Only worktrees are deleted from disk; project checkouts and plain folders never are.
+  async function remove({ id, force, forceUnmerged, deleteBranch }) {
+    const ws = find(id);
+    const options = { force: force === true, forceUnmerged: forceUnmerged === true, deleteBranch: deleteBranch === true };
+    const project = ws.kind === 'worktree' ? projects.get(ws.projectId) : null;
+    if (project) await worktrees.checkRemovable(project, ws, options); // before stopping anything
+    await cancel(id);
+    await killSessions(id);
+    if (project) await worktrees.remove(project, ws, options);
+    drop(id);
+    return { ok: true };
+  }
+
+  // Forget every workspace of a removed project; files stay.
+  async function forgetProject(projectId) {
+    for (const ws of [...items.values()].filter((w) => w.projectId === projectId)) {
+      await cancel(ws.id);
+      await killSessions(ws.id);
+      drop(ws.id);
+    }
+  }
+
+  // Called once at startup: creations interrupted by a restart either resume or fail cleanly.
+  async function recover() {
+    for (const ws of items.values()) {
+      if (ws.status !== 'creating') continue;
+      const sessions = launches.ofWorkspace(ws.id).map((r) => r.session);
+      const alive = [];
+      for (const s of sessions) if (await tmux.has(s)) alive.push(s);
+      if (ws.step === 'setup' && alive.includes(ws.setupSession)) start(ws.id, (job) => provisioner.waitForSetup(ws.setupSession, job));
+      else if (ws.step === 'agent' && alive.length) patch(ws.id, { status: 'ready', step: null, launch: undefined });
+      else {
+        const interrupted = new Error(`interrupted by a server restart (while at step "${ws.step}"); retry to continue`);
+        fail(ws.id, Object.assign(interrupted, { extra: { code: 'workspace.interrupted', params: { step: ws.step } } }));
+      }
+    }
+  }
+
+  return {
+    create, retry, update, setGroup, terminal, archive, restore, remove, recover, forgetProject, has,
+    attachStats: (s) => { stats = s; },
+    list: () => [...items.values()].sort((a, b) => b.created - a.created).map(view),
+    get: (id) => (has(id) ? view(items.get(id)) : null),
+    ids: () => [...items.values()].filter((w) => w.status !== 'archived' && w.status !== 'creating').map((w) => w.id),
+    countOfProject: (projectId) => [...items.values()].filter((w) => w.projectId === projectId).length,
+    // Where git counters come from.
+    gitTarget(id) {
+      const ws = items.get(id);
+      return ws && ws.status !== 'creating' && ws.status !== 'archived' ? { dir: ws.path, base: ws.base } : null;
+    },
+    // A refresh of the counters also tells which branch is checked out now: the user or an agent
+    // may have switched or renamed it. A detached HEAD (a rebase) keeps the last branch.
+    gitRefreshed(id, { branch, changed }) {
+      const ws = items.get(id);
+      if (!ws || ws.status === 'creating' || ws.status === 'archived') return;
+      if (branch && branch !== ws.branch) patch(id, { branch });
+      else if (changed) emit(ws);
+    },
+    changed(id) {
+      const ws = items.get(id);
+      if (ws) emit(ws);
+    },
+    // Absolute folder of a workspace.
+    path(id) {
+      const ws = find(id);
+      if (!ws.path || (ws.status === 'creating' && !['include', 'setup', 'agent'].includes(ws.step))) {
+        throw new HttpError(409, 'the workspace folder has not been created yet', { creating: true, code: 'workspace.notCreated', params: {} });
+      }
+      return ws.path;
+    },
+    markUnread(id) {
+      const ws = items.get(id);
+      if (ws && !ws.unread) patch(id, { unread: true });
+    },
+    // Remember when an agent last worked, at most once a minute.
+    observe(sessions) {
+      const now = Date.now();
+      for (const s of sessions) {
+        const ws = s.workspaceId && items.get(s.workspaceId);
+        if (ws && s.state === 'busy' && now - ws.lastActive > 60000) patch(ws.id, { lastActive: now });
+      }
+    },
+    stop() {
+      for (const job of jobs.values()) job.cancelled = true;
+    }
+  };
+}
+
+module.exports = { createWorkspaces };

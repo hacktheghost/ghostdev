@@ -1,0 +1,409 @@
+#!/usr/bin/env node
+'use strict';
+// ghostdev: what an agent in a ghostdev workspace uses to see its tasks, peers and messages, to work
+// in a crew and to run the project's checks.
+// Self-contained on purpose (it is installed on its own); it talks to the local server with
+// GHOSTDEV_URL, GHOSTDEV_WS and GHOSTDEV_TOKEN, which ghostdev puts in workspace sessions.
+const http = require('http');
+
+const HELP = `usage: ghostdev <command> [options]
+
+  status                          your workspace, your tasks, tasks ready to claim, unread messages
+  peers                           the other workspaces of this project (id, state, branch, task)
+
+  task list [--mine] [--status S] tasks of this project (S: todo doing blocked review done)
+  task show <id>                  one task with its description and result
+  task add <title> [--body TEXT] [--depends ID,ID] [--gate]
+                                  --gate: the user must approve before it counts as done
+  task claim <id>                 take a task before working on it
+  task done <id> [RESULT]         report the result (RESULT "-" reads stdin)
+  task block <id> <REASON>        say why you cannot continue
+  task release <id>               give a task back
+
+  msg send <id|name|human|all> [TEXT]
+                                  send a message (TEXT omitted or "-" reads stdin)
+  inbox [--unread] [--peek]       messages to you; --peek leaves them unread
+
+  in a crew mission:
+  crew                            the mission, your crew (state, branch, task) and the limits
+  crew say <TEXT>                 one message to everyone on the mission
+  delegate <member|role> <BRIEF> [--title T] [--depends ID,ID] [--from-base]
+                                  give a subtask to a crew member, in its own workspace; its
+                                  branch starts from your last commit (--from-base: from the
+                                  mission's base). The report arrives as a message: end your
+                                  turn instead of waiting
+  spawn <BRIEF> [--title T] [--depends ID,ID] [--from-base] [--agent A] [--model M]
+                                  start a helper for a subtask (when you are allowed to)
+  report <TEXT> [--task ID] [--uncommitted] [--force]
+                                  finish your task and tell whoever gave it to you; the lead's
+                                  report finishes the mission. --force cancels what you
+                                  delegated and is still open
+
+  checks [NAME]                   the project's checks and their last result, or one's output
+  check [NAME] [--timeout S]      run a check (or all) and wait for the result
+
+  --json    machine-readable output (every command)
+  --help    this text
+
+exit status: 0 ok, 1 server error, 2 usage, 3 not authorised or not in a workspace,
+             4 not found, 5 refused by the current state (claimed, waiting, a limit) or a
+             check did not pass, 6 sending too fast, 7 server unreachable
+`;
+
+const EXIT = { SERVER: 1, USAGE: 2, AUTH: 3, MISSING: 4, CONFLICT: 5, RATE: 6, UNREACHABLE: 7 };
+const BOOLEANS = new Set(['json', 'help', 'unread', 'peek', 'mine', 'gate', 'from-base', 'uncommitted', 'force']);
+const VALUES = new Set(['body', 'depends', 'status', 'title', 'agent', 'model', 'task', 'timeout']);
+const COMMANDS = ['status', 'peers', 'task', 'msg', 'inbox', 'crew', 'delegate', 'spawn', 'report', 'check', 'checks'];
+const STDIN_CAP = 64 * 1024;
+const SLOW_MS = 120000;       // starting an agent, or finishing a task that has checks
+const CHECK_WAIT_S = 540;     // under the ten minutes an agent's shell tool allows
+
+class Failure extends Error {
+  constructor(code, message, detail) {
+    super(message);
+    this.code = code;
+    this.detail = detail;
+  }
+}
+const usage = (message) => new Failure(EXIT.USAGE, `${message} (see: ghostdev --help)`);
+
+function parse(argv) {
+  const flags = {}, words = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--') { words.push(...argv.slice(i + 1)); break; }
+    if (a === '-h') { flags.help = true; continue; }
+    // Only what looks like an option is one: a message may well start with "-".
+    const m = /^--([a-z][a-z-]*)(?:=([\s\S]*))?$/.exec(a);
+    if (!m) { words.push(a); continue; }
+    const [, name, inline] = m;
+    if (BOOLEANS.has(name) && inline === undefined) flags[name] = true;
+    else if (VALUES.has(name)) {
+      const value = inline !== undefined ? inline : argv[++i];
+      if (value === undefined) throw usage(`--${name} needs a value`);
+      flags[name] = value;
+    } else throw usage(`unknown option --${name}`);
+  }
+  return { flags, words };
+}
+
+function readStdin() {
+  return new Promise((resolve, reject) => {
+    if (process.stdin.isTTY) return reject(usage('no text given'));
+    let text = '';
+    const timer = setTimeout(() => reject(usage('no text arrived on stdin')), 10000);
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', (c) => {
+      text += c;
+      if (text.length > STDIN_CAP) reject(usage('the text is too long'));
+    });
+    process.stdin.on('end', () => { clearTimeout(timer); resolve(text); });
+    process.stdin.on('error', reject);
+  });
+}
+const textFrom = async (words) => (words.length === 1 && words[0] === '-' ? readStdin() : words.join(' '));
+
+function connect(env) {
+  if (!env.GHOSTDEV_URL || !env.GHOSTDEV_TOKEN || !env.GHOSTDEV_WS) {
+    throw new Failure(EXIT.AUTH, 'not inside a ghostdev workspace session (GHOSTDEV_URL, GHOSTDEV_WS and GHOSTDEV_TOKEN are not all set)');
+  }
+  let base;
+  try { base = new URL(env.GHOSTDEV_URL); } catch (e) { throw new Failure(EXIT.UNREACHABLE, 'GHOSTDEV_URL is not a URL'); }
+
+  const request = (method, path, body, timeout = 15000) => new Promise((resolve, reject) => {
+    const payload = body === undefined ? null : JSON.stringify(body);
+    const headers = { 'X-Ghostdev-Agent': env.GHOSTDEV_TOKEN };
+    if (payload !== null) Object.assign(headers, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) });
+    const req = http.request(new URL(path, base), { method, headers, timeout }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('error', reject);
+      res.on('end', () => {
+        let json = null;
+        try { json = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch (e) { /* not ours */ }
+        if (res.statusCode === 200 && json !== null) return resolve(json);
+        const code = res.statusCode === 401 || res.statusCode === 403 ? EXIT.AUTH : res.statusCode === 404 ? EXIT.MISSING
+          : res.statusCode === 429 ? EXIT.RATE : res.statusCode === 409 ? EXIT.CONFLICT : res.statusCode === 400 || res.statusCode === 413 ? EXIT.USAGE : EXIT.SERVER;
+        reject(new Failure(code, (json && json.error) || `the server answered ${res.statusCode}`, Object.assign({}, json, { http: res.statusCode })));
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('timed out')));
+    req.on('error', (e) => reject(new Failure(EXIT.UNREACHABLE, `cannot reach ghostdev at ${base.origin}: ${e.message}`)));
+    req.end(payload === null ? undefined : payload);
+  });
+  return { get: (path) => request('GET', path), post: (path, body, timeout) => request('POST', path, body, timeout) };
+}
+
+// ---- output ----------------------------------------------------------------
+
+// Text written by others never gets to move the cursor or recolour the terminal.
+const safe = (s) => String(s === null || s === undefined ? '' : s).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
+const line = (s) => safe(s).replace(/\s+/g, ' ').trim();
+const indent = (s) => safe(s).split('\n').map((l) => `    ${l}`).join('\n');
+const out = (s = '') => process.stdout.write(`${s}\n`);
+
+function taskLine(t) {
+  const notes = [];
+  if (t.blockedBy && t.blockedBy.length) notes.push(`waits for ${t.blockedBy.join(', ')}`);
+  if (t.gate === 'human') notes.push('needs approval');
+  if (t.assignee) notes.push(`assignee ${t.assignee}`);
+  return `  ${t.id}  ${t.status.padEnd(7)} ${line(t.title)}${notes.length ? `  [${notes.join('; ')}]` : ''}`;
+}
+
+function printTask(t) {
+  out(taskLine(t).trim());
+  if (t.body) out(`description:\n${indent(t.body)}`);
+  if (t.result) out(`${t.status === 'blocked' ? 'blocked because' : 'result'}:\n${indent(t.result)}`);
+  if (t.dependsOn && t.dependsOn.length) out(`depends on: ${t.dependsOn.join(', ')}`);
+}
+
+function printStatus(s) {
+  const w = s.workspace;
+  out(`workspace ${w.id}  ${line(w.name)}${w.branch ? `  (branch ${line(w.branch)}${w.base ? `, base ${line(w.base)}` : ''})` : ''}`);
+  out(s.project ? `project ${line(s.project.name)}, ${s.peers} other workspace(s)` : 'no project: no task board or peers');
+  out(`unread messages: ${s.unread}${s.unread ? '  (ghostdev inbox --unread)' : ''}`);
+  if (s.mission) out(`crew mission ${s.mission.id} "${line(s.mission.title)}" (${s.mission.status}): you are ${line(s.mission.name)}${s.mission.lead ? ', the lead' : ''}  (ghostdev crew)`);
+  if (s.tasks.length) out(`your tasks:\n${s.tasks.map(taskLine).join('\n')}`);
+  if (s.ready.length) out(`ready to claim:\n${s.ready.map(taskLine).join('\n')}`);
+}
+
+function printPeers(peers) {
+  if (!peers.length) return out('no other workspaces in this project');
+  for (const p of peers) {
+    out(`${p.id}  ${String(p.state || p.status).padEnd(7)} ${line(p.name)}${p.branch ? `  (branch ${line(p.branch)})` : ''}${p.agent ? `  ${p.agent}` : ''}`);
+    for (const t of p.tasks) out(`    task ${t.id} ${t.status}: ${line(t.title)}`);
+  }
+}
+
+function printInbox(messages, unread) {
+  if (!messages.length) return out(unread ? 'no unread messages' : 'no messages');
+  for (const m of messages) {
+    const from = m.from === 'human' ? 'the user' : `agent ${m.from} "${line(m.fromName)}"`;
+    out(`${new Date(m.createdAt).toISOString().slice(0, 16).replace('T', ' ')}Z  ${m.kind === 'task' ? 'board notice by' : 'from'} ${from}${m.to === 'all' ? ' to all' : ''}${m.readAt ? '' : '  (new)'}`);
+    out(indent(m.body));
+  }
+}
+
+function printCrew(c) {
+  const { mission, you, limits } = c;
+  out(`mission ${mission.id}  ${line(mission.title)}  (${mission.status}${mission.paused ? ', crew paused' : ''})`);
+  out(`you: ${line(you.name)} (${line(you.role)})${you.lead ? ', lead' : ''}; delegate: ${you.canDelegate ? 'yes' : 'no'}, spawn: ${you.canSpawn ? 'yes' : 'no'}`);
+  if (limits) {
+    out(`limits: ${limits.active}/${limits.maxActive} agents at work, ${limits.spawns}/${limits.maxSpawns} started, you are at depth ${limits.depth}/${limits.maxDepth}`);
+  }
+  for (const m of c.members) {
+    out(`  ${line(m.name)} (${line(m.role)})  ${m.state ? m.state.replace('-', ' ') : 'unknown'}${m.branch ? `  branch ${line(m.branch)}` : ''}` +
+      `${m.task ? `  task ${m.task.id} ${m.task.status}: ${line(m.task.title)}` : ''}`);
+  }
+  if (c.waiting.length) out(`you are waiting for:\n${c.waiting.map((w) => `  task ${w.task} from ${line(w.name)} (${w.state}): ${line(w.title)}`).join('\n')}`);
+}
+
+const STARTS = {
+  open: (r) => `given to ${line(r.to.name)}${r.branch ? ` (branch ${line(r.branch)})` : ''}`,
+  starting: (r) => `${line(r.to.name)} is being started`,
+  queued: (r) => `queued for ${line(r.to.name)}: it starts ${r.waitsFor.length ? `when ${r.waitsFor.join(', ')} is done` : 'as soon as it can'}`,
+  pending: (r) => `waiting for the user to approve it (for ${line(r.to.name)}); you will get a message with the answer`
+};
+function printDelegation(r) {
+  out(`task ${r.task.id} "${line(r.task.title)}": ${(STARTS[r.state] || (() => r.state))(r)}`);
+  if (r.uncommitted) out(`warning: you have ${r.uncommitted} uncommitted file(s) that are not in that branch; commit and tell ${line(r.to.name)} to merge yours if they matter`);
+  out('do not wait or poll: finish what else you have and end your turn; the report arrives as a message');
+}
+
+function printReport(r) {
+  if (r.stopped) return out('summary recorded and sent to the user');
+  out(`reported task ${r.task.id} "${line(r.task.title)}" to ${line(r.to)}`);
+  if (r.task.status === 'review') out('waiting for the user to approve it');
+  if (r.missionDone) out('the mission is complete');
+  if (r.remaining.length) out(`you still have: ${r.remaining.join(', ')}`);
+}
+
+const PENDING = new Set(['queued', 'running']);
+const checkState = (run) => (run ? run.status : 'never run');
+function printRun(run) {
+  out(`${line(run.name)}: ${run.status}${run.exitCode === null || run.exitCode === undefined ? '' : ` (exit ${run.exitCode})`}${run.reused ? ', already passed on this code' : ''}`);
+  if (run.status !== 'passed' && run.outputTail) out(indent(run.outputTail));
+}
+function printChecks(view) {
+  if (!view.checks.length) return out('this project has no checks');
+  for (const c of view.checks) {
+    out(`  ${line(c.name)}  ${c.pending ? c.pending.status : checkState(c.last)}${c.last && c.fresh === false ? ' (on older code)' : ''}` +
+      `${c.required ? '  [required to finish a task]' : ''}`);
+  }
+}
+
+// ---- commands --------------------------------------------------------------
+
+const need = (value, what) => {
+  if (value === undefined || value === '') throw usage(`${what} is missing`);
+  return value;
+};
+const only = (words, count) => {
+  if (words.length > count) throw usage(`unexpected argument "${words[count]}"`);
+};
+
+async function task(api, words, flags) {
+  const [action, id, ...rest] = words;
+  const change = async (path, body, said, timeout) => {
+    const t = await api.post(`/agent/tasks/${path}`, body, timeout);
+    return [t, () => { out(`${said} ${t.id}: ${line(t.title)}`); if (t.status === 'review') out('waiting for the user to approve it'); }];
+  };
+  switch (action) {
+    case 'list': {
+      only(words, 1);
+      let tasks = await api.get('/agent/tasks');
+      if (flags.mine) tasks = tasks.filter((t) => t.assignee === process.env.GHOSTDEV_WS);
+      if (flags.status) tasks = tasks.filter((t) => t.status === flags.status);
+      return [tasks, () => out(tasks.length ? tasks.map(taskLine).join('\n') : 'no tasks')];
+    }
+    case 'show': {
+      need(id, 'the task id');
+      only(words, 2);
+      const t = await api.get(`/agent/tasks/get?id=${encodeURIComponent(id)}`);
+      return [t, () => printTask(t)];
+    }
+    case 'add': {
+      const title = need(words.slice(1).join(' '), 'the title');
+      const body = flags.body === '-' ? await readStdin() : flags.body;
+      const dependsOn = flags.depends ? flags.depends.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+      return change('add', { title, body, dependsOn, gate: flags.gate ? 'human' : 'none' }, 'added');
+    }
+    case 'claim':
+      need(id, 'the task id');
+      only(words, 2);
+      return change('claim', { id }, 'claimed');
+    case 'release':
+      need(id, 'the task id');
+      only(words, 2);
+      return change('release', { id }, 'released');
+    case 'done':
+      need(id, 'the task id');
+      return change('done', { id, result: await textFrom(rest) }, 'finished', SLOW_MS);
+    case 'block':
+      need(id, 'the task id');
+      return change('block', { id, reason: need(await textFrom(rest), 'the reason') }, 'blocked');
+    default:
+      throw usage(action ? `unknown task command "${action}"` : 'which task command?');
+  }
+}
+
+const list = (value) => (value ? value.split(',').map((s) => s.trim()).filter(Boolean) : undefined);
+
+async function delegate(api, path, to, words, flags) {
+  const brief = need((words.length ? await textFrom(words) : await readStdin()).trim(), 'the brief');
+  const body = { to, brief, title: flags.title, depends: list(flags.depends), fromBase: flags['from-base'] || undefined };
+  if (path === 'spawn') Object.assign(body, { agent: flags.agent, model: flags.model });
+  const result = await api.post(`/agent/crew/${path}`, body, SLOW_MS);
+  return [result, () => printDelegation(result)];
+}
+
+async function check(api, name, flags) {
+  const seconds = flags.timeout === undefined ? CHECK_WAIT_S : Number(flags.timeout);
+  if (!Number.isFinite(seconds) || seconds < 0) throw usage('--timeout takes seconds');
+  const { runs } = await api.post('/agent/checks/run', { name }, SLOW_MS);
+  const deadline = Date.now() + seconds * 1000;
+  const done = [];
+  for (let run of runs) {
+    while (PENDING.has(run.status) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      run = await api.get(`/agent/checks/run?id=${encodeURIComponent(run.id)}`);
+    }
+    done.push(run);
+  }
+  const code = done.every((r) => r.status === 'passed') ? 0 : EXIT.CONFLICT;
+  return [{ runs: done }, () => {
+    done.forEach(printRun);
+    if (done.some((r) => PENDING.has(r.status))) out('still running: ask again with the same command');
+  }, code];
+}
+
+async function run(api, [command, ...words], flags) {
+  switch (command) {
+    case 'crew': {
+      if (words[0] === 'say') {
+        const rest = words.slice(1);
+        const body = need((rest.length ? await textFrom(rest) : await readStdin()).trim(), 'the text');
+        const sent = await api.post('/agent/crew/say', { body });
+        return [sent, () => out(`sent to ${sent.recipients.length} crew member(s)`)];
+      }
+      only(words, 0);
+      const crew = await api.get('/agent/crew');
+      return [crew, () => printCrew(crew)];
+    }
+    case 'delegate':
+      return delegate(api, 'delegate', need(words[0], 'the member (a name or a role)'), words.slice(1), flags);
+    case 'spawn':
+      return delegate(api, 'spawn', undefined, words, flags);
+    case 'report': {
+      const text = need((words.length ? await textFrom(words) : await readStdin()).trim(), 'the text');
+      const result = await api.post('/agent/crew/report',
+        { text, task: flags.task, uncommitted: flags.uncommitted || undefined, force: flags.force || undefined }, SLOW_MS);
+      return [result, () => printReport(result)];
+    }
+    case 'checks': {
+      if (!words.length) {
+        const view = await api.get('/agent/checks');
+        return [view, () => printChecks(view)];
+      }
+      const result = await api.get(`/agent/checks/run?name=${encodeURIComponent(words.join(' '))}`);
+      return [result, () => printRun(result)];
+    }
+    case 'check':
+      return check(api, words.length ? words.join(' ') : undefined, flags);
+    case 'status': {
+      only(words, 0);
+      const s = await api.get('/agent/status');
+      return [s, () => printStatus(s)];
+    }
+    case 'peers': {
+      only(words, 0);
+      const peers = await api.get('/agent/peers');
+      return [peers, () => printPeers(peers)];
+    }
+    case 'task':
+      return task(api, words, flags);
+    case 'msg': {
+      if (words[0] !== 'send') throw usage('the only msg command is "send"');
+      const to = need(words[1], 'the recipient (a workspace id or name, "human" or "all")');
+      const rest = words.slice(2);
+      const body = need((rest.length ? await textFrom(rest) : await readStdin()).trim(), 'the text');
+      const sent = await api.post('/agent/msg/send', { to, body });
+      return [sent, () => out(`sent to ${sent.to}`)];
+    }
+    case 'inbox': {
+      only(words, 0);
+      const query = [flags.unread && 'unread=1', flags.peek && 'peek=1'].filter(Boolean).join('&');
+      const messages = await api.get(`/agent/inbox${query ? `?${query}` : ''}`); // marks them read
+      return [messages, () => printInbox(messages, flags.unread)];
+    }
+    default:
+      throw usage(`unknown command "${command}"`);
+  }
+}
+
+async function main(argv) {
+  let json = argv.includes('--json');
+  try {
+    const { flags, words } = parse(argv);
+    json = !!flags.json;
+    if (flags.help || !words.length) {
+      process.stdout.write(HELP);
+      return flags.help ? 0 : EXIT.USAGE;
+    }
+    if (!COMMANDS.includes(words[0])) throw usage(`unknown command "${words[0]}"`);
+    const [data, print, status = 0] = await run(connect(process.env), words, flags);
+    if (json) out(JSON.stringify(data));
+    else print();
+    return status;
+  } catch (e) {
+    const code = e instanceof Failure ? e.code : EXIT.SERVER;
+    process.stderr.write(json ? `${JSON.stringify(Object.assign({}, e.detail, { error: e.message, exit: code }))}\n` : `ghostdev: ${safe(e.message)}\n`);
+    return code;
+  }
+}
+
+// exitCode, not exit(): piped output is flushed first. stdin must not keep the process alive.
+main(process.argv.slice(2)).then((code) => {
+  process.exitCode = code;
+  process.stdin.destroy();
+});

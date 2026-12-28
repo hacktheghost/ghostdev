@@ -1,0 +1,222 @@
+'use strict';
+// The /sessions snapshot: tmux sessions, each with what its agent (or Claude) is doing.
+const P = require('path');
+const { HttpError } = require('./http');
+const { cached } = require('./util');
+const { QUIET_MS, analyzePane, createScreens, createActivity } = require('./detect');
+const { createClaudeDetector } = require('./procs');
+const { checkName } = require('./tmux');
+const { SESSION_RE } = require('./launches');
+const { typingHazard } = require('./typing-guard');
+
+const HOOK_STALE_MS = 10 * 60 * 1000;
+const DIALOG_MS = 1500;    // time for a permission dialog to appear on screen
+const STARTUP_MS = 30000;  // an agent still starting up is not "waiting for you"
+const TYPING_MS = 3000;    // recent output in an attached session: somebody may be typing
+
+const running = (record) => !!record && record.argc > 0 && record.exitCode === null && record.agent !== 'shell';
+
+// Hooks win over the screen, except when they are visibly out of date.
+function claudeState(hook, screen, now) {
+  const seen = screen ? analyzePane(screen.text) : null;
+  if (!hook) return { state: seen ? seen.state : 'busy', source: 'screen', detail: '' };
+  const answered = hook.state === 'perms' && now - hook.at > DIALOG_MS && seen && seen.box && seen.state !== 'perms';
+  const stale = now - hook.at > HOOK_STALE_MS && seen && seen.state !== hook.state && !(hook.state === 'shell');
+  if (answered || stale) return { state: seen.state, source: 'screen', detail: '' };
+  return { state: hook.state, source: 'hooks', detail: hook.detail, asked: /^(AskUserQuestion|ExitPlanMode)$/.test(hook.permsKey || '') };
+}
+
+// How an agent that is no longer running ended.
+function exitState(record) {
+  if (record.exitCode === 0 && record.detect === 'claude-hooks') return { state: 'shell', source: 'hooks', detail: '' };
+  if (record.exitCode === 0) return { state: 'done', source: 'activity', detail: '' };
+  if (record.exitCode === 130) return { state: 'shell', source: 'activity', detail: '' }; // the user's Ctrl+C
+  return { state: 'error', source: 'activity', detail: `exit status ${record.exitCode}` };
+}
+
+// `changed()` is called after an action that alters the list, so that clients hear soon.
+function createSessions({ tmux, launches, hooks, tracker, workspaces, fileChanges, changed }) {
+  const screens = createScreens(tmux.captureMany);
+  const activity = createActivity();
+  const procs = createClaudeDetector();
+
+  // Which pane speaks for a session, and whether its screen has to be read.
+  async function plan(session, now) {
+    let record = launches.get(session.name);
+    if (record && record.created && session.created * 1000 > record.created + 15000) record = undefined;
+    const agentPane = running(record) ? session.panes.find((p) => p.id === record.paneId) : undefined;
+    const item = { session, record, agentPane, claudePane: null, wanted: null };
+
+    if (agentPane && record.detect !== 'claude-hooks') item.wanted = agentPane;
+    else if (agentPane) {
+      item.claudePane = agentPane;
+      const hook = hooks.get(session.name);
+      if (!hook || hook.state === 'perms' || now - hook.at > HOOK_STALE_MS) item.wanted = agentPane;
+    } else {
+      for (const pane of session.panes) {
+        if (await procs.has(pane)) { item.claudePane = item.wanted = pane; break; }
+      }
+    }
+    return item;
+  }
+
+  function judge(item, now) {
+    const { session, record, agentPane, claudePane, wanted } = item;
+    const screen = wanted && screens.get(wanted.id);
+    if (agentPane && record.detect !== 'claude-hooks') {
+      if (screen) activity.observe(agentPane, screen, now);
+      return { state: activity.busy(agentPane.id, now) ? 'busy' : 'input', source: 'activity', detail: '' };
+    }
+    if (agentPane) return claudeState(hooks.get(session.name), screen, now);
+    if (claudePane) return claudeState(null, screen, now);
+    if (record && record.argc > 0 && record.exitCode !== null) return exitState(record);
+    return { state: 'shell', source: 'screen', detail: '' };
+  }
+
+  function workspaceOf(name, record) {
+    if (record) return record.workspaceId;
+    const m = SESSION_RE.exec(name);
+    return m && workspaces.has(m[1]) ? m[1] : null;
+  }
+
+  // Hooks report changed files themselves; elsewhere output that stops is the sign of it.
+  function watchOutput({ session, record, agentPane }, now) {
+    if (hooks.get(session.name)) return fileChanges.forget(session.name);
+    const workspaceId = workspaceOf(session.name, record);
+    if (!workspaceId) return;
+    const printing = agentPane && record.detect !== 'claude-hooks'
+      ? activity.busy(agentPane.id, now)
+      : session.panes.some((p) => now - p.outputAt * 1000 < QUIET_MS);
+    fileChanges.output(session.name, workspaceId, printing);
+  }
+
+  function annotate(item, now) {
+    const { session, record, agentPane, claudePane } = item;
+    const verdict = judge(item, now);
+    const workspaceId = workspaceOf(session.name, record);
+    // Before the first hook, the screen of a starting Claude flickers between states.
+    const hook = agentPane && hooks.get(session.name);
+    const starting = !!record && record.detect === 'claude-hooks' && !hooks.get(session.name) && now - record.created < STARTUP_MS;
+    const since = tracker.observe(session.name, Object.assign({
+      created: session.created, workspaceId, quiet: starting && verdict.state === 'input', quietFirst: !!record && !record.prompted
+    }, verdict), now);
+    const { panes, ...info } = session;
+    if (agentPane) info.cmd = P.basename(record.command);
+    return Object.assign(info, {
+      claude: verdict.state === 'done' || verdict.state === 'error' ? 'input' : verdict.state,
+      since,
+      workspaceId,
+      agent: record && (record.agent !== 'shell' || !claudePane) ? record.agent : claudePane ? 'claude' : null,
+      state: verdict.state,
+      source: verdict.source,
+      detail: verdict.detail || '',
+      background: (hook && hook.background) || 0,
+      usage: (record && record.usage) || null
+    });
+  }
+
+  const snapshot = cached(300, async () => {
+    const raw = await tmux.list();
+    await launches.refreshExits();
+    const now = Date.now();
+    const items = await Promise.all(raw.map((s) => plan(s, now)));
+    await screens.refresh(items.map((i) => i.wanted).filter(Boolean));
+    const list = items.map((item) => annotate(item, now));
+
+    const names = new Set(raw.map((s) => s.name));
+    const paneIds = new Set(raw.flatMap((s) => s.panes.map((p) => p.id)));
+    tracker.prune(names);
+    hooks.prune(names);
+    procs.prune(new Set(raw.flatMap((s) => s.panes.map((p) => p.pid))));
+    screens.prune(paneIds);
+    activity.prune(paneIds);
+    for (const item of items) if (item.record && item.record.exitCode !== null) hooks.drop(item.session.name);
+    for (const item of items) watchOutput(item, now);
+    fileChanges.prune(names);
+    for (const name of await launches.collect(new Map(raw.map((s) => [s.name, s.created])), now)) sessionGone(name);
+    return list;
+  });
+
+  // Workspaces list their sessions, so they are announced again when one disappears.
+  function sessionGone(name) {
+    const m = SESSION_RE.exec(name);
+    if (m) workspaces.changed(m[1]);
+  }
+
+  const forWorkspace = (s) => {
+    const m = SESSION_RE.exec(s);
+    return !!m && workspaces.has(m[1]);
+  };
+
+  // Which agent processes are alive: a session can outlive its agent (a shell stays behind).
+  async function agentsAlive() {
+    await launches.refreshExits();
+    const live = new Set((await tmux.list()).map((s) => s.name));
+    return launches.all().filter((r) => r.argc > 0 && r.exitCode === null && r.agent !== 'shell' && live.has(r.session))
+      .map((r) => ({ session: r.session, workspaceId: r.workspaceId }));
+  }
+
+  // Type a line into the agent of session `s` on somebody else's behalf, only when that cannot
+  // interrupt it, answer a dialog, submit the user's draft or reach a shell.
+  // -> { delivered: true } | { delivered: false, reason }
+  async function deliver({ s, text }) {
+    const no = (reason) => ({ delivered: false, reason });
+    snapshot.invalidate();
+    const seen = (await snapshot()).find((x) => x.name === s);
+    if (!seen) return no('gone');
+    if (seen.state !== 'input') return no(seen.state);
+    if (seen.attached && Date.now() / 1000 - seen.activity < TYPING_MS / 1000) return no('active');
+    const record = launches.get(s);
+    if (!record || !record.argc || record.agent === 'shell' || !record.paneId) return no('no-agent');
+    const live = (await tmux.list()).find((x) => x.name === s);
+    if (!live || !live.panes.some((p) => p.id === record.paneId)) return no('gone');
+    const screen = await tmux.captureStyled(record.paneId).catch(() => null);
+    if (screen === null) return no('gone');
+    const hazard = typingHazard(record.detect, screen);
+    if (hazard) return no(hazard);
+    await launches.refreshExits(); // last: an agent that just exited has left a shell behind
+    if (record.exitCode !== null) return no('exited');
+    if (!await tmux.typeInto(record.paneId, text)) return no('scrolling');
+    snapshot.invalidate();
+    changed();
+    return { delivered: true };
+  }
+
+  return {
+    list: snapshot,
+    deliver,
+    running: agentsAlive,
+    // Judge again. tmux is not asked more than once a second, however often hooks arrive.
+    refresh: () => snapshot.invalidate(),
+    peek: (s, lines) => tmux.peek(s, lines),
+    async kill(s) {
+      const result = await tmux.kill(s);
+      hooks.drop(s);
+      if (launches.get(s)) {
+        await launches.remove(s);
+        sessionGone(s);
+      }
+      snapshot.invalidate();
+      changed();
+      return result;
+    },
+    async rename(s, to) {
+      checkName(s);
+      checkName(to);
+      if (forWorkspace(s) || forWorkspace(to)) throw new HttpError(409, 'workspace sessions cannot be renamed', { code: 'session.workspaceRename', params: {} });
+      const result = await tmux.rename(s, to);
+      tracker.rename(s, result.name);
+      snapshot.invalidate();
+      changed();
+      return result;
+    },
+    async send(message) {
+      const result = await tmux.send(message);
+      snapshot.invalidate();
+      changed();
+      return result;
+    }
+  };
+}
+
+module.exports = { createSessions, claudeState, exitState };

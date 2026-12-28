@@ -1,0 +1,273 @@
+// The sidebar: workspaces by project, loose sessions and archived workspaces, as trees with
+// filtering, keyboard navigation and context menus.
+import { $, reconcile, setText } from '../core/dom.js';
+import { schedule } from '../core/emitter.js';
+import * as store from '../core/store.js';
+import { readStore, writeStore } from '../core/settings.js';
+import { t } from '../i18n/index.js';
+import { openMenu } from '../ui/menu.js';
+import { inlineInput } from '../ui/inline.js';
+import { copyWithToast } from '../ui/clipboard.js';
+import * as wb from '../workbench/index.js';
+import { looseName, sessionTooltip, stateName } from '../sessions/labels.js';
+import { allSessions, killSession, peek, renameSessionDialog } from '../sessions/actions.js';
+import * as actions from '../workspaces/actions.js';
+import { openNewWorkspace } from '../workspaces/new-dialog.js';
+import { openAddProject, openProjectSettings } from '../workspaces/projects.js';
+import { buildSidebar } from './model.js';
+import { createRow, updateRow } from './rows.js';
+
+const KEY = 'ghost.dev.sidebar';
+const saved = readStore(KEY, {}) || {};
+const open = {
+  collapsed: new Set(saved.collapsed || []),
+  groups: new Set(saved.groups || []),
+  parents: new Set(saved.parents || []),
+  archived: !!saved.archived,
+};
+const persist = () => writeStore(KEY, { collapsed: [...open.collapsed], groups: [...open.groups], parents: [...open.parents], archived: open.archived });
+
+let root = null;
+let filter = null;
+let focusKey = null;
+let closeDrawer = () => {};
+let lastSelection = '';
+
+const items = () => [...root.querySelectorAll('[role="treeitem"]')];
+
+function looseRows() {
+  const openTabs = wb.looseTabs().map((tab) => tab.session);
+  const others = store.looseSessions().map((s) => s.name).filter((n) => !openTabs.includes(n)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const current = wb.currentKey() === wb.SESSIONS ? wb.activeSession() : null;
+  const notes = { perms: t('needsPermissionShort'), input: t('waitingShort'), done: t('finishedShort'), error: t('failedShort') };
+  return [...openTabs, ...others].map((name) => {
+    const info = store.session(name);
+    return { name, label: looseName(name), info, open: openTabs.includes(name), selected: name === current, state: info?.state || 'unknown', note: notes[info?.state] || '' };
+  });
+}
+
+// Other modules add entries to the context menus: each function gets the row.
+export const menuExtensions = { project: [], group: [], workspace: [] };
+const extra = (kind, row) => menuExtensions[kind].flatMap((entries) => entries(row));
+
+const api = {
+  activate(row, { toggle } = {}) {
+    if (row.type === 'project') return flip(open.collapsed, row.id);
+    if (row.type === 'group') return flip(open.groups, row.id);
+    if (row.type === 'archived') { open.archived = !row.expanded; persist(); return render(); }
+    if (row.type === 'session') {
+      wb.openSession(row.name);
+      return closeDrawer();
+    }
+    if (toggle && row.expanded !== undefined) return flip(open.parents, row.ws.id);
+    wb.select(row.ws.id);
+    return closeDrawer();
+  },
+  menu(row, at) {
+    if (row.type === 'session') return sessionMenu(row, at);
+    if (row.type === 'project') return projectMenu(row, at);
+    if (row.type === 'workspace') return workspaceMenu(row, at);
+    if (row.type === 'group' && extra('group', row).length) return openMenu(extra('group', row), at);
+    return null;
+  },
+  newWorkspace: (projectId) => openNewWorkspace({ projectId }),
+  rename: (row) => renameRow(row),
+  retry: (row) => actions.retry(row.ws.id),
+  remove: (row) => actions.remove(row.ws.id),
+  stateLabel: (row) => (row.state === 'idle' ? '' : ['creating', 'error', 'archived'].includes(row.state) ? t('ws_' + row.state) : stateName(row.state, row.sessions.find((s) => s.state === row.state))),
+  sessionTitle: (row) => sessionTooltip(row.name, row.info || undefined),
+};
+
+function flip(set, id) {
+  if (set.has(id)) set.delete(id);
+  else set.add(id);
+  persist();
+  render();
+}
+
+function renameRow(row) {
+  if (row.type === 'session') return renameSessionDialog(row.name);
+  if (row.type !== 'workspace' || store.isTemp(row.ws.id)) return null;
+  const node = root.querySelector(`[data-key="${CSS.escape(row.key)}"] .item-name`);
+  if (!node) return null;
+  return inlineInput(node, row.ws.name, t('workspaceName'), (next) => {
+    if (next) actions.rename(row.ws.id, next);
+  });
+}
+
+function workspaceMenu(row, at) {
+  const { ws } = row;
+  if (store.isTemp(ws.id)) return;
+  const ready = ws.status === 'ready';
+  openMenu([
+    { label: t('open'), icon: 'terminal', action: () => { wb.select(ws.id); closeDrawer(); } },
+    ready && { label: t('newTerminalEllipsis'), icon: 'plus', action: () => openMenu(actions.terminalItems(ws.id), at) },
+    ready && ws.kind !== 'dir' && ws.projectId && { label: t('newChildWorkspace'), icon: 'branch', action: () => openNewWorkspace({ projectId: ws.projectId, parentId: ws.id, base: ws.branch || '' }) },
+    '-',
+    { label: t('rename'), icon: 'rename', hint: 'F2', action: () => renameRow(row) },
+    { label: t(ws.unread ? 'markRead' : 'markUnread'), icon: 'unread', action: () => actions.setUnread(ws.id, !ws.unread) },
+    ws.path && { label: t('copyPath'), icon: 'copy', action: () => copyWithToast(ws.path) },
+    ws.branch && { label: t('copyBranch'), icon: 'copy', action: () => copyWithToast(ws.branch, t('branchCopied')) },
+    ...extra('workspace', row),
+    '-',
+    ready && { label: t('archiveWorkspace'), icon: 'archive', action: () => actions.archive(ws.id) },
+    ws.status === 'archived' && { label: t('restore'), icon: 'restore', action: () => actions.restore(ws.id) },
+    ws.status === 'error' && { label: t('retry'), icon: 'refresh', action: () => actions.retry(ws.id) },
+    ws.status !== 'creating' && { label: t(ws.kind && ws.kind !== 'worktree' ? 'forgetWorkspace' : 'deleteWorkspace'), icon: 'trash', danger: true, action: () => actions.remove(ws.id) },
+  ], at);
+}
+
+function sessionMenu(row, at) {
+  openMenu([
+    { label: t('open'), icon: 'terminal', action: () => { wb.openSession(row.name); closeDrawer(); } },
+    { label: t('peek'), icon: 'eye', action: () => peek(row.name) },
+    { label: t('rename'), icon: 'rename', action: () => renameSessionDialog(row.name) },
+    '-',
+    { label: t('killSession'), icon: 'trash', danger: true, action: () => killSession(row.name) },
+  ], at);
+}
+
+function projectMenu(row, at) {
+  const project = store.project(row.id);
+  if (!project) return;
+  openMenu([
+    { label: t('newWorkspace'), icon: 'plus', action: () => openNewWorkspace({ projectId: row.id }) },
+    { label: t('projectSettingsShort'), icon: 'settings', action: () => openProjectSettings(row.id) },
+    { label: t('copyPath'), icon: 'copy', action: () => copyWithToast(project.path) },
+    ...extra('project', row),
+  ], at);
+}
+
+function onKeydown(e) {
+  const item = e.target.closest('[role="treeitem"]');
+  if (!item || e.target !== item) return;
+  const all = items();
+  const i = all.indexOf(item);
+  const node = nodeOf(item);
+  if (!node) return;
+  const { row } = node;
+  const focus = (el) => el?.focus();
+  if (e.key === 'ArrowDown') focus(all[i + 1]);
+  else if (e.key === 'ArrowUp') focus(all[i - 1] || filter);
+  else if (e.key === 'Home') focus(all[0]);
+  else if (e.key === 'End') focus(all[all.length - 1]);
+  else if (e.key === 'ArrowRight') {
+    if (row.expanded === false) api.activate(row, { toggle: true });
+    else if (row.expanded) focus(all[i + 1]);
+  } else if (e.key === 'ArrowLeft') {
+    if (row.expanded) api.activate(row, { toggle: true });
+    else focus(all.slice(0, i).reverse().find((el) => Number(el.getAttribute('aria-level')) < row.level));
+  } else if (e.key === 'Enter' || e.key === ' ') api.activate(row);
+  else if (e.key === 'F2') renameRow(row);
+  else if (e.key === 'Delete') {
+    if (row.type === 'workspace') actions.remove(row.ws.id);
+    else if (row.type === 'session') killSession(row.name);
+    else return;
+  } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) api.menu(row, node.el);
+  else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    // Typing filters.
+    filter.focus();
+    return;
+  } else return;
+  e.preventDefault();
+}
+
+const nodes = new Map(); // tree element -> Map(key -> node)
+function nodeOf(el) {
+  const map = nodes.get(el.parentElement);
+  return map?.get(el.dataset.key) || null;
+}
+
+function renderTree(tree, rows) {
+  nodes.set(tree, reconcile(tree, rows, (r) => r.key, (r) => createRow(r, api), (node, r) => updateRow(node, r, api)));
+}
+
+function renderNow() {
+  if (!root) return;
+  const loose = looseRows();
+  const selected = wb.currentKey() === wb.SESSIONS ? null : wb.currentKey();
+  const projects = store.projects();
+  const workspaces = store.workspaces();
+  const model = buildSidebar({
+    projects, workspaces, sessionsOf: store.sessionsOf, loose, filter: filter.value, selected, open,
+  });
+  const supported = store.data.supported;
+  $('side-workspaces').hidden = !supported;
+  renderTree($('ws-tree'), supported ? model.workspaces : []);
+  renderTree($('session-tree'), model.sessions);
+  renderTree($('archived-tree'), supported ? model.archived : []);
+  $('side-archived').hidden = !model.archived.length;
+
+  const hint = $('side-empty');
+  const firstRun = store.data.loaded.projects && store.data.loaded.workspaces && !workspaces.length;
+  hint.hidden = !firstRun || !!filter.value;
+  if (!hint.hidden) {
+    setText($('side-empty-text'), t(projects.length ? 'noWorkspacesHint' : 'firstRunHint'));
+    $('side-empty-project').hidden = projects.length > 0;
+    $('side-empty-workspace').classList.toggle('primary', projects.length > 0);
+    $('side-empty-project').classList.toggle('primary', !projects.length);
+  }
+  $('side-nomatch').hidden = !filter.value || !!(model.workspaces.length || model.sessions.length || model.archived.length);
+
+  // One tab stop for the whole sidebar.
+  const all = items();
+  const selectedKey = selected ? 'w:' + selected : 's:' + wb.activeSession();
+  const selection = selectedKey;
+  if (selection !== lastSelection) {
+    lastSelection = selection;
+    focusKey = selectedKey;
+    const el = all.find((x) => x.dataset.key === selectedKey);
+    el?.scrollIntoView({ block: 'nearest' });
+  }
+  const current = all.find((x) => x === document.activeElement) || all.find((x) => x.dataset.key === focusKey) || all[0];
+  for (const el of all) {
+    const tab = el === current ? '0' : '-1';
+    if (el.getAttribute('tabindex') !== tab) el.setAttribute('tabindex', tab);
+  }
+}
+
+export const render = () => schedule(renderNow);
+
+export function focus() {
+  const current = items().find((x) => x.getAttribute('tabindex') === '0');
+  (current || filter).focus();
+}
+
+export function init({ onNavigate }) {
+  root = $('sidebar');
+  filter = $('side-filter');
+  closeDrawer = onNavigate;
+  root.addEventListener('keydown', onKeydown);
+  root.addEventListener('focusin', (e) => {
+    const item = e.target.closest('[role="treeitem"]');
+    if (!item) return;
+    focusKey = item.dataset.key;
+    for (const el of items()) el.setAttribute('tabindex', el === item ? '0' : '-1');
+  });
+  filter.addEventListener('input', renderNow);
+  filter.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); items()[0]?.focus(); }
+    else if (e.key === 'Enter') {
+      const first = items().find((x) => nodeOf(x)?.row.type === 'workspace' || nodeOf(x)?.row.type === 'session');
+      if (first && filter.value) { e.preventDefault(); api.activate(nodeOf(first).row); }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      if (filter.value) { filter.value = ''; renderNow(); }
+      else wb.focusTerminal();
+    }
+  });
+  $('side-new-workspace').addEventListener('click', () => openNewWorkspace());
+  $('side-add-project').addEventListener('click', () => openAddProject({ onAdded: (p) => openNewWorkspace({ projectId: p.id }) }));
+  $('side-empty-project').addEventListener('click', () => openAddProject({ onAdded: (p) => openNewWorkspace({ projectId: p.id }) }));
+  $('side-empty-workspace').addEventListener('click', () => openNewWorkspace());
+  $('side-all-sessions').addEventListener('click', () => { closeDrawer(); allSessions(); });
+  $('side-new-session').addEventListener('click', () => { closeDrawer(); wb.newLooseSession(); });
+  store.on('sessions', render);
+  store.on('workspaces', render);
+  store.on('projects', render);
+  store.on('agents', render);
+  wb.onWorkbench('select', render);
+  wb.onWorkbench('focus', render);
+  wb.onWorkbench('rendered', render);
+  render();
+}

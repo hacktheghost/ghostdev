@@ -1,0 +1,33 @@
+
+# Previews of dev servers started in workspaces. A previewed program runs whatever scripts it
+# likes, so it gets an origin of its own (another port or host name) and never the app's. No
+# app CSP or X-Frame-Options here: the responses are the previewed program's.
+
+# "Connection" sent upstream: keep websocket upgrades (hot reload).
+map $http_upgrade $ghostdev_connection {
+    default upgrade;
+    ""      close;
+}
+
+server {
+    listen ${GHOSTDEV_PREVIEW_LISTEN};
+    server_name _;
+    server_tokens off;
+
+    ${GHOSTDEV_AUTH_DIRECTIVES}
+
+    location / {
+        # No URI part: the path reaches the preview proxy untouched.
+        proxy_pass http://127.0.0.1:${GHOSTDEV_PREVIEW_INTERNAL};
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $ghostdev_connection;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $ghostdev_proto;
+        proxy_buffering off;
+        proxy_request_buffering off;
+        client_max_body_size 0;
+        proxy_read_timeout 86400s;
+    }
+}

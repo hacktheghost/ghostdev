@@ -18,6 +18,9 @@ Restart=always
 RestartSec=3
 # Only stop ttyd itself: the tmux server, and everything running in it, survives restarts.
 KillMode=process
+# Terminals run in this unit's cgroup; one running out of memory must not stop ttyd.
+OOMPolicy=continue
+# No hardening on purpose: every terminal would inherit it.
 
 [Install]
 WantedBy=multi-user.target

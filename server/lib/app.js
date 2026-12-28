@@ -1,0 +1,119 @@
+'use strict';
+// Builds the parts and connects them.
+const P = require('path');
+const { createRouter } = require('./http');
+const { createStore, createEventLog } = require('./store');
+const { createEvents } = require('./events');
+const { pathResolver } = require('./exec');
+const { createTmux } = require('./tmux');
+const { createGit } = require('./git');
+const { createStats } = require('./stats');
+const { createNotices, createTracker } = require('./notices');
+const { createChanges } = require('./changes');
+const { createHookSettings, loopbackBase } = require('./hook-settings');
+const { createLaunches } = require('./launches');
+const { createLauncher } = require('./launch');
+const { createAgents } = require('./agents');
+const { createProjects } = require('./projects');
+const { createWorkspaces } = require('./workspaces');
+const { createGitStats } = require('./gitstat');
+const { createUsage } = require('./usage');
+const { createHooks } = require('./hooks');
+const { createSessions } = require('./sessions');
+const { createMonitor } = require('./monitor');
+const { registerCore, registerFiles } = require('./routes');
+const { registerWork } = require('./routes-work');
+const { loadModules } = require('./modules');
+const { createAgentAuth } = require('./agent-access');
+const { isBlockedAddress } = require('./fetchurl');
+
+// options: isBlockedAddress (SSRF policy), modulesDir, hookBase, events (limits): for tests.
+function createApp(cfg, version, options = {}) {
+  let baseUrl = options.hookBase || null; // known once the server listens
+  const store = createStore(cfg.stateDir);
+  const log = createEventLog(cfg.stateDir);
+  const events = createEvents(options.events);
+  const router = createRouter();
+  const resolvePath = pathResolver(cfg);
+  const notices = createNotices({ log, events });
+  const git = createGit(cfg);
+  const tmux = createTmux(cfg);
+  const hookSettings = createHookSettings({ cfg, baseUrl: () => baseUrl });
+  const launches = createLaunches({ cfg, store, hookSettings });
+  const launcher = createLauncher({
+    cfg, tmux, launches, hookSettings, resolvePath, baseUrl: () => baseUrl,
+    started: () => { sessions.refresh(); poke(); }
+  });
+  const agents = createAgents({ cfg, store, resolvePath });
+  const projects = createProjects({ cfg, store, git, events });
+  const workspaces = createWorkspaces({ cfg, store, events, git, projects, agents, launcher, launches, tmux, notices });
+  const gitStats = createGitStats({ git, lookup: workspaces.gitTarget, onChange: workspaces.gitRefreshed, clients: events.clientCount });
+  workspaces.attachStats(gitStats);
+  const fileChanges = createChanges(events, { exists: workspaces.has });
+
+  const announce = ({ name, workspaceId, level, phrase, code, state, detail }) => {
+    const ws = workspaceId && workspaces.get(workspaceId);
+    notices.add({ level, workspaceId, session: name, title: ws ? ws.name : name, body: detail ? `${phrase}: ${detail}` : phrase, state,
+      code, params: { session: name, workspace: ws ? ws.name : null, detail: detail || '' } });
+    if (ws && level !== 'info') workspaces.markUnread(workspaceId);
+  };
+  const tracker = createTracker({
+    announce,
+    onChange: (name, workspaceId) => { if (workspaceId) gitStats.touched(workspaceId); }
+  });
+
+  let monitor = null;
+  const poke = () => monitor.poke();
+  const usage = createUsage({ store, events, launches, onSession: poke });
+  const hooks = createHooks({
+    launches,
+    usage,
+    onFilesChanged: (record) => fileChanges.changed(record.workspaceId),
+    onState(record, next, quiet) {
+      const asked = /^(AskUserQuestion|ExitPlanMode)$/.test(next.permsKey || '');
+      tracker.observe(record.session, {
+        state: next.state, source: 'hooks', detail: next.detail, asked, quiet, workspaceId: record.workspaceId
+      });
+      poke();
+    }
+  });
+  const sessions = createSessions({ tmux, launches, hooks, tracker, workspaces, fileChanges, changed: poke });
+  monitor = createMonitor({ sessions, events, observers: [workspaces.observe] });
+  events.on('git', ({ ws } = {}) => { if (ws) gitStats.invalidate(ws); });
+
+  const stats = createStats(cfg, { version, resolvePath });
+  registerCore(router.route, { version, stats, sessions, events, notices, usage });
+  registerFiles(router.route, cfg, { isBlockedAddress: options.isBlockedAddress || isBlockedAddress });
+  registerWork(router.route, { agents, projects, workspaces, gitStats });
+  hooks.register(router.route);
+  const modules = loadModules(options.modulesDir || P.join(__dirname, '..', 'modules'),
+    { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, gitStats, notices, hooks, hookSettings,
+      agentAuth: createAgentAuth({ launches, workspaces }) });
+
+  let stopping = null;
+  return {
+    dispatch: router.dispatch,
+    modules,
+    // Parts used by the tests.
+    parts: { store, events, workspaces, projects, sessions, launches, tracker, hooks, monitor, tmux },
+    async start(port) {
+      baseUrl = options.hookBase || loopbackBase(cfg.bind, port);
+      await workspaces.recover().catch((e) => console.error(`[recover] ${e.stack || e}`));
+      if (!stopping) monitor.start();
+    },
+    stop() {
+      if (!stopping) {
+        const flushing = []; // what modules still have to write
+        events.emit('shutdown', { waitUntil: (promise) => flushing.push(promise) }); // modules drop their timers
+        workspaces.stop();
+        fileChanges.stop();
+        events.close();
+        stopping = Promise.all([monitor.stop(), store.flush(), log.flush(), ...flushing]).catch((e) => console.error(`[stop] ${e.message}`));
+      }
+      return stopping;
+    },
+    flushSync: () => store.flushSync()
+  };
+}
+
+module.exports = { createApp };

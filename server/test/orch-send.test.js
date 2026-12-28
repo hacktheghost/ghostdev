@@ -1,0 +1,65 @@
+'use strict';
+// Multi-line text sent to a session arrives as one paste: no line of it runs by itself.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const P = require('path');
+const { createHarness, waitFor } = require('./helpers/server-harness');
+
+const box = createHarness('gdsnd-');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let app, ws, session;
+const file = (name) => P.join(ws.path, name);
+const send = async (body) => {
+  const res = await app.post('/sessions/send', Object.assign({ s: session }, body));
+  assert.strictEqual(res.status, 200, res.text);
+};
+const screen = async () => (await app.get(`/sessions/peek?s=${session}`)).text;
+const ran = (name) => waitFor(() => fs.existsSync(file(name)), { what: name });
+
+test.before(async () => {
+  // bash has bracketed paste, like the shells and agents people use.
+  app = await box.boot({ SHELL: '/bin/bash' });
+  fs.writeFileSync(P.join(box.home, '.inputrc'), 'set enable-bracketed-paste on\n');
+  fs.mkdirSync(P.join(box.root, 'work'));
+  const res = await app.post('/workspaces/create', { kind: 'dir', path: 'work', name: 'send', agent: 'shell' });
+  ws = await app.status(res.json.id, 'ready');
+  session = ws.sessions[0];
+  await send({ text: 'echo ready-$((40+2))', enter: true });
+  await waitFor(async () => (await screen()).includes('ready-42'), { what: 'shell prompt' });
+});
+test.after(async () => {
+  await app.close();
+  await box.cleanup();
+});
+
+test('without enter nothing runs; with enter it is submitted once, as a whole', async () => {
+  await send({ text: 'touch one\ntouch two\r\ntouch three' });
+  await waitFor(async () => (await screen()).includes('touch three'), { what: 'pasted text' });
+  await sleep(700);
+  for (const name of ['one', 'two', 'three']) assert.ok(!fs.existsSync(file(name)), `${name} ran by itself`);
+  await send({ keys: ['Enter'] });
+  await ran('three');
+  assert.ok(fs.existsSync(file('one')) && fs.existsSync(file('two')));
+
+  await send({ text: 'touch four\ntouch five;', enter: true });
+  await ran('five');
+  assert.ok(fs.existsSync(file('four')));
+});
+
+test('an escape sequence cannot close the paste early, and no buffer is left behind', async () => {
+  await send({ text: 'true\u001b[201~\ntouch escaped\n' });
+  await sleep(700);
+  assert.ok(!fs.existsSync(file('escaped')));
+  assert.strictEqual(box.tmux('list-buffers').trim(), '');
+  await send({ keys: ['C-c'] });
+});
+
+test('a single line is typed as keys, a trailing semicolon included', async () => {
+  await send({ text: 'touch single;', enter: true });
+  await ran('single');
+});
+
+test('an unknown session is still a 404', async () => {
+  assert.strictEqual((await app.post('/sessions/send', { s: 'nope', text: 'a\nb' })).status, 404);
+});

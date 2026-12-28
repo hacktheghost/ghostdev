@@ -1,0 +1,333 @@
+// Server-written text, said in the user's language from its `code` and `params`. Anything that
+// cannot be said exactly (unknown code, missing parameter) keeps the server's English.
+//
+// Pure: `tools` brings { t, has, list, date(ms, zone), span(ms) }, so this runs under node.
+
+const each = (values, x, prefix) => (Array.isArray(values) ? x.list(values.map((v) => (x.has(prefix + v) ? x.t(prefix + v) : String(v)))) : undefined);
+const none = () => ({});
+const pick = (...names) => (p) => Object.fromEntries(names.map((n) => [n, p[n]]));
+
+// A cron refusal names the part of the expression: minute, hour, day-of-month...
+const cron = (...names) => (p, x) => {
+  const key = 'or_cf_' + String(p.field || '').replace(/-/g, '_');
+  return { field: x.has(key) ? x.t(key) : undefined, ...pick(...names)(p) };
+};
+
+// code -> what its sentence needs, ready to read.
+const RULES = {
+  // why an automation run did not start
+  'limit.daily': pick('max', 'hours'),
+  'limit.concurrent': pick('max'),
+  'limit.global': pick('max'),
+  missed: (p, x) => ({
+    due: p.due ? x.date(p.due, p.tz || undefined) : undefined,
+    grace: p.graceMinutes ? x.span(p.graceMinutes * 60000) : undefined,
+  }),
+  'project.gone': none,
+  'create.failed': pick('message'),
+  'workspace.failed': pick('message'),
+  // what was wrong with a form
+  'trigger.required': none,
+  'trigger.type': none,
+  'interval.range': pick('min', 'max'),
+  'event.on': (p, x) => ({ values: each(p.values, x, 'or_on_') }),
+  'filter.object': none,
+  'filter.unknown': (p, x) => ({ filter: p.filter, allowed: Array.isArray(p.allowed) ? x.list(p.allowed) : undefined }),
+  'filter.text': pick('filter', 'max'),
+  'filter.level': (p, x) => ({ values: each(p.values, x, 'or_level_') }),
+  'name.invalid': pick('max'),
+  'project.required': none,
+  'project.unknown': none,
+  'agent.required': none,
+  'agent.shell': none,
+  'prompt.invalid': (p) => ({ max: p.maxBytes ? Math.round(p.maxBytes / 1024) : undefined }),
+  'model.invalid': none,
+  'base.invalid': none,
+  'permission.invalid': (p, x) => ({ values: each(p.values, x, 'perm_') }),
+  'enabled.invalid': none,
+  'limits.object': none,
+  'number.range': pick('min', 'max'),
+  'cron.required': none,
+  'cron.fields': pick('count'),
+  'cron.range': cron('value', 'min', 'max'),
+  'cron.number': cron('value'),
+  'cron.name': cron('value'),
+  'cron.syntax': cron('value'),
+  'cron.emptyItem': cron(),
+  'cron.backwards': cron('value'),
+  'cron.stepNeedsRange': cron('value', 'example'),
+  'cron.step': cron('value', 'min', 'max'),
+  'cron.never': pick('day'),
+  'tz.invalid': none,
+  'tz.unknown': pick('tz'),
+  'automation.notFound': none,
+  'automation.limit': pick('max'),
+  'automation.gone': none,
+  // preview
+  'preview.wsRequired': none,
+  'preview.noWorkspace': none,
+  'preview.archived': none,
+  'preview.port': pick('min', 'max'),
+  'preview.portForbidden': pick('port'),
+  'preview.notListening': pick('port'),
+  'preview.off': none,
+  'preview.sameOrigin': none,
+  'preview.keepPrefix': none,
+  // crews, missions, tasks and messages (every orchestration refusal has a code)
+  'check.blocking': (p, x) => ({ checks: Array.isArray(p.checks) ? x.list(p.checks) : undefined }),
+  'field.required': pick('field'), 'field.type': pick('field'), 'field.tooLong': pick('field', 'max'), 'field.ids': pick('field', 'max'),
+  'request.invalidJson': none, 'request.tooLarge': none, 'request.failed': pick('message'),
+  'project.notFound': none, 'workspace.notFound': none, 'workspace.archived': pick('name'), 'workspace.noProject': none,
+  'workspace.ambiguous': pick('to'), 'peer.notFound': pick('to'), 'agent.invalid': pick('agent', 'message'), 'agent.auth': none,
+  'agent.notLocal': none, 'agent.workspaceGone': none,
+  'task.notFound': none, 'task.conflict': none, 'task.selfDependency': none, 'task.cycle': none, 'task.boardFull': pick('max'),
+  'task.closed': pick('status'), 'task.needsApproval': none, 'task.claimed': pick('name'), 'task.otherWorkspace': none,
+  'task.notAssignee': none, 'task.notClaimed': none, 'task.notReview': none, 'task.mission': none,
+  'message.rate': pick('retryAfter'), 'message.full': pick('name', 'max'), 'message.noRecipients': none,
+  'crew.text': none, 'crew.required': none, 'crew.tooLong': pick('max'), 'crew.boolean': none, 'crew.member': none,
+  'crew.nameReserved': pick('name'), 'crew.permission': none, 'crew.agent': pick('agent', 'message'), 'crew.members': pick('max'),
+  'crew.nameTaken': pick('name'), 'crew.lead': none, 'crew.projects': none, 'crew.project': none, 'crew.limits': none,
+  'crew.range': pick('min', 'max'), 'crew.notFound': none, 'crew.tooMany': pick('max'), 'crew.busy': none,
+  'mission.notFound': none, 'mission.gate': none, 'mission.notRunning': none, 'mission.notStopped': none, 'mission.done': none,
+  'mission.noLead': none, 'mission.running': none, 'mission.stopped': none, 'mission.closed': none,
+  'crew.paused': none, 'crew.gone': none, 'crew.notInProject': none, 'crew.taskStatus': none, 'crew.inMission': none,
+  'crew.claimed': none, 'crew.dependencies': none, 'crew.notPending': none,
+  'crew.noMission': none, 'crew.cannotSpawn': none, 'crew.limit.active': pick('max'), 'crew.limit.global': pick('max'),
+  'crew.limit.depth': pick('max'), 'crew.limit.spawns': pick('max'), 'crew.limit.tasks': pick('max'), 'crew.duplicate': none,
+  'crew.self': none, 'crew.loop': pick('name'), 'crew.noTask': none, 'crew.uncommitted': pick('count'),
+  'crew.openDelegations': none, 'crew.noRecipients': none, 'crew.memberGone': none, 'crew.noMember': pick('to'),
+  'crew.rate': pick('retryAfter'),
+  // the core: files, sessions, agents, workspaces, projects, git, downloads, checks, checkpoints
+  'message.toHuman': none,
+  'message.idsRequired': none,
+  'files.disabled': none,
+  'files.readOnly': none,
+  'files.fetchDisabled': none,
+  'server.internal': none,
+  'request.aborted': none,
+  'request.crossSite': none,
+  'request.header': none,
+  'request.notFound': none,
+  'request.method': none,
+  'request.tooManyStreams': none,
+  'session.badName': none,
+  'session.tmuxUnavailable': none,
+  'session.notFound': none,
+  'session.tmuxFailed': none,
+  'session.exists': none,
+  'session.badText': none,
+  'session.badKey': none,
+  'session.renameFailed': none,
+  'session.workspaceRename': none,
+  'session.startFailed': pick('detail'),
+  'agent.command': none,
+  'agent.promptArg': none,
+  'agent.modelArg': none,
+  'agent.detect': none,
+  'agent.promptType': none,
+  'agent.model': none,
+  'agent.unknown': none,
+  'agent.id': none,
+  'agent.builtin': none,
+  'agent.builtinRemove': none,
+  'agent.list': pick('field', 'max'),
+  'agent.name': pick('max'),
+  'agent.promptTooLong': pick('maxKb'),
+  'agent.noPrompt': pick('agent'),
+  'agent.noModel': pick('agent'),
+  'agent.noResume': pick('agent'),
+  'agent.noPermissionMode': pick('agent', 'permission'),
+  'agent.permission': (p, x) => ({ values: Array.isArray(p.values) ? x.list(p.values) : undefined }),
+  'agent.notInstalled': pick('agent', 'command'),
+  'agent.tooMany': pick('max'),
+  'agent.notFound': none,
+  'workspace.worktreesOutside': none,
+  'workspace.noParent': none,
+  'workspace.noCommits': none,
+  'workspace.badBranch': none,
+  'workspace.notFailed': none,
+  'workspace.ownParent': none,
+  'workspace.restoreFirst': none,
+  'workspace.creating': none,
+  'workspace.folderMissing': none,
+  'workspace.notArchived': none,
+  'workspace.folderInUse': none,
+  'workspace.notCreated': none,
+  'workspace.tmuxUser': none,
+  'workspace.setupClosed': none,
+  'workspace.locked': none,
+  'workspace.submodules': none,
+  'workspace.branchExists': pick('branch'),
+  'workspace.branchGone': pick('branch'),
+  'workspace.branchInUse': pick('branch'),
+  'workspace.protectedBranch': pick('branch'),
+  'workspace.kind': (p, x) => ({ values: Array.isArray(p.values) ? x.list(p.values) : undefined }),
+  'workspace.noBase': pick('base'),
+  'workspace.baseGone': pick('base'),
+  'workspace.inUse': pick('kind'),
+  'workspace.noteTooLong': pick('max'),
+  'workspace.setupFailed': pick('status'),
+  'workspace.folderExists': pick('path'),
+  'workspace.unsaved': pick('branch', 'dirty', 'commits'),
+  'workspace.removeFailed': pick('detail'),
+  'workspace.createFailed': pick('message'),
+  'workspace.interrupted': pick('step'),
+  'project.isWorkspace': none,
+  'project.notRepo': none,
+  'project.exists': none,
+  'project.notRoot': pick('root'),
+  'project.noBase': pick('base'),
+  'project.setup': pick('max'),
+  'project.hasWorkspaces': pick('count'),
+  'git.notInstalled': none,
+  'git.timeout': pick('command'),
+  'git.failed': pick('command'),
+  'fetch.badUrl': none,
+  'fetch.protocol': none,
+  'fetch.notAllowed': none,
+  'fetch.badRedirect': none,
+  'fetch.timeout': none,
+  'fetch.redirects': pick('max'),
+  'fetch.status': pick('status'),
+  'fetch.failed': pick('detail'),
+  'fs.notFound': none,
+  'fs.exists': none,
+  'fs.notEmpty': none,
+  'fs.notDirectory': none,
+  'fs.isDirectory': none,
+  'fs.denied': none,
+  'fs.readOnly': none,
+  'fs.noSpace': none,
+  'fs.nameTooLong': none,
+  'fs.invalid': none,
+  'fs.loop': none,
+  'fs.tooLarge': none,
+  'fs.aborted': none,
+  'fs.folderExists': none,
+  'fs.tooManyNames': none,
+  'fs.content': none,
+  'fs.badPath': none,
+  'fs.notFile': none,
+  'fs.intoItself': none,
+  'fs.brokenLink': none,
+  'fs.outsideRoot': none,
+  'fs.isRoot': none,
+  'fs.pathRequired': none,
+  'fs.folderNotFound': none,
+  'fs.badName': none,
+  'name.required': none,
+  'name.control': none,
+  'name.tooLong': pick('max'),
+  'name.tooMany': pick('name'),
+  'timeline.wsRequired': none,
+  'timeline.session': none,
+  'check.wsRequired': none,
+  'check.none': none,
+  'check.limit': pick('max'),
+  'check.duplicate': pick('name'),
+  'check.notFound': none,
+  'check.notActive': none,
+  'check.noProject': none,
+  'check.notReady': pick('status'),
+  'check.noRun': none,
+  'check.failed': pick('name', 'exitCode'),
+  'checkpoint.wsRequired': none,
+  'checkpoint.noGit': none,
+  'checkpoint.tooMany': none,
+  'checkpoint.paths': none,
+  'checkpoint.label': none,
+  'checkpoint.busy': none,
+  'checkpoint.notReady': pick('status'),
+  'checkpoint.notFound': none,
+  'checkpoint.inProgress': pick('operation'),
+};
+export const CODES = Object.keys(RULES);
+export const keyOf = (code) => 'or_c_' + code.replace(/\./g, '_');
+
+/** The sentence for a code, or null when it cannot be said. */
+export function codeText(code, params, x) {
+  const rule = code && Object.prototype.hasOwnProperty.call(RULES, code) ? RULES[code] : null;
+  if (!rule) return null;
+  let key = keyOf(code);
+  let vars = rule(params || {}, x);
+  // "never runs" has a form without a day.
+  if (code === 'cron.never' && vars.day === undefined) {
+    key += '_ever';
+    vars = {};
+  }
+  if (!x.has(key) || Object.values(vars).some((v) => v === undefined || v === null)) return null;
+  return x.t(key, vars);
+}
+
+/** An API error: { code, params, message }. */
+export const errorText = (e, x) => codeText(e?.code, e?.params, x) || e?.message || String(e);
+
+/** The translated sentence for an error's code, or null. */
+export const knownText = (e, x) => codeText(e?.code, e?.params, x);
+
+/** Why a run was skipped or failed: { reasonCode, reasonParams, reason }. */
+export const reasonText = (run, x) => codeText(run?.reasonCode, run?.reasonParams, x) || run?.reason || '';
+
+/** An inbox notice the server wrote: { title, body }, or null to show it as it came. */
+export function noticeText(n, x) {
+  const p = n?.params;
+  if (!p) return null;
+  const say = (title, body) => ({ title: title ?? n.title, body: body ?? n.body });
+  if (n.code === 'message.to_human' && p.name) return say(x.t('or_nMessageFrom', { name: p.name }));
+  // The body of these three is what the agent wrote; only the server's own words are translated.
+  if (n.code === 'task.review' && p.title) return say(x.t('or_nReview', { title: p.title }), p.result || x.t('or_nReviewBody'));
+  if (n.code === 'task.blocked' && p.title) return say(x.t('or_nBlocked', { title: p.title }), p.reason || n.body);
+  if (n.code === 'automation.skipped' || n.code === 'automation.failed') {
+    const reason = codeText(p.reasonCode, p.reasonParams, x);
+    if (!reason) return null;
+    return say(p.name, x.t(n.code === 'automation.skipped' ? 'or_nRunSkipped' : 'or_nRunFailed', { reason }));
+  }
+  const crew = { 'crew.approve': 'or_nApprove', 'mission.done': 'or_nMissionDone', 'mission.failed': 'or_nMissionFailed', 'mission.leadGone': 'or_nLeadGone' };
+  if (Object.prototype.hasOwnProperty.call(crew, n.code) && p.title) {
+    const vars = { title: p.title, from: p.from, to: p.to };
+    if (n.code === 'crew.approve') return p.from && p.to ? say(x.t(crew[n.code], vars), x.t('or_nApproveBody', vars)) : null;
+    return say(x.t(crew[n.code], vars), n.body);
+  }
+  // Core notices: the title stays (a workspace or session name); `detail` is the agent's own words.
+  if (/^session\.(waiting|approval|question|error|finished)$/.test(n.code)) {
+    const phrase = x.t('or_n_' + n.code.replace('.', '_'));
+    return say(undefined, p.detail ? `${phrase}: ${p.detail}` : phrase);
+  }
+  if (n.code === 'workspace.createFailed') {
+    const body = codeText(p.reason, p.reasonParams, x) || codeText(n.code, p, x);
+    return body ? say(undefined, body) : null;
+  }
+  if (n.code === 'workspace.interrupted' || n.code === 'check.failed') {
+    const body = codeText(n.code, p, x);
+    return body ? say(undefined, body) : null;
+  }
+  return null;
+}
+
+const MESSAGES = {
+  'task.assigned': 'or_mAssigned',
+  'task.claimed': 'or_mClaimed',
+  'task.ready': 'or_mReady',
+  'task.approved': 'or_mApproved',
+  'task.rejected': 'or_mRejected',
+  'crew.task': 'or_mcTask',
+  'crew.report': 'or_mcReport',
+  'crew.blocked': 'or_mcBlocked',
+  'crew.memberLost': 'or_mcLost',
+  'crew.approved': 'or_mcApproved',
+  'crew.denied': 'or_mcDenied',
+  'crew.cancelled': 'or_mcCancelled',
+  'crew.stop': 'or_mcStop',
+  'crew.resume': 'or_mcResume',
+};
+export const MESSAGE_KEYS = Object.values(MESSAGES);
+
+/** What a message says: a board notice in the user's language, anyone's own words as written. */
+export function messageText(m, x) {
+  const key = m?.code && Object.prototype.hasOwnProperty.call(MESSAGES, m.code) ? MESSAGES[m.code] : null;
+  if (!key || !m.params?.title) return m?.body || '';
+  const p = m.params;
+  // What somebody wrote follows the server's sentence, untranslated.
+  const own = p.note || p.result || (m.code === 'crew.blocked' ? p.reason : '');
+  return x.t(key, { title: p.title, name: p.name || '', from: p.from || '' }) + (own ? '\n' + own : '');
+}

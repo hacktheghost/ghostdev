@@ -1,0 +1,76 @@
+'use strict';
+// What agents get inside their sessions (the `ghostdev` CLI, its skill and a per-session
+// secret), and how the /agent/* routes recognise that secret.
+const fsp = require('fs').promises;
+const P = require('path');
+const crypto = require('crypto');
+const { HttpError } = require('./http');
+const { isLocal } = require('./hooks');
+
+const ROOT = P.join(__dirname, '..', '..');
+const HEADER = 'x-ghostdev-agent';
+// Claude Code runs these without asking: they only read the board. Anything that changes it or
+// reaches another agent goes through the permission mode the user chose.
+const READ_COMMANDS = ['status', 'peers', 'inbox', 'task list', 'task show', 'checks'];
+// Allowed only exactly as written: "crew say" reaches other agents.
+const EXACT_READ_COMMANDS = ['crew', 'crew --json'];
+// Also without asking, but only in the sessions of a crew mission whose crew allows it: the
+// server itself enforces the limits, approvals and loop protection of these.
+const CREW_COMMANDS = ['delegate', 'spawn', 'report', 'crew say', 'task block', 'check', 'checks', 'msg send'];
+
+const digest = (s) => crypto.createHash('sha256').update(String(s)).digest();
+
+async function firstOf(candidates, test) {
+  for (const path of candidates.filter(Boolean)) {
+    try { if (test(await fsp.stat(path))) return P.resolve(path); } catch (e) { /* next */ }
+  }
+  return null;
+}
+
+// { cli: path of bin/ghostdev or null, skillDir: the Claude Code plugin holding SKILL.md or null }
+async function findAgentFiles(env) {
+  const off = env.GHOSTDEV_SKILL_DIR === 'off';
+  const cli = await firstOf([env.GHOSTDEV_CLI_BIN, P.join(ROOT, 'bin', 'ghostdev'), '/usr/local/bin/ghostdev'], (s) => s.isFile());
+  const skill = off ? null : await firstOf(
+    [env.GHOSTDEV_SKILL_DIR, P.join(ROOT, 'agent-skill', 'ghostdev'), '/usr/local/share/ghostdev/skill']
+      .map((dir) => dir && P.join(dir, 'SKILL.md')), (s) => s.isFile());
+  return { cli, skillDir: skill && P.dirname(skill) };
+}
+
+// Environment of a new session. The token must only travel through the private launch
+// directory: never through the tmux command line.
+function agentEnv({ url, workspaceId, token, path, files }) {
+  const env = { PATH: path, GHOSTDEV_URL: url, GHOSTDEV_WS: workspaceId, GHOSTDEV_TOKEN: token };
+  if (files.cli) {
+    // Only when it is not found anyway: moving a system directory to the front would change
+    // which of the user's tools win.
+    const dir = P.dirname(files.cli);
+    if (!path.split(':').includes(dir)) env.PATH = `${dir}:${path}`;
+    env.GHOSTDEV_CLI = files.cli;
+    env.GHOSTDEV_AGENT_HINT = 'You are running in a ghostdev workspace. The `ghostdev` command shows your tasks, messages and ' +
+      'peer agents (`ghostdev --help`).' + (files.skillDir ? ` Instructions: ${P.join(files.skillDir, 'SKILL.md')}` : '');
+  }
+  if (files.skillDir) env.GHOSTDEV_SKILL = P.join(files.skillDir, 'SKILL.md');
+  return env;
+}
+
+// Returns auth(req) -> { workspaceId, session }. A token is good only from this machine, while
+// its session is known and its workspace is not archived.
+function createAgentAuth({ launches, workspaces }) {
+  return (req) => {
+    if (!isLocal(req)) throw new HttpError(403, 'the agent API is reachable from this machine only', { code: 'agent.notLocal', params: {} });
+    const token = req.headers[HEADER];
+    let found = null;
+    if (typeof token === 'string' && token) {
+      const want = digest(token);
+      for (const r of launches.all()) if (r.agentToken && crypto.timingSafeEqual(want, digest(r.agentToken))) found = r;
+    }
+    const ws = found && workspaces.get(found.workspaceId);
+    if (!ws || ws.status === 'archived') {
+      throw new HttpError(401, 'invalid or expired agent token', { auth: true, code: 'agent.auth', params: {} });
+    }
+    return { workspaceId: found.workspaceId, session: found.session };
+  };
+}
+
+module.exports = { createAgentAuth, findAgentFiles, agentEnv, READ_COMMANDS, EXACT_READ_COMMANDS, CREW_COMMANDS, HEADER };

@@ -1,0 +1,308 @@
+// The client's copy of the server: sessions, workspaces, projects, agents, notices,
+// usage and machine stats. Views subscribe to topics and repaint what changed.
+import { createEmitter } from './emitter.js';
+import { readStore, writeStore } from './settings.js';
+import { toMs } from './format.js';
+
+const events = createEmitter();
+export const on = events.on;
+const emit = events.emit;
+
+const CACHE = 'ghost.dev.cache';
+const WORKSPACE_SESSION = /^gw-([a-z0-9]+)-(\d+)$/;
+
+export const data = {
+  sessions: new Map(),
+  workspaces: new Map(),
+  projects: new Map(),
+  agents: [],
+  usage: null,
+  stats: null,
+  notices: [],
+  online: true,
+  supported: true, // false when the backend has no workspace API (ghostdev 2)
+  loaded: { sessions: false, workspaces: false, projects: false, agents: false },
+};
+
+const temps = new Map();     // optimistic, not yet created workspaces
+const overrides = new Map(); // id -> optimistic field changes still in flight
+const pending = new Map();   // sessions we created but the list does not show yet
+
+// Paint the last known tree before the first answer arrives.
+const cached = readStore(CACHE);
+if (cached) {
+  for (const p of cached.projects || []) data.projects.set(p.id, p);
+  for (const w of cached.workspaces || []) data.workspaces.set(w.id, w);
+}
+let cacheTimer = null;
+function saveCache() {
+  clearTimeout(cacheTimer);
+  cacheTimer = setTimeout(() => writeStore(CACHE, { projects: [...data.projects.values()], workspaces: [...data.workspaces.values()] }), 500);
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// ---- sessions ----
+export function normalizeSession(s) {
+  const match = WORKSPACE_SESSION.exec(s.name);
+  const state = s.state || s.claude || 'unknown';
+  return { ...s, state, workspaceId: s.workspaceId !== undefined ? s.workspaceId : match ? match[1] : null };
+}
+export function sessionNumber(name) {
+  const match = WORKSPACE_SESSION.exec(name);
+  return match ? Number(match[2]) : 0;
+}
+
+export function setSessions(list) {
+  if (!Array.isArray(list)) return;
+  const previous = data.sessions;
+  const next = new Map(list.map((s) => [s.name, normalizeSession(s)]));
+  for (const [name, entry] of pending) if (next.has(name) || Date.now() - entry.at > 15000) pending.delete(name);
+  const first = !data.loaded.sessions;
+  data.loaded.sessions = true;
+  let changed = first || previous.size !== next.size;
+  if (!changed) for (const [name, s] of next) if (!same(previous.get(name), s)) { changed = true; break; }
+  data.sessions = next;
+  if (changed) emit('sessions', { previous, first });
+}
+
+export function session(name) {
+  return data.sessions.get(name) || pending.get(name)?.info || null;
+}
+export function allSessions() {
+  const out = [...data.sessions.values()];
+  for (const [name, entry] of pending) if (!data.sessions.has(name)) out.push(entry.info);
+  return out;
+}
+export const isPending = (name) => pending.has(name);
+export function addPendingSession(info) {
+  if (data.sessions.has(info.name)) return;
+  pending.set(info.name, { at: Date.now(), info: normalizeSession({ state: 'busy', claude: 'busy', detail: '', usage: null, since: Date.now(), ...info }) });
+  emit('sessions', { previous: data.sessions, first: false });
+}
+export function renameSessionLocally(from, to) {
+  const info = data.sessions.get(from);
+  if (info) {
+    data.sessions.delete(from);
+    data.sessions.set(to, { ...info, name: to });
+  }
+  emit('sessions', { previous: data.sessions, first: false });
+}
+export function dropSession(name) {
+  const had = data.sessions.delete(name);
+  pending.delete(name);
+  if (had) emit('sessions', { previous: data.sessions, first: false });
+}
+
+// Sessions of one workspace, in creation order.
+export function sessionsOf(workspaceId) {
+  return allSessions().filter((s) => s.workspaceId === workspaceId).sort((a, b) => sessionNumber(a.name) - sessionNumber(b.name));
+}
+export function sessionsByWorkspace() {
+  const map = new Map();
+  for (const s of allSessions()) {
+    if (!s.workspaceId) continue;
+    if (!map.has(s.workspaceId)) map.set(s.workspaceId, []);
+    map.get(s.workspaceId).push(s);
+  }
+  for (const list of map.values()) list.sort((a, b) => sessionNumber(a.name) - sessionNumber(b.name));
+  return map;
+}
+export const looseSessions = () => allSessions().filter((s) => !s.workspaceId);
+
+// ---- state helpers ----
+const RANK = { perms: 6, error: 5, input: 4, busy: 3, done: 2, shell: 1, unknown: 0 };
+export const rank = (state) => RANK[state] ?? 0;
+export function aggregate(states) {
+  let best = null;
+  for (const s of states) if (best === null || rank(s) > rank(best)) best = s;
+  return best;
+}
+export const needsYou = (state) => state === 'perms' || state === 'input' || state === 'done' || state === 'error';
+export function workspaceState(ws, sessions = sessionsOf(ws.id)) {
+  if (ws.status === 'creating' || ws.status === 'error' || ws.status === 'archived') return ws.status;
+  return aggregate(sessions.map((s) => s.state)) || 'idle';
+}
+
+// ---- workspaces ----
+function withOverrides(ws) {
+  const patch = overrides.get(ws.id);
+  return patch ? { ...ws, ...patch } : ws;
+}
+export function workspace(id) {
+  const ws = data.workspaces.get(id) || temps.get(id);
+  return ws ? withOverrides(ws) : null;
+}
+export function workspaces() {
+  const out = [];
+  for (const ws of data.workspaces.values()) out.push(withOverrides(ws));
+  for (const ws of temps.values()) out.push(ws);
+  return out;
+}
+
+function match(temp, ws) {
+  return temp.projectId === (ws.projectId || null) && temp.name === ws.name;
+}
+function adoptMatching(ws) {
+  if (data.workspaces.has(ws.id)) return;
+  for (const [tempId, temp] of temps) {
+    if (match(temp, ws)) {
+      temps.delete(tempId);
+      emit('adopted', { from: tempId, to: ws.id });
+      return;
+    }
+  }
+}
+
+export function setWorkspaces(list) {
+  if (!Array.isArray(list)) return;
+  for (const ws of list) adoptMatching(ws);
+  const next = new Map(list.map((w) => [w.id, w]));
+  let changed = !data.loaded.workspaces || next.size !== data.workspaces.size;
+  if (!changed) for (const [id, w] of next) if (!same(data.workspaces.get(id), w)) { changed = true; break; }
+  const removed = [...data.workspaces.keys()].filter((id) => !next.has(id));
+  data.workspaces = next;
+  data.loaded.workspaces = true;
+  data.supported = true;
+  for (const id of removed) emit('removed', { id });
+  if (changed) { saveCache(); emit('workspaces'); }
+}
+export function upsertWorkspace(ws) {
+  if (!ws || !ws.id) return;
+  adoptMatching(ws);
+  const old = data.workspaces.get(ws.id);
+  // Events may omit what only the list endpoint computes.
+  const next = { ...old, ...ws };
+  if (old && ws.git === undefined) next.git = old.git;
+  if (old && ws.sessions === undefined) next.sessions = old.sessions;
+  if (same(old, next)) return;
+  data.workspaces.set(ws.id, next);
+  saveCache();
+  emit('workspaces');
+}
+export function removeWorkspace(id) {
+  const had = data.workspaces.delete(id) || temps.delete(id);
+  overrides.delete(id);
+  if (!had) return;
+  saveCache();
+  emit('removed', { id });
+  emit('workspaces');
+}
+export function addTemp(ws) {
+  temps.set(ws.id, ws);
+  emit('workspaces');
+}
+export const isTemp = (id) => temps.has(id);
+export function dropTemp(id) {
+  if (temps.delete(id)) emit('workspaces');
+}
+export function adopt(tempId, ws) {
+  const had = temps.delete(tempId);
+  upsertWorkspace(ws);
+  if (had) { emit('adopted', { from: tempId, to: ws.id }); emit('workspaces'); }
+}
+// Show a change at once; keep it until the server confirms or refuses it.
+export function optimistic(id, patch) {
+  overrides.set(id, { ...overrides.get(id), ...patch });
+  emit('workspaces');
+  const release = () => {
+    const current = overrides.get(id);
+    if (!current) return;
+    for (const key of Object.keys(patch)) if (current[key] === patch[key]) delete current[key];
+    if (!Object.keys(current).length) overrides.delete(id);
+  };
+  return {
+    commit(server) {
+      release();
+      const base = data.workspaces.get(id);
+      if (base) data.workspaces.set(id, { ...base, ...patch });
+      if (server && server.id) upsertWorkspace(server);
+      saveCache();
+      emit('workspaces');
+    },
+    rollback() { release(); emit('workspaces'); },
+  };
+}
+
+// ---- projects, agents ----
+export const projects = () => [...data.projects.values()].sort((a, b) => a.name.localeCompare(b.name));
+export const project = (id) => data.projects.get(id) || null;
+export function setProjects(list) {
+  if (!Array.isArray(list)) return;
+  const next = new Map(list.map((p) => [p.id, p]));
+  const changed = !data.loaded.projects || !same([...data.projects.values()], list);
+  data.projects = next;
+  data.loaded.projects = true;
+  if (changed) { saveCache(); emit('projects'); }
+}
+export function upsertProject(p) {
+  if (!p || !p.id || same(data.projects.get(p.id), p)) return;
+  data.projects.set(p.id, p);
+  saveCache();
+  emit('projects');
+}
+export function removeProject(id) {
+  if (data.projects.delete(id)) { saveCache(); emit('projects'); }
+}
+export function setAgents(list) {
+  if (!Array.isArray(list)) return;
+  data.loaded.agents = true;
+  if (same(data.agents, list)) return;
+  data.agents = list;
+  emit('agents');
+}
+export function agentName(id) {
+  if (!id) return '';
+  const found = data.agents.find((a) => a.id === id);
+  if (found) return found.name;
+  return { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'opencode', shell: 'Shell' }[id] || id;
+}
+
+// ---- usage, stats, notices, connection ----
+const pick = (o) => (o && typeof o.pct === 'number' ? { pct: Math.round(o.pct), resetsAt: toMs(o.resetsAt) } : null);
+export function setUsage(raw) {
+  const source = raw?.usage || raw;
+  const next = source && (source.fiveHour || source.sevenDay) ? { fiveHour: pick(source.fiveHour), sevenDay: pick(source.sevenDay) } : null;
+  if (same(data.usage, next)) return;
+  data.usage = next;
+  emit('usage');
+}
+export function setStats(stats) {
+  data.stats = stats;
+  emit('stats');
+}
+const noticeTs = (n) => ({ ...n, ts: toMs(n.ts) });
+export function setNotices(list) {
+  if (!Array.isArray(list)) return;
+  const known = new Map(data.notices.map((n) => [n.id, n]));
+  for (const n of list) known.set(n.id, noticeTs(n));
+  data.notices = [...known.values()].sort((a, b) => b.ts - a.ts).slice(0, 200);
+  emit('notices');
+}
+export function addNotice(n) {
+  if (!n || !n.id || data.notices.some((x) => x.id === n.id)) return;
+  const notice = noticeTs(n);
+  data.notices = [notice, ...data.notices].slice(0, 200);
+  emit('notices');
+  emit('notice', notice);
+}
+export const latestNoticeTs = () => data.notices[0]?.ts || 0;
+
+let failures = 0;
+export function setOnline(ok) {
+  failures = ok ? 0 : failures + 1;
+  const online = failures < 2;
+  if (online === data.online) return;
+  data.online = online;
+  emit('online');
+}
+export function setUnsupported() {
+  if (!data.supported) return;
+  data.supported = false;
+  data.workspaces = new Map();
+  data.projects = new Map();
+  data.loaded.workspaces = data.loaded.projects = true;
+  saveCache();
+  emit('workspaces');
+  emit('projects');
+}

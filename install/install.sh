@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ghostdev native installer and upgrader (no Docker): ttyd + nginx + the stats backend as
+# ghostdev native installer and upgrader (no Docker): ttyd + nginx + the ghostdev server as
 # systemd services. Run as root; safe to run again to upgrade.
 #
 #   sudo ./install/install.sh [options]
@@ -8,6 +8,14 @@
 #   --port PORT           nginx listen port                     (default: 7680)
 #   --bind ADDR           nginx listen address                  (default: 127.0.0.1)
 #   --label LABEL         node label shown in the top bar       (default: hostname)
+#   --allow LIST          only these client addresses or CIDRs may connect, comma-separated
+#                         (localhost always may); use it when --bind is not localhost and an
+#                         authenticating reverse proxy on another host is the only client
+#   --no-allow            remove that restriction
+#   --preview-port PORT   nginx port for previews of dev servers (needs --preview-origin)
+#   --preview-origin URL  address browsers use to reach that port; must differ from the app's
+#   --no-preview          turn previews off
+#   --public-origin URL   address browsers use to reach the app (GHOSTDEV_PUBLIC_ORIGIN)
 #   --basic-auth U:P      password-protect the whole app (prefer SSO in a reverse proxy)
 #   --no-basic-auth       remove that protection
 #   --ttyd-version VER    ttyd release to download              (default: 1.7.7)
@@ -15,14 +23,19 @@
 #   --telegram-chat IDS   allowlisted chat id(s), comma-separated (required with a new token)
 #   --dry-run             show what would change; writes nothing
 #   --uninstall           remove services and app files; keeps settings and your dotfiles
-#   --force               replace a ttyd.service that ghostdev did not create
+#   --force               replace a ttyd.service that ghostdev did not create, and an nginx
+#                         site with local changes (both are backed up)
 #   --root DIR            stage files under DIR; no packages, downloads or services
 #   -h, --help            this text
 #
 # Options given once are remembered, so an upgrade is just: sudo ./install/install.sh
 # Settings:   /etc/ghostdev.env, /etc/ghostdev-telegram.env (never overwritten)
 # Backups:    /var/backups/ghostdev/<timestamp>/
+# State:      GHOSTDEV_STATE_DIR (default ~/.ghostdev of the terminal user)
+# Requires:   Node.js 20+, tmux, git, bash, curl, nginx (installed when missing)
 set -euo pipefail
+# Installed files must stay readable by the services, whatever the caller's umask is.
+umask 022
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -40,18 +53,26 @@ usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; }
 trap 'echo "error: install.sh stopped at line $LINENO: $BASH_COMMAND" >&2' ERR
 
 # ── Arguments ────────────────────────────────────────────────────────────────
-opt_user=""; opt_port=""; opt_bind=""; opt_label=""; opt_auth=""; opt_ttyd=""
+opt_user=""; opt_port=""; opt_bind=""; opt_label=""; opt_auth=""; opt_ttyd=""; opt_allow=""; no_allow=0
+opt_preview_port=""; opt_preview_origin=""; opt_public_origin=""; no_preview=0
 opt_token=""; opt_chat=""; no_auth=0; dry=0; uninstall=0; force=0; ROOT=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --user|--port|--bind|--label|--basic-auth|--ttyd-version|--telegram-token|--telegram-chat|--root)
+    --user|--port|--bind|--allow|--label|--basic-auth|--ttyd-version|--telegram-token|--telegram-chat|--root|\
+    --preview-port|--preview-origin|--public-origin)
       if [ $# -lt 2 ] || [ -z "$2" ]; then die "$1 needs a value"; fi ;;
   esac
   case "$1" in
     --user)           opt_user="$2"; shift 2 ;;
     --port)           opt_port="$2"; shift 2 ;;
     --bind)           opt_bind="$2"; shift 2 ;;
+    --allow)          opt_allow="$2"; shift 2 ;;
+    --no-allow)       no_allow=1; shift ;;
+    --preview-port)   opt_preview_port="$2"; shift 2 ;;
+    --preview-origin) opt_preview_origin="$2"; shift 2 ;;
+    --no-preview)     no_preview=1; shift ;;
+    --public-origin)  opt_public_origin="$2"; shift 2 ;;
     --label)          opt_label="$2"; shift 2 ;;
     --basic-auth)     opt_auth="$2"; shift 2 ;;
     --no-basic-auth)  no_auth=1; shift ;;
@@ -76,6 +97,8 @@ CONF="$CONF_DIR/install.conf"
 MANIFEST="$CONF_DIR/manifest"
 UNIT_DIR="$ROOT/etc/systemd/system"
 BACKUP_DIR="$ROOT/var/backups/ghostdev/$(date +%Y%m%d-%H%M%S)"
+n=1
+while [ -e "$BACKUP_DIR" ]; do n=$((n + 1)); BACKUP_DIR="${BACKUP_DIR%.*}.$n"; done
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
@@ -92,6 +115,15 @@ env_line() { local v="${2//\\/\\\\}"; printf '%s="%s"\n' "$1" "${v//\"/\\\"}"; }
 
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 recorded_sha() { [ ! -r "$MANIFEST" ] || awk -v f="$1" '$2 == f {print $1}' "$MANIFEST" | tail -n 1; }
+forget() { # path
+  [ "$dry" -eq 0 ] && [ -e "$MANIFEST" ] || return 0
+  awk -v f="$1" '$2 != f' "$MANIFEST" > "$STAGE/manifest"
+  cat "$STAGE/manifest" > "$MANIFEST"
+}
+# Paths ghostdev has installed below a directory.
+recorded_under() {
+  [ ! -r "$MANIFEST" ] || awk -v d="$1/" 'index($2, d) == 1 {print $2}' "$MANIFEST"
+}
 record() { # path sha
   [ "$dry" -eq 0 ] || return 0
   mkdir -p "$CONF_DIR"
@@ -132,14 +164,14 @@ put() {
 
 # put_config SRC DEST MODE OWNER STOCK_SHA CURRENT_SHA: a file the user may edit. Replaced
 # only while it is still exactly what ghostdev installed; otherwise the new version is
-# written next to it as DEST.ghostdev-new.
+# written next to it as DEST.ghostdev-new. A 7th argument of 1 replaces it anyway.
 put_config() {
   if [ ! -e "$2" ]; then
     echo "  create $2"
     write "$1" "$2" "$3" "$4"
   elif cmp -s "$1" "$2"; then
     :
-  elif [ "$6" = "$5" ] || [ "$(sha "$2")" = "$(recorded_sha "$2")" ]; then
+  elif [ "$6" = "$5" ] || [ "$(sha "$2")" = "$(recorded_sha "$2")" ] || [ "${7:-0}" -eq 1 ]; then
     echo "  update $2"
     backup "$2"
     write "$1" "$2" "$3" "$4"
@@ -148,10 +180,57 @@ put_config() {
     write "$1" "$2.ghostdev-new" "$3" "$4"
     return 1
   fi
+  [ "$dry" -eq 1 ] || rm -f -- "$2.ghostdev-new"
   record "$2" "$(sha "$1")"
 }
 
 is_ours() { [ -f "$1" ] && grep -qi ghostdev "$1"; }
+
+# Print the origin of an http(s) URL with nothing after the host, normalized; fail otherwise.
+norm_origin() {
+  local o="${1%/}" scheme host port
+  o="${o,,}"
+  [[ $o =~ ^(https?)://(\[[0-9a-f:.]+\]|[a-z0-9.-]+)(:([0-9]{1,5}))?$ ]] || return 1
+  scheme="${BASH_REMATCH[1]}" host="${BASH_REMATCH[2]}" port="${BASH_REMATCH[4]}"
+  if [ -n "$port" ]; then
+    port=$((10#$port))
+    [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || return 1
+    case "$scheme:$port" in http:80|https:443) port="" ;; esac
+  fi
+  printf '%s://%s%s\n' "$scheme" "$host" "${port:+:$port}"
+}
+# Whether something on this machine accepts connections on a port.
+port_busy() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+
+# >>> session check (install/test sources this block)
+# Names of the terminal user's tmux sessions, one per line.
+tmux_sessions() {
+  { if [ "$(id -un)" = "$GHOSTDEV_USER" ]; then
+      env -u TMUX tmux list-sessions -F '#{session_name}'
+    else
+      runuser -u "$GHOSTDEV_USER" -- env -u TMUX tmux list-sessions -F '#{session_name}'
+    fi 2>/dev/null || true; } | sort
+}
+# check_sessions BEFORE: warn loudly about sessions in BEFORE that no longer exist.
+check_sessions() {
+  local before lost
+  before="$(printf '%s\n' "$1" | sed '/^$/d')"
+  [ -n "$before" ] || return 0
+  lost="$(comm -23 <(printf '%s\n' "$before") <(tmux_sessions))"
+  if [ -z "$lost" ]; then
+    info "All $(printf '%s\n' "$before" | wc -l) tmux sessions that were running are still running"
+    return 0
+  fi
+  {
+    echo "################################################################"
+    echo "WARNING: tmux sessions that were running before are GONE:"
+    printf '%s\n' "$lost" | sed 's/^/  - /'
+    echo "Check 'journalctl -u ghostdev-stats -u ttyd' and the KillMode of both units."
+    echo "################################################################"
+  } >&2
+  return 1
+}
+# <<< session check
 
 # nginx: Debian layout (sites-available + symlink) or conf.d.
 if [ -d "$ROOT/etc/nginx/sites-enabled" ] || { [ -n "$ROOT" ] || command -v apt-get >/dev/null; }; then
@@ -181,7 +260,12 @@ if [ "$uninstall" -eq 1 ]; then
   backup "$NGINX_SITE"
   drop "$NGINX_SITE"
   drop "$NGINX_SITE.ghostdev-new"
+  while IFS= read -r file; do
+    drop "$file"
+  done < <(recorded_under "$ROOT/usr/local/bin")
   drop "$ROOT/usr/local/bin/ghostdev-ttyd"
+  drop "$ROOT/opt/ghostdev-server"
+  drop "$ROOT/usr/local/share/ghostdev"
   drop "$ROOT/opt/ghostdev-stats"
   drop "$ROOT/opt/ghostdev-telegram"
   drop "$ROOT/var/www/ghostdev"
@@ -191,7 +275,8 @@ if [ "$uninstall" -eq 1 ]; then
     if nginx -t -q; then systemctl reload nginx || true; fi
   fi
   info "Kept: /etc/ghostdev.env, /etc/ghostdev-telegram.env, ~/.tmux.conf, the ghostdev block"
-  echo "    in ~/.bashrc, the ttyd binary, installed packages and /var/backups/ghostdev."
+  echo "    in ~/.bashrc, the state directory (~/.ghostdev), the ttyd binary, installed packages"
+  echo "    and /var/backups/ghostdev."
   exit 0
 fi
 
@@ -220,6 +305,29 @@ if ! [[ $GHOSTDEV_PORT =~ ^[0-9]+$ ]] || [ "$GHOSTDEV_PORT" -lt 1 ] || [ "$GHOST
   die "invalid --port: $GHOSTDEV_PORT"
 fi
 [[ $GHOSTDEV_BIND =~ ^[0-9A-Fa-f.:]+$ ]] || die "--bind must be an IP address: $GHOSTDEV_BIND"
+GHOSTDEV_ALLOW="$(pick "$opt_allow" "$(kv_get ALLOW "$CONF")")"
+[ "$no_allow" -eq 0 ] || GHOSTDEV_ALLOW=""
+[ -z "$opt_allow" ] || [ "$no_allow" -eq 0 ] || die "--allow and --no-allow are exclusive"
+[ -z "$GHOSTDEV_ALLOW" ] || [[ $GHOSTDEV_ALLOW =~ ^[0-9A-Fa-f.:/]+(,[0-9A-Fa-f.:/]+)*$ ]] \
+  || die "--allow takes addresses or CIDRs separated by commas: $GHOSTDEV_ALLOW"
+PREVIEW_PORT="$(pick "$opt_preview_port" "$(kv_get PREVIEW_PORT "$CONF")")"
+PREVIEW_ORIGIN="$(pick "$opt_preview_origin" "$(kv_get PREVIEW_ORIGIN "$CONF")")"
+PUBLIC_ORIGIN="$(pick "$opt_public_origin" "$(kv_get PUBLIC_ORIGIN "$CONF")")"
+if [ "$no_preview" -eq 1 ]; then
+  [ -z "$opt_preview_port$opt_preview_origin" ] || die "--no-preview and --preview-port/--preview-origin are exclusive"
+  PREVIEW_PORT=""; PREVIEW_ORIGIN=""
+fi
+if [ -n "$PUBLIC_ORIGIN" ]; then
+  PUBLIC_ORIGIN="$(norm_origin "$PUBLIC_ORIGIN")" || die "--public-origin must be an origin such as https://dev.example.com"
+fi
+if [ -n "$PREVIEW_PORT$PREVIEW_ORIGIN" ]; then
+  if [ -z "$PREVIEW_PORT" ] || [ -z "$PREVIEW_ORIGIN" ]; then die "--preview-port and --preview-origin go together"; fi
+  if ! [[ $PREVIEW_PORT =~ ^[0-9]{1,5}$ ]] || [ "$PREVIEW_PORT" -lt 1 ] || [ "$PREVIEW_PORT" -gt 65535 ]; then
+    die "invalid --preview-port: $PREVIEW_PORT"
+  fi
+  [ "$PREVIEW_PORT" -ne "$GHOSTDEV_PORT" ] || die "--preview-port must differ from --port"
+  PREVIEW_ORIGIN="$(norm_origin "$PREVIEW_ORIGIN")" || die "--preview-origin must be an origin such as https://preview.example.com or http://host:7690"
+fi
 [[ $TTYD_VERSION =~ ^[0-9][0-9A-Za-z.-]*$ ]] || die "invalid --ttyd-version: $TTYD_VERSION"
 [[ $opt_label != *$'\n'* ]] || die "--label must be a single line"
 [ -z "$opt_auth" ] || [[ $opt_auth == ?*:?* && $opt_auth != *[[:space:]]* ]] || die "--basic-auth must be user:password without spaces"
@@ -252,6 +360,8 @@ fi
 PATH="$PATH:/usr/sbin:/sbin"
 need nginx nginx
 need tmux tmux
+need git git
+need bash bash
 need curl curl
 need envsubst "$gettext"
 need openssl openssl
@@ -274,12 +384,16 @@ if [ "${#missing[@]}" -gt 0 ]; then
 fi
 command -v envsubst >/dev/null || die "envsubst is required ($gettext)"
 
+# The units run `env node` with this PATH; a node from nvm would not be found.
+node_major="$(PATH="$GHOSTDEV_HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" node -p 'process.versions.node.split(".")[0]' 2>/dev/null || true)"
 if live; then
-  # The units run `env node` with this PATH; a node from nvm would not be found.
-  node_major="$(PATH="$GHOSTDEV_HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" node -p 'process.versions.node.split(".")[0]' 2>/dev/null || true)"
   [ -n "$node_major" ] || die "node is not installed in /usr/local/bin or /usr/bin"
-  [ "$node_major" -ge 18 ] || die "Node.js 18 or newer is required (found major $node_major)"
+  [ "$node_major" -ge 20 ] || die "Node.js 20 or newer is required (found major $node_major)"
+elif [ -n "$node_major" ] && [ "$node_major" -lt 20 ]; then
+  warn "Node.js 20 or newer is required (found major $node_major)"
+fi
 
+if live; then
   if [ "$(/usr/local/bin/ttyd --version 2>/dev/null | sed -n 's/^ttyd version \([0-9.]*\).*/\1/p')" = "$TTYD_VERSION" ]; then
     info "ttyd $TTYD_VERSION already installed"
   else
@@ -319,7 +433,7 @@ del_key() {
 info "Settings"
 if [ ! -e "$ENV_FILE" ]; then
   {
-    echo "# ghostdev settings, read by the ttyd, stats and telegram services (see .env.example)."
+    echo "# ghostdev settings, read by the ttyd, server and telegram services (see .env.example)."
     echo "# The installer never overwrites this file. Apply changes by running it again."
     # ghostdev 1.x kept settings inline in the units: carry them over.
     if [ -r "$v1_stats" ]; then
@@ -352,7 +466,70 @@ BASIC_AUTH="$(env_val GHOSTDEV_BASIC_AUTH)"
 [ -z "$opt_auth" ] || BASIC_AUTH="$opt_auth"
 [ "$no_auth" -eq 0 ] || BASIC_AUTH=""
 
-{ echo "USER=$GHOSTDEV_USER"; echo "PORT=$GHOSTDEV_PORT"; echo "BIND=$GHOSTDEV_BIND"; echo "TTYD_VERSION=$TTYD_VERSION"; } > "$STAGE/install.conf"
+# ── Previews ─────────────────────────────────────────────────────────────────
+# GHOSTDEV_PREVIEW_PORT is the server's internal listener; nginx publishes PREVIEW_PORT.
+# env_set KEY VALUE: change one key of the settings file, only when it differs.
+env_set() {
+  [ "$(env_val "$1")" != "$2" ] || return 0
+  [ "$dry" -eq 1 ] || { echo "  set $1 in $ENV_FILE"; [ -e "$BACKUP_DIR${ENV_FILE#"$ROOT"}" ] || backup "$ENV_FILE"; }
+  set_key "$ENV_FILE" "$1" "$2"
+}
+PREVIEW_INTERNAL=""
+if [ -n "$PREVIEW_PORT" ]; then
+  # The preview origin must not be the app's: a previewed program could then drive terminals.
+  app_origins=("http://127.0.0.1:$GHOSTDEV_PORT" "http://localhost:$GHOSTDEV_PORT" "http://[::1]:$GHOSTDEV_PORT")
+  case "$GHOSTDEV_BIND" in
+    0.0.0.0|::) for addr in $(hostname) $(hostname -I 2>/dev/null || true); do
+                  [[ $addr != *:* ]] || addr="[$addr]"
+                  app_origins+=("http://$addr:$GHOSTDEV_PORT")
+                done ;;
+    *:*) app_origins+=("http://[$GHOSTDEV_BIND]:$GHOSTDEV_PORT") ;;
+    *) app_origins+=("http://$GHOSTDEV_BIND:$GHOSTDEV_PORT") ;;
+  esac
+  public="$(pick "$PUBLIC_ORIGIN" "$(env_val GHOSTDEV_PUBLIC_ORIGIN)")"
+  IFS=', ' read -r -a public_list <<< "$public"
+  app_origins+=(${public_list[@]+"${public_list[@]}"})
+  for o in "${app_origins[@]}"; do
+    [ "$(norm_origin "$o" || true)" != "$PREVIEW_ORIGIN" ] \
+      || die "--preview-origin $PREVIEW_ORIGIN is the origin of the app itself; previews need a different one"
+  done
+  [[ $PREVIEW_ORIGIN != *:"$STATS_PORT" ]] || die "--preview-origin must not use the server's port $STATS_PORT"
+
+  taken=" $GHOSTDEV_PORT $PREVIEW_PORT $STATS_PORT $TTYD_PORT "
+  PREVIEW_INTERNAL="$(env_val GHOSTDEV_PREVIEW_PORT)"
+  if [ -n "$PREVIEW_INTERNAL" ]; then
+    [[ $PREVIEW_INTERNAL =~ ^[0-9]+$ && $taken != *" $PREVIEW_INTERNAL "* ]] \
+      || die "GHOSTDEV_PREVIEW_PORT=$PREVIEW_INTERNAL in $ENV_FILE collides with another ghostdev port"
+  else
+    for p in $(seq 9091 9120); do
+      if [[ $taken != *" $p "* ]] && ! port_busy "$p"; then PREVIEW_INTERNAL="$p"; break; fi
+    done
+    [ -n "$PREVIEW_INTERNAL" ] || die "no free port for the preview proxy; set GHOSTDEV_PREVIEW_PORT in $ENV_FILE"
+  fi
+  env_set GHOSTDEV_PREVIEW_PORT "$PREVIEW_INTERNAL"
+  env_set GHOSTDEV_PREVIEW_ORIGIN "$PREVIEW_ORIGIN"
+fi
+if [ "$no_preview" -eq 1 ]; then
+  del_key "$ENV_FILE" GHOSTDEV_PREVIEW_PORT
+  del_key "$ENV_FILE" GHOSTDEV_PREVIEW_ORIGIN
+fi
+if [ -n "$PUBLIC_ORIGIN" ]; then
+  env_set GHOSTDEV_PUBLIC_ORIGIN "$PUBLIC_ORIGIN"
+elif [ -n "$PREVIEW_PORT" ] && [ -z "$(env_val GHOSTDEV_PUBLIC_ORIGIN)" ]; then
+  # Only certain when browsers connect to this nginx directly, on one known address.
+  case "$GHOSTDEV_BIND" in
+    0.0.0.0|::|::1|127.*) derived="" ;;
+    *:*) derived="http://[$GHOSTDEV_BIND]:$GHOSTDEV_PORT" ;;
+    *) derived="http://$GHOSTDEV_BIND:$GHOSTDEV_PORT" ;;
+  esac
+  if [ -n "$derived" ] && [ -z "$GHOSTDEV_ALLOW" ]; then
+    env_set GHOSTDEV_PUBLIC_ORIGIN "$(norm_origin "$derived")"
+  else
+    warn "pass --public-origin URL (the address you open ghostdev at), so a preview origin equal to it is refused"
+  fi
+fi
+
+{ echo "USER=$GHOSTDEV_USER"; echo "PORT=$GHOSTDEV_PORT"; echo "BIND=$GHOSTDEV_BIND"; echo "ALLOW=$GHOSTDEV_ALLOW"; echo "PREVIEW_PORT=$PREVIEW_PORT"; echo "PREVIEW_ORIGIN=$PREVIEW_ORIGIN"; echo "PUBLIC_ORIGIN=$PUBLIC_ORIGIN"; echo "TTYD_VERSION=$TTYD_VERSION"; } > "$STAGE/install.conf"
 if [ "$dry" -eq 0 ]; then
   mkdir -p "$CONF_DIR"
   chmod 0755 "$CONF_DIR"
@@ -360,22 +537,77 @@ if [ "$dry" -eq 0 ]; then
 fi
 
 # ── App files (root-owned: sessions can read them, not modify them) ──────────
-# copy_tree SRC DEST: everything except tests, dependencies and dotfiles.
+# copy_tree SRC DEST: everything except tests, dependencies, dotfiles and editor leftovers.
+# Executables stay executable.
 copy_tree() {
-  local f
+  local f mode
   while IFS= read -r -d '' f; do
-    put "$1/$f" "$2/$f" 0644
-  done < <(cd "$1" && find . \( -name test -o -name node_modules -o -name '.?*' \) -prune -o -type f -printf '%P\0' | sort -z)
+    mode=0644
+    [ ! -x "$1/$f" ] || mode=0755
+    put "$1/$f" "$2/$f" "$mode"
+  done < <(cd "$1" && find . \( -name test -o -name node_modules -o -name '.?*' -o -name '*~' -o -name '*.bak' \) -prune \
+             -o -type f -printf '%P\0' | sort -z)
   [ "$dry" -eq 1 ] || find "$2" -type d -exec chmod 0755 {} +
+}
+
+# prune_stale SRC DEST [NAME...]: remove (after a backup) files an earlier version installed
+# under DEST that SRC no longer has. They come from the manifest, plus NAMEs for installs
+# that predate it. Anything else found in DEST is yours and stays.
+prune_stale() {
+  local src="$1" dest="$2" f rel
+  shift 2
+  { recorded_under "$dest"; for rel in "$@"; do printf '%s\n' "$dest/$rel"; done; } | sort -u > "$STAGE/stale"
+  while IFS= read -r f; do
+    rel="${f#"$dest"/}"
+    [ ! -f "$src/$rel" ] || continue
+    if [ -f "$f" ]; then
+      echo "  remove stale $f"
+      [ "$dry" -eq 0 ] || continue
+      backup "$f"
+      rm -f -- "$f"
+    fi
+    forget "$f"
+  done < "$STAGE/stale"
+  [ "$dry" -eq 1 ] || [ ! -d "$dest" ] || find "$dest" -depth -type d -empty -delete
 }
 
 info "App files"
 copy_tree "$REPO/web" "$ROOT/var/www/ghostdev"
-copy_tree "$REPO/stats" "$ROOT/opt/ghostdev-stats"
+copy_tree "$REPO/server" "$ROOT/opt/ghostdev-server"
 put "$REPO/config/ghostdev-ttyd" "$ROOT/usr/local/bin/ghostdev-ttyd" 0755
+for f in "$REPO"/bin/*; do
+  if [ ! -f "$f" ] || [ ! -x "$f" ]; then continue; fi
+  put "$f" "$ROOT/usr/local/bin/${f##*/}" 0755
+done
+# The Claude Code skill that teaches agents the ghostdev command, when the tree has one.
+[ ! -d "$REPO/agent-skill/ghostdev" ] || copy_tree "$REPO/agent-skill/ghostdev" "$ROOT/usr/local/share/ghostdev/skill"
 if [ "$dry" -eq 0 ] && [ -z "$ROOT" ]; then
   # 1.x gave these to the terminal user.
-  chown -R root:root /var/www/ghostdev /opt/ghostdev-stats
+  chown -R root:root /var/www/ghostdev /opt/ghostdev-server
+fi
+
+# State directory: workspaces, events and hook tokens, private to the terminal user.
+STATE_DIR="$(pick "$(env_val GHOSTDEV_STATE_DIR)" "$GHOSTDEV_HOME/.ghostdev")"
+[[ $STATE_DIR == /* && $STATE_DIR != / ]] || die "GHOSTDEV_STATE_DIR must be an absolute path: $STATE_DIR"
+state="$ROOT$STATE_DIR"
+if [ -L "$state" ]; then
+  warn "$state is a symlink, leaving its permissions alone (it should be private: mode 0700)"
+elif [ -d "$state" ] && [ "$(stat -c %a "$state")" = 700 ]; then
+  :
+else
+  echo "  state directory $state (mode 0700)"
+  if [ "$dry" -eq 0 ]; then
+    # shellcheck disable=SC2016  # "$1" is expanded by the inner sh
+    if [ -n "$ROOT" ]; then
+      mkdir -p "$state"
+      chmod 0700 "$state"
+    # As the user, so that root never follows a link planted in their home. A directory
+    # outside what they can write to (/var/lib/...) is created for them instead.
+    elif ! runuser -u "$GHOSTDEV_USER" -- sh -c 'umask 077; mkdir -p "$1" && chmod 700 "$1"' _ "$state" 2>/dev/null; then
+      [ ! -e "$state" ] || die "$state exists and $GHOSTDEV_USER cannot make it private"
+      install -d -m 0700 -o "$GHOSTDEV_USER" -g "$(id -gn "$GHOSTDEV_USER")" "$state"
+    fi
+  fi
 fi
 
 info "tmux config and shell settings for $GHOSTDEV_USER"
@@ -452,6 +684,19 @@ if [ "$telegram" -eq 1 ]; then
   put_unit ghostdev-telegram.service.tmpl ghostdev-telegram.service
 fi
 
+# ── Files that are no longer part of ghostdev ────────────────────────────────
+info "Cleanup"
+prune_stale "$REPO/web" "$ROOT/var/www/ghostdev" app.js files.js i18n.js ui.js
+# 2.x and older kept the backend in stats/. $STAGE/none is empty: everything there is stale.
+if [ -d "$ROOT/opt/ghostdev-stats" ]; then
+  prune_stale "$STAGE/none" "$ROOT/opt/ghostdev-stats" server.js package.json
+  [ ! -d "$ROOT/opt/ghostdev-stats" ] || [ "$dry" -eq 1 ] \
+    || warn "$ROOT/opt/ghostdev-stats still holds files ghostdev did not install; they are kept"
+fi
+prune_stale "$REPO/server" "$ROOT/opt/ghostdev-server"
+prune_stale "$REPO/agent-skill/ghostdev" "$ROOT/usr/local/share/ghostdev/skill"
+[ "$telegram" -eq 0 ] || prune_stale "$REPO/telegram" "$ROOT/opt/ghostdev-telegram"
+
 # ── nginx ────────────────────────────────────────────────────────────────────
 info "nginx site"
 AUTH_DIRECTIVES=""
@@ -472,6 +717,14 @@ elif [ "$dry" -eq 0 ]; then
   rm -f "$CONF_DIR/htpasswd"
 fi
 
+# Client allowlist: nginx answers 403 to everybody else, before any proxying.
+if [ -n "$GHOSTDEV_ALLOW" ]; then
+  allow_directives="allow 127.0.0.1; allow ::1;"
+  IFS=, read -r -a allow_list <<< "$GHOSTDEV_ALLOW"
+  for addr in "${allow_list[@]}"; do allow_directives+=" allow $addr;"; done
+  AUTH_DIRECTIVES="$allow_directives deny all; $AUTH_DIRECTIVES"
+fi
+
 listen_addr="$GHOSTDEV_BIND"
 [[ $listen_addr != *:* ]] || listen_addr="[$listen_addr]"
 # shellcheck disable=SC2016  # envsubst takes the variable names literally
@@ -479,11 +732,24 @@ GHOSTDEV_BIND="$listen_addr" GHOSTDEV_PORT="$GHOSTDEV_PORT" GHOSTDEV_STATS_PORT=
   GHOSTDEV_TTYD_PORT="$TTYD_PORT" GHOSTDEV_AUTH_DIRECTIVES="$AUTH_DIRECTIVES" \
   envsubst '${GHOSTDEV_BIND} ${GHOSTDEV_PORT} ${GHOSTDEV_STATS_PORT} ${GHOSTDEV_TTYD_PORT} ${GHOSTDEV_AUTH_DIRECTIVES}' \
   < "$REPO/install/nginx-ghostdev.conf.tmpl" > "$STAGE/nginx.conf"
+if [ -n "$PREVIEW_PORT" ]; then
+  # Same allowlist and password as the app.
+  # shellcheck disable=SC2016  # envsubst takes the variable names literally
+  GHOSTDEV_PREVIEW_LISTEN="$listen_addr:$PREVIEW_PORT" GHOSTDEV_PREVIEW_INTERNAL="$PREVIEW_INTERNAL" \
+    GHOSTDEV_AUTH_DIRECTIVES="$AUTH_DIRECTIVES" \
+    envsubst '${GHOSTDEV_PREVIEW_LISTEN} ${GHOSTDEV_PREVIEW_INTERNAL} ${GHOSTDEV_AUTH_DIRECTIVES}' \
+    < "$REPO/install/nginx-preview.conf.tmpl" >> "$STAGE/nginx.conf"
+fi
 
 cur=""
 [ ! -e "$NGINX_SITE" ] || cur="$(sed -E 's/^([[:space:]]*listen ).*;/\1X;/' "$NGINX_SITE" | sha256sum | cut -d' ' -f1)"
 had_site=0; [ ! -e "$NGINX_SITE" ] || { had_site=1; cp "$NGINX_SITE" "$STAGE/nginx.previous"; }
-if ! put_config "$STAGE/nginx.conf" "$NGINX_SITE" 0644 "" "$V1_NGINX_SHA" "$cur"; then
+if ! put_config "$STAGE/nginx.conf" "$NGINX_SITE" 0644 "" "$V1_NGINX_SHA" "$cur" "$force"; then
+  warn "merge $NGINX_SITE.ghostdev-new into your site, or run again with --force to replace it"
+  grep -q 'location = /api/events' "$NGINX_SITE" \
+    || warn "your nginx site is older than this version: scripts may stay cached in browsers"
+  [ -z "$PREVIEW_PORT" ] || grep -qF "proxy_pass http://127.0.0.1:$PREVIEW_INTERNAL;" "$NGINX_SITE" \
+    || warn "your nginx site has no preview server block: nothing will answer on port $PREVIEW_PORT"
   # shellcheck disable=SC2016  # literal nginx variable
   grep -q 'proxy_set_header Host \$http_host' "$NGINX_SITE" || [ "$GHOSTDEV_PORT" = 80 ] || [ "$GHOSTDEV_PORT" = 443 ] \
     || warn "your nginx site must send 'proxy_set_header Host \$http_host' to /tty, or the terminal will not connect"
@@ -504,17 +770,30 @@ if live; then
   fi
   [ -n "$NGINX_LINK" ] || grep -q 'conf\.d' /etc/nginx/nginx.conf \
     || warn "/etc/nginx/nginx.conf does not include conf.d/*.conf; add that include to its http block"
+  sessions_before="$(tmux_sessions)"
   units=(ghostdev-stats.service ttyd.service)
   [ "$telegram" -eq 0 ] || units+=(ghostdev-telegram.service)
   systemctl daemon-reload
   systemctl enable --quiet "${units[@]}" nginx.service
-  # Restart so an upgrade takes effect; tmux sessions survive a ttyd restart.
+  # Restart so an upgrade takes effect. tmux sessions survive: both units only stop their
+  # own process (KillMode=process), which daemon-reload has already applied.
   systemctl restart "${units[@]}"
   systemctl reload-or-restart nginx.service
   sleep 2
   for unit in "${units[@]}"; do
     systemctl is-active --quiet "$unit" || warn "$unit is not running: journalctl -u $unit"
   done
+  curl -fsS -m 5 "http://127.0.0.1:$STATS_PORT/healthz" >/dev/null 2>&1 \
+    || warn "the server does not answer on port $STATS_PORT: journalctl -u ghostdev-stats"
+  # Older systemd turns the hardening options into NoNewPrivileges for non-root services.
+  pid="$(systemctl show -p MainPID --value ghostdev-stats.service)"
+  if grep -qs '^NoNewPrivs:[[:space:]]*1' "/proc/$pid/status"; then
+    warn "ghostdev-stats runs with NoNewPrivileges, so sudo will fail in workspaces it starts: run 'systemctl edit ghostdev-stats' and set NoNewPrivileges, RestrictRealtime and LockPersonality to no"
+  fi
+  [ -z "$PREVIEW_PORT" ] || port_busy "$PREVIEW_INTERNAL" \
+    || warn "the preview proxy is not listening on port $PREVIEW_INTERNAL: journalctl -u ghostdev-stats"
+  # Last, so the warning is not scrolled away.
+  check_sessions "$sessions_before" || sessions_lost=1
 fi
 
 if [ "$dry" -eq 1 ]; then
@@ -527,7 +806,9 @@ ghostdev installed.
   URL (local):     http://$listen_addr:$GHOSTDEV_PORT
   Sessions run as: $GHOSTDEV_USER
   Settings:        /etc/ghostdev.env
+  State:           $STATE_DIR
 MSG
+[ -z "$PREVIEW_PORT" ] || echo "  Previews:        $PREVIEW_ORIGIN (nginx port $PREVIEW_PORT)"
 [ ! -d "$BACKUP_DIR" ] || echo "  Replaced files:  $BACKUP_DIR"
 cat <<MSG
 
@@ -535,3 +816,4 @@ SECURITY: this is a remote shell. It listens on $GHOSTDEV_BIND.
   Do not expose it to the internet without authentication: put a reverse proxy with SSO in
   front. See docs/SECURITY.md and docs/reverse-proxy.md.
 MSG
+[ "${sessions_lost:-0}" -eq 0 ] || warn "tmux sessions were lost during this run (listed above)"

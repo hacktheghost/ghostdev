@@ -1,0 +1,29 @@
+// Registered panels, in tab order. A panel is
+//   { id, title(t), icon, where: 'right', badge?(ctx), mount(container, ctx), strings? }
+// and mount returns { update(ctx), destroy() }. To add one: import it here and link its
+// stylesheet (web/css/<id>.css) from index.html.
+import { addStrings } from '../i18n/index.js';
+import files from './files/index.js';
+import info from './info.js';
+
+export const panels = [files, info];
+
+const register = (panel, index) => {
+  if (!panel?.id || panels.some((p) => p.id === panel.id)) return null;
+  if (panel.strings) addStrings(panel.strings);
+  panels.splice(index, 0, panel);
+  return panel;
+};
+
+// The source control panel is optional: the app works without it.
+export const ready = import('./changes.js')
+  .then((module) => register(module.default, 0))
+  .catch((error) => {
+    console.warn('Changes panel not loaded:', error.message);
+    return null;
+  });
+
+// Orchestration (board, messages, automations, ports) is optional in the same way.
+import('../orch/index.js')
+  .then((module) => module.init((panel) => register(panel, panels.length)))
+  .catch((error) => console.warn('Orchestration not loaded:', error.message));

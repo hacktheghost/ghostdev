@@ -1,0 +1,110 @@
+'use strict';
+// Feature modules: every server/modules/*.js exporting register(app). This is their whole API.
+const fs = require('fs');
+const P = require('path');
+const { HttpError, readJson } = require('./http');
+const { run } = require('./exec');
+
+const copy = (value) => (value === null || value === undefined ? null : structuredClone(value));
+
+// Conditions other modules put on an action: add(fn), then run(info) throws the first refusal.
+function createGuards() {
+  const guards = new Set();
+  return {
+    add: (fn) => { guards.add(fn); },
+    async run(info) { for (const fn of guards) await fn(info); }
+  };
+}
+
+function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, gitStats, notices, hooks, agentAuth,
+  hookSettings, beforeComplete = createGuards() }) {
+  const key = (k) => `mod:${name}:${k}`;
+  return {
+    route: (method, path, handler) => router.route(method, path, handler),
+    // For agents inside workspace sessions: authenticated by their session token instead of
+    // the X-Ghostdev header. handler(req, res, query, { workspaceId, session })
+    agentRoute(method, path, handler) {
+      if (!String(path).startsWith('/agent/')) throw new Error('agent routes live under /agent/');
+      router.route(method, path, (req, res, query) => handler(req, res, query, req.agent), { agent: agentAuth });
+    },
+    HttpError,
+    readJson,
+    cfg,
+    store: {
+      get: (k) => store.get(key(k)),
+      set: (k, value) => store.set(key(k), value),
+      update: (k, fn) => store.update(key(k), fn)
+    },
+    events: { emit: events.emit, on: events.on },
+    workspaces: {
+      get: (id) => copy(workspaces.get(id)),
+      list: () => copy(workspaces.list()),
+      path: (id) => workspaces.path(id),
+      // The same options, validation and errors as the /workspaces/* routes.
+      create: async (opts, { groupId } = {}) => copy(await workspaces.create(Object.assign({}, opts), { groupId })),
+      setGroup: (id, groupId) => workspaces.setGroup(id, groupId),
+      // Bring the git counters in the views up to date (waits at most a moment).
+      refreshStats: (ids) => gitStats.listed(ids.filter((id) => workspaces.ids().includes(id))),
+      // A new session in an existing workspace: { agent, prompt, model, permission }.
+      terminal: (id, options) => workspaces.terminal(Object.assign({}, options, { id })),
+      archive: async (id) => copy(await workspaces.archive({ id })),
+      update: async (id, patch) => copy(await workspaces.update(Object.assign({}, patch, { id })))
+    },
+    projects: { get: (id) => copy(projects.get(id)), list: () => projects.list() },
+    // deliver({ s, text }): type a line into an idle agent, or say why not.
+    // onPrompt(fn): fn(session) when a turn starts there (only agents that report through hooks).
+    // running(): [{ session, workspaceId }] of the workspace sessions whose agent process is alive.
+    sessions: {
+      list: sessions.list, send: sessions.send, peek: sessions.peek, deliver: sessions.deliver, running: sessions.running,
+      onPrompt: (fn) => hooks.onPrompt(fn)
+    },
+    // check: throws the 400 that starting this agent with these options would.
+    // allowCrewCommands(fn(workspaceId) -> boolean): sessions started in a workspace for which
+    // it is true may coordinate (delegate, report, ...) without a permission prompt.
+    agents: {
+      check: async (id, options) => { await agents.prepare(id, Object.assign({}, options)); },
+      allowCrewCommands: (fn) => hookSettings.allowCrewCommandsWhen(fn)
+    },
+    // Put something in the user's inbox; `level` is info, attention or error.
+    // `code` and `params`, when given, travel with the notice for translation.
+    notify({ level = 'attention', workspaceId = null, title, body = '', code, params }) {
+      if (workspaceId && level !== 'info') workspaces.markUnread(workspaceId);
+      return copy(notices.add({ level, workspaceId, title, body, code, params }));
+    },
+    exec: (cmd, args, { cwd, timeout, maxBuffer, input, env } = {}) =>
+      run(cmd, args, { cwd, timeout, maxBuffer, input, env, baseEnv: cfg.env }),
+    // The login shell's PATH: services start with a minimal one.
+    resolvePath,
+    // Every Claude Code hook event and status line input of the sessions ghostdev started:
+    // fn({ session, workspaceId, agent }, data). A promise returned for an event holds the
+    // answer back (a few seconds at most), so work can happen before the agent goes on.
+    hooks: { on: (fn) => hooks.watch(fn), onStatusline: (fn) => hooks.watchStatusline(fn) },
+    // What has to hold before a task counts as done: add(fn({ task, workspaceId })), which
+    // throws the refusal; whoever completes tasks calls run({ task, workspaceId }).
+    beforeComplete
+  };
+}
+
+// A module that fails to load is reported and skipped; the server keeps running.
+function loadModules(dir, deps) {
+  let files;
+  try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.js')).sort(); }
+  catch (e) { if (e.code !== 'ENOENT') console.error(`[modules] ${e.message}`); return []; }
+
+  const shared = Object.assign({ beforeComplete: createGuards() }, deps);
+  const loaded = [];
+  for (const file of files) {
+    const name = file.slice(0, -3);
+    const failed = (e) => console.error(`[modules] ${file} failed: ${(e && e.stack) || e}`);
+    try {
+      const mod = require(P.resolve(dir, file));
+      if (typeof mod.register !== 'function') throw new Error('no register(app) export');
+      const result = mod.register(moduleApi(name, shared));
+      if (result && typeof result.catch === 'function') result.catch(failed);
+      loaded.push(name);
+    } catch (e) { failed(e); }
+  }
+  return loaded;
+}
+
+module.exports = { loadModules, moduleApi };

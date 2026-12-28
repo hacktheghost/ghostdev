@@ -1,0 +1,75 @@
+// Same-origin API client. Paths are relative to api/ ("workspaces/create"); a leading
+// "/" or "api/" is accepted too.
+import { t } from '../i18n/index.js';
+
+export class ApiError extends Error {
+  constructor(message, status, data) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.error = message;
+    this.data = data || null;
+    // Endpoint specific fields (dirty, unmerged, hookOutput) stay readable on the error.
+    if (data && typeof data === 'object') {
+      for (const [key, value] of Object.entries(data)) if (!(key in this)) this[key] = value;
+    }
+  }
+}
+
+export function apiUrl(path, query) {
+  let url = 'api/' + String(path).replace(/^\/+/, '').replace(/^api\//, '');
+  if (query) {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value === undefined || value === null) continue;
+      if (Array.isArray(value)) value.forEach((v) => params.append(key, v));
+      else params.set(key, value === true ? '1' : value === false ? '0' : String(value));
+    }
+    const text = params.toString();
+    if (text) url += (url.includes('?') ? '&' : '?') + text;
+  }
+  return url;
+}
+
+const isRaw = (body) => typeof body === 'string' || body instanceof Blob || body instanceof ArrayBuffer || ArrayBuffer.isView(body);
+
+// expect: 'json' (default) rejects anything else, such as a login page served with 200.
+export async function request(path, { method, body, query, timeout, signal, expect = 'json' } = {}) {
+  const verb = method || (body !== undefined ? 'POST' : 'GET');
+  const headers = {};
+  if (verb !== 'GET' && verb !== 'HEAD') headers['X-Ghostdev'] = '1';
+  let payload;
+  if (body !== undefined) {
+    if (isRaw(body)) {
+      payload = body;
+      headers['Content-Type'] = 'application/octet-stream';
+    } else {
+      payload = JSON.stringify(body);
+      headers['Content-Type'] = 'application/json';
+    }
+  }
+  let res;
+  try {
+    res = await fetch(apiUrl(path, query), {
+      method: verb, headers, body: payload, cache: 'no-store',
+      signal: signal || (timeout ? AbortSignal.timeout(timeout) : undefined),
+    });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw new ApiError(t('networkError'), 0);
+  }
+  const type = res.headers.get('content-type') || '';
+  const json = type.includes('json');
+  const data = json ? await res.json().catch(() => null) : await res.text().catch(() => '');
+  if (!res.ok) {
+    const message = json && data && typeof data.error === 'string' ? data.error : 'HTTP ' + res.status;
+    throw new ApiError(message, res.status, json ? data : null);
+  }
+  if (json && data !== null) return data;
+  if (expect === 'json' || type.includes('text/html')) throw new ApiError(t('badResponse'), res.status);
+  return data;
+}
+
+export const get = (path, query, opts) => request(path, { ...opts, method: 'GET', query });
+export const post = (path, body = {}, opts) => request(path, { ...opts, method: 'POST', body });
+export const put = (path, body, query, opts) => request(path, { ...opts, method: 'PUT', body, query });

@@ -1,5 +1,5 @@
 [Unit]
-Description=ghostdev-stats: machine metrics, tmux session state and file explorer
+Description=ghostdev-stats: ghostdev server (agent workspaces, sessions, metrics, files)
 After=network-online.target
 Wants=network-online.target
 
@@ -11,19 +11,27 @@ Environment=GHOSTDEV_STATS_BIND=127.0.0.1
 Environment=PATH=${GHOSTDEV_HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin
 # Settings and secrets (mode 0600). Change them there, or with `systemctl edit`.
 EnvironmentFile=-/etc/ghostdev.env
-ExecStart=/usr/bin/env node /opt/ghostdev-stats/server.js
+ExecStart=/usr/bin/env node /opt/ghostdev-server/index.js
 Restart=always
 RestartSec=3
+# Only stop the server itself. Workspaces run in tmux, and when no tmux server was running
+# yet it is this service that starts one: restarting it must not kill the agents.
+KillMode=process
+# Agents run in this unit's cgroup in that case; one running out of memory must not stop it.
+OOMPolicy=continue
 
-# Hardening limited to what does not get in the way. Deliberately absent: PrivateTmp (the
-# tmux socket is in /tmp/tmux-UID), ProtectHome and ProtectSystem (the file explorer writes
-# wherever GHOSTDEV_FILES_ROOT points).
-NoNewPrivileges=true
-RestrictSUIDSGID=true
+# Hardening. Everything here is inherited by a tmux server started from this service, and so
+# by every terminal opened in it: only what does not get in the way of a shell is listed.
+# No real-time scheduling, so a runaway process cannot starve the machine.
 RestrictRealtime=true
+# Blocks changing the kernel execution domain (personality), a classic exploit helper.
 LockPersonality=true
-SystemCallArchitectures=native
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# Deliberately absent:
+#   NoNewPrivileges, RestrictSUIDSGID  sudo and other setuid tools would fail in terminals
+#   SystemCallArchitectures            32-bit programs would be killed
+#   RestrictAddressFamilies            tools such as "sudo tcpdump" would fail
+#   PrivateTmp                         the tmux socket is in /tmp/tmux-UID
+#   ProtectHome, ProtectSystem         terminals and the file explorer write wherever they may
 
 [Install]
 WantedBy=multi-user.target

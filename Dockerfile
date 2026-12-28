@@ -1,5 +1,6 @@
+# syntax=docker/dockerfile:1
 # ghostdev: Claude Code in your browser.
-# Single image: ttyd + tmux + nginx + the stats backend, with Claude Code preinstalled.
+# Single image: ttyd + tmux + nginx + the ghostdev server, with Claude Code preinstalled.
 ARG NODE_IMAGE=node:24-trixie-slim
 FROM ${NODE_IMAGE}
 
@@ -12,7 +13,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-         nginx tmux ca-certificates curl gettext-base openssl tini procps git less \
+         nginx tmux bash ca-certificates curl gettext-base openssl tini procps git less \
     && rm -rf /var/lib/apt/lists/*
 
 # ttyd static release binary, checked against the release's SHA256SUMS.
@@ -54,24 +55,36 @@ RUN set -eu; \
 RUN userdel -r node && useradd -m -s /bin/bash -u 1000 ghost
 
 COPY web/                  /var/www/ghostdev/
-COPY stats/                /opt/ghostdev-stats/
+COPY server/               /opt/ghostdev-server/
 COPY telegram/             /opt/ghostdev-telegram/
 # System-wide paths, so image upgrades reach users whose home is an existing volume.
 COPY config/tmux.conf      /etc/tmux.conf
 COPY config/bashrc.snippet /etc/ghostdev/bashrc.sh
 COPY config/ghostdev-ttyd  /usr/local/bin/ghostdev-ttyd
+# Command line helpers (status line wrapper, agent CLI).
+COPY bin/                  /usr/local/bin/
+# The Claude Code skill for agents, when the tree has one (needs BuildKit, as Compose uses).
+RUN --mount=type=bind,target=/ctx \
+    if [ -d /ctx/agent-skill/ghostdev ]; then \
+      mkdir -p /usr/local/share/ghostdev; \
+      cp -r /ctx/agent-skill/ghostdev /usr/local/share/ghostdev/skill; \
+      chmod -R a+rX /usr/local/share/ghostdev; \
+    fi
 COPY docker/nginx.conf.tmpl /etc/nginx/templates/ghostdev.conf.tmpl
+COPY docker/nginx-preview.conf.tmpl /etc/nginx/templates/ghostdev-preview.conf.tmpl
 COPY docker/entrypoint.sh  /usr/local/bin/ghostdev-entrypoint
 
 # App files stay root-owned: sessions can read them but not modify them.
-RUN chmod -R a+rX /var/www/ghostdev /opt/ghostdev-stats /opt/ghostdev-telegram /etc/ghostdev /etc/tmux.conf \
-    && chmod 0755 /usr/local/bin/ghostdev-ttyd /usr/local/bin/ghostdev-entrypoint \
-    && echo '. /etc/ghostdev/bashrc.sh' >> /home/ghost/.bashrc
+RUN chmod -R a+rX /var/www/ghostdev /opt/ghostdev-server /opt/ghostdev-telegram /etc/ghostdev /etc/tmux.conf \
+    && chmod 0755 /usr/local/bin/ghostdev* \
+    && echo '. /etc/ghostdev/bashrc.sh' >> /home/ghost/.bashrc \
+    && install -d -m 0700 -o ghost -g ghost /home/ghost/.ghostdev
 
 USER ghost
 WORKDIR /home/ghost
-ENV LANG=C.UTF-8 TERM=xterm-256color
-EXPOSE 7680
+ENV LANG=C.UTF-8 TERM=xterm-256color GHOSTDEV_STATE_DIR=/home/ghost/.ghostdev
+# 7690: previews, only when GHOSTDEV_PREVIEW_ORIGIN is set.
+EXPOSE 7680 7690
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD curl -fsS http://127.0.0.1:7680/api/healthz || exit 1

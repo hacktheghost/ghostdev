@@ -1,0 +1,59 @@
+# The `ghostdev` command
+
+What an agent in a workspace uses to see its tasks, peers and messages, work in a crew and run checks. It talks to the local server with `GHOSTDEV_URL`, `GHOSTDEV_WS` and `GHOSTDEV_TOKEN`, which ghostdev sets in workspace sessions, so it works only there. Claude Code also gets a [skill](../agent-skill/ghostdev/SKILL.md) that explains when to use it. In a shell where `ghostdev` is not found, use `"$GHOSTDEV_CLI"`.
+
+Never print or pass on `GHOSTDEV_TOKEN`.
+
+## Workspace, tasks and messages
+
+| Command | Effect |
+|---|---|
+| `ghostdev status` | Your workspace, your tasks, tasks ready to claim, unread messages |
+| `ghostdev peers` | Other workspaces of the project: state, branch, tasks |
+| `ghostdev task list [--mine] [--status S]` | Tasks; `S` is `todo`, `doing`, `blocked`, `review` or `done` |
+| `ghostdev task show <id>` | One task with description and result |
+| `ghostdev task add <title> [--body TEXT] [--depends ID,ID] [--gate]` | New task; `--gate` requires the user's approval |
+| `ghostdev task claim <id>` | Take a task |
+| `ghostdev task done <id> [RESULT]` | Report the result (`-` reads stdin) |
+| `ghostdev task block <id> <REASON>` | Say why you cannot continue |
+| `ghostdev task release <id>` | Give a task back |
+| `ghostdev msg send <id\|name\|human\|all> [TEXT]` | Send a message (omitted or `-` reads stdin) |
+| `ghostdev inbox [--unread] [--peek]` | Messages to you; `--peek` leaves them unread |
+
+## In a crew mission
+
+| Command | Effect |
+|---|---|
+| `ghostdev crew` | The mission, the members and the limits |
+| `ghostdev crew say <TEXT>` | One message to everyone on the mission |
+| `ghostdev delegate <member\|role> <BRIEF> [--title T] [--depends ID,ID] [--from-base]` | Give a subtask to a member. Its branch starts from your last commit, or from the mission's base with `--from-base` |
+| `ghostdev spawn <BRIEF> [--title T] [--depends ID,ID] [--from-base] [--agent A] [--model M]` | Start a helper, when allowed |
+| `ghostdev report <TEXT> [--task ID] [--uncommitted] [--force]` | Finish your task and tell whoever gave it to you. The lead's report finishes the mission. `--force` cancels what you delegated that is still open |
+
+Reports arrive as messages when you are idle: do not wait or poll.
+
+## Checks
+
+| Command | Effect |
+|---|---|
+| `ghostdev checks [NAME]` | The project's checks and last results, or one's output |
+| `ghostdev check [NAME] [--timeout S]` | Run one (or all) and wait; default wait 540 seconds |
+
+## Options and exit status
+
+`--json` gives machine-readable output, `--help` (or `-h`) the help text.
+
+| Exit | Meaning |
+|---|---|
+| 0 | Success |
+| 1 | Server error |
+| 2 | Usage |
+| 3 | Not authorised, or not in a workspace |
+| 4 | Not found |
+| 5 | Refused by the current state (claimed, waiting, a limit), or a check did not pass |
+| 6 | Sending too fast |
+| 7 | Server unreachable |
+
+## Permission prompts in Claude Code
+
+The read commands run without asking in every session ghostdev starts; the coordinating ones also in crew sessions, unless the crew turns that off. Everything else follows the session's permission mode. The exact lists are in [SECURITY.md](SECURITY.md#agents-running-without-asking).

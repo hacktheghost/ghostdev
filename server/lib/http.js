@@ -1,0 +1,108 @@
+'use strict';
+// Router, JSON helpers and the cross-site / CSRF guard.
+
+const SMALL_BODY = 64 * 1024;
+
+// `extra` fields are merged into the JSON error body, e.g. { dirty: true }.
+class HttpError extends Error {
+  constructor(status, message, extra) {
+    super(message);
+    this.status = status;
+    if (extra) this.extra = extra;
+  }
+}
+
+const FS_ERRORS = {
+  ENOENT: [404, 'not found', 'fs.notFound'], EEXIST: [409, 'already exists', 'fs.exists'], ENOTEMPTY: [409, 'target not empty', 'fs.notEmpty'],
+  ENOTDIR: [400, 'not a directory', 'fs.notDirectory'], EISDIR: [400, 'is a directory', 'fs.isDirectory'], EACCES: [403, 'permission denied', 'fs.denied'],
+  EPERM: [403, 'permission denied', 'fs.denied'], EROFS: [403, 'read-only filesystem', 'fs.readOnly'], ENOSPC: [507, 'no space left', 'fs.noSpace'],
+  ENAMETOOLONG: [400, 'name too long', 'fs.nameTooLong'], EINVAL: [400, 'invalid operation', 'fs.invalid'], ELOOP: [400, 'symlink loop', 'fs.loop']
+};
+
+function sendJson(res, code, obj) {
+  if (res.headersSent || res.destroyed) return res.destroy();
+  res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.end(JSON.stringify(obj));
+}
+
+// Answer with an error, whatever its type. Unexpected errors are logged and hidden.
+function sendError(req, res, err) {
+  req.resume(); // discard any unread body
+  if (err instanceof HttpError) {
+    const { status, extra, ...own } = err; // other own fields set by a module are included too
+    return sendJson(res, status, Object.assign({ error: err.message }, own, extra));
+  }
+  const known = FS_ERRORS[err && err.code];
+  if (!known) console.error(`[error] ${req.method} ${req.url.split('?')[0]}: ${(err && err.stack) || err}`);
+  const [status, message, code] = known || [500, 'internal error', 'server.internal'];
+  sendJson(res, status, { error: message, code, params: {} });
+}
+
+function readJson(req, cap = SMALL_BODY) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    const tooBig = () => { chunks.length = 0; reject(new HttpError(413, 'body too large', { code: 'request.tooLarge', params: {} })); };
+    if (Number(req.headers['content-length']) > cap) { req.resume(); return tooBig(); }
+    req.on('data', (c) => {
+      if (size > cap) return; // drain the rest
+      size += c.length;
+      if (size > cap) tooBig(); else chunks.push(c);
+    });
+    req.on('end', () => {
+      try {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('not an object');
+        resolve(body);
+      } catch (e) { reject(new HttpError(400, 'invalid JSON', { code: 'request.invalidJson', params: {} })); }
+    });
+    req.on('error', reject);
+    req.on('close', () => { if (!req.complete) reject(new HttpError(400, 'request aborted', { code: 'request.aborted', params: {} })); });
+  });
+}
+
+const METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE', 'PATCH']);
+
+function createRouter() {
+  const table = new Map(); // path -> Map(method -> { handler, options })
+
+  // options.hook: machine-to-machine endpoint, exempt from the X-Ghostdev header.
+  // options.agent: auth(req) for agent routes; it replaces that header and sets req.agent.
+  function route(method, path, handler, options = {}) {
+    method = String(method).toUpperCase();
+    if (!METHODS.has(method)) throw new Error(`unsupported method ${method}`);
+    if (typeof path !== 'string' || path[0] !== '/') throw new Error(`invalid route path ${path}`);
+    if (typeof handler !== 'function') throw new Error(`handler for ${path} is not a function`);
+    const entry = table.get(path) || new Map();
+    if (entry.has(method)) throw new Error(`route already registered: ${method} ${path}`);
+    entry.set(method, { handler, options });
+    table.set(path, entry);
+  }
+
+  // A handler's return value is sent as JSON; return undefined only after writing to `res`.
+  async function dispatch(req, res) {
+    const q = req.url.indexOf('?');
+    const path = q < 0 ? req.url : req.url.slice(0, q);
+    const query = new URLSearchParams(q < 0 ? '' : req.url.slice(q + 1));
+    const reading = req.method === 'GET' || req.method === 'HEAD';
+    const entry = table.get(path);
+    const match = entry && entry.get(reading ? 'GET' : req.method);
+
+    if (req.headers['sec-fetch-site'] === 'cross-site') throw new HttpError(403, 'cross-site request refused', { code: 'request.crossSite', params: {} });
+    if (!reading && !(match && (match.options.hook || match.options.agent)) && req.headers['x-ghostdev'] !== '1') {
+      throw new HttpError(403, 'missing X-Ghostdev header', { code: 'request.header', params: {} });
+    }
+    if (!entry) throw new HttpError(404, 'not found', { code: 'request.notFound', params: {} });
+    if (!match) {
+      res.setHeader('Allow', [...entry.keys()].join(', '));
+      throw new HttpError(405, 'method not allowed', { code: 'request.method', params: {} });
+    }
+    if (match.options.agent) req.agent = match.options.agent(req); // throws unless the token is good
+    const result = await match.handler(req, res, query);
+    if (result !== undefined && !res.headersSent && !res.writableEnded) sendJson(res, 200, result);
+  }
+
+  return { route, dispatch };
+}
+
+module.exports = { HttpError, sendJson, sendError, readJson, createRouter, SMALL_BODY };
