@@ -1,47 +1,43 @@
 # File explorer
 
-A built-in file manager that slides in as a **side panel** next to your terminal (toggle it with
-the folder icon in the top bar). It's there so you can manage files without leaving the browser —
-upload a dataset, grab a log, drop in a config, fix a typo in a file.
+The folder button (or `Alt`+`E`) opens a panel next to the terminal. Drag its edge to resize it.
 
-## What it can do
+## What it does
 
-- **Browse** folders (breadcrumb navigation, click a path segment to jump).
-- **Upload** — click *Upload* or drag & drop files onto the panel.
-- **Download** a file, or **download from a URL** — paste a link and the server fetches it straight
-  into the current folder.
-- **New folder**, **rename**, **delete** (files and folders).
-- **View / edit** text files in a built-in editor; preview images inline.
+- Browse with breadcrumbs, filter by name, sort by name, size or date, show or hide dotfiles.
+- Create files and folders, rename, delete (with confirmation; folders are removed with their contents, and there is no trash).
+- Move by dragging an item onto a folder or a breadcrumb (mouse only).
+- Upload with the button, by dropping files on the panel, or by pasting an image while the panel has focus. Uploads show progress and can be cancelled. An existing name is not overwritten: the new file gets `-1`, `-2`, and so on.
+- Download a file, or fetch one from a URL into the current folder.
+- Preview images. Edit text files; `Ctrl`/`Cmd`+`S` saves, and closing with unsaved changes asks first.
+- From an item's menu: copy its path, type the path into the active terminal, or `cd` into a folder (only when the active tab is at a shell, not inside Claude).
 
-## Scope & safety
+The editor opens UTF-8 text up to 2 MB and keeps CRLF line endings. Larger or binary files are offered as downloads.
 
-The explorer is **confined to a single root directory** (`GHOSTDEV_FILES_ROOT`, default = the app
-user's home). Every API path is normalized and checked so requests can't traverse outside that root
-(`../` is neutralized).
+## Limits
 
-> This does **not** add new privilege: the terminal already gives the same user a full shell, so the
-> file manager is a convenience over access you already have. Scope the account accordingly and keep
-> the app behind auth (see [SECURITY.md](SECURITY.md)).
+| What | Limit |
+|---|---|
+| Upload size | `GHOSTDEV_MAX_UPLOAD_MB`, default 2048 |
+| Download from URL | 4 GB, 30 minutes, 5 redirects, `http` and `https` only |
+| Save from the editor | 2 MB files (the API accepts request bodies up to 8 MB) |
+
+A reverse proxy in front needs matching body size and timeout settings; see [reverse-proxy.md](reverse-proxy.md).
+
+## Scope
+
+The panel is confined to `GHOSTDEV_FILES_ROOT` (default: the home of the user running ghostdev). Paths are checked after resolving symlinks. A symlink that points outside the root is listed but cannot be opened.
+
+This confines the panel only. The terminal has the same user's full access.
+
+"Download from URL" refuses loopback, link-local and the machine's own addresses but allows other private addresses on your network. See [SECURITY.md](SECURITY.md).
 
 | Variable | Default | Effect |
 |---|---|---|
-| `GHOSTDEV_FILES_ENABLED` | `true` | Set `false` to hide the panel and disable the `/api/fs/*` endpoints entirely |
-| `GHOSTDEV_FILES_ROOT` | app user's home | Directory the explorer is confined to |
-| `GHOSTDEV_FILES_READONLY` | `false` | `true` allows browse/download but blocks every write (upload, rename, delete, edit, mkdir, URL fetch) |
+| `GHOSTDEV_FILES_ENABLED` | `true` | `false` hides the button and disables `/api/fs/*` |
+| `GHOSTDEV_FILES_ROOT` | user's home | Directory the panel is confined to |
+| `GHOSTDEV_FILES_READONLY` | `false` | `true` allows browsing and downloading only |
+| `GHOSTDEV_MAX_UPLOAD_MB` | `2048` | Largest upload |
+| `GHOSTDEV_FETCH_URL` | `true` | `false` disables "Download from URL" |
 
-## API (proxied under `/api/`)
-
-| Endpoint | Method | Body / query |
-|---|---|---|
-| `/fs/list` | GET | `?path=<rel>` |
-| `/fs/read` | GET | `?path=<rel>&dl=1` (force download) |
-| `/fs/upload` | POST | `{ path, name, b64 }` |
-| `/fs/save` | POST | `{ path, content }` |
-| `/fs/mkdir` | POST | `{ path, name }` |
-| `/fs/rename` | POST | `{ path, to }` |
-| `/fs/delete` | POST | `{ path }` |
-| `/fs/fetch-url` | POST | `{ path, url }` — http/https only, follows redirects |
-
-Upload bodies are base64 JSON (binary-safe, no multipart). nginx is configured with
-`client_max_body_size 256m` for `/api/`; raise it (and `MAX_UPLOAD` in `stats/server.js`) if you
-need bigger uploads. URL downloads stream to disk and aren't bound by that limit.
+The endpoints are described in [api.md](api.md).

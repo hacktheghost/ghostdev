@@ -4,21 +4,22 @@ services:
     image: ghostdev:latest
     container_name: ghostdev
     restart: unless-stopped
-    env_file: .env
-    # SAFE DEFAULT: bound to localhost only. A web terminal is a remote shell — do NOT
-    # expose it directly to the internet. Put a reverse proxy + auth in front and only
+    stop_grace_period: 15s
+    env_file:
+      - path: .env
+        required: false
+    # SAFE DEFAULT: bound to localhost only. A web terminal is a remote shell: do NOT
+    # expose it directly to the internet. Put a reverse proxy with auth in front and only
     # then change the host address. See docs/SECURITY.md and docs/reverse-proxy.md.
     ports:
       - "${GHOSTDEV_HOST_ADDR:-127.0.0.1}:${GHOSTDEV_HOST_PORT:-7680}:7680"
     volumes:
-      # Persists $HOME: tmux sessions config, shell history, and your Claude Code login.
+      # Persists $HOME: your files, shell history, tmux overrides and Claude Code login
+      # (~/.claude and ~/.claude.json). Running tmux sessions do not survive a restart.
       - ghostdev-home:/home/ghost
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:7680/"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    # The health check is defined in the Dockerfile.
 
 volumes:
   ghostdev-home:

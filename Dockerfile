@@ -1,48 +1,79 @@
-# ghostdev — Claude Code in your browser.
-# Single image: ttyd + tmux + nginx + the stats backend, optionally with Claude Code preinstalled.
-FROM debian:bookworm-slim
+# ghostdev: Claude Code in your browser.
+# Single image: ttyd + tmux + nginx + the stats backend, with Claude Code preinstalled.
+ARG NODE_IMAGE=node:24-trixie-slim
+FROM ${NODE_IMAGE}
 
-ARG TARGETARCH
 ARG TTYD_VERSION=1.7.7
-# Set to "false" to build a vanilla web terminal without the Claude Code CLI.
+# Set to "false" to build a plain web terminal without the Claude Code CLI.
 ARG INSTALL_CLAUDE=true
+# Claude Code apt channel: "latest" or "stable" (about a week behind).
+ARG CLAUDE_CHANNEL=latest
 ENV DEBIAN_FRONTEND=noninteractive
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      nginx-light nodejs npm tmux ca-certificates curl gettext-base tini procps git less \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+         nginx tmux ca-certificates curl gettext-base openssl tini procps git less \
     && rm -rf /var/lib/apt/lists/*
 
-# ttyd static release binary (multi-arch).
+# ttyd static release binary, checked against the release's SHA256SUMS.
 RUN set -eux; \
-    arch="${TARGETARCH:-amd64}"; \
-    case "$arch" in amd64) t=x86_64;; arm64) t=aarch64;; arm) t=arm;; *) t=x86_64;; esac; \
-    curl -fsSL "https://github.com/tsl0922/ttyd/releases/download/${TTYD_VERSION}/ttyd.${t}" -o /usr/local/bin/ttyd; \
-    chmod +x /usr/local/bin/ttyd; \
-    /usr/local/bin/ttyd --version
+    case "$(dpkg --print-architecture)" in \
+      amd64) asset=ttyd.x86_64 ;; \
+      arm64) asset=ttyd.aarch64 ;; \
+      *) echo "unsupported architecture" >&2; exit 1 ;; \
+    esac; \
+    url="https://github.com/tsl0922/ttyd/releases/download/${TTYD_VERSION}"; \
+    cd /tmp; \
+    curl -fsSLO "$url/$asset"; \
+    curl -fsSLO "$url/SHA256SUMS"; \
+    grep " $asset\$" SHA256SUMS | sha256sum -c -; \
+    install -m 0755 "$asset" /usr/local/bin/ttyd; \
+    rm "$asset" SHA256SUMS; \
+    ttyd --version
 
-# Claude Code CLI (the whole point). Skip with --build-arg INSTALL_CLAUDE=false.
-RUN if [ "$INSTALL_CLAUDE" = "true" ]; then \
-      npm install -g @anthropic-ai/claude-code && npm cache clean --force; \
+# Claude Code from Anthropic's signed apt repository: a system-wide binary that does not
+# update itself, so rebuilding the image is how it gets updated.
+RUN set -eu; \
+    if [ "$INSTALL_CLAUDE" = "true" ]; then \
+      apt-get update; \
+      apt-get install -y --no-install-recommends gnupg; \
+      install -d -m 0755 /etc/apt/keyrings; \
+      curl -fsSL https://downloads.claude.ai/keys/claude-code.asc -o /etc/apt/keyrings/claude-code.asc; \
+      gpg --show-keys --with-colons /etc/apt/keyrings/claude-code.asc \
+        | grep -q '^fpr:::::::::31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE:'; \
+      echo "deb [signed-by=/etc/apt/keyrings/claude-code.asc] https://downloads.claude.ai/claude-code/apt/${CLAUDE_CHANNEL} ${CLAUDE_CHANNEL} main" \
+        > /etc/apt/sources.list.d/claude-code.list; \
+      apt-get update; \
+      apt-get install -y --no-install-recommends claude-code; \
+      apt-get purge -y --auto-remove gnupg; \
+      rm -rf /var/lib/apt/lists/* /root/.gnupg; \
+      claude --version; \
     fi
 
-# Non-root runtime user.
-RUN useradd -m -s /bin/bash -u 1000 ghost
+# Non-root runtime user. The node image already uses uid 1000 for "node".
+RUN userdel -r node && useradd -m -s /bin/bash -u 1000 ghost
 
-COPY web/                       /var/www/ghostdev/
-COPY stats/                     /opt/ghostdev-stats/
-COPY telegram/                  /opt/ghostdev-telegram/
-COPY config/tmux.conf           /home/ghost/.tmux.conf
-COPY config/bashrc.snippet      /tmp/bashrc.snippet
-COPY docker/nginx.conf.tmpl     /etc/nginx/templates/ghostdev.conf.tmpl
-COPY docker/entrypoint.sh       /usr/local/bin/ghostdev-entrypoint
+COPY web/                  /var/www/ghostdev/
+COPY stats/                /opt/ghostdev-stats/
+COPY telegram/             /opt/ghostdev-telegram/
+# System-wide paths, so image upgrades reach users whose home is an existing volume.
+COPY config/tmux.conf      /etc/tmux.conf
+COPY config/bashrc.snippet /etc/ghostdev/bashrc.sh
+COPY config/ghostdev-ttyd  /usr/local/bin/ghostdev-ttyd
+COPY docker/nginx.conf.tmpl /etc/nginx/templates/ghostdev.conf.tmpl
+COPY docker/entrypoint.sh  /usr/local/bin/ghostdev-entrypoint
 
-RUN cat /tmp/bashrc.snippet >> /home/ghost/.bashrc \
-    && rm /tmp/bashrc.snippet \
-    && chmod +x /usr/local/bin/ghostdev-entrypoint \
-    && chown -R ghost:ghost /home/ghost /opt/ghostdev-stats /opt/ghostdev-telegram /var/www/ghostdev
+# App files stay root-owned: sessions can read them but not modify them.
+RUN chmod -R a+rX /var/www/ghostdev /opt/ghostdev-stats /opt/ghostdev-telegram /etc/ghostdev /etc/tmux.conf \
+    && chmod 0755 /usr/local/bin/ghostdev-ttyd /usr/local/bin/ghostdev-entrypoint \
+    && echo '. /etc/ghostdev/bashrc.sh' >> /home/ghost/.bashrc
 
 USER ghost
 WORKDIR /home/ghost
+ENV LANG=C.UTF-8 TERM=xterm-256color
 EXPOSE 7680
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:7680/api/healthz || exit 1
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/ghostdev-entrypoint"]

@@ -1,14 +1,17 @@
 [Unit]
-Description=ghostdev-telegram — Telegram <-> Claude Code bridge
-After=network-online.target
+Description=ghostdev-telegram: Telegram to Claude Code bridge
+After=network-online.target ghostdev-stats.service
 Wants=network-online.target
 
 [Service]
 User=${GHOSTDEV_USER}
 Group=${GHOSTDEV_USER}
-# Token + allowlist live here (created by install.sh, mode 0600):
+WorkingDirectory=${GHOSTDEV_HOME}
+Environment=PATH=${GHOSTDEV_HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin
+# The first file provides GHOSTDEV_STATS_PORT; the second holds the token and allowlist
+# (mode 0600) and wins on duplicates.
+EnvironmentFile=-/etc/ghostdev.env
 EnvironmentFile=/etc/ghostdev-telegram.env
-Environment=PATH=/usr/local/bin:/usr/bin:/bin
 ExecStart=/usr/bin/env node /opt/ghostdev-telegram/bot.js
 Restart=always
 RestartSec=5

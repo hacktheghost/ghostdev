@@ -1,96 +1,76 @@
-# Telegram bridge — talk to Claude Code from your phone
+# Telegram bridge
 
-An optional module (`telegram/bot.js`) that connects a Telegram bot to the Claude Code CLI
-on the machine running ghostdev. Any text you send to your bot runs headless
-(`claude -p`) in a configurable working directory, and the answer comes back as a reply.
-The conversation **continues across messages** (`--resume`) until you send `/new` — so it
-feels like a chat with the same Claude session you'd have in a terminal tab.
+`telegram/bot.js` connects a Telegram bot to Claude Code on the ghostdev machine. A message to the bot runs `claude -p` in a working directory and the answer comes back as a reply. The conversation continues across messages until `/new`.
 
-```
-you (Telegram) ──▶ bot.js (long polling) ──▶ claude -p --resume <session>
-                                   ◀── reply (chunked) ◀── JSON result
-```
+It is off unless a bot token is configured.
 
-## Security — read this first
+## Security
 
-**This is remote command execution on your machine, by design.** Anyone who can make the
-bridge run a prompt can make Claude read files and (depending on the permission mode) run
-commands as the service user. The controls:
+This is remote command execution by design. Whoever can make the bot run a prompt can make Claude read files and, depending on the permission mode, change them and run commands as the bot's user.
 
-- **Chat-id allowlist** (`GHOSTDEV_TELEGRAM_CHAT_IDS`): messages from any other chat are
-  ignored and audit-logged (`DENIED chat=…` in the journal). Telegram user ids can't be
-  spoofed toward bots, so the allowlist is the perimeter — **as long as the bot token
-  stays secret**. Treat the token like an SSH private key; rotate it with @BotFather if
-  it ever leaks.
-- **Permission mode** (`GHOSTDEV_TELEGRAM_PERMISSION_MODE`):
-  - *(unset)* — Claude's default headless behavior: reads work, most write/exec tools are
-    blocked. Good for Q&A over your files.
-  - `acceptEdits` — file edits allowed, commands still gated.
-  - `bypassPermissions` — Claude can run **any tool or command unattended**. Only enable
-    this if you're the only allowlisted chat and you understand that a leaked bot token
-    then equals a shell on the box.
-- The bot token is **stripped from the Claude session's environment**, so a prompt can't
-  ask Claude to print it.
-- One run at a time (FIFO queue), with a timeout (`GHOSTDEV_TELEGRAM_TIMEOUT_MIN`,
-  default 30 min) and `/stop` to abort.
-- Every run is logged to the journal: chat id, cwd, session, first 120 chars of the
-  prompt, exit code, duration.
+- **Allowlist.** Only chats in `GHOSTDEV_TELEGRAM_CHAT_IDS` are served. In a group or channel, the sender's own ID must be in the list too, so allowlisting a group does not open it to all members. Refused messages are logged as `DENIED`.
+- **Token.** Anyone holding the token can read what is sent to the bot and write as it. Keep it secret and rotate it with @BotFather if it leaks. It is removed from the environment of the Claude run, but Claude runs as the same user and could read it from the bot's `/proc/<pid>/environ`. Do not treat it as hidden from Claude.
+- **Permission mode** (`GHOSTDEV_TELEGRAM_PERMISSION_MODE`, default `default`). It is always passed to `claude`, so the default mode configured in your Claude settings does not apply to bot runs. In `default`, anything that would need approval is refused and the reply names the blocked tools. `acceptEdits` allows file edits. `bypassPermissions` lets Claude run anything unattended: a leaked token or a compromised Telegram account then means a shell on the machine. `auto`, `manual`, `dontAsk` and `plan` are passed through; see the Claude Code documentation. An unknown value falls back to `default` with a warning.
+- **What leaves the machine.** Replies, `/peek`, `/sessions` and notifications send file contents and screen text to Telegram.
+- Each run is logged with chat ID, directory, session and the first 120 characters of the prompt.
 
 ## Setup
 
-1. Create a bot with [@BotFather](https://t.me/BotFather) → you get the **token**.
-2. Get your numeric **chat id** (message [@userinfobot](https://t.me/userinfobot), or
-   `curl https://api.telegram.org/bot<TOKEN>/getUpdates` after texting your bot).
-3. Configure:
+1. Create a bot with [@BotFather](https://t.me/BotFather) and copy the token.
+2. Find your numeric chat ID: send the bot a message and open `https://api.telegram.org/bot<TOKEN>/getUpdates`, or ask a bot such as @userinfobot.
+3. Make sure `claude` is installed and logged in for the user that will run the bot.
 
-**Docker** — set the vars in `.env` (see `.env.example`) and `docker compose up -d`.
-The entrypoint starts the bridge automatically when a token is present. Note: `claude`
-must be logged in inside the container (open a terminal tab, run `claude`, log in once —
-the login persists in the home volume).
+**Docker.** Set `GHOSTDEV_TELEGRAM_TOKEN` and `GHOSTDEV_TELEGRAM_CHAT_IDS` in `.env` and run `docker compose up -d`. Log in to Claude once from a web terminal tab.
 
-**Native** — either pass the flags to the installer:
+**Native.**
 
 ```bash
-sudo ./install/install.sh --user youruser --telegram-token '123456:AA...' --telegram-chat '111111111'
+sudo ./install/install.sh --user youruser \
+  --telegram-token '123456789:your-token' --telegram-chat '111111111'
 ```
 
-which installs `/opt/ghostdev-telegram/bot.js`, writes the secrets to
-`/etc/ghostdev-telegram.env` (mode 0600) and enables `ghostdev-telegram.service` — or do
-the same by hand. Extra knobs (workdir, permission mode, language, model…) go in
-`/etc/ghostdev-telegram.env` too; see `.env.example` for the full list.
+This installs `/opt/ghostdev-telegram/`, writes `/etc/ghostdev-telegram.env` (mode 0600) and enables `ghostdev-telegram.service`. Arguments on a command line end up in shell history; clear it, or edit the env file afterwards. Put other settings in that file and run the installer again, or `sudo systemctl restart ghostdev-telegram`.
 
-Only **one** process may long-poll a bot token at a time. If the journal shows
-`409 Conflict`, something else (an old bot, another instance) is polling the same token.
-A webhook left on the token is cleared automatically at startup.
+All settings are listed in [`.env.example`](../.env.example).
 
-## Usage
-
-Send any text → Claude answers. Long tasks show a "Working…" placeholder, a typing
-indicator, and periodic elapsed-time updates. Replies longer than a Telegram message are
-split into chunks (capped — the full text is always in the session, visible from the
-terminal via `claude --resume`).
+## Commands
 
 | Command | Effect |
 |---|---|
-| `/new` | Start a fresh conversation |
-| `/cwd <path>` | Change working directory (also starts fresh); `/cwd` alone shows it |
-| `/stop` | Abort the current run and clear the queue |
-| `/status` | Busy/idle, queue length, cwd, session, permission mode, uptime |
-| `/help` `/start` | Usage |
+| `/new` | Start a new conversation |
+| `/cwd <path>` | Change the working directory and start a new conversation. Without a path, show it |
+| `/stop` | Stop the current run and clear the queue |
+| `/status` | State, queue, directory, session, permission mode, model, notifications, uptime |
+| `/sessions` | tmux sessions of the web terminal with their state |
+| `/peek <session>` | Last lines of a session |
+| `/help`, `/start` | Help |
 
-The bridge's own strings speak `en` or `es` (`GHOSTDEV_TELEGRAM_LANG`); Claude itself
-answers in whatever language you write.
+Edited messages are ignored.
 
-State (per-chat session id, cwd, poll offset) persists in `~/.ghostdev-telegram.json`,
-so conversations survive restarts. If a saved session can't be resumed (e.g. cleaned up),
-the bridge retries the same prompt once on a fresh session automatically.
+## Runs and replies
+
+- One run at a time, in order of arrival across all allowed chats. A run is stopped after `GHOSTDEV_TELEGRAM_TIMEOUT_MIN` minutes (default 30), together with the processes it started.
+- While a run is in progress, a status message shows the minutes elapsed and the current tool.
+- Replies are sent as formatted messages, falling back to plain text. A reply longer than eight messages is also attached as `reply.md`.
+- **Photos and documents** up to 20 MB are saved to `<workdir>/.ghostdev-inbox/` and passed to Claude with the caption as the prompt. Files older than 24 hours are deleted when the next file arrives. Each photo of an album is a separate run.
+
+## Notifications
+
+Set `GHOSTDEV_TELEGRAM_NOTIFY=true` to get a message when a web terminal session needs you. The bot asks the backend every 10 seconds. It notifies when a session that had been working for at least `GHOSTDEV_TELEGRAM_NOTIFY_AFTER_SEC` seconds (default 60) is waiting for input or permission and is still waiting at the next check. The message includes the last lines of the screen and goes to every allowed chat.
+
+Permission notifications have buttons `1`, `2`, `3` and `Esc` that type that key into the session. **Pressing one can approve a command**, so read the excerpt, or use Peek. A button works once, and only while the same prompt is still waiting.
+
+State detection is heuristic ([claude-status.md](claude-status.md)).
+
+## State and restarts
+
+Conversations, working directories and the queue are kept in `~/.ghostdev-telegram.json` (mode 0600). A run interrupted by a restart is reported and not run again. If a saved conversation no longer exists, the prompt is retried once in a new one.
 
 ## Troubleshooting
 
-- **No answer at all** → `journalctl -u ghostdev-telegram -f` (native) or
-  `docker logs ghostdev` (Docker). A `DENIED chat=…` line means your chat id isn't in the
-  allowlist — that line tells you the right id.
-- **`409 Conflict`** → another poller on the same token (see above).
-- **`Claude run failed` / spawn errors** → the service user must have `claude` on PATH
-  and be logged in (`claude` interactively once as that user).
-- **Timeouts on big tasks** → raise `GHOSTDEV_TELEGRAM_TIMEOUT_MIN`.
+Logs: `journalctl -u ghostdev-telegram -f` (native) or `docker logs ghostdev` (Docker).
+
+- No reply: look for `DENIED chat=...`, which shows the ID to allow.
+- `409`: another process is polling with the same token.
+- "Cannot run claude": the bot's user needs `claude` on its PATH (`~/.local/bin`, `/usr/local/bin`, `/usr/bin`) or `GHOSTDEV_TELEGRAM_CLAUDE_BIN`.
+- Long tasks time out: raise `GHOSTDEV_TELEGRAM_TIMEOUT_MIN`.

@@ -1,348 +1,920 @@
 'use strict';
 /*
- * ghostdev-telegram — Telegram ↔ Claude Code bridge.
+ * ghostdev-telegram: Telegram <-> Claude Code bridge.
  *
- * Talk to Claude Code on this machine from your phone: any text you send to your bot
- * runs through the Claude Code CLI in headless mode (`claude -p`), and the answer comes
- * back as a Telegram reply. The conversation continues across messages (`--resume`)
- * until you send /new.
+ * Text, photos and documents sent to the bot run through the Claude Code CLI in headless
+ * mode (`claude -p`) and the answer comes back as a reply. The conversation continues
+ * across messages (`--resume`) until /new. It can also list and peek at the tmux sessions
+ * of the web terminal and, if enabled, notify you when one of them is waiting for you.
  *
- * Commands:
- *   /new          start a fresh conversation
- *   /cwd <path>   change the working directory (also starts a fresh conversation)
- *   /stop         abort the current run and clear the queue
- *   /status       bridge status (busy/idle, queue, session, workdir)
- *   /help /start  usage
+ * SECURITY: this is remote command execution on your machine by design. Only allowlisted
+ * chats are served (in groups, the sender must be allowlisted too). Keep the bot token
+ * secret and read docs/telegram-bridge.md before relaxing the permission mode.
  *
- * SECURITY: this is remote command execution on your machine *by design*. Access is
- * restricted to the chat ids in the allowlist; every other chat is ignored and
- * audit-logged. Keep the bot token secret and read docs/telegram-bridge.md before
- * enabling bypassPermissions. The bot token is stripped from the Claude session's
- * environment.
- *
- * No external dependencies (Node >= 18: global fetch). Config via env — see .env.example.
+ * No external dependencies (Node >= 18). Configured through env, see .env.example.
  */
 const os = require('os');
 const fs = require('fs');
 const P = require('path');
 const { spawn } = require('child_process');
+const { StringDecoder } = require('string_decoder');
+
+const CHUNK = 4000;                        // Telegram's limit is 4096
+const MAX_CHUNKS = 8;                      // longer replies are also attached as a file
+const MAX_LINE = 32 * 1024 * 1024;         // longest stream-json line we buffer
+const MAX_ATTACHMENT = 20 * 1024 * 1024;   // Bot API download limit
+const INBOX = '.ghostdev-inbox';
+const INBOX_TTL_MS = 24 * 3600 * 1000;
+const NOTIFY_POLL_MS = 10000;
+const PERMISSION_MODES = ['default', 'acceptEdits', 'auto', 'bypassPermissions', 'manual', 'dontAsk', 'plan'];
+const SESSION_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$/;
+const SECRET_ENV = ['GHOSTDEV_TELEGRAM_TOKEN', 'TELEGRAM_BOT_TOKEN', 'GHOSTDEV_BASIC_AUTH', 'GHOSTDEV_PROXMOX_TOKEN_SECRET'];
 
 // ---------------------------------------------------------------------------
-// Config (all via env)
-// ---------------------------------------------------------------------------
-const TOKEN = process.env.GHOSTDEV_TELEGRAM_TOKEN || process.env.TELEGRAM_BOT_TOKEN || '';
-// Tolerates inline comments / trailing junk after each id ("123456 # me" → "123456").
-const CHAT_IDS = String(process.env.GHOSTDEV_TELEGRAM_CHAT_IDS || process.env.TELEGRAM_CHAT_ID || '')
-  .split(',').map((s) => s.trim().split(/\s+/)[0]).filter((s) => /^-?\d+$/.test(s));
-const CLAUDE_BIN = process.env.GHOSTDEV_TELEGRAM_CLAUDE_BIN || 'claude';
-const PERMISSION_MODE = process.env.GHOSTDEV_TELEGRAM_PERMISSION_MODE || '';
-const MODEL = process.env.GHOSTDEV_TELEGRAM_MODEL || '';
-const SYSTEM_PROMPT = process.env.GHOSTDEV_TELEGRAM_SYSTEM_PROMPT || '';
-const TIMEOUT_MIN = parseInt(process.env.GHOSTDEV_TELEGRAM_TIMEOUT_MIN || '30', 10);
-const DEFAULT_WORKDIR = process.env.GHOSTDEV_TELEGRAM_WORKDIR || os.homedir();
-const STATE_FILE = process.env.GHOSTDEV_TELEGRAM_STATE || P.join(os.homedir(), '.ghostdev-telegram.json');
-const LANG = (process.env.GHOSTDEV_TELEGRAM_LANG || 'en').toLowerCase().startsWith('es') ? 'es' : 'en';
-
-const CHUNK = 4000;      // Telegram hard limit is 4096
-const MAX_CHUNKS = 8;    // cap a single reply at ~32k chars
-const MAX_OUT = 8 * 1024 * 1024;
-
-// ---------------------------------------------------------------------------
-// Fixed bot strings (Claude itself answers in whatever language you write)
+// Bot strings (Claude itself answers in whatever language you write)
 // ---------------------------------------------------------------------------
 const STR = {
   en: {
     ack: '🤔 Working…',
-    working: (m) => `🤔 Still working… ${m} min`,
+    working: (m) => `🤔 Working… ${m} min`,
     queued: (n) => `⏳ Queued (#${n} in line).`,
     fresh: '🆕 New conversation.',
     stoppedNote: '🛑 Run aborted.',
+    queueCleared: '🛑 Queue cleared.',
     nothing: 'Nothing is running.',
-    textOnly: 'I only understand text messages.',
+    unsupported: 'I only understand text, photos and documents.',
+    tooBig: 'That file is over the 20 MB limit for bots.',
+    downloadFailed: (e) => `Could not download the file: ${e}`,
+    filePrompt: 'Look at the attached file.',
+    attached: (p) => `[Attached file: ${p}]`,
     errPrefix: '❌ Claude run failed',
+    noClaude: (b) => `❌ Cannot run "${b}". Install Claude Code for this user or set GHOSTDEV_TELEGRAM_CLAUDE_BIN.`,
+    denied: (t) => `⚠️ Blocked by the permission mode: ${t}`,
     timeout: (m) => `⏱ Timed out after ${m} min (/status, or raise GHOSTDEV_TELEGRAM_TIMEOUT_MIN).`,
-    retrying: '♻️ Previous session expired — retrying with a fresh one…',
+    retrying: '♻️ Previous session not found, retrying with a new one…',
+    interrupted: (t) => `⚠️ The bridge restarted while running "${t}". It was not run again.`,
     badDir: (p) => `Not a directory: ${p}`,
     cwdSet: (p) => `📂 cwd set to ${p} (new conversation).`,
-    truncated: (n) => `[… output truncated, ${n} more chunk(s) — see the terminal for the full text]`,
+    attachedFull: 'Full reply attached.',
     stBusy: (s) => `state: busy (${s}s)`,
     stIdle: 'state: idle',
     unknownCmd: 'Unknown command. /help',
+    noSessions: 'No tmux sessions.',
+    statsDown: (e) => `Cannot reach the ghostdev stats service: ${e}`,
+    peekUsage: 'Usage: /peek <session>',
+    peekFailed: (n, e) => `Cannot read session ${n}: ${e}`,
+    states: { busy: 'working', input: 'waiting for input', perms: 'needs permission', shell: 'shell' },
+    needsPerms: (n) => `🔐 ${n} is asking for permission`,
+    needsInput: (n) => `✅ ${n} is waiting for you`,
+    peekButton: 'Peek',
+    sent: 'Sent.',
+    stale: 'That prompt is no longer waiting.',
+    sendFailed: 'Could not send.',
     help: [
-      'ghostdev-telegram — Claude Code on this machine, from Telegram.',
+      'ghostdev-telegram: Claude Code on this machine, from Telegram.',
       '',
-      'Send any text → it runs in a Claude Code session (the conversation continues between messages).',
+      'Send text, a photo or a document and it runs in a Claude Code session. The conversation continues between messages.',
       '',
-      '/new — start a fresh conversation',
-      '/cwd <path> — set the working directory (also starts fresh)',
-      '/stop — abort the current run and clear the queue',
-      '/status — bridge status',
-      '/help — this message'
+      '/new - start a new conversation',
+      '/cwd <path> - set the working directory (also starts a new conversation)',
+      '/stop - abort the current run and clear the queue',
+      '/status - bridge status',
+      '/sessions - tmux sessions of the web terminal',
+      '/peek <session> - last lines of a session',
+      '/help - this message'
     ].join('\n')
   },
   es: {
     ack: '🤔 Trabajando…',
-    working: (m) => `🤔 Sigo en ello… ${m} min`,
+    working: (m) => `🤔 Trabajando… ${m} min`,
     queued: (n) => `⏳ En cola (#${n}).`,
     fresh: '🆕 Conversación nueva.',
     stoppedNote: '🛑 Ejecución abortada.',
+    queueCleared: '🛑 Cola vaciada.',
     nothing: 'No hay nada corriendo.',
-    textOnly: 'Solo entiendo mensajes de texto.',
+    unsupported: 'Solo entiendo texto, fotos y documentos.',
+    tooBig: 'Ese archivo pasa del límite de 20 MB para bots.',
+    downloadFailed: (e) => `No pude descargar el archivo: ${e}`,
+    filePrompt: 'Revisa el archivo adjunto.',
+    attached: (p) => `[Archivo adjunto: ${p}]`,
     errPrefix: '❌ Falló la ejecución de Claude',
+    noClaude: (b) => `❌ No puedo ejecutar "${b}". Instala Claude Code para este usuario o define GHOSTDEV_TELEGRAM_CLAUDE_BIN.`,
+    denied: (t) => `⚠️ Bloqueado por el modo de permisos: ${t}`,
     timeout: (m) => `⏱ Se agotó el tiempo (${m} min). /status, o sube GHOSTDEV_TELEGRAM_TIMEOUT_MIN.`,
-    retrying: '♻️ La sesión anterior expiró — reintento con una nueva…',
+    retrying: '♻️ No encontré la sesión anterior, reintento con una nueva…',
+    interrupted: (t) => `⚠️ El puente se reinició mientras ejecutaba "${t}". No se volvió a ejecutar.`,
     badDir: (p) => `No es un directorio: ${p}`,
     cwdSet: (p) => `📂 cwd cambiado a ${p} (conversación nueva).`,
-    truncated: (n) => `[… salida truncada, ${n} bloque(s) más — el texto completo está en la terminal]`,
+    attachedFull: 'Respuesta completa adjunta.',
     stBusy: (s) => `estado: ocupado (${s}s)`,
     stIdle: 'estado: libre',
     unknownCmd: 'Comando desconocido. /help',
+    noSessions: 'No hay sesiones de tmux.',
+    statsDown: (e) => `No puedo contactar al servicio de estadísticas de ghostdev: ${e}`,
+    peekUsage: 'Uso: /peek <sesión>',
+    peekFailed: (n, e) => `No pude leer la sesión ${n}: ${e}`,
+    states: { busy: 'trabajando', input: 'esperando instrucciones', perms: 'pide permiso', shell: 'shell' },
+    needsPerms: (n) => `🔐 ${n} está pidiendo permiso`,
+    needsInput: (n) => `✅ ${n} te está esperando`,
+    peekButton: 'Ver',
+    sent: 'Enviado.',
+    stale: 'Ese aviso ya no está esperando respuesta.',
+    sendFailed: 'No se pudo enviar.',
     help: [
-      'ghostdev-telegram — Claude Code en esta máquina, desde Telegram.',
+      'ghostdev-telegram: Claude Code en esta máquina, desde Telegram.',
       '',
-      'Mándame cualquier texto → se ejecuta en una sesión de Claude Code (la conversación continúa entre mensajes).',
+      'Manda texto, una foto o un documento y se ejecuta en una sesión de Claude Code. La conversación continúa entre mensajes.',
       '',
-      '/new — conversación nueva',
-      '/cwd <ruta> — cambia el directorio de trabajo (también reinicia la conversación)',
-      '/stop — aborta la ejecución en curso y vacía la cola',
-      '/status — estado del puente',
-      '/help — esta ayuda'
+      '/new - conversación nueva',
+      '/cwd <ruta> - cambia el directorio de trabajo (también reinicia la conversación)',
+      '/stop - aborta la ejecución en curso y vacía la cola',
+      '/status - estado del puente',
+      '/sessions - sesiones de tmux de la terminal web',
+      '/peek <sesión> - últimas líneas de una sesión',
+      '/help - esta ayuda'
     ].join('\n')
   }
-}[LANG];
-
-function log(msg) { console.log(msg); }
+};
 
 // ---------------------------------------------------------------------------
-// Persistent state: getUpdates offset + per-chat session id / workdir
+// Pure helpers
 // ---------------------------------------------------------------------------
-let state = { offset: 0, chats: {} };
-try { state = Object.assign(state, JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'))); } catch (e) {}
-function saveState() {
-  try { fs.writeFileSync(STATE_FILE, JSON.stringify(state)); } catch (e) { log('state save failed: ' + e.message); }
-}
-function chatState(id) {
-  if (!state.chats[id]) state.chats[id] = { sessionId: null, workdir: DEFAULT_WORKDIR };
-  return state.chats[id];
-}
-
-// ---------------------------------------------------------------------------
-// Telegram API (long polling; no webhook)
-// ---------------------------------------------------------------------------
-async function tg(method, payload, timeoutMs) {
-  const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), timeoutMs || 30000);
-  try {
-    const res = await fetch(`https://api.telegram.org/bot${TOKEN}/${method}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload || {}),
-      signal: ctl.signal
-    });
-    const j = await res.json();
-    if (!j.ok) throw new Error(`${method}: ${j.description || 'http ' + res.status}`);
-    return j.result;
-  } finally { clearTimeout(t); }
-}
-
-function chunks(text) {
-  let s = String(text == null ? '' : text).trim() || '(empty)';
-  const out = [];
-  while (s.length > CHUNK) {
-    let cut = s.lastIndexOf('\n', CHUNK);
-    if (cut < CHUNK / 2) cut = CHUNK;
-    out.push(s.slice(0, cut));
-    s = s.slice(cut);
+function loadConfig(env, home = os.homedir()) {
+  const warnings = [];
+  const positive = (name, fallback) => {
+    if (!env[name]) return fallback;
+    const n = Number(env[name]);
+    if (Number.isFinite(n) && n > 0) return n;
+    warnings.push(`${name}="${env[name]}" is not a positive number, using ${fallback}`);
+    return fallback;
+  };
+  let permissionMode = (env.GHOSTDEV_TELEGRAM_PERMISSION_MODE || '').trim() || 'default';
+  if (!PERMISSION_MODES.includes(permissionMode)) {
+    warnings.push(`unknown GHOSTDEV_TELEGRAM_PERMISSION_MODE "${permissionMode}", using default`);
+    permissionMode = 'default';
   }
-  out.push(s);
-  if (out.length > MAX_CHUNKS) {
-    const dropped = out.length - MAX_CHUNKS;
-    out.length = MAX_CHUNKS;
-    out[MAX_CHUNKS - 1] += '\n\n' + STR.truncated(dropped);
+  return {
+    token: env.GHOSTDEV_TELEGRAM_TOKEN || env.TELEGRAM_BOT_TOKEN || '',
+    // Tolerates inline comments after each id ("123456 # me").
+    chatIds: String(env.GHOSTDEV_TELEGRAM_CHAT_IDS || env.TELEGRAM_CHAT_ID || '')
+      .split(',').map((s) => s.trim().split(/\s+/)[0]).filter((s) => /^-?\d+$/.test(s)),
+    claudeBin: env.GHOSTDEV_TELEGRAM_CLAUDE_BIN || 'claude',
+    permissionMode,
+    model: env.GHOSTDEV_TELEGRAM_MODEL || '',
+    systemPrompt: env.GHOSTDEV_TELEGRAM_SYSTEM_PROMPT || '',
+    // Capped so the value stays within what setTimeout accepts.
+    timeoutMin: Math.min(positive('GHOSTDEV_TELEGRAM_TIMEOUT_MIN', 30), 7 * 24 * 60),
+    workdir: env.GHOSTDEV_TELEGRAM_WORKDIR || home,
+    stateFile: env.GHOSTDEV_TELEGRAM_STATE || P.join(home, '.ghostdev-telegram.json'),
+    lang: (env.GHOSTDEV_TELEGRAM_LANG || 'en').toLowerCase().startsWith('es') ? 'es' : 'en',
+    statsUrl: `http://127.0.0.1:${env.GHOSTDEV_STATS_PORT || 9090}`,
+    notify: env.GHOSTDEV_TELEGRAM_NOTIFY === 'true',
+    notifyAfterMs: positive('GHOSTDEV_TELEGRAM_NOTIFY_AFTER_SEC', 60) * 1000,
+    warnings
+  };
+}
+
+function childEnv(env, token) {
+  const out = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (SECRET_ENV.includes(k) || (token && String(v).includes(token))) continue;
+    out[k] = v;
   }
   return out;
 }
-async function sendText(chatId, text) {
-  for (const c of chunks(text)) {
-    await tg('sendMessage', { chat_id: chatId, text: c, disable_web_page_preview: true });
+
+function loadState(file, log = () => {}) {
+  const state = { offset: 0, chats: {}, queue: [], running: null };
+  let raw;
+  try { raw = fs.readFileSync(file, 'utf8'); } catch (e) {
+    if (e.code !== 'ENOENT') log(`cannot read ${file}: ${e.message}`);
+    return state;
   }
-}
-
-// ---------------------------------------------------------------------------
-// Claude runner — one run at a time, FIFO queue across chats
-// ---------------------------------------------------------------------------
-let current = null;   // { chatId, child, startedAt, ackId, stopped, timedOut }
-const queue = [];     // { chatId, text, retried }
-
-function childEnv() {
-  const env = Object.assign({}, process.env);
-  delete env.GHOSTDEV_TELEGRAM_TOKEN;   // the session must never see the bot token
-  delete env.TELEGRAM_BOT_TOKEN;
-  return env;
-}
-
-async function processQueue() {
-  if (current || !queue.length) return;
-  const job = queue.shift();
-  const cs = chatState(job.chatId);
-  const usedResume = !!cs.sessionId;
-  current = { chatId: job.chatId, child: null, startedAt: Date.now(), ackId: null, stopped: false, timedOut: false };
   try {
-    const m = await tg('sendMessage', { chat_id: job.chatId, text: STR.ack });
-    current.ackId = m.message_id;
-  } catch (e) {}
+    const j = JSON.parse(raw);
+    const job = (q) => q && typeof q.chatId === 'string' && typeof q.text === 'string';
+    if (Number.isInteger(j.offset)) state.offset = j.offset;
+    if (j.chats && typeof j.chats === 'object') state.chats = j.chats;
+    if (Array.isArray(j.queue)) state.queue = j.queue.filter(job);
+    if (job(j.running)) state.running = j.running;
+  } catch (e) {
+    log(`state file ${file} is corrupt, moved to ${file}.corrupt`);
+    try { fs.renameSync(file, file + '.corrupt'); } catch (err) { log(err.message); }
+  }
+  return state;
+}
 
-  const args = ['-p', job.text, '--output-format', 'json'];
-  if (usedResume) args.push('--resume', cs.sessionId);
-  if (PERMISSION_MODE) args.push('--permission-mode', PERMISSION_MODE);
-  if (MODEL) args.push('--model', MODEL);
-  if (SYSTEM_PROMPT) args.push('--append-system-prompt', SYSTEM_PROMPT);
-  log(`run chat=${job.chatId} cwd=${cs.workdir} resume=${usedResume ? cs.sessionId.slice(0, 8) : '-'} prompt="${job.text.slice(0, 120)}"`);
+// Atomic and owner-only: a crash leaves either the old file or the new one.
+function saveState(file, state) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 });
+  fs.renameSync(tmp, file);
+}
 
-  const child = spawn(CLAUDE_BIN, args, { cwd: cs.workdir, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
-  current.child = child;
-  let out = '', err = '';
-  child.stdout.on('data', (c) => { out += c; if (out.length > MAX_OUT) child.kill('SIGKILL'); });
-  child.stderr.on('data', (c) => { err += c; });
+const isFence = (line) => /^\s*```/.test(line);
 
-  const typing = setInterval(() => tg('sendChatAction', { chat_id: job.chatId, action: 'typing' }).catch(() => {}), 5000);
-  const progress = setInterval(() => {
-    if (!current || !current.ackId) return;
-    const min = Math.round((Date.now() - current.startedAt) / 60000);
-    tg('editMessageText', { chat_id: job.chatId, message_id: current.ackId, text: STR.working(min) }).catch(() => {});
-  }, 120000);
-  const killer = setTimeout(() => {
-    if (!current) return;
-    current.timedOut = true;
-    child.kill('SIGTERM');
-    setTimeout(() => { try { child.kill('SIGKILL'); } catch (e) {} }, 10000);
-  }, TIMEOUT_MIN * 60 * 1000);
-
-  let done = false;
-  const finish = async (code, spawnErr) => {
-    if (done) return;
-    done = true;
-    clearInterval(typing); clearInterval(progress); clearTimeout(killer);
-    const cur = current;
-    current = null;
-    if (cur.ackId) tg('deleteMessage', { chat_id: job.chatId, message_id: cur.ackId }).catch(() => {});
-
-    let reply, isErr = false;
-    try {
-      if (spawnErr) throw spawnErr;
-      const j = JSON.parse(out);
-      if (j.session_id) { cs.sessionId = j.session_id; saveState(); }
-      isErr = !!j.is_error;
-      reply = j.result || `(${j.subtype || 'no result'})`;
-    } catch (e) {
-      isErr = true;
-      if (cur.timedOut) reply = STR.timeout(TIMEOUT_MIN);
-      else if (cur.stopped) reply = STR.stoppedNote;
-      else if (usedResume && !job.retried) {
-        // stale/lost session — retry the same prompt once on a fresh one
-        cs.sessionId = null; saveState();
-        queue.unshift({ chatId: job.chatId, text: job.text, retried: true });
-        log(`retry-fresh chat=${job.chatId} (resume failed: exit=${code})`);
-        sendText(job.chatId, STR.retrying).catch(() => {});
-        processQueue();
-        return;
-      }
-      else reply = `${STR.errPrefix} (exit ${code})\n${(err || out || String(spawnErr || '')).trim().slice(-1500)}`;
+// Split on line boundaries; a code block cut in two is closed and reopened.
+function splitMessage(text, max = CHUNK) {
+  const source = String(text == null ? '' : text).trim() || '(empty)';
+  const width = max - 50;                  // leaves room for a reopened and a closing fence
+  const lines = [];
+  for (let line of source.split('\n')) {
+    while (line.length > width) {
+      let cut = width;
+      const c = line.charCodeAt(cut - 1);
+      if (c >= 0xd800 && c <= 0xdbff) cut -= 1;    // keep surrogate pairs together
+      lines.push(line.slice(0, cut));
+      line = line.slice(cut);
     }
-    log(`done chat=${job.chatId} exit=${code} ${Math.round((Date.now() - cur.startedAt) / 1000)}s err=${isErr}`);
-    try { await sendText(job.chatId, reply); } catch (e) { log('send failed: ' + e.message); }
-    processQueue();
+    lines.push(line);
+  }
+  const out = [];
+  let cur = [], len = 0, fence = null;
+  for (const line of lines) {
+    const openAfter = isFence(line) ? !fence : !!fence;
+    if (cur.length && len + line.length + (openAfter ? 4 : 0) > max) {
+      out.push(cur.join('\n') + (fence ? '\n```' : ''));
+      cur = fence ? [fence] : [];
+      len = fence ? fence.length + 1 : 0;
+    }
+    cur.push(line);
+    len += line.length + 1;
+    if (isFence(line)) fence = fence ? null : line.trim().slice(0, 40);
+  }
+  out.push(cur.join('\n'));
+  return out.filter((c) => c.trim());
+}
+
+const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// The Markdown subset Claude mostly uses (code blocks, inline code, bold, headings) as
+// Telegram HTML. Everything else is shown literally.
+function toHtml(text) {
+  const out = [];
+  let code = null, lang = '';
+  const flush = () => {
+    const attr = /^[\w+-]+$/.test(lang) ? ` class="language-${lang}"` : '';
+    if (code.length) out.push(`<pre><code${attr}>${escapeHtml(code.join('\n'))}</code></pre>`);
+    code = null;
   };
-  child.on('close', (code) => finish(code, null));
-  child.on('error', (e) => finish(-1, e));
-}
-
-// ---------------------------------------------------------------------------
-// Message handling
-// ---------------------------------------------------------------------------
-async function handleCommand(chatId, text) {
-  const parts = text.trim().split(/\s+/);
-  const cmd = (parts[0] || '').split('@')[0].toLowerCase();
-  const arg = parts.slice(1).join(' ');
-  const cs = chatState(chatId);
-  switch (cmd) {
-    case '/start':
-    case '/help':
-      return sendText(chatId, STR.help);
-    case '/new':
-      cs.sessionId = null; saveState();
-      return sendText(chatId, STR.fresh);
-    case '/cwd': {
-      if (!arg) return sendText(chatId, `cwd: ${cs.workdir}`);
-      const abs = P.resolve(cs.workdir, arg.replace(/^~(?=\/|$)/, os.homedir()));
-      let st = null;
-      try { st = fs.statSync(abs); } catch (e) {}
-      if (!st || !st.isDirectory()) return sendText(chatId, STR.badDir(abs));
-      cs.workdir = abs; cs.sessionId = null; saveState();
-      return sendText(chatId, STR.cwdSet(abs));
+  for (const line of String(text).split('\n')) {
+    if (isFence(line)) {
+      if (code) flush(); else { code = []; lang = line.trim().slice(3).trim(); }
+    } else if (code) {
+      code.push(line);
+    } else {
+      const heading = line.match(/^#{1,6}\s+(.+)$/);
+      const parts = (heading ? heading[1].replace(/\*\*/g, '') : line).split(/(`[^`]+`)/);
+      const html = parts.map((p, i) => (i % 2
+        ? `<code>${escapeHtml(p.slice(1, -1))}</code>`
+        : escapeHtml(p).replace(/\*\*(\S(?:.*?\S)?)\*\*/g, '<b>$1</b>'))).join('');
+      out.push(heading ? `<b>${html}</b>` : html);
     }
-    case '/stop': {
-      queue.length = 0;
-      if (current && current.child) { current.stopped = true; current.child.kill('SIGTERM'); return; }
-      return sendText(chatId, STR.nothing);
-    }
-    case '/status': {
-      const busy = current ? STR.stBusy(Math.round((Date.now() - current.startedAt) / 1000)) : STR.stIdle;
-      return sendText(chatId, [
-        'ghostdev-telegram',
-        busy,
-        `queue: ${queue.length}`,
-        `cwd: ${cs.workdir}`,
-        `session: ${cs.sessionId ? cs.sessionId.slice(0, 8) : '(new)'}`,
-        `permission-mode: ${PERMISSION_MODE || 'default'}`,
-        MODEL ? `model: ${MODEL}` : '',
-        `uptime: ${Math.round(process.uptime() / 60)} min`
-      ].filter(Boolean).join('\n'));
-    }
-    default:
-      return sendText(chatId, STR.unknownCmd);
   }
+  if (code) flush();
+  return out.join('\n');
 }
 
-async function handleMessage(msg) {
-  const chatId = String((msg.chat || {}).id || '');
-  if (!CHAT_IDS.includes(chatId)) {
-    const from = msg.from || {};
-    log(`DENIED chat=${chatId} from=${from.username || from.id || '?'}`);
-    return;
-  }
-  const text = msg.text;
-  if (typeof text !== 'string' || !text.trim()) return sendText(chatId, STR.textOnly);
-  if (text.trim().startsWith('/')) return handleCommand(chatId, text);
-  queue.push({ chatId, text: text.trim(), retried: false });
-  if (current) await sendText(chatId, STR.queued(queue.length)).catch(() => {});
-  return processQueue();
+function isAllowed(chatIds, chat, from) {
+  if (!chat || !chatIds.includes(String(chat.id))) return false;
+  // An allowlisted group does not let every member run commands.
+  return chat.type === 'private' || !!(from && chatIds.includes(String(from.id)));
 }
 
-// ---------------------------------------------------------------------------
-// Main loop
-// ---------------------------------------------------------------------------
-async function main() {
-  if (!TOKEN) { console.error('GHOSTDEV_TELEGRAM_TOKEN (or TELEGRAM_BOT_TOKEN) is required'); process.exit(1); }
-  if (!CHAT_IDS.length) { console.error('GHOSTDEV_TELEGRAM_CHAT_IDS (or TELEGRAM_CHAT_ID) is required'); process.exit(1); }
-  let me;
-  try { me = await tg('getMe'); } catch (e) { console.error('getMe failed: ' + e.message); process.exit(1); }
-  await tg('deleteWebhook', {}).catch(() => {});   // long polling requires no webhook
-  log(`ghostdev-telegram up as @${me.username} — allowlist: ${CHAT_IDS.join(',')} — cwd: ${DEFAULT_WORKDIR} — permission-mode: ${PERMISSION_MODE || 'default'} — lang: ${LANG}`);
+// null if the text is not a command (a path such as /etc/hosts is a normal prompt);
+// cmd is null for a command addressed to another bot.
+function parseCommand(text, botName) {
+  const m = String(text).trim().match(/^(\/[A-Za-z0-9_]+)(?:@(\w+))?(?:\s+([\s\S]*))?$/);
+  if (!m) return null;
+  if (m[2] && botName && m[2].toLowerCase() !== botName.toLowerCase()) return { cmd: null, arg: '' };
+  return { cmd: m[1].toLowerCase(), arg: (m[3] || '').trim() };
+}
 
-  for (;;) {
-    try {
-      const updates = await tg('getUpdates', { offset: state.offset, timeout: 50, allowed_updates: ['message'] }, 65000);
-      for (const u of updates) {
-        state.offset = u.update_id + 1;
-        saveState();
-        if (u.message) handleMessage(u.message).catch((e) => log('handle error: ' + e.message));
+function describeTool(block) {
+  const input = block.input || {};
+  const detail = input.command || input.file_path || input.pattern || input.url || input.description || '';
+  return `${block.name}${detail ? ': ' + String(detail).split('\n')[0].slice(0, 100) : ''}`;
+}
+
+// Feeds `--output-format stream-json` output, one JSON object per line.
+function createLineReader(onEvent, maxLine = MAX_LINE) {
+  const decoder = new StringDecoder('utf8');
+  let buf = '', skipping = false;
+  const emit = (line) => {
+    if (!line.trim()) return;
+    let event;
+    try { event = JSON.parse(line); } catch (e) { return; }
+    onEvent(event);
+  };
+  return {
+    push(chunk) {
+      const parts = (buf + decoder.write(chunk)).split('\n');
+      buf = parts.pop();
+      if (skipping && parts.length) { parts.shift(); skipping = false; }
+      parts.forEach(emit);
+      if (skipping) buf = '';
+      else if (buf.length > maxLine) { buf = ''; skipping = true; }
+    },
+    end() { if (!skipping) emit(buf + decoder.end()); buf = ''; }
+  };
+}
+
+// One polling step of the notifier. A session is announced once when it goes from at least
+// `afterMs` of "busy" to "perms" or "input" and is still there on the next poll.
+function notifyStep(tracker, sessions, now, afterMs) {
+  const events = [];
+  const seen = new Set();
+  const idle = { busyFrom: null, pending: null, pendingAt: 0, watch: false };
+  for (const s of sessions) {
+    seen.add(s.name);
+    const t = tracker.get(s.name) || Object.assign({}, idle);
+    tracker.set(s.name, t);
+    if (s.claude === 'busy') {
+      if (t.busyFrom === null) t.busyFrom = s.since || now;
+      t.pending = null;
+    } else if (s.claude === 'perms' || s.claude === 'input') {
+      if (t.busyFrom === null && !t.watch) continue;
+      if (t.pending !== s.claude) {
+        t.pending = s.claude;
+        t.pendingAt = s.since || now;
+        continue;
       }
-    } catch (e) {
-      const hint = /409|conflict/i.test(String(e.message)) ? ' (another process is polling this bot token)' : '';
-      log('poll error: ' + e.message + hint + ' — retrying in 5s');
-      await new Promise((r) => setTimeout(r, 5000));
+      if (t.watch || t.pendingAt - t.busyFrom >= afterMs) events.push(s);
+      Object.assign(t, idle);
+    } else {
+      Object.assign(t, idle);
     }
   }
+  for (const name of tracker.keys()) if (!seen.has(name)) tracker.delete(name);
+  return events;
 }
-main();
+
+const safeFileName = (name) => P.basename(String(name || 'file'))
+  .replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^[._-]+/, '').slice(-80) || 'file';
+
+class TgError extends Error {
+  constructor(method, code, description, retryAfter) {
+    super(`${method}: ${description || 'http ' + code}`);
+    this.code = code;
+    this.retryAfter = retryAfter;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The bot
+// ---------------------------------------------------------------------------
+function createBot(cfg, deps = {}) {
+  const fetchFn = deps.fetch || ((...a) => fetch(...a));
+  const env = deps.env || process.env;
+  const output = deps.log || ((m) => console.log(m));
+  const sleep = deps.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const killGraceMs = deps.killGraceMs || 10000;
+  const S = STR[cfg.lang];
+
+  const redact = (s) => (cfg.token ? String(s).split(cfg.token).join('<token>') : String(s));
+  const log = (m) => output(redact(m));
+  const state = loadState(cfg.stateFile, log);
+  const tracker = new Map();
+  const answered = new Set();
+  let current = null;
+  let working = null;
+  let botName = '';
+  let stopping = false;
+  let pollAbort = null;
+
+  function save() {
+    try { saveState(cfg.stateFile, state); } catch (e) { log('state save failed: ' + e.message); }
+  }
+  function chatState(id) {
+    if (!state.chats[id]) state.chats[id] = { sessionId: null, workdir: cfg.workdir };
+    return state.chats[id];
+  }
+
+  // ---- Telegram API ----
+  async function apiOnce(method, payload, { timeoutMs = 30000, abort = new AbortController() } = {}) {
+    const timer = setTimeout(() => abort.abort(), timeoutMs);
+    try {
+      const form = payload instanceof FormData;
+      const res = await fetchFn(`https://api.telegram.org/bot${cfg.token}/${method}`, {
+        method: 'POST',
+        headers: form ? undefined : { 'Content-Type': 'application/json' },
+        body: form ? payload : JSON.stringify(payload || {}),
+        signal: abort.signal
+      });
+      let j;
+      try { j = await res.json(); } catch (e) { throw new TgError(method, res.status, 'invalid response'); }
+      if (!j.ok) throw new TgError(method, j.error_code || res.status, j.description, j.parameters && j.parameters.retry_after);
+      return j.result;
+    } finally { clearTimeout(timer); }
+  }
+  // Waits and retries when Telegram asks us to slow down.
+  async function api(method, payload, options) {
+    for (let attempt = 0; ; attempt++) {
+      try { return await apiOnce(method, payload, options); } catch (e) {
+        if (e.code !== 429 || attempt >= 3 || method === 'getUpdates') throw e;
+        await sleep((e.retryAfter || 1) * 1000);
+      }
+    }
+  }
+  const quietly = (method, payload) => apiOnce(method, payload).catch(() => {});
+
+  // Sends HTML, falling back to the plain text if Telegram rejects the markup.
+  async function sendHtml(chatId, html, plain, extra) {
+    const base = Object.assign({ chat_id: chatId, disable_web_page_preview: true }, extra);
+    try {
+      return await api('sendMessage', Object.assign({ text: html, parse_mode: 'HTML' }, base));
+    } catch (e) {
+      if (e.code !== 400 || !/entit|empty|too long/i.test(e.message)) throw e;
+      return api('sendMessage', Object.assign({ text: plain.slice(0, 4096) }, base));
+    }
+  }
+  async function sendText(chatId, text) {
+    const parts = splitMessage(text);
+    for (const part of parts.slice(0, MAX_CHUNKS)) await sendHtml(chatId, toHtml(part), part);
+    if (parts.length > MAX_CHUNKS) {
+      const form = new FormData();
+      form.append('chat_id', String(chatId));
+      form.append('caption', S.attachedFull);
+      form.append('document', new Blob([String(text)], { type: 'text/markdown' }), 'reply.md');
+      await api('sendDocument', form, { timeoutMs: 120000 });
+    }
+  }
+  const trySend = (chatId, text) => sendText(chatId, text).catch((e) => log('send failed: ' + e.message));
+
+  // ---- Claude runner: one run at a time, FIFO across chats ----
+  function signalGroup(child, signal) {
+    if (!child || !child.pid) return;
+    try { process.kill(-child.pid, signal); } catch (e) { /* already gone */ }
+  }
+  function terminate(run) {
+    signalGroup(run.child, 'SIGTERM');
+    clearTimeout(run.killTimer);
+    run.killTimer = setTimeout(() => signalGroup(run.child, 'SIGKILL'), killGraceMs);
+    run.killTimer.unref();
+  }
+
+  function runClaude(run, cs) {
+    const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', cfg.permissionMode];
+    if (run.resume) args.push('--resume', run.resume);
+    if (cfg.model) args.push('--model', cfg.model);
+    if (cfg.systemPrompt) args.push('--append-system-prompt', cfg.systemPrompt);
+
+    return new Promise((resolve) => {
+      const out = { code: null, signal: null, error: null, result: null, lastText: '', stderr: '' };
+      let child;
+      try {
+        // detached: its own process group, so stopping it also stops whatever it started.
+        child = spawn(cfg.claudeBin, args, { cwd: cs.workdir, env: childEnv(env, cfg.token), detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      } catch (e) { out.error = e; return resolve(out); }
+      run.child = child;
+      const reader = createLineReader((ev) => {
+        if (ev.type === 'system' && ev.subtype === 'init' && ev.session_id && run.gen === (cs.gen || 0)) {
+          cs.sessionId = ev.session_id;
+          save();
+        } else if (ev.type === 'assistant' && ev.message && Array.isArray(ev.message.content)) {
+          for (const block of ev.message.content) {
+            if (block.type === 'tool_use') run.tool = describeTool(block);
+            else if (block.type === 'text' && block.text) out.lastText = block.text;
+          }
+        } else if (ev.type === 'result') {
+          out.result = ev;
+        }
+      });
+      child.stdout.on('data', (c) => reader.push(c));
+      child.stderr.on('data', (c) => { out.stderr = (out.stderr + c).slice(-4000); });
+      child.stdin.on('error', () => {});
+      // The prompt goes through stdin: as an argument, one starting with "-" would be a flag.
+      child.stdin.end(run.job.text);
+
+      let done = false, grace = null;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(grace);
+        clearTimeout(run.killTimer);
+        if (run.stopped || run.timedOut || stopping) signalGroup(child, 'SIGKILL');
+        reader.end();
+        resolve(out);
+      };
+      child.on('error', (e) => { out.error = e; finish(); });
+      child.on('exit', (code, signal) => {
+        out.code = code;
+        out.signal = signal;
+        // A background process started by the run may keep the pipes open.
+        grace = setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); finish(); }, 3000);
+      });
+      child.on('close', finish);
+    });
+  }
+
+  function replyFor(run, out) {
+    const r = out.result;
+    if (run.timedOut) return [S.timeout(cfg.timeoutMin), out.lastText].filter(Boolean).join('\n\n');
+    if (run.stopped) return S.stoppedNote;
+    if (out.error) return out.error.code === 'ENOENT' ? S.noClaude(cfg.claudeBin) : `${S.errPrefix}: ${out.error.message}`;
+    if (!r) {
+      const how = out.signal || `exit ${out.code}`;
+      return `${S.errPrefix} (${how})\n${out.stderr.trim().slice(-1500) || out.lastText}`.trim();
+    }
+    let text = typeof r.result === 'string' && r.result
+      ? r.result
+      : (r.errors || []).join('\n') || out.lastText || `(${r.subtype || 'no result'})`;
+    if (r.is_error) text = `${S.errPrefix}\n${text}`;
+    const denied = [...new Set((r.permission_denials || []).map((d) => d.tool_name).filter(Boolean))];
+    if (denied.length) text += `\n\n${S.denied(denied.join(', '))}`;
+    return text;
+  }
+
+  const staleSession = (out) => (out.result && out.result.startup_failure_reason === 'resume_target_not_found')
+    || /No conversation found with session ID/.test(out.stderr + ((out.result && out.result.errors) || []).join('\n'));
+
+  async function runNext() {
+    const job = state.queue.shift();
+    const cs = chatState(job.chatId);
+    const run = { job, child: null, startedAt: Date.now(), gen: cs.gen || 0, resume: cs.sessionId, tool: '', stopped: false, timedOut: false, killTimer: null };
+    current = run;
+    state.running = job;
+    save();
+
+    let ackId = null;
+    try { ackId = (await api('sendMessage', { chat_id: job.chatId, text: S.ack })).message_id; } catch (e) { log('ack failed: ' + e.message); }
+
+    let dirOk = false;
+    try { dirOk = fs.statSync(cs.workdir).isDirectory(); } catch (e) { /* reported below */ }
+
+    let out = null;
+    if (dirOk && !run.stopped && !stopping) {
+      log(`run chat=${job.chatId} cwd=${cs.workdir} resume=${run.resume ? run.resume.slice(0, 8) : '-'} prompt="${job.text.slice(0, 120)}"`);
+      let shown = S.ack;
+      const typing = setInterval(() => quietly('sendChatAction', { chat_id: job.chatId, action: 'typing' }), 5000);
+      const progress = setInterval(() => {
+        const min = Math.floor((Date.now() - run.startedAt) / 60000);
+        const text = [min ? S.working(min) : S.ack, run.tool].filter(Boolean).join('\n');
+        if (!ackId || text === shown) return;
+        shown = text;
+        quietly('editMessageText', { chat_id: job.chatId, message_id: ackId, text });
+      }, 5000);
+      const limit = setTimeout(() => { run.timedOut = true; terminate(run); }, cfg.timeoutMin * 60000);
+      out = await runClaude(run, cs);
+      clearInterval(typing);
+      clearInterval(progress);
+      clearTimeout(limit);
+    }
+    current = null;
+    // On shutdown the job stays recorded as running, so the next start can report it.
+    if (stopping) return;
+    state.running = null;
+    if (ackId) quietly('deleteMessage', { chat_id: job.chatId, message_id: ackId });
+
+    let reply;
+    if (!dirOk) reply = S.badDir(cs.workdir);
+    else if (!out) reply = S.stoppedNote;
+    else if (run.resume && !job.retried && !run.stopped && !run.timedOut && staleSession(out)) {
+      if (run.gen === (cs.gen || 0)) cs.sessionId = null;
+      state.queue.unshift(Object.assign({}, job, { retried: true }));
+      reply = S.retrying;
+    } else reply = replyFor(run, out);
+    save();
+    if (out) log(`done chat=${job.chatId} exit=${out.signal || out.code} ${Math.round((Date.now() - run.startedAt) / 1000)}s`);
+    await trySend(job.chatId, reply);
+  }
+
+  // Starts the queue worker if it is idle. The promise resolves when the queue is drained.
+  function processQueue() {
+    if (!working) {
+      working = (async () => {
+        while (state.queue.length && !stopping) {
+          try { await runNext(); } catch (e) { current = null; state.running = null; save(); log('run error: ' + e.stack); }
+        }
+      })().finally(() => { working = null; });
+    }
+    return working;
+  }
+
+  async function enqueue(chatId, text) {
+    const busy = !!working;
+    state.queue.push({ chatId, text, retried: false });
+    save();
+    if (busy) await trySend(chatId, S.queued(state.queue.length));
+    processQueue();
+  }
+
+  // ---- Attachments ----
+  function pruneInbox(dir) {
+    for (const name of fs.readdirSync(dir)) {
+      if (name === '.gitignore') continue;
+      try {
+        const file = P.join(dir, name);
+        if (Date.now() - fs.statSync(file).mtimeMs > INBOX_TTL_MS) fs.unlinkSync(file);
+      } catch (e) { /* removed meanwhile */ }
+    }
+  }
+  async function saveAttachment(chatId, file, name) {
+    const info = await api('getFile', { file_id: file.file_id });
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 120000);
+    let data;
+    try {
+      const res = await fetchFn(`https://api.telegram.org/file/bot${cfg.token}/${info.file_path}`, { signal: abort.signal });
+      if (!res.ok) throw new Error('http ' + res.status);
+      data = Buffer.from(await res.arrayBuffer());
+    } finally { clearTimeout(timer); }
+    // Inside the working directory, so Claude may read it in the default permission mode.
+    const dir = P.join(chatState(chatId).workdir, INBOX);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    try { fs.writeFileSync(P.join(dir, '.gitignore'), '*\n', { flag: 'wx' }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    pruneInbox(dir);
+    const dest = P.join(dir, `${Date.now()}-${safeFileName(name || info.file_path)}`);
+    fs.writeFileSync(dest, data, { mode: 0o600, flag: 'wx' });
+    return dest;
+  }
+
+  // ---- Web terminal sessions (stats service) ----
+  async function stats(path, body) {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 5000);
+    try {
+      const res = await fetchFn(cfg.statsUrl + path, body
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ghostdev': '1' }, body: JSON.stringify(body), signal: abort.signal }
+        : { signal: abort.signal });
+      const j = await res.json();
+      if (!res.ok) throw Object.assign(new Error(j.error || 'http ' + res.status), { status: res.status });
+      return j;
+    } finally { clearTimeout(timer); }
+  }
+
+  async function peek(name, lines) {
+    const j = await stats(`/sessions/peek?s=${encodeURIComponent(name)}&lines=${lines}`);
+    return String(j.text || '').slice(-3000) || '(empty)';
+  }
+
+  async function sendPeek(chatId, name) {
+    if (!SESSION_RE.test(name)) return sendText(chatId, S.peekUsage);
+    let text;
+    try { text = await peek(name, 30); } catch (e) {
+      return sendText(chatId, e.status ? S.peekFailed(name, e.message) : S.statsDown(e.message));
+    }
+    return sendHtml(chatId, `<b>${escapeHtml(name)}</b>\n<pre>${escapeHtml(text)}</pre>`, `${name}\n${text}`);
+  }
+
+  async function sendSessions(chatId) {
+    let list;
+    try { list = await stats('/sessions'); } catch (e) { return sendText(chatId, S.statsDown(e.message)); }
+    if (!list.length) return sendText(chatId, S.noSessions);
+    return sendText(chatId, list.map((s) => {
+      const minutes = s.since && s.claude !== 'shell' ? ` (${Math.max(0, Math.round((Date.now() - s.since) / 60000))} min)` : '';
+      return `**${s.name}**: ${S.states[s.claude] || s.claude}${minutes}${s.cwd ? '\n  ' + s.cwd : ''}`;
+    }).join('\n'));
+  }
+
+  async function announce(session) {
+    if (!SESSION_RE.test(session.name)) return;
+    const perms = session.claude === 'perms';
+    const title = (perms ? S.needsPerms : S.needsInput)(session.name);
+    let tail = '';
+    try { tail = (await peek(session.name, 20)).slice(-1500); } catch (e) { log('peek failed: ' + e.message); }
+    const since = Number(session.since || 0).toString(36);
+    const peekRow = [{ text: S.peekButton, callback_data: `p|${session.name}` }];
+    const keyRow = ['1', '2', '3', 'Esc'].map((k) => ({ text: k, callback_data: `k|${k}|${since}|${session.name}` }));
+    const markup = { inline_keyboard: perms ? [keyRow, peekRow] : [peekRow] };
+    for (const chatId of cfg.chatIds) {
+      await sendHtml(chatId, escapeHtml(title) + (tail ? `\n<pre>${escapeHtml(tail)}</pre>` : ''), `${title}\n${tail}`, { reply_markup: markup })
+        .catch((e) => log('notify failed: ' + e.message));
+    }
+  }
+
+  let statsFailing = false;
+  async function notifyOnce() {
+    let list;
+    try { list = await stats('/sessions'); } catch (e) {
+      if (!statsFailing) log('notifier: stats service unreachable: ' + e.message);
+      statsFailing = true;
+      return;
+    }
+    statsFailing = false;
+    for (const s of notifyStep(tracker, list, Date.now(), cfg.notifyAfterMs)) await announce(s);
+  }
+
+  // Inline button presses. A key is only sent if the prompt that was announced is still on
+  // screen, so an old button cannot approve something else.
+  async function pressKey(key, since, name) {
+    if (!['1', '2', '3', 'Esc'].includes(key) || !SESSION_RE.test(name)) return S.stale;
+    const id = `${name}|${since}`;
+    try {
+      const s = (await stats('/sessions')).find((x) => x.name === name);
+      if (!s || s.claude !== 'perms' || Number(s.since || 0).toString(36) !== since || answered.has(id)) return S.stale;
+      answered.add(id);
+      await stats('/sessions/send', key === 'Esc' ? { s: name, keys: ['Escape'] } : { s: name, text: key });
+      const t = tracker.get(name);
+      if (t) t.watch = true;     // announce the next prompt even if it comes quickly
+      return S.sent;
+    } catch (e) {
+      answered.delete(id);
+      log('send keys failed: ' + e.message);
+      return S.sendFailed;
+    }
+  }
+
+  async function handleCallback(q) {
+    const chat = q.message && q.message.chat;
+    if (!isAllowed(cfg.chatIds, chat, q.from)) {
+      log(`DENIED callback chat=${chat ? chat.id : '?'} from=${q.from ? q.from.id : '?'}`);
+      return;
+    }
+    const [kind, a, b, c] = String(q.data || '').split('|');
+    const text = kind === 'k' ? await pressKey(a, b, c || '') : undefined;
+    await quietly('answerCallbackQuery', { callback_query_id: q.id, text });
+    if (kind === 'p') await sendPeek(String(chat.id), a || '');
+  }
+
+  async function handleCommand(chatId, cmd, arg) {
+    const cs = chatState(chatId);
+    // gen makes a run that is still in progress keep its session id to itself.
+    const reset = () => { cs.sessionId = null; cs.gen = (cs.gen || 0) + 1; save(); };
+    switch (cmd) {
+      case '/start':
+      case '/help':
+        return sendText(chatId, S.help);
+      case '/new':
+        reset();
+        return sendText(chatId, S.fresh);
+      case '/cwd': {
+        if (!arg) return sendText(chatId, `cwd: ${cs.workdir}`);
+        const abs = P.resolve(cs.workdir, arg.replace(/^~(?=\/|$)/, os.homedir()));
+        let st = null;
+        try { st = fs.statSync(abs); } catch (e) { /* reported below */ }
+        if (!st || !st.isDirectory()) return sendText(chatId, S.badDir(abs));
+        cs.workdir = abs;
+        reset();
+        return sendText(chatId, S.cwdSet(abs));
+      }
+      case '/stop': {
+        const queued = state.queue.length;
+        state.queue.length = 0;
+        save();
+        if (current) {                    // the run itself replies when it ends
+          current.stopped = true;
+          terminate(current);
+          return;
+        }
+        return sendText(chatId, queued ? S.queueCleared : S.nothing);
+      }
+      case '/status':
+        return sendText(chatId, [
+          'ghostdev-telegram',
+          current ? S.stBusy(Math.round((Date.now() - current.startedAt) / 1000)) : S.stIdle,
+          `queue: ${state.queue.length}`,
+          `cwd: ${cs.workdir}`,
+          `session: ${cs.sessionId ? cs.sessionId.slice(0, 8) : '(new)'}`,
+          `permission-mode: ${cfg.permissionMode}`,
+          cfg.model ? `model: ${cfg.model}` : '',
+          `notifications: ${cfg.notify ? 'on' : 'off'}`,
+          `uptime: ${Math.round(process.uptime() / 60)} min`
+        ].filter(Boolean).join('\n'));
+      case '/sessions':
+        return sendSessions(chatId);
+      case '/peek':
+        return arg ? sendPeek(chatId, arg) : sendText(chatId, S.peekUsage);
+      default:
+        return sendText(chatId, S.unknownCmd);
+    }
+  }
+
+  async function handleMessage(msg) {
+    const chat = msg.chat || {};
+    const chatId = String(chat.id || '');
+    if (!isAllowed(cfg.chatIds, chat, msg.from)) {
+      const from = msg.from || {};
+      log(`DENIED chat=${chatId} from=${from.username || from.id || '?'}`);
+      return;
+    }
+    if (typeof msg.text === 'string' && msg.text.trim()) {
+      const command = parseCommand(msg.text, botName);
+      if (!command) return enqueue(chatId, msg.text.trim());
+      return command.cmd ? handleCommand(chatId, command.cmd, command.arg) : undefined;
+    }
+    const photo = msg.photo && msg.photo[msg.photo.length - 1];   // largest size is last
+    const file = msg.document || photo;
+    if (!file) return sendText(chatId, S.unsupported);
+    if (file.file_size > MAX_ATTACHMENT) return sendText(chatId, S.tooBig);
+    let path;
+    try {
+      path = await saveAttachment(chatId, file, msg.document ? msg.document.file_name : 'photo.jpg');
+    } catch (e) {
+      log('download failed: ' + e.message);
+      return sendText(chatId, S.downloadFailed(redact(e.message)));
+    }
+    return enqueue(chatId, `${(msg.caption || '').trim() || S.filePrompt}\n\n${S.attached(path)}`);
+  }
+
+  // Edited messages are not requested: an edit must not run a prompt again.
+  async function handleUpdate(update) {
+    if (update.message) return handleMessage(update.message);
+    if (update.callback_query) return handleCallback(update.callback_query);
+  }
+
+  // ---- Main loop ----
+  let handlers = Promise.resolve();
+  async function pollOnce() {
+    pollAbort = new AbortController();
+    const updates = await api('getUpdates', { offset: state.offset, timeout: 50, allowed_updates: ['message', 'callback_query'] },
+      { timeoutMs: 65000, abort: pollAbort });
+    for (const u of updates) {
+      // Saved before handling: after a crash an update may be lost, but never run twice.
+      state.offset = u.update_id + 1;
+      save();
+      // In order, without holding up the poll loop. Claude runs are not awaited.
+      handlers = handlers.then(() => handleUpdate(u)).catch((e) => log('handle error: ' + e.message));
+    }
+  }
+
+  const backoff = (failures) => Math.min(60000, 1000 * 2 ** Math.min(failures, 6)) * (0.5 + Math.random() / 2);
+  const fatal = (e) => e.code === 401 || e.code === 404;   // bad or revoked token
+
+  async function run() {
+    let failures = 0;
+    let me = null;
+    while (!me && !stopping) {
+      try { me = await api('getMe'); } catch (e) {
+        if (fatal(e)) throw e;
+        log('getMe failed: ' + e.message);
+        await sleep(backoff(failures++));
+      }
+    }
+    if (stopping) return;
+    botName = me.username;
+    await quietly('deleteWebhook', {});       // long polling requires no webhook
+    log(`ghostdev-telegram up as @${botName}, chats: ${cfg.chatIds.join(',')}, cwd: ${cfg.workdir}, permission-mode: ${cfg.permissionMode}, notify: ${cfg.notify}, lang: ${cfg.lang}`);
+    if (cfg.chatIds.some((id) => id.startsWith('-'))) log('note: in allowlisted groups only senders whose own id is allowlisted are served');
+
+    const interrupted = state.running;
+    state.running = null;
+    state.queue = state.queue.filter((q) => cfg.chatIds.includes(q.chatId));
+    save();
+    if (interrupted && cfg.chatIds.includes(interrupted.chatId)) {
+      await trySend(interrupted.chatId, S.interrupted(interrupted.text.slice(0, 100)));
+    }
+    processQueue();
+
+    if (cfg.notify) {
+      const tick = async () => {
+        await notifyOnce().catch((e) => log('notifier error: ' + e.message));
+        if (!stopping) setTimeout(tick, NOTIFY_POLL_MS);
+      };
+      tick();
+    }
+
+    failures = 0;
+    while (!stopping) {
+      try {
+        await pollOnce();
+        failures = 0;
+      } catch (e) {
+        if (stopping) break;
+        if (fatal(e)) throw e;
+        let wait = backoff(failures++);
+        if (e.code === 429) wait = (e.retryAfter || 5) * 1000;
+        if (e.code === 409) wait = 30000;
+        const hint = e.code === 409 ? ' (another process is polling this bot token, or a webhook is set)' : '';
+        log(`poll error: ${e.message}${hint}, retrying in ${Math.round(wait / 1000)}s`);
+        if (e.code === 409) await quietly('deleteWebhook', {});
+        await sleep(wait);
+      }
+    }
+  }
+
+  async function stop() {
+    stopping = true;
+    if (pollAbort) pollAbort.abort();
+    if (current) terminate(current);
+    await working;
+    save();
+  }
+
+  return { run, stop, pollOnce, notifyOnce, processQueue, idle: async () => { await handlers; await working; }, state };
+}
+
+async function main() {
+  const cfg = loadConfig(process.env);
+  cfg.warnings.forEach((w) => console.warn('warning: ' + w));
+  if (!cfg.token) { console.error('GHOSTDEV_TELEGRAM_TOKEN (or TELEGRAM_BOT_TOKEN) is required'); process.exit(1); }
+  if (!cfg.chatIds.length) { console.error('GHOSTDEV_TELEGRAM_CHAT_IDS (or TELEGRAM_CHAT_ID) is required'); process.exit(1); }
+  const bot = createBot(cfg);
+  for (const signal of ['SIGTERM', 'SIGINT']) {
+    process.once(signal, () => { bot.stop().finally(() => process.exit(0)); });
+  }
+  process.on('unhandledRejection', (e) => console.error('unhandled rejection: ' + String((e && e.message) || e).split(cfg.token).join('<token>')));
+  try {
+    await bot.run();
+  } catch (e) {
+    console.error(`fatal: ${e.message} (check the bot token)`);
+    process.exit(1);
+  }
+}
+
+if (require.main === module) main();
+
+module.exports = {
+  STR, loadConfig, childEnv, loadState, saveState, splitMessage, toHtml, isAllowed,
+  parseCommand, describeTool, createLineReader, notifyStep, safeFileName, createBot
+};

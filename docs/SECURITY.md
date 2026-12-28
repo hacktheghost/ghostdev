@@ -1,43 +1,41 @@
 # Security
 
-ghostdev gives a web browser a **real shell** on the host (and, by default, the Claude Code
-CLI with whatever permissions that user has). Treat it like SSH: anyone who reaches it and
-passes auth can run commands as that user.
+ghostdev gives a browser a shell on the host, and Claude Code with whatever that user can do. Treat access to it like SSH access to that account.
 
-## The one rule
+Do not expose it to a network you do not trust without authentication and TLS in front of it.
 
-**Never expose ghostdev directly to the internet without authentication in front of it.**
+## Defaults
 
-The defaults are built to make the unsafe thing hard:
+- Docker publishes the port on `127.0.0.1` (`GHOSTDEV_HOST_ADDR`). The native install makes nginx listen on `127.0.0.1` (`--bind`).
+- ttyd and the backend listen on `127.0.0.1` behind nginx.
+- There is **no authentication** until you add it.
+- The container runs as the unprivileged user `ghost` (uid 1000). The native install runs as the user given with `--user`. Do not use root.
 
-- The Docker container publishes to **`127.0.0.1` only** (`GHOSTDEV_HOST_ADDR=127.0.0.1`).
-- The native installer makes nginx listen on **`127.0.0.1`** by default (`--bind`).
-- `ttyd` and the stats backend bind to localhost and are only reachable through nginx.
+## Exposing it
 
-To reach it from another machine, choose one of the options below — do not just flip the bind
-to `0.0.0.0`.
+1. VPN or overlay network (WireGuard, Tailscale and similar). Nothing is public.
+2. A reverse proxy with TLS and a login (SSO, forward auth or basic auth). See [reverse-proxy.md](reverse-proxy.md).
+3. Built-in basic auth: `GHOSTDEV_BASIC_AUTH=user:password`. It covers the UI, the API and the terminal; only `/api/healthz` is open. Without TLS the password is sent in clear text. There is no rate limiting or lockout, so use a long random password. After changing it, run the installer again or recreate the container (`docker compose up -d`).
 
-## Ways to expose it safely
+## What the app does to protect the browser session
 
-1. **VPN / overlay network (simplest).** Put the host on Tailscale / WireGuard / ZeroTier and
-   reach `http://<vpn-ip>:7680`. No public surface at all.
+- The terminal websocket is refused when the page's `Origin` does not match the `Host` header (`ttyd -O`, `GHOSTDEV_CHECK_ORIGIN`).
+- Every state-changing API request needs the header `X-Ghostdev: 1`, and requests the browser marks as cross-site are refused.
+- Only the first `?arg=` of a terminal URL is used, and it must be a valid session name.
+- File paths are resolved, symlinks included, and must stay inside `GHOSTDEV_FILES_ROOT`.
+- Files are served with `nosniff`. HTML, JavaScript and other text are sent as plain text, SVG is sandboxed, unknown types are downloads.
+- "Download from URL" refuses loopback, link-local, unspecified, multicast and NAT64 addresses and the machine's own addresses, on each redirect. Private LAN addresses are **allowed**, so it can reach services on your network. Set `GHOSTDEV_FETCH_URL=false` to turn it off.
+- nginx sends a same-origin Content Security Policy for the UI, `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy: no-referrer`.
 
-2. **Reverse proxy + SSO (recommended for real use).** Front it with nginx / Caddy / Nginx
-   Proxy Manager terminating TLS, plus an identity provider (Authentik, Authelia, Cloudflare
-   Access, oauth2-proxy). The proxy enforces login before any request reaches ghostdev. See
-   [`reverse-proxy.md`](reverse-proxy.md).
+## Limits you should know
 
-3. **Built-in basic auth (minimum bar).** Set `GHOSTDEV_BASIC_AUTH=user:strongpassword`. This
-   adds an HTTP basic-auth prompt at the `ttyd` layer. Always pair it with TLS (a reverse proxy)
-   so the password isn't sent in clear text. Prefer option 2 over this.
+- **Anyone who passes authentication has a shell.** `GHOSTDEV_FILES_ROOT` and `GHOSTDEV_FILES_READONLY` restrict the file panel, not the terminal. They are not a sandbox.
+- **Other local users.** The backend on port 9090 has no authentication, even when basic auth is set, and it can type into sessions. Any account on the same machine can reach it. Do not run the native install on a shared multi-user host.
+- **No host name check.** nginx answers for any `Host`. A malicious web page could use DNS rebinding to reach an unauthenticated instance on localhost or your LAN. Turn on authentication if that matters to you.
+- **Secrets are not hidden from the same user.** The Telegram token, basic auth password and Proxmox token are removed from the environment of terminal sessions and of Claude runs started by the bot, but processes of the same user can still read them from `/proc/<pid>/environ`. ttyd also receives the basic auth credential on its command line.
+- **Outbound requests.** With `GHOSTDEV_SHOW_PUBLIC_IP=true` (default) the backend asks api.ipify.org for the public IP. The optional Telegram bridge sends messages, and screen excerpts, to Telegram.
+- The Proxmox host stats provider does not verify the TLS certificate. See [host-stats.md](host-stats.md).
 
-## Other notes
+## Reporting
 
-- **No secrets in the image or repo.** Configuration is via environment variables. The optional
-  Proxmox stats module uses a **read-only API token**, never a root password — see
-  [`proxmox-stats.md`](proxmox-stats.md).
-- **Runs as a non-root user.** The container runs as `ghost` (uid 1000); the native install runs
-  as the `--user` you choose. Don't run the sessions as root.
-- **The terminal can do anything that user can.** If you preinstall Claude Code, an authenticated
-  visitor can run it (and approve its permission prompts). Scope the user account accordingly.
-- **Reporting:** open a private security advisory on the GitHub repo rather than a public issue.
+Please report vulnerabilities through a private security advisory on the GitHub repository, not a public issue.

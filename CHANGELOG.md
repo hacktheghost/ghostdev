@@ -1,0 +1,77 @@
+# Changelog
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [2.0.0] - 2026-12-28
+
+See [docs/upgrading.md](docs/upgrading.md) before upgrading from 1.x.
+
+### Added
+
+- Ctrl+V pastes from the browser clipboard on Linux and Windows, and a finger drag scrolls the terminal on touch screens (both missing in ttyd when tmux owns the mouse).
+- Sessions panel with state, directory, command and time in state.
+- Peek view with key buttons and a line input, to answer a session without switching to it.
+- Favicon badge, optional browser notification and sound when a background tab needs you.
+- Keyboard shortcuts, tab reordering and tab menu.
+- Phone key bar and full-screen panels.
+- Settings for language, font size, notifications, sound, key bar and hidden files.
+- `Shift`+`Enter` for a new line in Claude Code, and tmux copies to the browser clipboard.
+- File explorer: filter, sort, hidden files, drag to move, upload progress, image paste, new file, insert path, `cd` here.
+- API: session peek, rename and send; file create and move; `/healthz`; `Range` requests.
+- Host stats from your own module (`GHOSTDEV_HOST_STATS_MODULE`).
+- `GHOSTDEV_MAX_UPLOAD_MB`, `GHOSTDEV_FETCH_URL`, `GHOSTDEV_TTYD_PORT`, `GHOSTDEV_CHECK_ORIGIN`.
+- Telegram bridge (added to the repository after 1.0.0): progress messages, formatting, photos and documents, `/sessions`, `/peek`, optional notifications with reply buttons.
+- Installer: `--dry-run`, `--uninstall`, `--no-basic-auth`, `--force`, `--root`, backups, checksum verification of ttyd.
+- arm64 and amd64 image with a health check.
+- Backend and bot tests.
+
+### Changed
+
+- New interface, split into several files, without web fonts or external requests.
+- The session state `ended` is now `shell`. A running Claude is found through the process tree, and the screen rules were updated for Claude Code 2.1.358.
+- Uploads are streamed with `PUT` and limited to 2048 MB by default.
+- The native install keeps settings in `/etc/ghostdev.env`, can be run again to upgrade, and keeps files you edited.
+- ttyd is started by one launcher (`config/ghostdev-ttyd`) in Docker and systemd.
+- The image is based on `node:24-trixie-slim` and installs Claude Code from Anthropic's apt repository.
+- tmux and bash settings in the image are system-wide. `ls` and `ll` are no longer replaced with `eza`.
+
+### Fixed
+
+- The backend no longer blocks while running tmux or reading statistics.
+- A clean container stop exits 0, and a crashed bot is restarted.
+- Bot: only a missing conversation is retried as a new one; the queue survives restarts; Telegram rate limits and conflicts are handled.
+
+### Security
+
+- A crafted terminal link with a second `?arg=` could append arguments to the tmux command and run commands.
+- With basic auth configured, only `/tty` was protected; the file and session API was open.
+- The terminal websocket accepted connections from any web origin.
+- The file explorer could follow a symlink out of its root.
+- User files such as HTML were served with active content types on the app's origin.
+- A session could be killed with a `GET` request from any page; state changes now need `POST` or `PUT` and a custom header.
+- The Telegram bridge passed the prompt as an argument, so a message starting with `-` could be read as a CLI flag.
+- Any member of an allowlisted Telegram group could run commands.
+- "Download from URL" now refuses loopback, link-local and the machine's own addresses.
+- Service secrets are removed from the environment of terminal sessions, and app files are owned by root.
+
+### Removed
+
+- `GET /kill`.
+- The base64 JSON upload.
+
+## [1.0.0] - 2026-06-28
+
+First release.
+
+### Added
+
+- Web terminal with one tmux session per browser tab (ttyd, nginx).
+- Per-tab Claude Code state dot and attention count in the page title.
+- Drawer to reopen or kill sessions not open in a tab.
+- CPU, memory and disk bar, with optional Proxmox host stats.
+- File explorer panel confined to a configurable root.
+- Interface in English, Spanish, Portuguese and French.
+- Docker image and native installer.
+
+[2.0.0]: https://github.com/hacktheghost/ghostdev/commits/main
+[1.0.0]: https://github.com/hacktheghost/ghostdev/commit/a9f5332

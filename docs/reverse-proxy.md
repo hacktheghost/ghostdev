@@ -1,69 +1,69 @@
-# Reverse proxy + SSO
+# Reverse proxy
 
-ghostdev speaks plain HTTP on localhost and proxies a websocket under `/tty`. Any reverse proxy
-works as long as it (a) terminates TLS, (b) forwards websocket upgrades, and (c) enforces auth.
+ghostdev speaks plain HTTP on `127.0.0.1:7680`. To use it from elsewhere, put a proxy in front that:
 
-Replace `term.example.com` with your domain and point the proxy at the ghostdev host/port
-(default `127.0.0.1:7680`, or the container's published address).
+1. terminates TLS,
+2. requires a login,
+3. forwards websocket upgrades (the terminal is under `/tty`),
+4. **passes the original `Host` header unchanged, including a non-default port.** ttyd compares it with the browser's `Origin`. If they differ, the page loads but the terminals do not connect.
 
-## Caddy (easiest — automatic TLS)
+Serve it at the root of its own host name; the examples assume `term.example.com`.
+
+## Caddy
 
 ```caddy
 term.example.com {
-    # Built-in auth (or delegate to forward_auth / an SSO provider — see below).
     basic_auth {
-        # generate the hash with:  caddy hash-password
-        ghost $2a$14$......your-bcrypt-hash......
+        # hash with: caddy hash-password
+        youruser $2a$14$replace-with-your-bcrypt-hash
     }
     reverse_proxy 127.0.0.1:7680
 }
 ```
 
-Caddy forwards websockets automatically, so `/tty` just works.
+Caddy gets a certificate on its own, keeps `Host` and forwards websockets.
 
 ## nginx
 
 ```nginx
 server {
-    listen 443 ssl http2;
+    listen 443 ssl;
     server_name term.example.com;
     ssl_certificate     /etc/letsencrypt/live/term.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/term.example.com/privkey.pem;
 
-    # Minimum bar: HTTP basic auth (htpasswd). Prefer forward-auth/SSO below.
     auth_basic           "ghostdev";
     auth_basic_user_file /etc/nginx/.htpasswd;
 
     location / {
         proxy_pass http://127.0.0.1:7680;
         proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;     # websocket for /tty
+        proxy_set_header Host $http_host;          # not $host: keeps the port
+        proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
-        proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_read_timeout 86400;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        client_max_body_size 0;                    # the backend enforces the upload limit
+        proxy_request_buffering off;               # stream uploads
+        proxy_read_timeout 86400s;                 # idle terminals
+        proxy_send_timeout 3600s;                  # large uploads
     }
 }
 ```
 
-## SSO (Authentik / Authelia / oauth2-proxy / Cloudflare Access)
+Without the upload settings, nginx rejects files over 1 MB.
 
-For a single identity provider in front of ghostdev, use **forward-auth**: the proxy fires an
-auth subrequest to the IdP and only proxies to ghostdev on success. The exact snippet depends on
-the IdP, but the shape is always:
+## Single sign-on
 
-```
-browser → reverse proxy
-   └─ auth subrequest → IdP   (401/redirect to login if no session; 200/204 if logged in)
-        └─ on success → proxy to ghostdev (127.0.0.1:7680)
-```
+With Authentik, Authelia, oauth2-proxy or Cloudflare Access, protect the whole host name. Everything, including the websocket and the API, is on one origin, so one rule covers it. Follow your provider's forward-auth instructions, and check that:
 
-- **Authentik / Authelia:** add their forward-auth snippet to the proxy host. Make sure the
-  auth-request location itself is exempt from auth (don't gate the IdP's own callback path), or
-  you get a redirect loop.
-- **Cloudflare Access / Tunnel:** put ghostdev behind a Tunnel and require an Access policy. No
-  inbound ports at all.
-- **oauth2-proxy:** run it in front and `reverse_proxy` to ghostdev after it sets the session.
+- the original `Host` still reaches ghostdev,
+- websockets are forwarded,
+- request body limits and timeouts allow your uploads. CDNs and tunnels may impose their own limits.
 
-Because everything (including the `/tty` websocket) lives under a single origin, gating the root
-path covers the whole app.
+Notifications and clipboard access in the browser only work over HTTPS (or on `localhost`).
+
+## If the terminal stays blank or keeps reconnecting
+
+Check the `Host` header first. `GHOSTDEV_CHECK_ORIGIN=false` confirms whether that is the cause, but it lets any web page open the terminal websocket, so fix the proxy and turn the check back on.

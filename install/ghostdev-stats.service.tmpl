@@ -1,23 +1,29 @@
 [Unit]
-Description=ghostdev-stats — machine metrics + tmux session state for the GHOST.dev topbar
+Description=ghostdev-stats: machine metrics, tmux session state and file explorer
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 User=${GHOSTDEV_USER}
 Group=${GHOSTDEV_USER}
-Environment=GHOSTDEV_STATS_PORT=9090
+WorkingDirectory=${GHOSTDEV_HOME}
 Environment=GHOSTDEV_STATS_BIND=127.0.0.1
-Environment=GHOSTDEV_NODE_LABEL=${GHOSTDEV_LABEL}
-# Optional Proxmox host stats (READ-ONLY API token). See docs/proxmox-stats.md.
-# Environment=GHOSTDEV_PROXMOX_ENABLED=true
-# Environment=GHOSTDEV_PROXMOX_HOST=
-# Environment=GHOSTDEV_PROXMOX_TOKEN_ID=
-# Environment=GHOSTDEV_PROXMOX_TOKEN_SECRET=
+Environment=PATH=${GHOSTDEV_HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Settings and secrets (mode 0600). Change them there, or with `systemctl edit`.
+EnvironmentFile=-/etc/ghostdev.env
 ExecStart=/usr/bin/env node /opt/ghostdev-stats/server.js
 Restart=always
 RestartSec=3
+
+# Hardening limited to what does not get in the way. Deliberately absent: PrivateTmp (the
+# tmux socket is in /tmp/tmux-UID), ProtectHome and ProtectSystem (the file explorer writes
+# wherever GHOSTDEV_FILES_ROOT points).
 NoNewPrivileges=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 
 [Install]
 WantedBy=multi-user.target

@@ -1,6 +1,7 @@
-# ghostdev nginx — self-contained config, runs as a non-root user.
-# Rendered by the entrypoint via envsubst (only ${NGINX_LISTEN} ${STATS_PORT} ${TTYD_PORT}
-# are substituted; nginx runtime vars like $host are preserved).
+# ghostdev nginx: self-contained config, runs as a non-root user.
+# Rendered by docker/entrypoint.sh with envsubst, which substitutes only its own four
+# placeholders (listen port, stats port, ttyd port, auth); nginx variables are left alone.
+# Keep the server block in step with install/nginx-ghostdev.conf.tmpl.
 worker_processes 1;
 daemon off;
 pid /tmp/ghostdev/nginx.pid;
@@ -8,47 +9,106 @@ error_log /dev/stderr warn;
 events { worker_connections 256; }
 
 http {
-  access_log /dev/stdout;
-  client_body_temp_path /tmp/ghostdev/body;
-  proxy_temp_path       /tmp/ghostdev/proxy;
-  fastcgi_temp_path     /tmp/ghostdev/fastcgi;
-  uwsgi_temp_path       /tmp/ghostdev/uwsgi;
-  scgi_temp_path        /tmp/ghostdev/scgi;
-  include /etc/nginx/mime.types;
-  default_type application/octet-stream;
-  sendfile on;
+access_log /dev/stdout;
+client_body_temp_path /tmp/ghostdev/body;
+proxy_temp_path       /tmp/ghostdev/proxy;
+fastcgi_temp_path     /tmp/ghostdev/fastcgi;
+uwsgi_temp_path       /tmp/ghostdev/uwsgi;
+scgi_temp_path        /tmp/ghostdev/scgi;
+include /etc/nginx/mime.types;
+default_type application/octet-stream;
+sendfile on;
 
-  server {
+# Full CSP for the static shell. ttyd's own page relies on inline scripts and styles, so
+# /tty (and the API) only get the framing restriction.
+map $uri $ghostdev_csp {
+    default          "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
+    ~^/(tty|api)(/|$) "frame-ancestors 'self'";
+}
+# Keep the scheme reported by an outer TLS proxy, if there is one.
+map $http_x_forwarded_proto $ghostdev_proto {
+    default $http_x_forwarded_proto;
+    ""      $scheme;
+}
+
+server {
     listen ${NGINX_LISTEN} default_server;
     listen [::]:${NGINX_LISTEN} default_server;
     server_name _;
     root /var/www/ghostdev;
     index index.html;
+    server_tokens off;
+    absolute_redirect off;
 
-    # stats / sessions / file-explorer backend
-    location /api/ {
-      proxy_pass http://127.0.0.1:${STATS_PORT}/;
-      proxy_http_version 1.1;
-      proxy_set_header Host $host;
-      client_max_body_size 256m;        # file uploads
-      proxy_read_timeout 600;           # large uploads / URL downloads
-      proxy_send_timeout 600;
+    ${AUTH_DIRECTIVES}
+
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_types text/plain text/css text/javascript application/javascript application/json image/svg+xml;
+
+    add_header X-Frame-Options SAMEORIGIN always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    add_header Content-Security-Policy $ghostdev_csp always;
+
+    proxy_http_version 1.1;
+    # $http_host keeps a non-default port, which ttyd's origin check needs.
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $ghostdev_proto;
+    proxy_hide_header X-Content-Type-Options;     # set once, above
+
+    # Liveness probe; never behind basic auth.
+    location = /api/healthz {
+        auth_basic off;
+        access_log off;
+        proxy_pass http://127.0.0.1:${STATS_PORT}/healthz;
     }
 
-    # ttyd (terminal) under base-path /tty with websocket upgrade
-    location /tty {
-      proxy_pass http://127.0.0.1:${TTYD_PORT};
-      proxy_http_version 1.1;
-      proxy_set_header Upgrade $http_upgrade;
-      proxy_set_header Connection "upgrade";
-      proxy_set_header Host $host;
-      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-      proxy_read_timeout 86400;
-      proxy_send_timeout 86400;
+    # Stats, sessions and file explorer backend.
+    location ^~ /api/ {
+        proxy_pass http://127.0.0.1:${STATS_PORT}/;
+        client_max_body_size 0;           # the backend enforces GHOSTDEV_MAX_UPLOAD_MB
+        client_body_timeout 300s;
+        proxy_request_buffering off;      # stream uploads straight to the backend
+        proxy_max_temp_file_size 0;       # never spool downloads to disk
+        proxy_send_timeout 3600s;         # large uploads
+        proxy_read_timeout 3600s;         # large uploads and remote URL downloads
+    }
+
+    # Downloads: stream, and leave bytes untouched so Range and Content-Length survive.
+    location = /api/fs/read {
+        proxy_pass http://127.0.0.1:${STATS_PORT}/fs/read;
+        gzip off;
+        proxy_buffering off;
+        send_timeout 3600s;
+        proxy_read_timeout 3600s;
+    }
+
+    # ttyd (terminal) under base-path /tty, with websocket upgrade.
+    location ^~ /tty {
+        proxy_pass http://127.0.0.1:${TTYD_PORT};
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $ghostdev_proto;
+        proxy_read_timeout 86400s;
+        proxy_send_timeout 86400s;
+    }
+
+    # CSS, JS and images are referenced with a version query string.
+    location ~* \.(css|js|png|svg|ico)$ {
+        try_files $uri =404;
+        expires 7d;
     }
 
     location / {
-      try_files $uri $uri/ /index.html;
+        expires -1;                       # Cache-Control: no-cache
+        try_files $uri $uri/ /index.html;
     }
-  }
+}
 }

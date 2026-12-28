@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# ghostdev-ttyd: the one place that defines how ttyd is started. Used by both
+# docker/entrypoint.sh and install/ttyd.service.tmpl.
+#
+#   ghostdev-ttyd                  start ttyd
+#   ghostdev-ttyd session [NAME]   what each browser tab runs (ttyd appends ?arg= values)
+#
+# Environment: GHOSTDEV_TTYD_PORT (7681), GHOSTDEV_BASIC_AUTH (user:pass),
+# GHOSTDEV_CHECK_ORIGIN (true), GHOSTDEV_SHELL (tmux new -A -s).
+set -euo pipefail
+
+if [ "${1:-}" = "session" ]; then
+  name="${2:-main}"
+  # Only the first ?arg= is used and it must look like a session name. ttyd passes URL
+  # arguments straight to the command, so without this a crafted link could append one.
+  if ! [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$ ]]; then
+    echo "ghostdev: invalid session name" >&2
+    sleep 5
+    exit 1
+  fi
+  # Service secrets must not reach the shell, tmux or anything started from them.
+  unset GHOSTDEV_BASIC_AUTH GHOSTDEV_TELEGRAM_TOKEN TELEGRAM_BOT_TOKEN GHOSTDEV_PROXMOX_TOKEN_SECRET
+  read -r -a cmd <<<"${GHOSTDEV_SHELL:-tmux new -A -s}"
+  exec "${cmd[@]}" "$name"
+fi
+
+self="$(readlink -f "$0")"
+args=(-p "${GHOSTDEV_TTYD_PORT:-7681}" -i 127.0.0.1 -b /tty -a -W)
+
+# Reject websockets opened by other web sites. Requires the reverse proxy to pass the
+# original Host header (including a non-default port).
+[ "${GHOSTDEV_CHECK_ORIGIN:-true}" = "false" ] || args+=(-O)
+
+# ttyd only accepts the credential as an argument, so it is visible in the process list.
+[ -z "${GHOSTDEV_BASIC_AUTH:-}" ] || args+=(-c "$GHOSTDEV_BASIC_AUTH")
+
+# xterm.js theme (GHOST.dev palette).
+theme='{"background":"#0F1117","foreground":"#E6E9F0","cursor":"#3DE3A0","selectionBackground":"#262B38","black":"#161922","red":"#FF5C6C","green":"#3DE3A0","yellow":"#F5B544","blue":"#5BC8FF","magenta":"#9C8CFF","cyan":"#7CF0C2","white":"#C7CDDA","brightBlack":"#3A4150","brightGreen":"#5CEAB0","brightWhite":"#F5F7FC"}'
+args+=(
+  -t fontSize=14
+  -t "fontFamily=JetBrains Mono, Hack, Menlo, monospace"
+  -t disableLeaveAlert=true
+  # Option+drag selects text on macOS while tmux owns the mouse (Shift+drag elsewhere).
+  -t macOptionClickForcesSelection=true
+  -t "theme=$theme"
+)
+
+exec ttyd "${args[@]}" "$self" session

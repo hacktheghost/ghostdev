@@ -1,59 +1,79 @@
 #!/usr/bin/env bash
-# ghostdev container entrypoint: render nginx config, then run stats + ttyd + nginx,
-# supervising all three so the container restarts if any of them dies.
+# ghostdev container entrypoint: renders the nginx config, then runs the stats backend,
+# ttyd, nginx and (optionally) the Telegram bridge. If stats, ttyd or nginx exits, the
+# container exits non-zero so Docker restarts it; the bridge is just restarted.
 set -euo pipefail
 
 export GHOSTDEV_NODE_LABEL="${GHOSTDEV_NODE_LABEL:-$(hostname)}"
-NGINX_LISTEN=7680
-TTYD_PORT=7681
-STATS_PORT="${GHOSTDEV_STATS_PORT:-9090}"
-export GHOSTDEV_STATS_PORT="$STATS_PORT"
+export GHOSTDEV_STATS_PORT="${GHOSTDEV_STATS_PORT:-9090}"
 export GHOSTDEV_STATS_BIND=127.0.0.1
+export GHOSTDEV_TTYD_PORT="${GHOSTDEV_TTYD_PORT:-7681}"
 
-mkdir -p /tmp/ghostdev/body /tmp/ghostdev/proxy /tmp/ghostdev/fastcgi /tmp/ghostdev/uwsgi /tmp/ghostdev/scgi
+# Everything written at runtime outside $HOME lives under /tmp.
+RUN_DIR=/tmp/ghostdev
+mkdir -p "$RUN_DIR"/{body,proxy,fastcgi,uwsgi,scgi}
 
-# Render the nginx config (only our placeholders; nginx $vars are preserved).
-export NGINX_LISTEN STATS_PORT TTYD_PORT
-envsubst '${NGINX_LISTEN} ${STATS_PORT} ${TTYD_PORT}' \
-  < /etc/nginx/templates/ghostdev.conf.tmpl > /tmp/ghostdev/nginx.conf
-
-# xterm.js theme for ttyd (matches the GHOST.dev palette).
-THEME='{"background":"#0F1117","foreground":"#E6E9F0","cursor":"#3DE3A0","selectionBackground":"#262B38","black":"#161922","red":"#FF5C6C","green":"#3DE3A0","yellow":"#F5B544","blue":"#5BC8FF","magenta":"#9C8CFF","cyan":"#7CF0C2","white":"#C7CDDA","brightBlack":"#3A4150","brightGreen":"#5CEAB0","brightWhite":"#F5F7FC"}'
-
-# Optional ttyd basic auth: GHOSTDEV_BASIC_AUTH="user:pass"
-TTYD_CRED=()
+# GHOSTDEV_BASIC_AUTH="user:pass" protects the whole app (UI, API and terminal).
+AUTH_DIRECTIVES=""
 if [ -n "${GHOSTDEV_BASIC_AUTH:-}" ]; then
-  TTYD_CRED=(-c "$GHOSTDEV_BASIC_AUTH")
+  [[ $GHOSTDEV_BASIC_AUTH == ?*:?* ]] || { echo "GHOSTDEV_BASIC_AUTH must be user:password" >&2; exit 1; }
+  hash="$(printf '%s' "${GHOSTDEV_BASIC_AUTH#*:}" | openssl passwd -apr1 -stdin)"
+  (umask 077; printf '%s:%s\n' "${GHOSTDEV_BASIC_AUTH%%:*}" "$hash" > "$RUN_DIR/htpasswd")
+  AUTH_DIRECTIVES="auth_basic \"ghostdev\"; auth_basic_user_file $RUN_DIR/htpasswd;"
 fi
 
-# Command each tab runs. Default: attach-or-create a tmux session named by the ?arg= query.
-SHELL_CMD=${GHOSTDEV_SHELL:-"tmux new -A -s"}
+# shellcheck disable=SC2016  # envsubst takes the variable names literally
+NGINX_LISTEN=7680 STATS_PORT="$GHOSTDEV_STATS_PORT" TTYD_PORT="$GHOSTDEV_TTYD_PORT" \
+  AUTH_DIRECTIVES="$AUTH_DIRECTIVES" \
+  envsubst '${NGINX_LISTEN} ${STATS_PORT} ${TTYD_PORT} ${AUTH_DIRECTIVES}' \
+  < /etc/nginx/templates/ghostdev.conf.tmpl > "$RUN_DIR/nginx.conf"
 
-node /opt/ghostdev-stats/server.js &
+stopping=0
+trap 'stopping=1' TERM INT
+
+start_telegram() {
+  # $1: seconds to wait first (restart back-off).
+  (sleep "$1"
+   exec env -u GHOSTDEV_PROXMOX_TOKEN_SECRET -u GHOSTDEV_BASIC_AUTH \
+     node /opt/ghostdev-telegram/bot.js) &
+  TG_PID=$!
+}
+
+env -u GHOSTDEV_TELEGRAM_TOKEN -u TELEGRAM_BOT_TOKEN -u GHOSTDEV_BASIC_AUTH \
+  node /opt/ghostdev-stats/server.js &
 STATS_PID=$!
-
-# Optional Telegram ↔ Claude Code bridge (only if a token is configured).
+ghostdev-ttyd &
+TTYD_PID=$!
+nginx -e /dev/stderr -c "$RUN_DIR/nginx.conf" &
+NGINX_PID=$!
 TG_PID=""
 if [ -n "${GHOSTDEV_TELEGRAM_TOKEN:-}${TELEGRAM_BOT_TOKEN:-}" ]; then
-  node /opt/ghostdev-telegram/bot.js &
-  TG_PID=$!
+  start_telegram 0
 fi
 
-# shellcheck disable=SC2086  # SHELL_CMD is intentionally word-split into args
-ttyd -p "$TTYD_PORT" -i 127.0.0.1 -b /tty -a -W "${TTYD_CRED[@]}" \
-  -t fontSize=14 -t "fontFamily=JetBrains Mono, Hack, Menlo, monospace" -t disableLeaveAlert=true \
-  -t "theme=$THEME" \
-  $SHELL_CMD &
-TTYD_PID=$!
+echo "ghostdev up: nginx :7680 -> ttyd :$GHOSTDEV_TTYD_PORT + stats :$GHOSTDEV_STATS_PORT (label=$GHOSTDEV_NODE_LABEL)"
 
-nginx -c /tmp/ghostdev/nginx.conf &
-NGINX_PID=$!
+status=0
+while [ "$stopping" -eq 0 ]; do
+  dead=""
+  rc=0
+  wait -n -p dead "$STATS_PID" "$TTYD_PID" "$NGINX_PID" ${TG_PID:+"$TG_PID"} || rc=$?
+  [ "$stopping" -eq 0 ] || break
+  if [ -n "$TG_PID" ] && [ "$dead" = "$TG_PID" ]; then
+    echo "ghostdev: telegram bridge exited ($rc), restarting in 30s" >&2
+    start_telegram 30
+    continue
+  fi
+  echo "ghostdev: a service exited ($rc), stopping the container" >&2
+  status=1
+  break
+done
 
-cleanup(){ kill "$STATS_PID" "$TTYD_PID" "$NGINX_PID" ${TG_PID:+"$TG_PID"} 2>/dev/null || true; }
-trap cleanup EXIT INT TERM
-
-echo "ghostdev up: nginx :$NGINX_LISTEN -> ttyd :$TTYD_PORT + stats :$STATS_PORT (label=$GHOSTDEV_NODE_LABEL)"
-
-# If any of the three exits, tear the rest down and exit non-zero so Docker restarts us.
-wait -n
-exit 1
+PIDS=("$STATS_PID" "$TTYD_PID" "$NGINX_PID" ${TG_PID:+"$TG_PID"})
+kill -TERM "${PIDS[@]}" 2>/dev/null || true
+# Do not let a slow child hold up "docker stop".
+(sleep 5; kill -KILL "${PIDS[@]}" 2>/dev/null) &
+watchdog=$!
+wait "${PIDS[@]}" 2>/dev/null || true
+kill "$watchdog" 2>/dev/null || true
+exit "$status"

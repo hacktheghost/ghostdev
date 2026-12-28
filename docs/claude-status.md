@@ -1,46 +1,39 @@
-# How per-tab Claude status works
+# Claude state detection
 
-The headline feature: each tab's status dot tells you what Claude Code is doing in that session,
-so when you run several at once you can see at a glance which one needs you.
+| Dot | `claude` in the API | Meaning |
+|---|---|---|
+| grey, slow pulse | `busy` | Claude is working |
+| green | `input` | Claude is waiting for your reply |
+| amber | `perms` | Claude is asking for permission, trust, or an answer to a question |
+| hollow | `shell` | Claude is not running in the session |
 
-| Dot | State | Meaning |
-|-----|-------|---------|
-| green (glowing) | `input` | Claude is idle at an empty prompt, **waiting for your message** |
-| grey | `busy` | Claude is **working** (thinking / generating / running tools) |
-| amber (pulsing) | `perms` | Claude is **blocked asking for permission** — go approve it |
-| dim grey | `ended` | Claude has exited; the session is back at the shell |
+A tooltip on the tab gives the state and how long it has lasted. The timer is kept in the backend's memory and starts over when the backend restarts.
 
-When a non-active tab is in `input` or `perms`, the browser tab title shows an attention counter,
-e.g. `(2) GHOST.dev — terminal`.
+## How it works
 
-## The mechanism
+Claude Code has no API for this, so the backend (`stats/server.js`) infers it. For each tmux session:
 
-The stats backend (`stats/server.js`) polls every few seconds. For each tmux session it:
+1. It looks for a pane running Claude Code: the pane's command is `claude`, or its process tree contains the `claude` binary or the Claude Code script run by `node` or `bun`. The active pane is checked first. If there is none, the state is `shell`. Where `/proc` cannot be read, a pane running `node` counts as Claude.
+2. It reads the visible screen of that pane with `tmux capture-pane`.
+3. It classifies the screen:
+   - **The input box is there** (a `❯` or `!` line between two horizontal rules): `busy` if the footer says `esc to interrupt` or a spinner line is just above the box, otherwise `input`.
+   - **No input box** (a dialog has replaced it): `perms` if it matches a permission, trust or question dialog; `busy` if it shows a spinner; `input` for other menus; otherwise `busy`.
 
-1. Runs `tmux list-panes` to see if `claude` (or `node`) is the foreground command. If not →
-   `ended`.
-2. Runs `tmux capture-pane -p` to read the visible screen, strips ANSI escapes, and matches it
-   against three regexes:
-   - `RE_PERMS` — Claude's permission prompts (`Do you want to proceed…`, `Yes, and don't ask
-     again`, numbered `❯ 1. Yes`, …) → `perms`
-   - `RE_BUSY` — the working spinner / token meter / `esc to interrupt` → `busy`
-   - `RE_READY` — a lone empty `❯` prompt → `input`
-3. Anything alive but unmatched defaults to `busy`.
+The browser polls every 3 seconds (15 when the page is hidden), so a change shows up with a few seconds of delay.
 
-## Tuning the regexes
+## Limits
 
-Claude Code's spinner verbs and prompt wording change between releases, so these are **plain
-constants at the top of `stats/server.js`**, easy to find and edit:
+- The patterns were checked against Claude Code **2.1.358**. A new release can change the interface and make states wrong.
+- Screens that match nothing are reported as `busy`.
+- It only follows Claude Code, not other command line agents.
+- Notifications, sound and the title count apply to sessions open as tabs. The sessions button shows a separate count for other sessions that are waiting.
 
-```js
-const RE_PERMS = /Do you want to (?:proceed|make|create|run|allow|apply|edit|overwrite|delete)|.../i;
-const RE_BUSY  = /esc to interrupt|[↓↑]\s*[\d.,]+\s*k?\s*tokens|.../;
-const RE_READY = /^\s*❯\s*$/m;
+## Fixing a wrong state
+
+Capture the screen while the dot is wrong:
+
+```bash
+tmux capture-pane -p -t <session>
 ```
 
-If a new Claude version shows a state incorrectly, capture a pane (`tmux capture-pane -p -t
-<session>`) during that state and add the missing phrase. It's a heuristic over the terminal
-screen — there is no official API for this — so treat it as best-effort.
-
-This also means the feature isn't Claude-specific: point the regexes at any interactive CLI agent
-and the dots will track its states.
+The patterns are the `RE_PERMS`, `RE_BUSY`, `RE_READY`, `RE_RULE` and `RE_PROMPT` constants at the top of `stats/server.js`, used by `classifyPane()`. Add a case to `stats/test/api.test.js` and run `npm test` in `stats/`. In a bug report, include the capture (without private content) and `claude --version`.
