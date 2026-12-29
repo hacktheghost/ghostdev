@@ -42,6 +42,7 @@
   - Case 6 returns **`true`** even though `..` escapes `root`. While the comment states "both are absolute, real paths", `inside()` is exported and also called on un-realpathed inputs in other modules.
 - **What should happen:** Cases 1–5 should return `true`; Case 6 should return `false`.
 - **Suggested fix:** Normalize both `root` and `abs` before comparison: on `win32`, normalize `\\?\UNC\` to `\\` and strip `\\?\` (for drive paths like `\\?\C:\...`), run `P.win32.normalize()`, strip trailing `\` unless at a drive/UNC root, and lowercase. On POSIX, run `P.posix.normalize()` and strip trailing `/` unless `root === '/'`.
+- **Status:** fixed in `F3: normalize prefixes, slashes and dot-segments in inside()`
 
 ### F4. [High / Availability] `run()` invokes `killTree()` on every stdout/stderr chunk after `maxBuffer` is exceeded (Windows `taskkill` spawn storm)
 - **Location:** `server/lib/exec.js:89-98`

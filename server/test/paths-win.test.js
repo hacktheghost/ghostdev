@@ -36,12 +36,17 @@ test('cleanRel on posix keeps taking what is an ordinary name there', () => {
 
 test('inside on win32 ignores case, the drive letter\'s case and the slash', () => {
   const yes = [['C:\\Users\\x', 'c:\\Users\\X'], ['C:\\Users\\x', 'c:\\users\\x\\Docs\\a.txt'], ['C:\\root\\', 'c:\\Root\\Sub'],
-    ['C:\\root', 'C:/Root/Sub'], ['C:\\', 'c:\\anything'], ['\\\\Server\\Share', '\\\\server\\share\\dir']];
-  const no = [['C:\\Users\\x', 'C:\\Users\\xy'], ['C:\\Users\\x', 'D:\\Users\\x'], ['C:\\Users\\x', 'C:\\Users'], ['C:\\root\\', 'C:\\rootkit\\a']];
+    ['C:\\root', 'C:/Root/Sub'], ['C:\\', 'c:\\anything'], ['\\\\Server\\Share', '\\\\server\\share\\dir'],
+    ['C:\\Users\\x', '\\\\?\\C:\\Users\\x\\a.txt'], ['\\\\?\\C:\\Users\\x', 'C:\\Users\\x\\a.txt'],
+    ['\\\\server\\share', '\\\\?\\UNC\\server\\share\\a.txt'], ['\\\\server\\share\\', '\\\\server\\share'],
+    ['C:\\Users\\x\\', 'C:\\Users\\x'], ['C:\\Users\\\\x', 'C:\\Users\\x\\a.txt']];
+  const no = [['C:\\Users\\x', 'C:\\Users\\xy'], ['C:\\Users\\x', 'D:\\Users\\x'], ['C:\\Users\\x', 'C:\\Users'],
+    ['C:\\root\\', 'C:\\rootkit\\a'], ['C:\\Users\\x', 'C:\\Users\\x\\..\\y'], ['\\\\?\\C:\\Users\\x', 'C:\\Users\\xy']];
   for (const [root, abs] of yes) assert.strictEqual(inside(root, abs, WIN), true, `${abs} in ${root}`);
   for (const [root, abs] of no) assert.strictEqual(inside(root, abs, WIN), false, `${abs} in ${root}`);
-  // What Node's own win32 path functions say about the same pairs.
-  for (const [root, abs] of yes.concat(no)) {
+  // What Node's own win32 path functions say about the same pairs (without \\?\ prefixes, which path.win32 leaves literal).
+  const plain = ([r, a]) => !r.startsWith('\\\\?\\') && !a.startsWith('\\\\?\\');
+  for (const [root, abs] of yes.concat(no).filter(plain)) {
     const rel = P.win32.relative(root, abs);
     assert.strictEqual(inside(root, abs, WIN), !rel.startsWith('..') && !P.win32.isAbsolute(rel), `${abs} in ${root} (path.win32)`);
   }
@@ -49,10 +54,12 @@ test('inside on win32 ignores case, the drive letter\'s case and the slash', () 
 
 test('inside on posix is exact', () => {
   assert.strictEqual(inside('/home/x', '/home/x', LINUX), true);
+  assert.strictEqual(inside('/home/x/', '/home/x', LINUX), true);
   assert.strictEqual(inside('/home/x', '/home/x/a', LINUX), true);
   assert.strictEqual(inside('/', '/etc', LINUX), true);
   assert.strictEqual(inside('/home/x', '/home/X/a', LINUX), false);
   assert.strictEqual(inside('/home/x', '/home/xy', LINUX), false);
+  assert.strictEqual(inside('/home/x', '/home/x/../y', LINUX), false);
 });
 
 test('safeName on win32 has the rules of one path segment', () => {

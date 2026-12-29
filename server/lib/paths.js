@@ -25,14 +25,26 @@ function cleanRel(rel, { platform = process.platform } = {}) {
   return clean;
 }
 
-// Whether `abs` is `root` or below it; both are absolute, real paths. Windows compares without
-// case, with either slash and whatever the case of the drive letter.
-function inside(root, abs, { platform = process.platform, sep = platform === 'win32' ? '\\' : P.sep } = {}) {
-  if (platform === 'win32') {
-    const fold = (p) => String(p).replace(/\//g, '\\').toLowerCase();
-    root = fold(root);
-    abs = fold(abs);
+function normInside(p, win) {
+  let s = String(p);
+  if (win) {
+    s = s.replace(/\//g, '\\');
+    // Extended-length prefixes (long paths, realpath.native) refer to the same path.
+    if (/^\\\\\?\\unc\\/i.test(s)) s = '\\\\' + s.slice(8);
+    else if (/^\\\\\?\\[a-z]:/i.test(s)) s = s.slice(4);
+    s = P.win32.normalize(s).toLowerCase();
+    return s.length > 1 && !/^[a-z]:\\$/.test(s) && !/^\\+$/.test(s) ? s.replace(/\\+$/, '') : s;
   }
+  s = P.posix.normalize(s);
+  return s.length > 1 ? s.replace(/\/+$/, '') : s;
+}
+
+// Whether `abs` is `root` or below it; both are absolute paths. Windows compares without case,
+// with either slash, and across \\?\ and \\?\UNC\ extended prefixes.
+function inside(root, abs, { platform = process.platform, sep = platform === 'win32' ? '\\' : P.sep } = {}) {
+  const win = platform === 'win32';
+  root = normInside(root, win);
+  abs = normInside(abs, win);
   return abs === root || abs.startsWith(root.endsWith(sep) ? root : root + sep);
 }
 
