@@ -145,9 +145,10 @@ backup() {
 write() {
   [ "$dry" -eq 0 ] || return 0
   mkdir -p "$(dirname "$2")"
+  # A file with an owner lives in that owner's home: see home_write.
+  if [ -n "${4:-}" ] && [ -z "$ROOT" ]; then home_write "$2" "$3" < "$1"; return; fi
   local tmp="$2.ghostdev-tmp"
   install -m "$3" "$1" "$tmp"
-  if [ -n "${4:-}" ] && [ -z "$ROOT" ]; then chown "$4:" "$tmp"; fi
   mv -f "$tmp" "$2"
 }
 
@@ -219,6 +220,18 @@ node_major() {
   local path="/usr/local/bin:/usr/bin:/bin"
   if [ "$(id -u)" -eq 0 ] || [ "$(id -un)" = "$GHOSTDEV_USER" ]; then path="$GHOSTDEV_HOME/.local/bin:$path"; fi
   as_user env PATH="$path" node -p 'process.versions.node.split(".")[0]' 2>/dev/null || true
+}
+# home_write DEST HOW: put stdin into a file in the user's home, written by the user, so that
+# root creates, follows and hands over nothing through a link planted there. HOW is "append",
+# "rewrite" (in place: an existing file keeps its mode) or the mode of a file that replaces
+# whatever is there. Not for --root, where DEST is in a staging directory.
+home_write() {
+  # shellcheck disable=SC2016  # "$1" and "$2" are expanded by the inner sh
+  case "$2" in
+    append)  as_user sh -c 'cat >> "$1"' _ "$1" ;;
+    rewrite) as_user sh -c 'cat > "$1"' _ "$1" ;;
+    *) as_user sh -c 'tmp="$1.ghostdev-tmp"; rm -f -- "$tmp" && (umask 077; cat > "$tmp") && chmod "$2" "$tmp" && mv -f -- "$tmp" "$1"' _ "$1" "$2" ;;
+  esac || die "cannot write $1 as $GHOSTDEV_USER"
 }
 # <<< user home
 
@@ -642,8 +655,7 @@ if ! grep -q '^# >>> ghostdev shell tweaks >>>' "$bashrc" 2>/dev/null; then
   if [ "$dry" -eq 0 ]; then
     backup "$bashrc"
     mkdir -p "$(dirname "$bashrc")"
-    [ -e "$bashrc" ] || { : > "$bashrc"; [ -n "$ROOT" ] || chown "$GHOSTDEV_USER:" "$bashrc"; }
-    cat "$snippet" >> "$bashrc"
+    if [ -n "$ROOT" ]; then cat "$snippet" >> "$bashrc"; else home_write "$bashrc" append < "$snippet"; fi
     record "$bashrc#block" "$(sha "$snippet")"
   fi
 else
@@ -661,7 +673,8 @@ else
         !skip { print }
         /^# <<< ghostdev shell tweaks <<</ { skip = 0 }
       ' "$bashrc" > "$STAGE/bashrc"
-      cat "$STAGE/bashrc" > "$bashrc"    # keeps owner and mode
+      # Keeps owner and mode.
+      if [ -n "$ROOT" ]; then cat "$STAGE/bashrc" > "$bashrc"; else home_write "$bashrc" rewrite < "$STAGE/bashrc"; fi
       record "$bashrc#block" "$(sha "$snippet")"
     fi
   else

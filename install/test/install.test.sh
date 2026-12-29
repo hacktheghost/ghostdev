@@ -85,6 +85,49 @@ check "root installing for root needs no change of user" root_as_root
 no_direct_probe() { ! grep -nE '^[^#]*GHOSTDEV_HOME/\.local/bin[^ ]* node ' "$repo/install/install.sh"; }
 check "install.sh has no node probe outside node_major" no_direct_probe
 
+# SEC-02: root writes nothing into the user's home itself, so a link planted there is only
+# ever followed with the user's rights. Here "the user" (the runuser stand-in) may be denied.
+# shellcheck disable=SC1090
+source <(sed -n '/^write() {/,/^}/p' "$repo/install/install.sh")
+warn() { echo "warning: $*" >&2; }
+die() { echo "error: $*" >&2; exit 1; }
+as_root() ( # ALLOWED COMMAND...: run a function of install.sh as root for the user "ghost"
+  allowed="$1"; shift
+  id() { case "$1" in -u) echo 0 ;; -un) echo root ;; esac; }
+  runuser() { shift 3; echo "as-user" >> "$tmp/dropped"; [ "$allowed" = yes ] && "$@"; }
+  chown() { echo "chown $*" >> "$tmp/chowned"; }
+  GHOSTDEV_USER=ghost GHOSTDEV_HOME="$tmp/home" ROOT="" dry=0
+  rm -f "$tmp/dropped" "$tmp/chowned"
+  "$@"
+)
+mkdir -p "$tmp/outside"
+ln -s "$tmp/outside/preload" "$tmp/home/.bashrc"   # dangling: the target does not exist yet
+echo block > "$tmp/block"
+dangling_refused() {
+  ! as_root no home_write "$tmp/home/.bashrc" append < "$tmp/block" && [ ! -e "$tmp/outside/preload" ] && [ -s "$tmp/dropped" ]
+}
+check "root does not create the target of a dangling ~/.bashrc link" dangling_refused
+echo root-owned > "$tmp/outside/passwd"
+ln -sf "$tmp/outside/passwd" "$tmp/home/.bashrc"
+link_refused() {
+  ! as_root no home_write "$tmp/home/.bashrc" append < "$tmp/block" && ! as_root no home_write "$tmp/home/.bashrc" rewrite < "$tmp/block" \
+    && [ "$(cat "$tmp/outside/passwd")" = root-owned ]
+}
+check "root does not write through a ~/.bashrc link" link_refused
+rm "$tmp/home/.bashrc"
+appended() { as_root yes home_write "$tmp/home/.bashrc" append < "$tmp/block" && [ "$(cat "$tmp/home/.bashrc")" = block ] && [ -s "$tmp/dropped" ]; }
+check "the block is appended by the user" appended
+owned_write() {
+  as_root yes write "$tmp/block" "$tmp/home/.tmux.conf" 0640 ghost && [ "$(cat "$tmp/home/.tmux.conf")" = block ] \
+    && [ "$(stat -c %a "$tmp/home/.tmux.conf")" = 640 ] && [ -s "$tmp/dropped" ] && [ ! -e "$tmp/chowned" ] && [ ! -e "$tmp/home/.tmux.conf.ghostdev-tmp" ]
+}
+check "a file with an owner is written by that owner, with no chown by root" owned_write
+ln -sf "$tmp/outside/passwd" "$tmp/home/.tmux.conf"
+link_replaced() { as_root yes write "$tmp/block" "$tmp/home/.tmux.conf" 0644 ghost && [ ! -L "$tmp/home/.tmux.conf" ] && [ "$(cat "$tmp/outside/passwd")" = root-owned ]; }
+check "a planted ~/.tmux.conf link is replaced, not followed" link_replaced
+no_root_writes() { ! grep -nE '^[^#]*(chown "\$GHOSTDEV_USER:"|: > "\$bashrc")' "$repo/install/install.sh"; }
+check "install.sh has no root chown or create left in the home" no_root_writes
+
 # The session check the installer runs around the service restart.
 export TMUX_TMPDIR="$tmp/tmux"
 unset TMUX TMUX_PANE
