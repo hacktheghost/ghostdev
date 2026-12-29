@@ -66,4 +66,4 @@ function typingHazard(detect, screen) {
   return APPROVAL.test(lines.slice(-25).join('\n')) ? 'approval' : null;
 }
 
-module.exports = { typingHazard };
+module.exports = { typingHazard, solidText };
