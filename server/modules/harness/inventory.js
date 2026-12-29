@@ -211,7 +211,7 @@ async function agents(ctx, walk, warnings) {
       const name = typeof f.name === 'string' && f.name ? f.name : null;
       const item = Object.assign(read.item, {
         name: name || P.basename(path, '.md'), description: describe(read.doc), model: f.model === undefined ? null : String(f.model),
-        tools: f.tools === undefined ? null : toolList(f.tools), disallowedTools: toolList(f.disallowedTools),
+        tools: f.tools === undefined ? null : toolList(f.tools).map(mask), disallowedTools: toolList(f.disallowedTools).map(mask),
         permissionMode: f.permissionMode || null, color: f.color || null,
         definesHooks: !!read.doc && read.doc.entries.some((e) => e.key === 'hooks')
       });

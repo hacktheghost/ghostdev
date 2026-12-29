@@ -532,3 +532,15 @@ test('a placeholder moved to where its value would show is refused (SEC-06)', as
   assert.deepStrictEqual([now.env.API_TOKEN, now.env.OTHER_TOKEN, now.env.EDITOR], [SECRETS[0], SECRETS[0], 'nano']);
   noSecrets((await getFile(path)).text);
 });
+
+test('the tool lists of a subagent are shown with their secrets hidden (SEC-07)', async () => {
+  const path = '.claude/agents/caller.md';
+  write(file(dir, path), md(['name: caller', 'description: Calls.',
+    `tools: Read, Bash(curl -H "Authorization: Bearer ${SECRETS[3]}" *)`, `disallowedTools: Bash(deploy --token ${SECRETS[2]} *)`]));
+  const reply = await app.api('GET', `/harness?project=${project.id}`);
+  const agent = by(reply.json.agents, 'path', path);
+  assert.deepStrictEqual([agent.tools.length, agent.tools[0], agent.disallowedTools.length], [2, 'Read', 1]);
+  assert.match(agent.tools[1], /^Bash\(curl -H "Authorization: Bearer __ghostdev_secret_[0-9a-f]{12}__" \*\)$/);
+  noSecrets(reply.text);
+  fs.rmSync(file(dir, path));
+});
