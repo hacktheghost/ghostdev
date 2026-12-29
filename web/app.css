@@ -264,6 +264,8 @@ dialog:focus { outline: none; }
 .key { flex: 1 0 auto; min-width: 40px; height: 36px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); font: 13px var(--mono); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .key:active { background: var(--surface-2); }
 .key[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+/* The ring is drawn inside the key (the bar clips what is outside): on the accent it needs the ink. */
+.key[aria-pressed="true"]:focus-visible { outline-color: var(--accent-ink); }
 
 /* ---- forms ---- */
 .form { display: flex; flex-direction: column; min-height: 0; }
