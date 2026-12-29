@@ -1,457 +1,413 @@
-# Desktop app, phase 1: implementation plan
+# Desktop app: implementation plan
 
-Phase 1 of [ADR 0001](adr/0001-desktop-app.md): an Electron app for Windows that connects to an existing ghostdev server. Read the ADR first for the reasons; this file says what to build.
+Tasks for [ADR 0001](adr/0001-desktop-app.md): a Windows desktop app with a native backend (ConPTY, PowerShell by default), with Linux staying on tmux. Read the ADR first; this file says what to build and in which order.
 
-It assumes the owner accepted the ADR's recommendations (D1 Electron, D2 client first, D5 HTTP to private addresses with a warning, D7 identity, D8 defaults). If one was decided differently, the affected task says so.
+Phases 1 and 2 are specified task by task: they can start now and be verified on Linux. Phases 3 and 4 are specified at the level of interfaces and checks, because phase 0 (a spike on a real Windows machine) may change details in them.
 
-Nothing here has been built or run. Electron API names are from memory of the documentation; check each against the version you pin (section 7).
+Nothing here was run. Names of third-party APIs (node-pty, xterm.js, Electron, PowerShell flags) are from memory of their documentation; check each against the version you pin.
 
-## 1. Layout
+## 0. Ground rules
 
-All new files. `server/` is not touched. `web/` changes are in section 4.
+- `server/` keeps **zero dependencies**; `web/` keeps **no build step**. Third-party code is required only from `desktop/`.
+- Linux behaviour does not change in phases 1 and 2. After every task `cd server && npm test` passes on Linux.
+- A Windows branch in `server/` is written as a pure function that takes the platform (or `path` module) as an argument wherever possible, so it is unit-tested on Linux with `path.win32` and fake inputs. `process.platform` is read in one place per module.
+- New environment variables are documented in `docs/configuration.md` and `.env.example` in the task that adds them.
+
+## 1. Layout of new files
 
 ```
+server/lib/
+  terminal.js          names, key table, paste filter, the TerminalBackend contract (JSDoc)
+  shells.js            shell registry, commandShell(), launcherArgv()
+  inspector.js         ProcessInspector: /proc implementation, Windows implementation
+  gateway.js           static files, /api, /tty, access checks
+  run-agent.js         Node launcher (same launch directory as run-agent.sh)
+server/test/
+  terminal-contract.js the contract suite, exported as a function
+  terminal-tmux.test.js
+  gateway.test.js  shells.test.js  exec-win.test.js  paths-win.test.js  run-agent.test.js  inspector.test.js
+bin/
+  ghostdev-hook        Node; posts a hook event read from stdin
+web/term/
+  index.html  term.js  term.css
 desktop/
-  package.json            name "ghostdev-desktop", private, main "src/main.js"
-  package-lock.json       committed; CI uses npm ci
-  .gitignore              dist/, node_modules/
-  electron-builder.yml
-  assets/
-    icon.ico  icon.png  tray.png  tray-attention.png
-    overlay-perms.png  overlay-error.png  overlay-done.png      16x16
-  src/
-    main.js               start-up order, single instance, wiring
-    ids.js                APP_ID, SCHEME, IPC channel names
-    url-policy.js         pure: server URLs, navigation and external-link rules
-    profiles.js           pure + fs: profile and settings store
-    deeplink.js           pure: parse ghostdev:// links
-    ipc-guard.js          pure: is this sender allowed to call the bridge
-    probe.js              GET <origin>/api/healthz and classify the answer
-    main-window.js        the remote window and its session rules
-    connect-window.js     the local window
-    auth.js               basic auth prompt, safeStorage, auth-origin approval
-    attention.js          overlay icon, flash, tray state
-    tray.js               tray icon and menu
-    shortcuts.js          global shortcut, in-window reload keys
-    updater.js            electron-updater wiring
-    preload.js            main window: exposes window.ghostdevShell
-    connect-preload.js    connect window: exposes window.ghostdevConnect
-    ui/
-      connect.html  connect.js  connect.css
-      login.html    login.js                    basic auth prompt
+  package.json  package-lock.json  .gitignore  electron-builder.yml
+  host/
+    main.js            starts createServer({ terminal, inspector }) with the gateway
+    pty/backend.js     TerminalBackend on node-pty
+    pty/session.js     one session: pty + headless terminal + clients
+    pty/screen.js      plain and styled capture, replay
+    pty/attach.js      websocket endpoint (ttyd-compatible subset)
+    win/launchers/     ghostdev.cmd, ghostdev (sh), and the same for -hook and -statusline
+  app/                 Electron: main.js, window.js, tray.js, preload.js, updater.js, prereq.js, …
   test/
-    url-policy.test.js  profiles.test.js  deeplink.test.js  ipc-guard.test.js  probe.test.js
-.github/workflows/desktop.yml
-docs/desktop.md           user documentation (task T9)
+.gitattributes         LF for bin/*, *.sh, launchers
+.github/workflows/ci.yml
 ```
 
-Rule for testability: `url-policy.js`, `profiles.js`, `deeplink.js`, `ipc-guard.js` and the classifying half of `probe.js` **must not `require('electron')`**. They take what they need as arguments, so `node --test` runs them on Linux with no dependency installed.
+## 2. Phase 0: spike on Windows
 
-`desktop/` is not copied by the `Dockerfile` (it copies named directories) and `node_modules/` is already in the root `.gitignore`; neither file needs a change.
+Throwaway code on a Windows 11 machine: a 100-line Node script with `node-pty` and `ws`, a static page with xterm.js. No ghostdev code. Answer in writing, in the pull request that starts phase 3:
 
-## 2. Constants (`src/ids.js`)
+1. Does Claude Code start under ConPTY with `pwsh` as parent, and with `powershell.exe`? Save its screen (input box, permission dialog, question dialog, spinner) as text files: they become fixtures.
+2. With a `--settings` file whose `SessionStart` hook is `{ "type": "command", "command": "ghostdev-hook test" }` and a `ghostdev-hook.cmd` on `PATH`: does it run? Through which shell? Same question for `statusLine`.
+3. Copy from Claude Code (OSC 52) reaches the page? Bracketed paste? `Shift+Enter` sent as `ESC CR`?
+4. `node-pty`: installs from a prebuilt binary or compiles? Can it list the process ids attached to the console? What happens to the shell and its children when the Node process is killed?
+5. `child_process.spawn('claude.cmd', […])` without a shell: error or not? With `cmd /d /s /c`: which characters in an argument break it?
+6. `Ctrl+C` in the terminal interrupts the agent and not a Node parent that ignores `SIGINT`?
+7. Resize the page: does the screen stay coherent?
 
-```js
-APP_ID  = 'dev.ghostdev.desktop'   // also electron-builder appId and the AppUserModelID
-SCHEME  = 'ghostdev'
-MIN_SERVER = '3.0.0'
-CH = {                             // IPC channels; no others exist
-  openExternal: 'shell:open-external',   // renderer -> main, send
-  download:     'shell:download',        // renderer -> main, send
-  attention:    'shell:attention',       // renderer -> main, send
-  focus:        'shell:focus',           // renderer -> main, send
-  open:         'shell:open',            // main -> renderer
-  connect:      'connect:call'           // connect window -> main, invoke
-}
-```
+Stop and go back to the ADR if 1 or 2 is "no".
 
-`APP_ID` and `SCHEME` cannot change after the first public installer (ADR D7).
+## 3. Phase 1: seams in `server/` (Linux only, no behaviour change)
 
-## 3. Interfaces
+### T1.1 `terminal.js` and backend injection
 
-### 3.1 `window.ghostdevShell` (main window, remote content)
+- Create `server/lib/terminal.js` exporting `SESS_RE`, `checkName(s)`, `SEND_KEYS` (the `Set`), `PASTE_UNSAFE`, `stripAnsi`. Move them out of `tmux.js`; `tmux.js` imports them and keeps exporting `checkName` and `SESS_RE` so `sessions.js` and the tests do not change yet.
+- Document the contract there as JSDoc typedefs: `TerminalBackend`, `Session`, `Pane`, exactly as in ADR section 4.1.
+- `server/lib/tmux.js`: add `kind: 'tmux'` and
 
-The contract between the app and `web/`. Version 1. Methods are only ever added; callers feature-detect each one.
+  ```js
+  // session name -> pids of its panes
+  async panePids() -> Map<string, number[]>     // tmux list-panes -a -F '#{session_name}|#{pane_pid}'
+  ```
+- `server/lib/app.js`: `const tmux = options.terminal ? options.terminal(cfg) : createTmux(cfg);`. Keep the variable name in this task; rename to `terminal` across `app.js`, `sessions.js`, `launch.js`, `workspaces.js`, `provision.js` in a separate commit that changes nothing else.
+- `server/modules/preview.js`: replace the direct `app.exec('tmux', …)` at line 32 with the backend's `panePids()`. The module receives the backend through the object `loadModules` already passes (`server/lib/app.js`): add `terminal` to it.
 
-```ts
-interface GhostdevShell {
-  readonly version: 1;
-  readonly platform: 'win32' | 'darwin' | 'linux';
+Check: `npm test`; `grep -rn "'tmux'" server/lib server/modules` finds only `server/lib/tmux.js`.
 
-  // Already used by web/js/core/external.js and web/js/panels/preview.js.
-  openExternal(url: string): void;
-  download(url: string, name?: string): void;
+### T1.2 Contract suite
 
-  // New in this phase.
-  setAttention(state: { count: number; level: '' | 'perms' | 'error' | 'done' }): void;
-  focus(): void;                                   // show, restore and focus the window
-  onOpen(handler: (target: OpenTarget) => void): () => void;   // returns unsubscribe
-}
-type OpenTarget = { workspace?: string; session?: string };
-```
+`server/test/terminal-contract.js` exports `runContract(label, { make, shellArgv, supports })`:
 
-Behaviour:
+- `make()` returns `{ backend, cleanup }` on an isolated instance (tmux: a private socket through `GHOSTDEV_TMUX_SOCKET`).
+- `shellArgv` is a two-or-more element command that gives an interactive prompt (`['bash', '--norc', '-i']` on Linux).
+- `supports` flags what a backend lacks: `{ copyMode, rename }`.
 
-- Every method is fire-and-forget. None returns data from the main process, none throws; an invalid or refused call is dropped and logged in the main process.
-- `openExternal`: accepted only for `http:`, `https:` and `mailto:` URLs up to 4096 characters; opened with the system handler.
-- `download`: accepted only when `new URL(url).origin` equals the profile origin. The main process starts the download; the user picks the place in a save dialog. `name` is a suggestion for that dialog, reduced to its base name.
-- `setAttention`: `count` an integer 0–999 (clamped), `level` one of the four strings.
-- `onOpen`: the handler gets only the two string fields, already validated by the main process (section 3.5). If the page registers after a link arrived, the main process delivers the pending target once (it keeps the last one for 30 seconds).
-- The preload exposes exactly these names with `contextBridge.exposeInMainWorld` and wraps `ipcRenderer` so that no `event` object or channel name reaches the page.
+Cases, each a `node:test` test:
 
-**Enforcement is in the main process, not the preload** (`ipc-guard.js`):
-
-```js
-// frame: { isMainFrame: boolean, origin: string, webContentsId: number }
-// ctx:   { mainWebContentsId: number, profileOrigin: string | null }
-allowed(frame, ctx) -> boolean
-//  true only if frame.webContentsId === ctx.mainWebContentsId
-//            && frame.isMainFrame && ctx.profileOrigin !== null
-//            && frame.origin === ctx.profileOrigin
-```
-
-Each `ipcMain.on` handler builds `frame` from `event.senderFrame` and returns early when `allowed` is false. A sign-in page has the bridge object but cannot use it.
-
-### 3.2 `window.ghostdevConnect` (connect window, local files only)
-
-```ts
-interface GhostdevConnect {
-  call(method: 'state'): Promise<ConnectState>;
-  call(method: 'probe', url: string): Promise<ProbeResult>;
-  call(method: 'saveProfile', p: { id?: string; name: string; url: string }): Promise<Profile>;
-  call(method: 'removeProfile', id: string): Promise<void>;
-  call(method: 'connect', id: string): Promise<void>;
-  call(method: 'setSettings', patch: Partial<Settings>): Promise<Settings>;
-  call(method: 'checkForUpdate'): Promise<void>;
-}
-type ConnectState = {
-  profiles: PublicProfile[]; active: string | null; settings: Settings;
-  appVersion: string; update: { state: 'idle' | 'checking' | 'downloading' | 'ready' | 'error'; version?: string };
-  problem: null | { profile: string; kind: ProbeResult['kind']; detail: string };  // why this window is showing
-};
-type PublicProfile = { id: string; name: string; url: string; insecure: boolean; hasPassword: boolean; lastUsedAt: number };
-```
-
-The handler for `connect:call` checks that the sender is the connect window's own `webContents` and that its URL is the app's `connect.html`, then dispatches on a fixed table of method names. Errors reject with `{ code, message }`; codes are those of sections 3.3 and 3.4. Stored secrets never appear in `ConnectState`.
-
-### 3.3 `url-policy.js`
-
-```js
-// Normalise what the user typed into a server origin.
-parseServerUrl(input: string) ->
-  { ok: true, origin: string, url: string /* origin + '/' */, insecure: boolean }
-| { ok: false, code: 'url.invalid' | 'url.scheme' | 'url.credentials' | 'url.path' | 'url.publicHttp' }
-```
-
-- No scheme typed: assume `https://`.
-- Only `http:` and `https:`. User name or password in the URL: `url.credentials`.
-- A path other than `/`, a query or a fragment: `url.path` (`docs/reverse-proxy.md` requires the app at the root of its host).
-- `https:` any host: `insecure: false`.
-- `http:` with host `localhost`, `127.0.0.0/8` or `[::1]`: `insecure: false`.
-- `http:` with a literal address in `10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `169.254/16`, `fc00::/7`, `fe80::/10`: `insecure: true`.
-- `http:` with any other host, **including every DNS name other than `localhost`**: `url.publicHttp`. Names are not resolved to decide; a name over plain HTTP is refused. (If D5 was decided "no", the previous bullet returns `url.publicHttp` too.)
-
-```js
-// What to do with a navigation of the main window.
-classifyNavigation({ url, isMainFrame, profileOrigin, authOrigins: string[] }) ->
-  'allow' | 'ask' | 'deny'
-```
-
-- Same origin as the profile: `allow`.
-- Sub-frame, any other origin: `deny`.
-- Top frame, `https:`, origin in `authOrigins`: `allow`; not in it: `ask`.
-- Everything else (`http:` to another origin, `file:`, `data:`, `javascript:`, custom schemes): `deny`. `about:blank` in a sub-frame: `allow`.
-
-```js
-isExternalOpenable(url: string) -> boolean     // http, https, mailto; length <= 4096
-```
-
-### 3.4 `profiles.js`
-
-File: `<userData>/profiles.json`, written atomically (temporary file, then rename), read once at start.
-
-```json
-{
-  "version": 1,
-  "active": "p3k9x2ab",
-  "profiles": [{
-    "id": "p3k9x2ab",
-    "name": "devbox",
-    "url": "https://term.example.com/",
-    "insecure": false,
-    "authOrigins": ["https://auth.example.com"],
-    "basicAuth": { "user": "ghost", "secret": "<base64 of safeStorage ciphertext>" },
-    "addedAt": 1798400000000,
-    "lastUsedAt": 1798400000000
-  }],
-  "settings": { "closeToTray": true, "trayNoticeShown": false, "startAtLogin": false, "globalShortcut": "" }
-}
-```
-
-```js
-createProfiles({ file, readFile, writeFile, rename, now, randomId }) -> {
-  load(): Promise<void>,              // missing file -> empty store; unreadable JSON -> keep it as
-                                      // profiles.json.broken-<ts> and start empty
-  list(): Profile[], get(id), active(): Profile | null,
-  save({ id?, name, url }): Profile,  // validates with parseServerUrl; throws { code }
-  remove(id): void,
-  setActive(id): void, touch(id): void,
-  addAuthOrigin(id, origin): void,    // https origins only, at most 8 per profile
-  setBasicAuth(id, { user, secret } | null): void,
-  settings(): Settings, setSettings(patch): Settings,
-  partition(id): string               // 'persist:server-' + id
-}
-```
-
-- `id`: `p` + 8 characters `[a-z0-9]`. `name`: 1–40 characters, trimmed; defaults to the host name.
-- Limits: 20 profiles (`profile.tooMany`); two profiles may not share an origin (`profile.duplicate`).
-- Changing a profile's `url` to another origin clears its `authOrigins` and `basicAuth`, and the caller clears the partition's storage: credentials never follow a profile to a new origin.
-- `settings.globalShortcut` is an Electron accelerator string or `""`.
-- State ownership: the main process owns this file. The connect window sees it through `ghostdevConnect`; the main window never does.
-
-### 3.5 `deeplink.js`
-
-```
-ghostdev://open?server=<profile id or name>&workspace=<id>&session=<name>
-```
-
-```js
-parseDeepLink(raw: string) ->
-  { ok: true, server: string | null, target: { workspace?: string, session?: string } }
-| { ok: false, code: 'link.invalid' }
-```
-
-- Scheme `ghostdev:`, host `open`, nothing else. Unknown parameters are ignored. Total length at most 512.
-- `workspace` must match `^[a-z0-9]{8}$` (ids from `newId()` in `server/lib/util.js`), `session` must match `^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$` (`SESS_RE` in `server/lib/tmux.js`). A parameter that does not match makes the whole link invalid.
-- `server` is matched against existing profiles by id, then by name without regard to case. No match: the app shows the connect window with "unknown server" and does nothing else. A link never creates or edits a profile and never carries a URL.
-- No `server`: the active profile.
-
-### 3.6 `probe.js`
-
-```js
-probe(origin, { fetch, timeoutMs = 8000 }) -> Promise<ProbeResult>
-type ProbeResult =
-  | { kind: 'ghostdev', version: string }        // 200, JSON { ok: true, version }
-  | { kind: 'old', version: string }             // as above, version < MIN_SERVER
-  | { kind: 'login' }                            // 401, 403, a redirect, or 200 that is not that JSON
-  | { kind: 'tls', detail: string }              // certificate error
-  | { kind: 'unreachable', detail: string }      // DNS, refused, timeout
-  | { kind: 'notGhostdev' }                      // 404 or 5xx on /api/healthz
-```
-
-Request: `GET <origin>/api/healthz`, `redirect: 'manual'`, no credentials, made in the main process with the profile's session (`session.fetch`, or `net.fetch` with that session), so the profile's proxy and certificate settings apply. `login` is not a failure: the connect window says "this server asks you to sign in" and proceeds to load it. `fetch` is injected so the classification is unit-tested with canned responses.
-
-## 4. Changes in `web/`
-
-Three small edits and one new file. Each is inert without `window.ghostdevShell`, so they can merge before the app exists.
-
-**`web/js/app/attention.js`**
-
-1. In `update()`, after `faviconKey` is computed and next to the existing `setAppBadge` block:
-   ```js
-   window.ghostdevShell?.setAttention?.({ count: waiting.length, level: key });
-   ```
-   Call it only when `waiting.length` or `key` changed since the last call (keep the last pair in a module variable), as the badge code does.
-2. In `announce()`, the notification click handler becomes:
-   ```js
-   note.onclick = () => { window.ghostdevShell?.focus?.(); window.focus(); open(notice); note.close(); };
-   ```
-3. Export the existing `open(notice)` logic in a form the new module can call: `export function openTarget({ session, workspace })`, which does what `open` does today with `notice.session` and `notice.workspaceId`; `open(notice)` calls it.
-
-**`web/js/app/desktop.js`** (new)
-
-```js
-// Desktop shell integration. Does nothing in a browser.
-import { openTarget } from './attention.js';
-export function initDesktop() {
-  const shell = window.ghostdevShell;
-  if (!shell) return;
-  document.documentElement.dataset.shell = 'desktop';
-  shell.onOpen?.((target) => openTarget(target));
-}
-```
-
-`openTarget` must tolerate ids the store does not know yet (the link may arrive before the first `sessions` fetch): if neither the session nor the workspace is in the store, wait for the next `sessions` and `workspaces` events once, retry, then give up silently.
-
-**`web/js/main.js`**: import `initDesktop` and call it right after `attention.init()`.
-
-**Not changed:** `core/external.js` (already uses the shell), `panels/preview.js` (already opens previews through `openExternal`), `app/pwa.js` and `sw.js` (the service worker keeps working inside the app; the app handles an unreachable server itself, section 5 T2), the CSP in the nginx templates.
-
-**Tests:** `web/js` has no test for `attention.js` (it needs a DOM). Verify by hand in a browser with a stub pasted in the console before load, or through a bookmarklet:
-`window.ghostdevShell = { setAttention: console.log, focus: () => console.log('focus'), onOpen: (h) => (window.fire = h) }`.
-
-## 5. Tasks
-
-In order. After each one the repository works and the listed check can be run. "Linux" means the check runs on a Linux development machine with Electron for Linux; "Windows" means it needs a Windows machine.
-
-### T1. Package skeleton and pure modules
-
-Create `desktop/package.json` (scripts: `start` = `electron .`, `test` = `node --test test/`, `dist` = `electron-builder --win nsis`), `.gitignore`, `src/ids.js`, `url-policy.js`, `profiles.js`, `deeplink.js`, `ipc-guard.js`, the classifier of `probe.js`, and their tests.
-
-Tests to write, at least:
-
-- `parseServerUrl`: each rule of 3.3, plus `HTTPS://Term.Example.com` (normalised), `term.example.com:8443`, `http://[::1]:7680`, `http://192.168.1.10:7680` (insecure), `http://example.com` (refused), `https://user:pw@host`, `https://host/app/`, `javascript:alert(1)`, the empty string.
-- `classifyNavigation`: the full table of 3.3, including a sub-frame to an approved auth origin (`deny`).
-- `profiles`: round trip through a fake file system; duplicate origin; URL change clears credentials; broken JSON is set aside; 21st profile refused.
-- `parseDeepLink`: valid forms; bad session name; extra host or path; `ghostdev://open?server=https://evil.example` resolves to no profile.
-- `allowed`: wrong `webContentsId`, sub-frame, other origin, null profile.
-
-Check (Linux, no install needed): `cd desktop && node --test test/` passes. `cd server && npm test` still passes.
-
-### T2. Windows, session rules, connect flow
-
-`main.js`, `main-window.js`, `connect-window.js`, `connect-preload.js`, `ui/connect.*`, the network half of `probe.js`.
-
-Start-up order in `main.js`:
-
-1. `app.requestSingleInstanceLock()`; if it fails, quit (the first instance gets `second-instance`).
-2. `app.setAppUserModelId(APP_ID)`.
-3. `Menu.setApplicationMenu(null)` so that `Alt` reaches the web app and no browser menu exists.
-4. After `ready`: load profiles; if there is an active profile, open the main window on it, else the connect window.
-
-Main window (`main-window.js`), created per connection and destroyed when the profile changes:
-
-```js
-new BrowserWindow({
-  show: false, backgroundColor: '#0f1117', autoHideMenuBar: true,
-  webPreferences: {
-    partition: profiles.partition(id), preload: path.join(__dirname, 'preload.js'),
-    contextIsolation: true, sandbox: true, nodeIntegration: false,
-    nodeIntegrationInSubFrames: false, webviewTag: false, webSecurity: true,
-    spellcheck: false, backgroundThrottling: false
-  }
-})
-```
-
-`backgroundThrottling: false` keeps the event stream and timers alive while the window is hidden in the tray, which is when notifications matter.
-
-Rules attached to the window and its session, once per partition:
-
-| Hook | Rule |
+| # | Case |
 |---|---|
-| `webContents.setWindowOpenHandler` | Always `{ action: 'deny' }`; if `isExternalOpenable(url)`, `shell.openExternal(url)` |
-| `will-navigate`, `will-redirect`, `will-frame-navigate` | `classifyNavigation`; `deny` → `preventDefault()`; `ask` → `preventDefault()`, then T4's approval, then `loadURL` again on approval |
-| `session.setPermissionRequestHandler` and `setPermissionCheckHandler` | Grant `notifications`, `clipboard-read`, `clipboard-sanitized-write` when the requesting origin is the profile origin; refuse everything else |
-| `session.on('will-download')` | Cancel unless the item's URL origin is the profile origin; otherwise let Electron show its save dialog (do not set a save path) |
-| `certificate-error` | Never call `callback(true)`. Close the main window, show the connect window with `problem.kind = 'tls'` |
-| `did-fail-load` (main frame, not an aborted navigation) | Show the connect window with `problem.kind = 'unreachable'` and the error text; it retries `probe` every 5 seconds while visible and reconnects on success |
-| `render-process-gone` | Reload once; a second time within a minute, show the connect window |
-| `page-title-updated` | Title is `<page title>` and, for an insecure profile, the suffix ` — not encrypted`. While the top frame is on another origin (sign-in), the title is that origin's host |
-| `before-input-event` | `Ctrl+Shift+R` reloads; `F12` or `Ctrl+Shift+I` opens the developer tools. Nothing else is taken from the page |
+| 1 | `list()` is empty; `has('x')` false; `peek`, `kill`, `send` on a missing name reject with status 404 and code `session.notFound` |
+| 2 | `newSession` returns a pane id; `list()` shows the session with one pane, that id, a numeric pid string, `size` `"200x50"`, `created` within 5 s of now (seconds) |
+| 3 | A second `newSession` with the same name rejects (409 or the backend's duplicate error mapped to it) |
+| 4 | `send({ s, text: 'echo gd-$((40+2))', enter: true })`, then `capture(pane)` contains `gd-42` within 3 s; `outputAt` and `activity` advanced |
+| 5 | `captureMany([pane, '%missing'])` has the pane and omits the missing id |
+| 6 | `captureStyled` of `printf '\033[2mdim\033[0m \033[7minv\033[0m plain'` contains SGR 2 before `dim` and SGR 7 before `inv`; feeding it to `typing-guard`'s `solidText` gives ` plain` |
+| 7 | `send` with multi-line `text` and a program that enabled bracketed paste (a small Node script in `server/test/`) arrives as one paste, with control characters removed |
+| 8 | `send({ keys: ['C-c'] })` interrupts `sleep 30`; an unknown key rejects with `session.badKey`; text over 4096 characters rejects with `session.badText` |
+| 9 | `typeInto(pane, 'echo typed')` returns true and the line runs |
+| 10 | `peek(name, 5)` returns at most 5 lines, the last non-empty |
+| 11 | `rename` to a free name works and `list()` shows it; to a taken name rejects 409 `session.exists` |
+| 12 | `kill` removes it from `list()`; the process is gone |
+| 13 | `panePids()` maps the name to an array containing the pane's pid |
+| 14 | `newSession` passes `cwd` and `env`: a session started with `{ env: { GD_T: 'x' } }` prints `x` for `echo $GD_T` |
+| 15 | When the session's process exits by itself, the session leaves `list()` |
 
-Connect window: `loadFile('src/ui/connect.html')`, its own default session, `connect-preload.js`, same hardening flags, CSP as a `<meta>` tag (`default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'`). It lists profiles, adds and edits one (running `probe` on the typed address and showing its result in words), removes one, shows settings and the app version. Its `will-navigate` and window-open handlers deny everything.
+`server/test/terminal-tmux.test.js` runs it for tmux. Check: it passes on Linux.
 
-Removing a profile: `session.fromPartition(partition).clearStorageData()` then `profiles.remove(id)`.
+### T1.3 `exec.js`: one `which`, tree kill, shims, delimiter
 
-Check (Linux): `npm start` against a running ghostdev (`http://127.0.0.1:7680` from the native install): add the profile, the UI loads, a terminal works, restart keeps the profile. Stop nginx: the connect window appears with "cannot reach" and reconnects when nginx is back. In the main window's developer tools `typeof require === 'undefined'` and `window.ghostdevConnect === undefined`.
+```js
+// Absolute path of a command or null. win32: tries PATHEXT, compares without case.
+which(command, pathVar, { platform = process.platform, pathExt = process.env.PATHEXT, isFile = isExecutable } = {}) -> Promise<string|null>
 
-### T3. Bridge and web changes
+// End a child and everything it started.
+// posix: SIGTERM to the group, SIGKILL after grace. win32: taskkill /pid N /T /F (no grace).
+killTree(child, { grace = 0, platform } = {}) -> void
 
-`preload.js`, the `ipcMain` handlers for the four `shell:*` channels behind `ipc-guard`, and the `web/` edits of section 4.
-
-Check (Linux): an external link in the UI opens the system browser; a download from the file panel opens a save dialog; `Object.keys(window.ghostdevShell)` is exactly `version, platform, openExternal, download, setAttention, focus, onOpen`. Load a test page from another origin in the main window (temporarily approve it as auth origin) and confirm in the main-process log that its `ghostdevShell.openExternal('https://example.com')` was refused. Web UI in a normal browser: no change, no console error.
-
-### T4. Sign-in
-
-`auth.js`, `ui/login.*`.
-
-- **Auth-origin approval.** On `ask` from `classifyNavigation`: a modal `dialog.showMessageBox` on the main window, "‹profile name› wants to continue at ‹origin›. Only allow this if it is where you sign in.", buttons "Allow and remember" / "Cancel". Allow → `profiles.addAuthOrigin`, then load the URL. No "allow once".
-- **Basic auth.** `app.on('login')`: only for requests whose `webContents` is the main window and whose `authInfo.host` is the profile's host (others: do not handle, which cancels). If the profile has a stored credential and it has not been tried in this session, answer with it. Otherwise open the `login.html` modal (user, password, "remember"). Remember → `safeStorage.encryptString`, `profiles.setBasicAuth`. A stored credential that was just rejected is deleted before prompting. If `safeStorage.isEncryptionAvailable()` is false, "remember" is disabled.
-- Proxy authentication (`authInfo.isProxy`) is not handled in this phase.
-
-Check (Linux): a server with `GHOSTDEV_BASIC_AUTH`: prompt, wrong password prompts again, remembered password survives a restart, `profiles.json` does not contain the password in clear. Windows: the same, plus the owner's real SSO.
-
-### T5. Tray, attention, lifecycle
-
-`tray.js`, `attention.js`.
-
-- Tray menu: Open ghostdev; Servers… (connect window); Reload; Check for updates; Start at login (checkbox, `app.setLoginItemSettings`); Quit. Left click: show and focus the main window.
-- Close button with `closeToTray` on: `event.preventDefault()`, `win.hide()`. The first time, a tray balloon says the app is still running, and `trayNoticeShown` is set. "Quit" sets a flag that lets the close through.
-- `shell:attention`: `win.setOverlayIcon(overlay[level] || null, text)`; tray icon switches to `tray-attention.png` when `count > 0`; tooltip "ghostdev — N waiting"; `win.flashFrame(true)` when `count` rose and the window is not focused, cleared on focus.
-- `shell:focus`: `win.show()`, `win.restore()` if minimised, `win.focus()`.
-- `second-instance`: focus the window; pass any `ghostdev://` argument to T6.
-- `powerMonitor.on('resume')`: nothing if the page is alive; the web app reconnects its event stream by itself (`web/js/core/live.js`). Verify rather than add code.
-
-Check: Linux for the logic (tray exists on most desktops). Windows for the overlay, flashing, the toast and its click, and start at login. A session asking for permission with the window hidden must produce a toast whose click shows that session.
-
-### T6. Deep links and global shortcut
-
-- `app.setAsDefaultProtocolClient(SCHEME)` and the `protocols` entry in `electron-builder.yml`. Sources of a link: `process.argv` at start, `second-instance` argv on Windows and Linux, `open-url` on macOS. Take the first argument that starts with `ghostdev://`; ignore every other argument.
-- Flow: `parseDeepLink` → resolve profile → if it is not the active one, switch (destroy and recreate the main window) → `focus` → send `shell:open` with the target once the main frame has finished loading, or keep it pending for `onOpen`.
-- Global shortcut: `globalShortcut.register(settings.globalShortcut, toggle)`; `toggle` hides the window if it is focused, else shows and focuses it. A failed registration (taken by another program) is reported in the connect window's settings and the setting is cleared. Unregister on quit and before re-registering.
-
-Check: Linux partially (`xdg-open ghostdev://…` if the desktop registers the scheme from a development run; otherwise pass the link as an argument to a second `npm start`). Windows: `Win+R`, `ghostdev://open?session=main`.
-
-### T7. Packaging and CI
-
-`electron-builder.yml`:
-
-```yaml
-appId: dev.ghostdev.desktop
-productName: ghostdev
-directories: { output: dist }
-files: [src/**, assets/**, package.json]
-asar: true
-protocols: [{ name: ghostdev, schemes: [ghostdev] }]
-win:
-  target: [{ target: nsis, arch: [x64] }, { target: zip, arch: [x64] }]
-  icon: assets/icon.ico
-nsis: { oneClick: true, perMachine: false, deleteAppDataOnUninstall: false }
-publish: { provider: github }
-electronFuses:
-  runAsNode: false
-  enableNodeOptionsEnvironmentVariable: false
-  enableNodeCliInspectArguments: false
-  onlyLoadAppFromAsar: true
-  enableEmbeddedAsarIntegrityValidation: true
+// How to spawn `file` with `args`.
+// posix, or a .exe/.com on win32: { file, args, options: {} }
+// .cmd/.bat on win32: { file: ComSpec, args: ['/d', '/s', '/c', line], options: { windowsVerbatimArguments: true } }
+// Throws Error code 'EARGUNSAFE' when an argument contains a character that cannot be escaped
+// for cmd: % " \r \n, or any control character.
+spawnPlan(file, args, { platform = process.platform, comspec = process.env.ComSpec } = {}) -> { file, args, options }
 ```
 
-(The fuse keys are electron-builder's; if the pinned version lacks them, use `@electron/fuses` in an `afterPack` hook.)
+- `run()` uses `spawnPlan` and `killTree`; on win32 it does not pass `detached: true` (that opens a console window) but `windowsHide: true`.
+- Replace `split(':')` with `P.delimiter` in `which`, `pathResolver` and `server/lib/agent-access.js` `agentEnv`.
+- `pathResolver`: on win32 skip the login-shell probe; return `cfg.env.PATH` followed by `%USERPROFILE%\.local\bin`, `%APPDATA%\npm`, `%LOCALAPPDATA%\Programs\claude` when they exist. (Refreshing from the registry is phase 3.)
+- `server/modules/git/run.js` and `server/modules/checks/runner.js`: use `killTree`; `git/run.js` drops its own `which` for the shared one.
+- `bin/ghostdev-statusline` is self-contained on purpose: copy the two small rules into it (`/bin/sh -c` on POSIX, `cmd /d /s /c` on win32; `taskkill` on win32) rather than importing from `server/`.
 
-The acceptance criterion "uninstalling asks whether to keep settings" needs a custom NSIS include; with `oneClick: true` electron-builder keeps app data silently. Either add the include or change the criterion to "keeps settings; documented how to delete them". Decide with the lead.
+Check: `server/test/exec-win.test.js` covers `which` with `PATHEXT=.COM;.EXE;.CMD` and a fake `isFile`; `spawnPlan` for `.exe`, `.cmd`, and each refused character; `killTree` with a fake `child` and an injected `spawn` to assert the `taskkill` arguments. Existing tests pass.
 
-`.github/workflows/desktop.yml`:
+### T1.4 `paths.js` for Windows
 
-- Triggers: pull requests touching `desktop/**` or the three `web/` files of section 4; tags `desktop-v*`.
-- Job `test` on `ubuntu-latest` and `windows-latest`: `npm ci`, `npm test` in `desktop/`.
-- Job `build` on `windows-latest`, needs `test`: `npm ci`, `npm run dist -- --publish never`, upload `dist/*.exe`, `dist/*.zip`, `dist/latest.yml` as artefacts. On a tag: publish to a **draft** GitHub release, which a person publishes after trying the installer.
-- Permissions: `contents: read` for `test`; `contents: write` only in the tagged `build`. Actions pinned by commit hash. No signing secrets in this phase.
+```js
+cleanRel(rel, { platform = process.platform } = {})
+// win32 additionally throws 400 fs.badPath when rel contains "\" or ":" ,
+// when a segment is a device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9, with or without extension),
+// or ends in "." or " ".
+inside(root, abs, { platform = process.platform, sep = P.sep } = {})
+// win32: compares lower-cased, after normalising the drive letter.
+safeName(n, { platform } = {})          // same extra rules as a single segment
+```
 
-Version: `desktop/package.json` has its own version, starting at `0.1.0`; it is not tied to the server's.
+`resolveIn` keeps verifying the real path. `server/lib/store.js`, `server/lib/fsapi.js` and `run-agent.js` use a new `renameRetry(from, to)` in `server/lib/util.js`: on `EPERM`, `EBUSY` or `EACCES`, retry up to 10 times over about one second on win32; a single attempt elsewhere.
 
-Check: CI green on a pull request; a tag produces a draft release with the installer. Windows: install without admin, start, uninstall.
+Check: `server/test/paths-win.test.js` with `path.win32`: `..\..\x`, `a/..\b`, `C:x`, `file.txt:stream`, `nul`, `NUL.txt`, `dir./x`, `Root\Sub` inside `root\`, `c:\Users\X` inside `C:\Users\x`.
 
-### T8. Update
+### T1.5 `shells.js`
 
-`updater.js`: `autoUpdater` from `electron-updater`; `autoDownload = true`, `autoInstallOnAppQuit = true`; check 30 seconds after start and every 6 hours; states forwarded to the connect window (`ConnectState.update`) and the tray ("Restart to update" appears when `ready`). No update check in an unpackaged run. Errors are logged and shown as `error` in settings, never as a dialog.
+```js
+// Pure: which shells exist, from an injected lookup.
+detectShells({ platform, env, which, exists }) -> Promise<Shell[]>
+type Shell = { id: 'bash'|'zsh'|'pwsh'|'powershell'|'cmd'|'gitbash'|'custom', name: string, file: string }
 
-Check (Windows only): install `0.1.0`, publish `0.1.1`, the app offers the restart and comes back as `0.1.1` with profiles intact.
+defaultShell(shells, setting /* GHOSTDEV_DEFAULT_SHELL: 'auto' | id | absolute path */) -> Shell
+//   auto: win32 pwsh, else powershell; posix $SHELL if bash or zsh, else bash
 
-### T9. Documentation and manual checklist
+interactiveArgv(shell, { init = true }) -> string[]      // what a loose session runs
+//   pwsh, powershell: [file, '-NoLogo', '-NoExit', '-EncodedCommand', base64utf16le(PS_INIT)]   (without init: [file, '-NoLogo'])
+//   cmd:              [file, '/d', '/k', CMD_INIT]
+//   gitbash:          [file, '--login', '-i']
+//   bash, zsh:        [file, '-l']
 
-- `docs/desktop.md`: install, add a server, what each tray item does, the link format, where settings live (`%APPDATA%\ghostdev`), how to remove them, what is not supported (client certificates, proxy authentication, sign-in providers that refuse embedded browsers).
-- `docs/SECURITY.md`: a "Desktop app" section, taken from ADR section 4: what the app can do on the machine, what a compromised server or page can make it do (open URLs in the browser, start downloads from its own origin), where credentials are kept.
-- `README.md`: replace "There is no desktop app" and add the row to the feature table.
-- `docs/desktop-test-windows.md`: the phase 1 acceptance list of the ADR as a checklist to run by hand before each release.
+shellEnv(shell) -> Record<string,string>                 // extra variables: gitbash gets PROMPT_COMMAND, CHERE_INVOKING=1
 
-## 6. What phase 1 does not include
+commandShell(shell, text) -> string[]                    // runs user-written text, exit status preserved
+//   bash, zsh, gitbash: [file, '-c', text]
+//   pwsh, powershell:   [file, '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', base64utf16le(text + '\nexit $LASTEXITCODE')]
+//   cmd:                [file, '/d', '/s', '/c', text]
 
-Left out on purpose; do not add them while building the above.
+launcherArgv(dir, { platform, node = process.execPath }) -> string[]
+//   posix: ['bash', '-l', run-agent.sh, dir]     unless GHOSTDEV_LAUNCHER=node
+//   win32, or forced: [node, run-agent.js, dir]
+```
 
-- Signing, winget, MSI, MSIX, arm64, macOS and Linux packages (phase 2).
-- Any local backend, WSL management, bundled server (phase 3).
-- More than one main window, or two servers on screen at once.
-- Client certificates, proxy authentication, a "proceed anyway" for certificate errors.
-- A bridge method for notifications or the clipboard. The page's own `Notification` and `navigator.clipboard` are used; over plain HTTP they do not work, exactly as in a browser. If the owner wants notifications for HTTP-over-VPN servers, that is one more method (`notify`) in a later version of the bridge.
-- Settings sync, telemetry, crash reporting.
-- Changes to `server/`.
+`PS_INIT` (kept short, in this file, with a comment per line):
 
-## 7. Open points for whoever builds this
+```powershell
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new()
+$__gd = $function:prompt
+function prompt { "$([char]27)]9;9;`"$($PWD.ProviderPath)`"$([char]27)\" + (& $__gd) }
+```
 
-1. **Pin versions on day one**: the current stable Electron major, electron-builder and electron-updater, exact versions in `package.json`, lockfile committed. This plan names none because they could not be looked up.
-2. **Run ADR phase 0 before T2** if nobody has yet seen the ghostdev UI inside Electron with the owner's sign-in.
-3. **`event.senderFrame`** can be `null` for a frame that was destroyed or navigated before the message was handled; treat `null` as not allowed.
-4. **Sandboxed preload limits**: it can use `contextBridge`, `ipcRenderer` and a reduced `process`. If `process.platform` is not available there in the pinned version, pass the platform through `webPreferences.additionalArguments`.
-5. **Toasts in development**: on Windows an unpackaged run may show no toast because no Start menu shortcut carries the AppUserModelID. Test notifications with an installed build.
-6. **Service worker**: the web app registers `sw.js` in secure contexts; it will also do so inside the app. If its offline page ever shows instead of the connect window when the server is down, prefer the connect window: detect the offline page by its URL (`offline.html`) in `did-navigate` and treat it as `unreachable`.
-7. **Session expiry**: when the SSO session ends while the app is open, API calls start returning the sign-in page and the UI shows itself offline (existing browser behaviour). `Ctrl+Shift+R` or the tray's "Reload" brings up the sign-in. Detecting it automatically belongs in `web/js/core/live.js` and would help browsers too; it is a separate task for the frontend engineer, not part of this plan.
+`CMD_INIT`: `chcp 65001>nul & prompt $E]9;9;$P$E\$P$G`. The pty backend parses `OSC 9;9;"<path>"` (and `OSC 7` from bash) to learn `cwd`.
+
+- `server/lib/launch.js` calls `launcherArgv(dir)` instead of the literal.
+- `server/modules/checks/runner.js` on POSIX keeps its exact command (`bash -l -c 'export PATH…'`); on win32 uses `commandShell`.
+- Route `GET /shells` in `server/lib/routes.js` returns `{ shells: [{ id, name }], default: id }`.
+- Setting `GHOSTDEV_SHELL_INIT=off` makes `interactiveArgv` use `init: false`.
+
+Check: `server/test/shells.test.js` with fake lookups for each platform; the encoded command decodes back to the text; `launcherArgv` on Linux equals today's array.
+
+### T1.6 `inspector.js`
+
+- Move the `/proc` walk of `server/lib/procs.js` and the port scan of `server/modules/preview/ports.js` behind `createInspector({ platform })` returning `{ hasClaude(pane), prune(pids), listeningPorts(pids, { exclude }) }`. `procs.js` keeps `isClaudeArgv` and re-exports for `server/index.js`.
+- `createSessions` receives `inspector` from `app.js` instead of calling `createClaudeDetector()`. `createApp` accepts `options.inspector`.
+- The win32 implementation in this phase: `hasClaude` returns `pane.cmd === 'claude.exe' || pane.cmd === 'claude'`; `listeningPorts` rejects with `HttpError(501, …, { code: 'preview.unsupported' })`.
+
+Check: existing tests; `inspector.test.js` for the win32 stub.
+
+### T1.7 `bin/ghostdev-hook` replaces the curl hook
+
+```
+ghostdev-hook <session>            posix form also accepts: ghostdev-hook --meta <file>
+```
+
+Reads the event JSON on stdin (1 MiB cap), finds `<state dir>/hooks/<session>.hook.json` (`{ url, token }`; state dir from `GHOSTDEV_STATE_DIR` or `~/.ghostdev`), posts with `X-Ghostdev-Hook`, 3 s timeout, always exits 0 and prints nothing.
+
+`server/lib/hook-settings.js`:
+
+- writes `<session>.hook.json` instead of `<session>.curl`;
+- `SessionStart` command: on POSIX `'<node>' '<bin/ghostdev-hook>' --meta '<file>'` (absolute paths, existing `shellQuote`); on win32 the bare form `ghostdev-hook <session>`, and likewise `ghostdev-statusline <session>` for the status line (the wrapper then resolves `<session>.statusline.json` in the state dir). Session names match `SESS_RE`, so they need no quoting anywhere;
+- `GHOSTDEV_STATE_DIR` is added to the session environment in `agentEnv` so the bare forms find the files.
+
+Check: the hook tests in `server/test/` pass with the new command; `install/install.sh` and the `Dockerfile` copy `bin/` already, so the new file ships (verify with `bash install/test/install.test.sh`). `curl` can be removed from the documented requirements.
+
+### T1.8 `stats.js`, `config.js`, git arguments
+
+- `stats.js`: when `/proc` files are unreadable, use `os.cpus()` deltas, `os.totalmem()`/`os.freemem()`, `os.uptime()`, `fs.promises.statfs`; omit load average on win32.
+- `config.js`: `canLaunch` is true when `process.getuid` is undefined (it already is by the expression; add a test). State directory default unchanged (`os.homedir()/.ghostdev`).
+- Replace `/dev/null` in `server/modules/git/diff.js:80`, `git/repo.js:100` and `checkpoints/store.js:114` only if phase 0 shows Git for Windows rejects it; otherwise add a Windows CI test that pins the behaviour. `git/repo.js` adds `core.longpaths=true` to its `-c` list on win32.
+- `server/lib/worktreeinclude.js`: on `EPERM` from `fsp.symlink`, copy the target when it is a file, skip when it is a directory, and return the list of entries handled that way so the workspace notice can name them.
+- `.gitattributes`: `bin/* text eol=lf`, `*.sh text eol=lf`, `desktop/host/win/launchers/* text eol=lf` except `*.cmd text eol=crlf`.
+
+Check: `npm test`.
+
+**End of phase 1.** A native Linux install from this branch behaves as before; the only visible differences are `GET /api/shells` and no `curl` in hooks.
+
+## 4. Phase 2: gateway, terminal page, pty backend (on Linux)
+
+### T2.1 `gateway.js`
+
+```js
+createGateway({ cfg, dispatch, terminal, webRoot, termRoot, vendorRoot, secret }) -> {
+  handle(req, res): Promise<void>,
+  upgrade(req, socket, head): void
+}
+```
+
+`server/index.js` `createServer(options)`: when `options.webRoot` (or `GHOSTDEV_WEB_ROOT`) is set, requests go to `gateway.handle` and `server.on('upgrade', gateway.upgrade)`; otherwise exactly as today.
+
+Request handling, in this order:
+
+1. `Host` not one of `127.0.0.1:<port>`, `localhost:<port>`, `[::1]:<port>` → 421, empty body.
+2. `/api/healthz` → router.
+3. Path under `/agent/` or `/hooks/` → router, URL unchanged (they carry their own tokens).
+4. If `secret` is set and the cookie `gd_local` does not equal it (constant-time) → 401 `{ error, code: 'gateway.auth' }`.
+5. `/api/...` → strip `/api`, router.
+6. `/tty/` and `/tty/index.html` → `termRoot/index.html`; `/tty/<file>` → `termRoot`; `/tty/vendor/<file>` → `vendorRoot`; `/tty/ws` without upgrade → 426.
+7. Otherwise a file under `webRoot` (resolved, must stay inside; `GET`/`HEAD` only). A path with an extension that does not exist → 404; without one → `index.html`.
+
+Headers: the CSP string of `install/nginx-ghostdev.conf.tmpl` for `webRoot` responses; for `/tty/` `default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'`; `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` on all. `Cache-Control: no-cache` with `ETag` (size and mtime) for html, js, css, json, webmanifest; 30 days for `/assets/` and `/icons/`; 7 days for other images. Content types from a fixed table; unknown → `application/octet-stream`.
+
+`upgrade`: checks 1 and 4, path must be `/tty/ws`, `Origin` host must equal `Host`, `arg` must pass `checkName`; then `terminal.upgrade(req, socket, head, { name, shell })`. Any failure: write the status line and destroy the socket. If the backend has no `upgrade`, 501.
+
+Check: `server/test/gateway.test.js` with a temporary web root and a fake backend: each rule above, path traversal attempts (`/..%2f`, `/%2e%2e/`, encoded backslash), `HEAD`, a 304 on `If-None-Match`, cookie missing and wrong, foreign `Host`, API calls through `/api` reaching a real `createServer`.
+
+### T2.2 `run-agent.js`
+
+Same launch directory as `writeLaunchDir` produces (`cwd`, `label`, `env/*`, `argv/*`, optional `stdin`, `setup`). Steps:
+
+1. Delete the secret variables (`SECRET_ENV` of `exec.js`), load `env/*` into `process.env`, add loopback to `NO_PROXY` when a proxy is set.
+2. `chdir(cwd)`, else the home directory.
+3. Ignore `SIGINT` and `SIGQUIT`/`SIGBREAK` for the lifetime of the launcher.
+4. `setup`, if present: print the dim notice, run `commandShell(shell, setup)` with `stdio: 'inherit'`; write `setup-exit`; on non-zero print the message and go to step 7.
+5. No `argv`: go to step 7.
+6. Agent: `spawnPlan(which(argv[0]), argv.slice(1))` with `stdio: [stdinFile || 'inherit', 'inherit', 'inherit']`; wait; exit status is the code, or `128 + signal number`; write `exit` (temporary file, `renameRetry`). Non-zero: print `[ghostdev] <label> exited with status <n>`. `EARGUNSAFE` or a missing program: print the reason, write `exit` 127.
+7. Shell: spawn `interactiveArgv(defaultShell)` with `stdio: 'inherit'` and `shellEnv`; exit with its status.
+
+The shell and the platform come from `GHOSTDEV_DEFAULT_SHELL` and the environment, read by the launcher itself, so it has no arguments beyond `dir`.
+
+Differences from `run-agent.sh`, accepted: the launcher stays alive as the shell's parent (no `exec` in Node); no `Ctrl+Z` handling.
+
+Check: `server/test/run-agent.test.js` runs it under the tmux backend with `GHOSTDEV_LAUNCHER=node` and `server/test/fake-agent.js`: exit 0, exit 3, setup failure, prompt from `stdin`, `Ctrl+C` (`send({ keys: ['C-c'] })`) ends the agent and leaves a shell, a program that does not exist.
+
+### T2.3 `desktop/` package and the pty backend
+
+`desktop/package.json`: dependencies `node-pty`, `@xterm/headless`, `@xterm/addon-serialize`, `@xterm/xterm`, `@xterm/addon-fit`, `ws`; scripts `host` (`node host/main.js`), `test` (`node --test test/`). Exact versions, lockfile committed. Electron is added in phase 4.
+
+`host/pty/session.js`:
+
+```js
+createSession({ name, argv, cwd, env, cols = 200, rows = 50, scrollback = 50000, pty /* node-pty */, Terminal })
+-> {
+  name, paneId /* '%'+n */, pid, created /* ms */, lastOutput /* ms */, cwd /* updated by OSC 9;9 and OSC 7 */, cmd,
+  clients: Set, size(): 'CxR',
+  write(data), resize(cols, rows),
+  attach(client): { replay },      // client: { send(chunk), close(code) }
+  detach(client), kill(), onExit(fn)
+}
+```
+
+- Output is written to the headless terminal first, then to clients. A client more than 8 MiB behind is closed (code 4008) and can re-attach to get a replay.
+- `resize`: last caller wins; resizes pty and headless terminal.
+
+`host/pty/screen.js`: `plain(term)` (visible rows, right-trimmed, joined with `\n`, like `capture-pane -p`), `styled(term)` (same with SGR for bold 1, dim 2, italic 3, underline 4, inverse 7 and colours, reset at each line end), `tail(term, n)` (with scrollback), `replay(term)` (serialize add-on, scrollback included, followed by the modes that matter: bracketed paste, application cursor, mouse tracking, alternate screen).
+
+`host/pty/backend.js`: `createPtyBackend(cfg, { pty, platform })` implementing `TerminalBackend` with `kind: 'pty'`:
+
+- `list()` builds `Session` objects: `windows: 1`, `attached: clients.size > 0`, seconds for `created`/`activity`/`outputAt`.
+- `send`, `typeInto`: key table to bytes (`Enter` `\r`, `Escape` `\x1b`, `Tab` `\t`, `BTab` `\x1b[Z`, `Space`, `BSpace` `\x7f`, arrows `\x1b[A…D` or `\x1bOA…D` in application-cursor mode, `Home`, `End`, `PPage` `\x1b[5~`, `NPage` `\x1b[6~`, `DC` `\x1b[3~`, `C-x` as the control byte); paste as `\x1b[200~…\x1b[201~` when the headless terminal reports bracketed-paste mode, else lines joined with `\r`; the same 120 ms and 150/400 ms pauses before Enter as `tmux.js`.
+- `rename`: dots become underscores as in tmux, for identical names on both platforms.
+- `newSession` environment: `cleanEnv(cfg.env)` plus the given `env`, `TERM=xterm-256color` on POSIX, `COLORTERM=truecolor`, `TERM_PROGRAM=ghostdev`.
+- `upgrade(req, socket, head, { name, shell })`: `gw-` names attach only (close 4004 when missing); other names are created with `interactiveArgv` of the requested or default shell when missing.
+
+`host/pty/attach.js`, the wire format (binary frames, first byte is the type as an ASCII digit):
+
+| Direction | Type | Payload |
+|---|---|---|
+| client → server | first message, text | JSON `{ "columns": n, "rows": n }` |
+| client → server | `0` | input bytes |
+| client → server | `1` | JSON `{ "columns": n, "rows": n }` |
+| server → client | `2` | JSON preferences `{ fontSize, fontFamily, theme, disableLeaveAlert: true }`, sent once after the first message |
+| server → client | `0` | output bytes; the first one is the replay |
+| server → client | `1` | window title |
+| close | 4000 session ended, 4004 no such workspace session, 4008 too slow | |
+
+The theme JSON is the one in `config/ghostdev-ttyd`; copy it into `desktop/host/theme.json` with a comment in both places.
+
+`host/main.js`: reads the environment, picks a free port unless `GHOSTDEV_STATS_PORT` is set, calls `createServer({ terminal: (cfg) => createPtyBackend(cfg, …), webRoot, termRoot, vendorRoot, secret: env.GHOSTDEV_LOCAL_SECRET })`, listens on `127.0.0.1`, prints one JSON line `{"ready":true,"port":n}` on stdout, and stops cleanly on `SIGTERM`, on the IPC message `{ type: 'stop' }`, or when stdin closes.
+
+Check: `desktop/test/pty-contract.test.js` runs `runContract` against the pty backend on Linux with `supports.copyMode = false`; `desktop/test/attach.test.js` attaches with the `ws` client: replay after detach and re-attach equals the screen, resize, input, close codes, slow client.
+
+### T2.4 `web/term/`
+
+`index.html` loads `vendor/xterm.css`, `vendor/xterm.js`, `vendor/addon-fit.js`, `term.css`, `term.js`. No inline script.
+
+`term.js` contract (what `web/js/terminal/frames.js`, `patches.js` and `keybar.js` rely on):
+
+- Query: `arg` (session), `fontSize`, `shell` (only meaningful when the session is created); others ignored.
+- `window.term`: the xterm `Terminal`, created before the socket opens, with `term.fit = () => fitAddon.fit()`.
+- Socket: `new window.WebSocket(new URL('ws?arg=…', location.href))`, looked up on `window` at each connect (the parent replaces `window.WebSocket` after load), `binaryType = 'arraybuffer'`.
+- On open: send the first message with the fitted size. On type `2`: apply preferences to `term.options` (URL `fontSize` wins). On `0`: `term.write`. On `1`: `document.title`.
+- `term.onData` → type `0`; `term.onResize` → type `1`; a `ResizeObserver` on the container calls `fit()`.
+- On close: 4000 → print a dim `[session ended]` and reconnect after 5 s when the name does not start with `gw-`; 4004 → print `workspace session is not running`, no reconnect; anything else → reconnect with backoff 1 s to 15 s. On reconnect `term.reset()` first, because a replay follows.
+- Focuses the terminal on open, as ttyd does (`frames.js` already handles and corrects that).
+
+No change to `web/js/terminal/*` is expected. If one turns out to be needed, make it work for both pages and say so in the pull request.
+
+Check (Linux, in a browser, `npm run host` in `desktop/`): the list in ADR phase 2. Plus: Linux native install untouched (`/tty` still ttyd).
+
+**End of phase 2.** ghostdev runs on Linux from one Node process. That is the stop point at which the pty backend's quality is judged before any Windows-specific work.
+
+## 5. Phase 3: the host on Windows
+
+Interfaces are those of phases 1 and 2; this phase fills the win32 branches and proves them in CI.
+
+- **CI** (`.github/workflows/ci.yml`): `ubuntu-latest` runs `server` tests (needs tmux and git) and `desktop` tests; `windows-latest` runs `server` tests with tmux-dependent files skipped through one helper (`requiresTmux()` in `server/test/helpers/`), `desktop` tests, the contract suite once per shell (`pwsh`, `powershell`, `cmd`, Git Bash: all present on the hosted runner, to be confirmed), launcher tests with fake agents built as an `.exe` (the Node binary itself with a script) and as a `.cmd` shim.
+- **Shells**: `detectShells` on win32 (`pwsh` on `PATH` or `%ProgramFiles%\PowerShell\7\pwsh.exe`; `powershell` always; `%ComSpec%`; Git Bash from `git --exec-path` or the registry key of Git for Windows). The contract suite's commands are written per shell in a small table (`echo`, arithmetic, sleep, environment variable).
+- **Launchers** in `desktop/host/win/launchers/`:
+  ```bat
+  @"%~dp0..\node\node.exe" "%~dp0..\lib\ghostdev" %*
+  ```
+  and the sh twin `exec "$(dirname "$0")/../node/node.exe" "$(dirname "$0")/../lib/ghostdev" "$@"`. `findAgentFiles` and `findStatusline` get the folder from `GHOSTDEV_CLI_BIN` and `GHOSTDEV_STATUSLINE_BIN`, which the host sets.
+- **Prompt delivery for shims**: when `spawnPlan` would refuse the prompt argument, `server/lib/workspaces.js` starts the agent without it and queues the prompt through the existing delivery path (`sessions.deliver`), marking the record `prompted`.
+- **Inspector**: console process list from node-pty joined with `tasklist /fo csv /nh` for image names (cached 3 s); `listeningPorts` from `netstat -ano -p tcp` if previews are in scope by then.
+- **PATH refresh**: `reg query HKCU\Environment /v Path` and the machine key, on the resolver's 10-minute refresh.
+- **Fixtures**: the screens saved in phase 0 go into `server/test/fixtures/screens/` with tests for `analyzePane` and `typingHazard`; adjust the regular expressions in `detect.js` only with a fixture that shows why.
+- **Docs**: `docs/SECURITY.md` gets a "Windows" section (no file modes, profile permissions, the access cookie, loopback only).
+
+Done when: CI is green on both systems, and by hand on Windows `node desktop\host\main.js` gives a usable ghostdev in a browser with Claude Code: states change through hooks, a crew message is delivered, a check runs, a worktree is created and removed, the status line reports usage.
+
+## 6. Phase 4: Electron shell and installer
+
+`desktop/app/`, with `electron`, `electron-builder`, `electron-updater` added to `desktop/package.json`.
+
+- **Start-up** (`main.js`): single-instance lock; app user model id `dev.ghostdev.desktop`; no application menu; generate a 32-byte secret; spawn `resources/node/node.exe host/main.js` with `stdio: ['pipe', 'pipe', 'pipe', 'ipc']`, `windowsHide: true`, the secret and the resource paths in its environment; wait for the `ready` line (30 s, else an error window with the host's stderr); set the cookie `gd_local` for `http://127.0.0.1:<port>` (`httpOnly`, `sameSite: 'strict'`); open the window on that origin.
+- **Host supervision**: if the host exits unexpectedly, show a dialog (sessions were lost) with "Restart"; never restart silently in a loop.
+- **Window**: `contextIsolation`, `sandbox`, no Node integration, no `webview`; `backgroundThrottling: false`; navigation outside the origin denied; `setWindowOpenHandler` denies and opens `http(s)`/`mailto` in the system browser; permissions limited to notifications and clipboard for the origin; downloads only from the origin through a save dialog.
+- **Close and quit**: closing hides to the tray (first time, a balloon says so). "Quit" asks the host for `GET /api/sessions`, and if any session has a running agent shows a confirmation naming them; then sends `{ type: 'stop' }`, waits up to 5 s, then kills the tree.
+- **Bridge** (`preload.js`), version 1, each call checked in the main process (sender is the window's top frame and its origin is the loopback origin):
+
+  ```ts
+  interface GhostdevShell {
+    readonly version: 1;
+    readonly platform: 'win32' | 'darwin' | 'linux';
+    openExternal(url: string): void;                 // http, https, mailto only; already used by web/js/core/external.js
+    download(url: string, name?: string): void;      // same origin only
+    setAttention(state: { count: number; level: '' | 'perms' | 'error' | 'done' }): void;   // overlay icon, tray, flash
+    focus(): void;
+    onOpen(handler: (target: { workspace?: string; session?: string }) => void): () => void;
+  }
+  ```
+- **`web/` changes** (inert in a browser): in `web/js/app/attention.js` call `window.ghostdevShell?.setAttention?.({ count: waiting.length, level: key })` next to the `setAppBadge` block, and `window.ghostdevShell?.focus?.()` in the notification's click handler; a new `web/js/app/desktop.js` registers `onOpen` and opens the workspace or session; `web/js/main.js` calls it after `attention.init()`. A "new terminal" menu that offers the shells of `GET /api/shells` is a frontend task of its own.
+- **Deep links**: `ghostdev://open?workspace=<8 chars [a-z0-9]>&session=<SESS_RE>`; anything else is ignored. Delivered through `onOpen`.
+- **Prerequisites** (`prereq.js`), shown on first run and from the tray: Windows build number, Git for Windows, shells found, agents found (`GET /api/agents`). Missing Git blocks workspaces, not terminals.
+- **Packaging** (`electron-builder.yml`): NSIS, per user, x64; `extraResources` for `node/node.exe` (downloaded in CI from nodejs.org, version and SHA-256 pinned in the repository), `host/`, `server/`, `web/`, `bin/` as `lib/`, the launchers as `bin/`, xterm files as `vendor/`, `agent-skill/`. `node-pty` is built for the bundled Node, not for Electron, and must sit outside the asar. Fuses: run-as-Node off, `NODE_OPTIONS` and inspect arguments off, asar only, asar integrity on.
+- **Update** (`updater.js`): check at start and every 6 hours; download in the background; install on quit only. If agents are running, "Restart to update" shows the same confirmation as Quit.
+- **CI**: a `build` job on `windows-latest` on tags `desktop-v*`: tests, package, upload the installer to a draft release.
+
+Done when the phase 4 row of the ADR's table holds on a Windows machine.
+
+## 7. What is not in this plan
+
+- A detached session host that outlives the app.
+- Previews, the Telegram bridge and the Proxmox provider on Windows.
+- Moving Linux to the pty backend.
+- macOS and Linux packages; arm64.
+- Connecting the app to a remote ghostdev server.
+- Authentication for reaching a Windows instance from another device.
+- Signing: the pipeline has a place for it; which certificate is the owner's decision (ADR D3).
+
+## 8. Open points for whoever builds this
+
+1. Pin versions on day one (Node for the host, node-pty, xterm packages, ws, later Electron) and record them in `desktop/package.json` and the CI file.
+2. `server/test` uses helpers (`server/test/helpers/server-harness.js` and others) that may assume tmux; read them before T1.2 and reuse their socket isolation.
+3. `createApp` is given the backend as a factory `(cfg) => backend` so it is created after configuration; keep it a factory, tests rely on fresh instances.
+4. The pauses in `tmux.js` (`120`, `150`, `400` ms) exist because agent TUIs treat a fast Enter as part of a paste. Keep them in the pty backend until a test shows otherwise.
+5. Memory: a headless terminal with 50 000 lines of scrollback per session is the largest cost of the pty backend. Measure with 30 sessions in phase 2; lower the default for the pty backend if needed and document it.
+6. If phase 0 shows that Claude Code runs hook commands through Git Bash only, the sh launchers already cover it; if through `cmd`, the `.cmd` ones do. Do not special-case until the spike says which.
