@@ -26,8 +26,11 @@ if [ -n "${GHOSTDEV_BASIC_AUTH:-}" ]; then
 fi
 
 # Previews: off unless GHOSTDEV_PREVIEW_ORIGIN says where browsers reach container port 7690.
-PREVIEW_SERVER=""
+# FRAME_SRC lets the app's page show that origin in a frame (the preview panel).
+PREVIEW_SERVER="" FRAME_SRC=""
 if [ -n "${GHOSTDEV_PREVIEW_ORIGIN:-}" ]; then
+  [[ ${GHOSTDEV_PREVIEW_ORIGIN%/} =~ ^https?://(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?$ ]] \
+    && FRAME_SRC=" ${GHOSTDEV_PREVIEW_ORIGIN%/}"
   export GHOSTDEV_PREVIEW_PORT="${GHOSTDEV_PREVIEW_PORT:-9091}"
   export GHOSTDEV_PREVIEW_BIND=127.0.0.1
   [[ $GHOSTDEV_PREVIEW_PORT =~ ^[0-9]+$ ]] || { echo "GHOSTDEV_PREVIEW_PORT must be a number" >&2; exit 1; }
@@ -44,8 +47,8 @@ fi
 
 # shellcheck disable=SC2016  # envsubst takes the variable names literally
 NGINX_LISTEN=7680 STATS_PORT="$GHOSTDEV_STATS_PORT" TTYD_PORT="$GHOSTDEV_TTYD_PORT" \
-  AUTH_DIRECTIVES="$AUTH_DIRECTIVES" PREVIEW_SERVER="$PREVIEW_SERVER" \
-  envsubst '${NGINX_LISTEN} ${STATS_PORT} ${TTYD_PORT} ${AUTH_DIRECTIVES} ${PREVIEW_SERVER}' \
+  AUTH_DIRECTIVES="$AUTH_DIRECTIVES" PREVIEW_SERVER="$PREVIEW_SERVER" GHOSTDEV_FRAME_SRC="$FRAME_SRC" \
+  envsubst '${NGINX_LISTEN} ${STATS_PORT} ${TTYD_PORT} ${AUTH_DIRECTIVES} ${PREVIEW_SERVER} ${GHOSTDEV_FRAME_SRC}' \
   < /etc/nginx/templates/ghostdev.conf.tmpl > "$RUN_DIR/nginx.conf"
 
 stopping=0

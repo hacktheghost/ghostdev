@@ -2,7 +2,8 @@
 /*
  * Who may use the preview listener. The API issues a ticket for one workspace and port; the
  * listener trades it, once, for an HttpOnly cookie confined to that path. Both are HMACs with a
- * secret made at start, so a restart revokes everything.
+ * secret made at start, so a restart revokes everything. A ticket asked for the embedded panel
+ * (`frame`) gives a cookie a browser also sends from inside a frame of another site.
  */
 const crypto = require('crypto');
 
@@ -24,29 +25,35 @@ function createAccess({ secure = false, now = Date.now, ticketMs = TICKET_MS, se
   const sign = (...parts) => crypto.createHmac('sha256', secret).update(parts.join('\n')).digest('base64url');
 
   return {
-    ticket(ws, port) {
+    ticket(ws, port, { frame = false } = {}) {
       const expires = now() + ticketMs;
       const nonce = crypto.randomBytes(9).toString('base64url');
-      return `${expires}.${nonce}.${sign('ticket', ws, port, expires, nonce)}`;
+      return frame ? `${expires}.${nonce}.${sign('frame-ticket', ws, port, expires, nonce)}.f`
+        : `${expires}.${nonce}.${sign('ticket', ws, port, expires, nonce)}`;
     },
 
-    // True the first time a ticket of this workspace and port is shown before it expires.
+    // The first time a ticket of this workspace and port is shown before it expires: true, or
+    // 'frame' for one made for the embedded panel. False otherwise.
     redeem(ws, port, ticket) {
-      const [expires, nonce, signature, rest] = String(ticket).split('.');
-      if (!signature || rest !== undefined || !(Number(expires) > now())) return false;
-      if (!equal(signature, sign('ticket', ws, port, expires, nonce))) return false;
+      const [expires, nonce, signature, kind, rest] = String(ticket).split('.');
+      const frame = kind === 'f';
+      if (!signature || rest !== undefined || (kind !== undefined && !frame) || !(Number(expires) > now())) return false;
+      if (!equal(signature, sign(frame ? 'frame-ticket' : 'ticket', ws, port, expires, nonce))) return false;
       for (const [key, until] of used) if (until <= now()) used.delete(key);
       // Full of tickets that are still good: forgetting one would let it be used again.
       if (used.has(signature) || used.size >= MAX_USED) return false;
       used.set(signature, Number(expires));
-      return true;
+      return frame ? 'frame' : true;
     },
 
-    // The Set-Cookie line that lets this browser in.
-    cookie(ws, port) {
+    // The Set-Cookie line that lets this browser in. `frame`: also inside a frame of another
+    // site, which browsers allow only over https; `Partitioned` keeps that cookie to frames of
+    // the site it was set under, where the browser knows the attribute.
+    cookie(ws, port, { frame = false } = {}) {
       const expires = now() + sessionMs;
+      const cross = frame && secure;
       return `${cookieName(ws, port)}=${expires}.${sign('session', ws, port, expires)}; Path=/${ws}/${port}; ` +
-        `HttpOnly; SameSite=Lax; Max-Age=${Math.round(sessionMs / 1000)}${secure ? '; Secure' : ''}`;
+        `HttpOnly; SameSite=${cross ? 'None' : 'Lax'}; Max-Age=${Math.round(sessionMs / 1000)}${secure ? '; Secure' : ''}${cross ? '; Partitioned' : ''}`;
     },
 
     // Does the Cookie header carry a valid session for this workspace and port?

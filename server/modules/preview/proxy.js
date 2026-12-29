@@ -4,7 +4,8 @@
  * an origin of its own (see listener.js). It is an SSRF primitive: a request needs the session
  * cookie of that workspace and port (access.js) and `resolve()` must approve the port. What it
  * serves is somebody else's program, so ghostdev's credentials never reach it and it cannot set
- * host-wide headers or cookies. Bodies are not rewritten.
+ * host-wide headers or cookies. Bodies are not rewritten. Only ghostdev may frame it: every
+ * answer says so with `frame-ancestors`, which replaces what the program said about framing.
  */
 const http = require('http');
 const { pipeline } = require('stream');
@@ -22,9 +23,9 @@ const DROP_REQUEST = new RegExp('^(cookie|authorization|expect|referer|host|forw
   'x-ms-(client-principal|token)-.*|x-ms-client-principal|x-original-.*|x-authenticated-.*|x-token-.*|' +
   'x-(id|access|identity)-token|x-user|x-email|x-groups|x-user-.*)$');
 // Response headers that would act on the whole host or every preview, or let other origins read
-// with the user's cookie. X-Frame-Options passes: ghostdev never frames a preview, and without it
-// a page of a sibling origin could frame one the user is logged into.
-const DROP_RESPONSE = new Set(['set-cookie', 'clear-site-data', 'service-worker-allowed', 'strict-transport-security',
+// with the user's cookie. X-Frame-Options goes because the proxy's own frame-ancestors decides
+// who frames a preview (browsers ignore the header next to that directive anyway).
+const DROP_RESPONSE = new Set(['set-cookie', 'x-frame-options', 'clear-site-data', 'service-worker-allowed', 'strict-transport-security',
   'public-key-pins', 'public-key-pins-report-only', 'alt-svc', 'www-authenticate',
   'access-control-allow-credentials', 'nel', 'report-to', 'reporting-endpoints']);
 
@@ -43,9 +44,19 @@ function sameOrigin(req, origin) {
   return sent === undefined || sent === origin || (sent === 'null' && req.headers['sec-fetch-site'] === 'same-origin');
 }
 
-// A link from another site may open a preview (the cookie is SameSite=Lax); nothing else from there.
+// A link from another site may open a preview, and the panel of ghostdev, which may be another
+// site, loads one in a frame. Nothing else from there. Who may show it framed is the answer's
+// frame-ancestors, enforced by the browser.
 const navigation = (req) => (req.method === 'GET' || req.method === 'HEAD') &&
-  req.headers['sec-fetch-mode'] === 'navigate' && req.headers['sec-fetch-dest'] === 'document';
+  req.headers['sec-fetch-mode'] === 'navigate' && ['document', 'iframe'].includes(req.headers['sec-fetch-dest']);
+
+// The program's policies without their frame-ancestors, then the proxy's own.
+function framePolicies(value, ancestors) {
+  const kept = [].concat(value || []).join(',').split(',')
+    .map((policy) => policy.split(';').map((d) => d.trim()).filter((d) => d && !/^frame-ancestors(\s|$)/i.test(d)).join('; '))
+    .filter(Boolean);
+  return [...kept, ['frame-ancestors', "'self'", ...ancestors].join(' ')];
+}
 
 // Takes the ticket out of a query string: [the ticket or null, the query without it].
 function splitTicket(query) {
@@ -59,7 +70,9 @@ function splitTicket(query) {
 }
 
 const UNAUTHORIZED = '<!doctype html><html lang="en"><meta charset="utf-8"><title>Preview locked</title>' +
-  '<h1>Preview locked</h1><p>Open this preview from ghostdev: select the workspace, then open the port from its preview list.</p></html>';
+  '<h1>Preview locked</h1><p>Open this preview from ghostdev: select the workspace, then open the port from its preview list.</p>' +
+  '<p>Seeing this inside the preview panel of ghostdev means the browser did not keep the cookie of the preview address ' +
+  '(third-party cookies blocked, or the two addresses are different sites without https): reload the panel, or open the port in a new tab.</p></html>';
 
 // Cookies of the preview are stored under a prefix, so ghostdev's own never reach it.
 const cookiePrefix = (ws, port) => `gdp_${ws}_${port}_`;
@@ -116,7 +129,7 @@ function requestHeaders(req, target, origin) {
   return headers;
 }
 
-function responseHeaders(req, upstream, target, origin) {
+function responseHeaders(req, upstream, target, origin, ancestors = []) {
   const listed = connectionListed(upstream.headers);
   const hosts = [new URL(origin).host, req.headers.host].filter(Boolean);
   const headers = {};
@@ -125,8 +138,9 @@ function responseHeaders(req, upstream, target, origin) {
     if (name === 'location') headers[name] = rewriteLocation(value, target.port, target.base, hosts);
     else if (name === 'refresh') {
       headers[name] = String(value).replace(/(url\s*=\s*)(.+)$/i, (m, key, url) => key + rewriteLocation(url, target.port, target.base, hosts));
-    } else headers[name] = value;
+    } else if (name !== 'content-security-policy') headers[name] = value;
   }
+  headers['content-security-policy'] = framePolicies(upstream.headers['content-security-policy'], ancestors);
   const cookies = (upstream.headers['set-cookie'] || [])
     .map((c) => rewriteCookie(c, cookiePrefix(target.ws, target.port), target.base)).filter(Boolean);
   if (cookies.length) headers['set-cookie'] = cookies;
@@ -136,8 +150,9 @@ function responseHeaders(req, upstream, target, origin) {
 /*
  * resolve(ws, port) -> { host, keepPrefix } of an allowed target, or throws { status, message }.
  * access: see access.js. origin: the public origin of this proxy, e.g. https://preview.example.
+ * frameAncestors() -> the origins, besides its own, that may show a preview in a frame.
  */
-function createProxy({ resolve, access, origin, headerTimeout = HEADER_TIMEOUT, idleTimeout = IDLE_TIMEOUT, maxSockets = MAX_SOCKETS }) {
+function createProxy({ resolve, access, origin, frameAncestors = () => [], headerTimeout = HEADER_TIMEOUT, idleTimeout = IDLE_TIMEOUT, maxSockets = MAX_SOCKETS }) {
   const sockets = new Set(); // client and upstream ends of upgraded connections
 
   const refuse = (status, message, extra) => Object.assign(new Error(message), { status, extra });
@@ -171,7 +186,8 @@ function createProxy({ resolve, access, origin, headerTimeout = HEADER_TIMEOUT, 
   // A ticket in the address is traded for the cookie, and leaves the address.
   function admit(req, res, at) {
     const headers = { Location: `/${at.ws}/${at.port}${at.path || '/'}${at.query}`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
-    if (access.redeem(at.ws, at.port, at.ticket)) headers['Set-Cookie'] = access.cookie(at.ws, at.port);
+    const kind = access.redeem(at.ws, at.port, at.ticket);
+    if (kind) headers['Set-Cookie'] = access.cookie(at.ws, at.port, { frame: kind === 'frame' });
     else if (!access.allows(req.headers.cookie, at.ws, at.port)) return locked(res);
     res.writeHead(303, headers);
     res.end();
@@ -242,7 +258,7 @@ function createProxy({ resolve, access, origin, headerTimeout = HEADER_TIMEOUT, 
       if (answered) return reply.destroy();
       answered = true;
       try {
-        const headers = responseHeaders(req, reply, target, origin);
+        const headers = responseHeaders(req, reply, target, origin, frameAncestors());
         headers['x-accel-buffering'] = 'no'; // nginx must not hold back a stream
         res.writeHead(reply.statusCode, headers);
       } catch (e) {
@@ -347,4 +363,4 @@ function createProxy({ resolve, access, origin, headerTimeout = HEADER_TIMEOUT, 
   };
 }
 
-module.exports = { createProxy, rewriteLocation, rewriteCookie, previewCookies, sameOrigin, splitTicket };
+module.exports = { createProxy, framePolicies, rewriteLocation, rewriteCookie, previewCookies, sameOrigin, splitTicket };
