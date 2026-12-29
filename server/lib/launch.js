@@ -1,11 +1,12 @@
 'use strict';
-// Start an agent (or a plain shell) in a new terminal session, through the launcher of lib/shells.js.
+// Start an agent (or a plain shell) in a new tmux session, through lib/run-agent.sh.
 const fsp = require('fs').promises;
 const P = require('path');
 const crypto = require('crypto');
 const { HttpError } = require('./http');
 const { findAgentFiles, agentEnv } = require('./agent-access');
-const { launcherArgv } = require('./shells');
+
+const WRAPPER = P.join(__dirname, 'run-agent.sh');
 
 // ghostdev can watch another user's tmux (as root, through runuser), but agents, worktrees and
 // hook files would then belong to the wrong user.
@@ -56,7 +57,7 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
         });
         Object.assign(record, { created: Date.now(), argc: argv.length, command: argv[0] || '' });
         launches.put(record); // before the agent runs, so that its first hook is accepted
-        record.paneId = await tmux.newSession(session, launcherArgv(dir, { env: cfg.env }), { cwd, env: shared });
+        record.paneId = await tmux.newSession(session, ['bash', '-l', WRAPPER, dir], { cwd, env: shared });
         launches.patch(session, { paneId: record.paneId });
         started();
         return record;

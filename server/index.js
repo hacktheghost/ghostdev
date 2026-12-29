@@ -62,6 +62,8 @@ function main() {
   };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
+  // Windows delivers no signal to a child: the desktop app stops this server by closing its stdin.
+  if (process.env.GHOSTDEV_STOP_ON_STDIN === '1') process.stdin.on('end', stop).on('close', stop).resume();
 }
 
 module.exports = { createServer, classifyPane, isClaudeArgv, isBlockedAddress, VERSION };

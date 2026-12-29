@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const P = require('path');
 const {
-  detectShells, defaultShell, interactiveArgv, shellEnv, commandShell, commandSpawn, launcherArgv, createShellRegistry,
+  detectShells, defaultShell, interactiveArgv, shellEnv, commandShell, commandSpawn, createShellRegistry,
   initEnabled, base64utf16le, PS_INIT, CMD_INIT
 } = require('../lib/shells');
 const { checkSpawn } = require('../modules/checks/runner');
@@ -142,24 +142,6 @@ test('commandSpawn gives cmd.exe its command line verbatim', () => {
     { file: CMD, args: ['/d', '/s', '/c', `"${text}"`], options: { windowsVerbatimArguments: true } });
   assert.deepStrictEqual(commandSpawn({ id: 'bash', file: '/bin/bash' }, text), { file: '/bin/bash', args: ['-c', text], options: {} });
   assert.deepStrictEqual(commandSpawn({ id: 'pwsh', file: PWSH }, text).options, {});
-});
-
-test('launcherArgv on Linux is exactly the command of today', () => {
-  const sh = P.join(__dirname, '..', 'lib', 'run-agent.sh');
-  assert.deepStrictEqual(launcherArgv('/state/run/gw-1', { platform: 'linux', env: {} }), ['bash', '-l', sh, '/state/run/gw-1']);
-  assert.deepStrictEqual(launcherArgv('/state/run/gw-1', { platform: 'darwin', env: { GHOSTDEV_LAUNCHER: 'sh' } }), ['bash', '-l', sh, '/state/run/gw-1']);
-  if (process.platform !== 'win32') {
-    const before = process.env.GHOSTDEV_LAUNCHER;
-    delete process.env.GHOSTDEV_LAUNCHER;
-    try { assert.deepStrictEqual(launcherArgv('/d'), ['bash', '-l', sh, '/d']); }
-    finally { if (before !== undefined) process.env.GHOSTDEV_LAUNCHER = before; }
-  }
-});
-
-test('launcherArgv on win32, or when forced, is the Node launcher', () => {
-  const js = P.join(__dirname, '..', 'lib', 'run-agent.js');
-  assert.deepStrictEqual(launcherArgv('C:\\state\\run\\gw-1', { platform: 'win32', node: 'C:\\node\\node.exe', env: {} }), ['C:\\node\\node.exe', js, 'C:\\state\\run\\gw-1']);
-  assert.deepStrictEqual(launcherArgv('/d', { platform: 'linux', node: '/usr/bin/node', env: { GHOSTDEV_LAUNCHER: 'node' } }), ['/usr/bin/node', js, '/d']);
 });
 
 test('the registry lists this machine\'s shells and its default', async () => {

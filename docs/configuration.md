@@ -17,6 +17,7 @@ Docker reads `.env` next to `docker-compose.yml`. The native install reads `/etc
 | `GHOSTDEV_STATS_PORT` | `9090` | Port of the ghostdev server |
 | `GHOSTDEV_STATS_BIND` | `127.0.0.1` | Its listen address. The units and the container force `127.0.0.1` |
 | `GHOSTDEV_TTYD_PORT` | `7681` | Port of ttyd |
+| `GHOSTDEV_STOP_ON_STDIN` | off | `1`: the server also stops cleanly when its standard input closes. For the desktop app, which runs it as a child process |
 | `GHOSTDEV_TMUX_USER` | none | A server running as root reads this user's tmux. Workspaces cannot be started in that setup |
 
 ## Agent workspaces
