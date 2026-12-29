@@ -95,6 +95,7 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     // allowCrewCommands(fn(workspaceId) -> boolean): sessions started in a workspace for which
     // it is true may coordinate (delegate, report, ...) without a permission prompt.
     agents: {
+      get: (id) => copy(agents.get(id)),
       check: async (id, options) => { await agents.prepare(id, Object.assign({}, options)); },
       allowCrewCommands: (fn) => hookSettings.allowCrewCommandsWhen(fn)
     },

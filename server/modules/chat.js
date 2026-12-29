@@ -5,6 +5,7 @@
 const fsp = require('fs').promises;
 const P = require('path');
 const crypto = require('crypto');
+const { inside } = require('../lib/paths');
 const adapters = require('./chat/adapters');
 const { createTail } = require('./chat/reader');
 const { createLog, REF } = require('./chat/log');
@@ -18,6 +19,7 @@ const MAX_KNOWN = 500;
 const FEED_MS = 400;         // at most one `chat` event per session in this time
 const SETTLE_MS = 1200;      // the transcript is written a moment after the hook
 const SETTLE_TRIES = 3;
+const WATCH_MS = 1000;       // open sessions without hooks are checked at this cadence
 const LIMIT = 100;
 const MAX_LIMIT = 500;
 const DETAIL = 65536;        // characters of each field of a step's detail
@@ -29,21 +31,24 @@ const CURSOR_RE = /^([a-f0-9]{10})\.(\d{1,15})$/;
 const TYPES = new Set(['user', 'assistant', 'thinking', 'tool', 'question', 'system', 'unknown']);
 // Hook events after which a permission dialog of the main agent is no longer open.
 const MOVED_ON = new Set(['UserPromptSubmit', 'Stop', 'StopFailure', 'Interrupt', 'SessionStart', 'SessionEnd']);
+const LIVE_STATES = new Set(['busy', 'input', 'perms']);
 
-const under = (root, file) => { const rel = P.relative(root, file); return !!rel && !rel.startsWith('..') && !P.isAbsolute(rel); };
+const under = (root, file) => inside(root, file) && P.resolve(root) !== P.resolve(file);
 
 exports.register = (app, options = {}) => {
   const feedMs = options.feedMs === undefined ? FEED_MS : options.feedMs;
   const settleMs = options.settleMs === undefined ? SETTLE_MS : options.settleMs;
+  const watchMs = options.watchMs === undefined ? WATCH_MS : options.watchMs;
   const maxSteps = options.maxSteps || MAX_STEPS;
   const maxOpen = options.maxOpen || MAX_OPEN;
   const fail = (status, message, code, params = {}) => new app.HttpError(status, message, { code, params });
 
-  // session -> { ws, agent, adapter, path, id, at }: learnt from hook events only.
+  // session -> { ws, agent, adapter, path, id, at }: learnt from hooks or workspace records.
   const known = new Map(Object.entries(app.store.get('transcripts') || {}));
   const open = new Map();     // session -> what was read of its transcript
   const asking = new Map();   // session -> permission requests on screen
   const feeds = new Map();    // session -> { timer, tries, size, version, pending }
+  let watchTimer = null;
   let closed = false;
 
   function persist() {
@@ -59,19 +64,28 @@ exports.register = (app, options = {}) => {
     return known.delete(session);
   }
 
+  const workspacePath = (wsId) => {
+    if (app.workspaces.path) {
+      try { return app.workspaces.path(wsId); } catch (e) { return null; }
+    }
+    const ws = app.workspaces.get(wsId);
+    return (ws && ws.path) || null;
+  };
+
   // ---- where a session's transcript is --------------------------------------
 
   // Only a path under the agent's own directory is ever remembered, and it is checked again,
   // with links resolved, each time it is opened.
   function remember({ session, workspaceId, agent }, adapter, found) {
     const path = P.resolve(found.path);
-    if (!P.isAbsolute(found.path) || !under(adapter.root(app.cfg.env), path)) return;
+    if (!P.isAbsolute(found.path) || !under(adapter.root(app.cfg.env), path)) return false;
     const before = known.get(session);
-    if (before && before.path === path) return;
+    if (before && before.path === path) return false;
     known.delete(session);
     known.set(session, { ws: workspaceId, agent: line(agent, 60), adapter: adapter.id, path, id: found.id, at: Date.now() });
     open.delete(session); // /clear and --resume continue in another file
     persist();
+    return true;
   }
 
   async function confined(record) {
@@ -86,6 +100,45 @@ exports.register = (app, options = {}) => {
     }
   }
 
+  function adapterForInfo(info) {
+    if (!info || (!info.agent && !info.cmd)) return null;
+    const def = info.agent && app.agents && app.agents.get ? app.agents.get(info.agent) : (info.agent ? { id: info.agent } : null);
+    return adapters.forAgent(def, info.cmd);
+  }
+
+  async function listSessions() {
+    if (!app.sessions || typeof app.sessions.list !== 'function') return [];
+    try { return (await app.sessions.list()) || []; } catch (e) { return []; }
+  }
+
+  // Discovers or updates non-hook transcripts (such as Antigravity) for a workspace's sessions.
+  async function syncNonHook(wsId, list) {
+    const cwd = workspacePath(wsId);
+    if (!cwd) return false;
+    const items = (list || await listSessions()).filter((s) => s && (s.workspaceId === wsId || String(s.name).startsWith(`gw-${wsId}-`)));
+    if (!items.length) return false;
+    const matched = [];
+    for (const info of items) {
+      const adapter = adapterForInfo(info);
+      if (adapter && adapter.locate && SESSION_RE.test(String(info.name))) matched.push({ info, adapter });
+    }
+    if (!matched.length) return false;
+    // If several sessions share one workspace, only an unremembered one or the newest live one updates.
+    const newestLive = new Map();
+    for (const m of matched) {
+      if (LIVE_STATES.has(m.info.state)) newestLive.set(m.adapter.id, m.info.name);
+    }
+    const cache = new Map();
+    let changed = false;
+    for (const { info, adapter } of matched) {
+      if (known.has(info.name) && newestLive.get(adapter.id) !== info.name) continue;
+      if (!cache.has(adapter.id)) cache.set(adapter.id, await adapter.locate({ env: app.cfg.env, cwd }));
+      const found = cache.get(adapter.id);
+      if (found && remember({ session: info.name, workspaceId: wsId, agent: info.agent || adapter.id }, adapter, found)) changed = true;
+    }
+    return changed;
+  }
+
   // ---- reading --------------------------------------------------------------
 
   function evict(now) {
@@ -97,8 +150,9 @@ exports.register = (app, options = {}) => {
 
   function fresh(state) {
     state.log = createLog({ max: maxSteps });
-    state.parser = state.adapter.createParser();
+    state.parser = state.adapter.createParser({ cwd: workspacePath(state.record.ws) || '' });
     state.lines = {};
+    state.metaChecked = false;
     state.generation++;
   }
 
@@ -118,10 +172,34 @@ exports.register = (app, options = {}) => {
       state.size = result.size;
       state.epoch = crypto.createHash('sha1').update(`${PARSER}\n${state.file}\n${result.ident}\n${state.generation}\n${maxSteps}`).digest('hex').slice(0, 10);
       if (result.bytes) state.read = { bytes: result.bytes, ms: Math.round(Number(process.hrtime.bigint() - started) / 1e4) / 100 };
+      if (state.adapter.meta && !state.log.meta.title && state.record.id && (result.bytes || !state.metaChecked)) {
+        state.metaChecked = true;
+        const extra = await state.adapter.meta({ env: app.cfg.env, id: state.record.id }).catch(() => null);
+        if (extra && extra.title) state.log.meta.title = extra.title;
+      }
       return state;
     };
     state.busy = state.busy.then(run, run);
     return state.busy;
+  }
+
+  function ensureWatch() {
+    if (closed || watchTimer || !(watchMs > 0)) return;
+    const anyPolled = [...open.values()].some((st) => !!st.adapter.locate);
+    if (!anyPolled) return;
+    watchTimer = setTimeout(async () => {
+      watchTimer = null;
+      if (closed) return;
+      evict(Date.now());
+      const watched = [...open.values()].filter((st) => !!st.adapter.locate);
+      if (!watched.length) return;
+      const wsIds = new Set(watched.map((st) => st.record.ws));
+      const list = await listSessions();
+      for (const wsId of wsIds) await syncNonHook(wsId, list);
+      for (const st of watched) poke(st.session);
+      ensureWatch();
+    }, watchMs);
+    if (watchTimer.unref) watchTimer.unref();
   }
 
   // The session's state, read up to now; null when it has no transcript (yet).
@@ -147,6 +225,13 @@ exports.register = (app, options = {}) => {
       evict(state.used);
     }
     await refresh(state);
+    if (touch && !state.missing && state.adapter.locate) {
+      const feed = feedOf(session);
+      if (feed.version === null) {
+        Object.assign(feed, { epoch: state.epoch, version: state.log.version, pending: pendingOf(session, state).length });
+      }
+      ensureWatch();
+    }
     return state.missing ? null : state;
   }
 
@@ -233,7 +318,7 @@ exports.register = (app, options = {}) => {
     feed.timer = feed.tries > 0 ? setTimeout(() => report(session), changed ? feedMs : settleMs).unref() : null;
   }
 
-  // ---- hooks -----------------------------------------------------------------
+  // ---- hooks and non-hook session updates ------------------------------------
 
   app.hooks.on((who, event) => {
     if (!event || typeof event !== 'object' || !SESSION_RE.test(String(who.session))) return;
@@ -272,6 +357,25 @@ exports.register = (app, options = {}) => {
     poke(who.session, { dirty });
   });
 
+  app.events.on('sessions', (list) => {
+    if (closed || !Array.isArray(list)) return;
+    const wsIds = new Set();
+    for (const s of list) {
+      if (!s || !s.workspaceId || !SESSION_RE.test(String(s.name))) continue;
+      const adapter = adapterForInfo(s);
+      if (adapter && adapter.locate) wsIds.add(s.workspaceId);
+    }
+    if (!wsIds.size) return;
+    Promise.all([...wsIds].map(async (wsId) => {
+      await syncNonHook(wsId, list);
+      for (const s of list) {
+        const rec = s && known.get(s.name);
+        const ad = rec && adapters.byId(rec.adapter);
+        if (ad && ad.locate) poke(s.name);
+      }
+    })).catch(() => {});
+  });
+
   app.events.on('workspace-removed', ({ id }) => {
     let any = false;
     for (const [session, record] of known) if (record.ws === id) any = forget(session) || any;
@@ -279,6 +383,8 @@ exports.register = (app, options = {}) => {
   });
   app.events.on('shutdown', () => {
     closed = true;
+    clearTimeout(watchTimer);
+    watchTimer = null;
     for (const feed of feeds.values()) clearTimeout(feed.timer);
     feeds.clear();
   });
@@ -301,6 +407,7 @@ exports.register = (app, options = {}) => {
   }
   async function stateOf(query) {
     const { session, ws } = sessionOf(query);
+    await syncNonHook(ws.id);
     const state = await load(session);
     if (!state) throw fail(404, 'this session has no transcript', known.has(session) ? 'chat.transcriptMissing' : 'chat.noTranscript');
     return { session, ws, state };
@@ -311,6 +418,7 @@ exports.register = (app, options = {}) => {
     const id = query.get('ws');
     if (!id) throw fail(400, 'ws is required', 'chat.wsRequired');
     if (!WS_RE.test(id) || !app.workspaces.get(id)) throw fail(404, 'no such workspace', 'workspace.notFound');
+    await syncNonHook(id);
     const mine = [...known].filter(([, record]) => record.ws === id).reverse();
     return Promise.all(mine.map(async ([session, record]) => {
       const where = await confined(record);
