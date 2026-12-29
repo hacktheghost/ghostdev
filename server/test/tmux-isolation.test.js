@@ -61,6 +61,53 @@ test('resolveTmuxSocket: default directory uses default server, other directorie
   assert.strictEqual(loadConfig({ GHOSTDEV_STATE_DIR: altState, GHOSTDEV_TERMINAL: 'host' }, { userHome }).tmuxSocketName, null);
 });
 
+test('resolveTmuxSocket: root reading another user\'s tmux takes that user\'s ~/.ghostdev as the default', (t) => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(P.join(os.tmpdir(), 'gdsock-')));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const rootHome = P.join(tmp, 'root');
+  const aliceHome = P.join(tmp, 'home', 'alice');
+  const elsewhere = P.join(tmp, 'var', 'ghostdev');
+  for (const d of [P.join(rootHome, '.ghostdev'), P.join(aliceHome, '.ghostdev'), elsewhere]) fs.mkdirSync(d, { recursive: true });
+  fs.symlinkSync(P.join(aliceHome, '.ghostdev'), P.join(tmp, 'link-alice'));
+  const asked = [];
+  const homeOf = (user) => { asked.push(user); return user === 'alice' ? aliceHome : ''; };
+  const root = { userHome: rootHome, uid: 0, homeOf };
+  const env = { HOME: rootHome, GHOSTDEV_TMUX_USER: 'alice' };
+  const aliceState = P.join(aliceHome, '.ghostdev');
+
+  // The state directory in the tmux user's home: their default tmux server, not gd-<hash>.
+  assert.strictEqual(resolveTmuxSocket(env, aliceState, root), 'default');
+  assert.strictEqual(resolveTmuxSocket(env, P.join(tmp, 'link-alice'), root), 'default');
+  assert.strictEqual(loadConfig({ ...env, GHOSTDEV_STATE_DIR: aliceState }, root).tmuxSocket, 'default');
+  assert.deepStrictEqual([...new Set(asked)], ['alice']);
+  // Root's own ~/.ghostdev, the default when GHOSTDEV_STATE_DIR is unset, still reads it too.
+  assert.strictEqual(resolveTmuxSocket(env, P.join(rootHome, '.ghostdev'), root), 'default');
+  assert.strictEqual(loadConfig(env, root).tmuxSocket, 'default');
+  // Any other directory stays isolated, and an explicit socket wins as always.
+  assert.match(resolveTmuxSocket(env, elsewhere, root), /^gd-[0-9a-f]{12}$/);
+  assert.strictEqual(resolveTmuxSocket({ ...env, GHOSTDEV_TMUX_SOCKET: 'team' }, aliceState, root), 'team');
+
+  // Only root runs tmux as somebody else: for anyone else, and for root naming itself or
+  // nobody, another user's home means nothing.
+  asked.length = 0;
+  assert.match(resolveTmuxSocket(env, aliceState, { ...root, uid: 1000 }), /^gd-[0-9a-f]{12}$/);
+  assert.match(resolveTmuxSocket({ HOME: rootHome, GHOSTDEV_TMUX_USER: 'root' }, aliceState, root), /^gd-[0-9a-f]{12}$/);
+  assert.match(resolveTmuxSocket({ HOME: rootHome }, aliceState, root), /^gd-[0-9a-f]{12}$/);
+  assert.deepStrictEqual(asked, []);
+  // A user the system does not know changes nothing.
+  assert.match(resolveTmuxSocket({ HOME: rootHome, GHOSTDEV_TMUX_USER: 'nobody-here' }, aliceState, root), /^gd-[0-9a-f]{12}$/);
+  assert.strictEqual(resolveTmuxSocket({ HOME: rootHome, GHOSTDEV_TMUX_USER: 'nobody-here' }, P.join(rootHome, '.ghostdev'), root), 'default');
+});
+
+test('resolveTmuxSocket: the home of the tmux user comes from the system\'s user database', () => {
+  // The real lookup, with this process posing as root: whoever runs the tests is a known user.
+  const me = os.userInfo();
+  const state = P.join(me.homedir, '.ghostdev');
+  const elsewhereHome = P.join(os.tmpdir(), 'gd-no-such-home');
+  const got = resolveTmuxSocket({ HOME: elsewhereHome, GHOSTDEV_TMUX_USER: me.username }, state, { userHome: elsewhereHome, uid: 0 });
+  assert.strictEqual(got, me.username === 'root' ? resolveTmuxSocket({ HOME: elsewhereHome }, state, { userHome: elsewhereHome }) : 'default');
+});
+
 test('two servers with different state directories use isolated tmux servers and never see each other\'s sessions', async (t) => {
   // Both servers share the same TMUX_TMPDIR and have no GHOSTDEV_TMUX_SOCKET set: only their
   // state directories differ, so without derived socket names they would share one tmux server.

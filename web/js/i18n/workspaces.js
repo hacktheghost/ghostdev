@@ -339,6 +339,13 @@ export default {
   agentVersion: ['Installed version: {version}', 'Versión instalada: {version}', 'Versão instalada: {version}', 'Version installée : {version}'],
   agentUpdateTo: ['Update available: {version}', 'Actualización disponible: {version}', 'Atualização disponível: {version}', 'Mise à jour disponible : {version}'],
   agentInstall: ['Install', 'Instalar', 'Instalar', 'Installer'],
+  agentSuperseded: ['Replaced', 'Reemplazado', 'Substituído', 'Remplacé'],
+  agentSupersededNote_gemini: [
+    'Google replaced Gemini CLI with {name} for personal accounts (free, Google AI Pro and Ultra) on {date}. It is still the one to use with a Gemini Code Assist licence.',
+    'Google reemplazó Gemini CLI por {name} para las cuentas personales (gratuitas, Google AI Pro y Ultra) el {date}. Sigue siendo el indicado con una licencia de Gemini Code Assist.',
+    'O Google substituiu o Gemini CLI pelo {name} para contas pessoais (gratuitas, Google AI Pro e Ultra) em {date}. Ele continua sendo o indicado com uma licença do Gemini Code Assist.',
+    'Google a remplacé Gemini CLI par {name} pour les comptes personnels (gratuits, Google AI Pro et Ultra) le {date}. Il reste celui à utiliser avec une licence Gemini Code Assist.',
+  ],
   agentUpdate: ['Update', 'Actualizar', 'Atualizar', 'Mettre à jour'],
   agentInstallName: ['Install {name}', 'Instalar {name}', 'Instalar {name}', 'Installer {name}'],
   agentUpdateName: ['Update {name}', 'Actualizar {name}', 'Atualizar {name}', 'Mettre à jour {name}'],

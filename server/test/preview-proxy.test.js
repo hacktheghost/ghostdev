@@ -7,6 +7,7 @@ const net = require('net');
 const crypto = require('crypto');
 const { createProxy, framePolicies, rewriteLocation, rewriteCookie, previewCookies, splitTicket } = require('../modules/preview/proxy');
 const { createAccess } = require('../modules/preview/access');
+const { heldPort } = require('./helpers/ports');
 
 const WS = 'abcd1234';
 const ORIGIN = 'https://preview.example';
@@ -14,28 +15,24 @@ let clock = Date.now();
 const access = createAccess({ secure: true, now: () => clock });
 const servers = new Set();
 const sockets = new Set();
+const holds = [];
 
-// A port of this author's range that is free right now (other test files use it too).
-function listen(server, from = 19350) {
+// Every port is one the kernel hands out. A fixed range shared with the other test files, which
+// run at the same time, let one of them bind the port this file needs nobody to listen on
+// (docs/qa/flaky-tests.md).
+function listen(server) {
   servers.add(server);
   server.on('connection', (s) => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
   return new Promise((resolve, reject) => {
-    const attempt = (port) => {
-      if (port > 19399) return reject(new Error('no free port'));
-      const failed = () => { server.removeListener('listening', listening); attempt(port + 1); };
-      const listening = () => { server.removeListener('error', failed); resolve(port); };
-      server.once('error', failed);
-      server.once('listening', listening);
-      server.listen(port, '127.0.0.1');
-    };
-    attempt(from);
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => { server.removeListener('error', reject); resolve(server.address().port); });
   });
 }
 
 const allowed = new Map(); // port -> { host, keepPrefix }
 let upstreamHandler = (req, res) => res.end();
 let upstreamUpgrade = null;
-let upstreamPort, front, frontPort, proxy, deadPort;
+let upstreamPort, front, frontPort, proxy, deadPort, unlisted;
 let framers = []; // the app origins that may frame a preview
 
 test.before(async () => {
@@ -57,15 +54,17 @@ test.before(async () => {
   front.on('upgrade', proxy.upgrade);
   frontPort = await listen(front);
 
-  // A port nothing listens on, taken from the far end of the range so nobody else grabs it.
-  const spare = http.createServer();
-  deadPort = await listen(spare, 19398);
+  // deadPort: listed, with nothing listening. unlisted: a port the resolver does not know.
+  // Both are held, so that no other process can start listening there meanwhile.
+  for (const held of [await heldPort(), await heldPort()]) holds.push(held);
+  deadPort = holds[0].port;
   allowed.set(deadPort, { host: '127.0.0.1' });
-  await new Promise((r) => spare.close(r));
+  unlisted = holds[1].port;
 });
 
 test.after(async () => {
   proxy.close();
+  for (const held of holds) await held.release();
   for (const s of sockets) s.destroy();
   for (const server of servers) if (server.listening) await new Promise((r) => server.close(r));
 });
@@ -137,7 +136,7 @@ test('only listed ports, well formed paths and same-site requests get through', 
   upstreamHandler = (req, res) => { hits++; res.end(); };
   const cases = [
     [path('/', upstreamPort, 'other000'), {}, 403], // another workspace
-    [path('/', 19399), {}, 403], // not listed
+    [path('/', unlisted), {}, 403], // not listed
     [`/${WS}/`, {}, 404], [`/${WS}/abc/`, {}, 404], [`/${WS}/0${upstreamPort}/`, {}, 404], [`/preview/${WS}/${upstreamPort}/`, {}, 404],
     [`/${WS}/70000/`, {}, 404], [`/../${upstreamPort}/`, {}, 404], [`/${WS}/${upstreamPort}@evil.example/`, {}, 404],
     [path(), { headers: { 'Sec-Fetch-Site': 'cross-site' } }, 403],
@@ -151,7 +150,7 @@ test('only listed ports, well formed paths and same-site requests get through', 
     assert.strictEqual(reply.status, status, `${options.method || 'GET'} ${url}`);
     assert.ok(JSON.parse(await reply.body()).error);
   }
-  assert.strictEqual(JSON.parse(await (await request(path('/', 19399))).body()).notListening, true);
+  assert.strictEqual(JSON.parse(await (await request(path('/', unlisted))).body()).notListening, true);
   assert.strictEqual(hits, 0);
 
   let origin;
@@ -420,7 +419,7 @@ test('upgrades are refused like requests, and errors are reported', async () => 
     await ws.closed;
     return ws.status;
   };
-  assert.strictEqual(await status(path('/', 19399)), 403);
+  assert.strictEqual(await status(path('/', unlisted)), 403);
   assert.strictEqual(await status(path('/', upstreamPort, 'other000')), 403);
   assert.strictEqual(await status(path(), { headers: { Origin: 'https://evil.example' } }), 403);
   assert.strictEqual(await status(path(), { headers: { 'Sec-Fetch-Site': 'cross-site' } }), 403);
@@ -444,7 +443,7 @@ test('upgrades are refused like requests, and errors are reported', async () => 
 test('without the cookie nothing is served, and nothing is learnt about ports', async () => {
   let hits = 0;
   upstreamHandler = (req, res) => { hits++; res.end(); };
-  for (const [url, method] of [[path(), 'GET'], [path('/api/data'), 'POST'], [path('/', 19399), 'GET'], [path('/', upstreamPort, 'other000'), 'GET']]) {
+  for (const [url, method] of [[path(), 'GET'], [path('/api/data'), 'POST'], [path('/', unlisted), 'GET'], [path('/', upstreamPort, 'other000'), 'GET']]) {
     const reply = await request(url, { method, anonymous: true });
     assert.strictEqual(reply.status, 401, `${method} ${url}`);
     assert.match(reply.headers['content-type'], /text\/html/);

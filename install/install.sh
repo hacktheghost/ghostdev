@@ -266,17 +266,41 @@ home_write() {
 }
 # <<< user home
 
+# >>> tmux owner (install/test sources this block)
+# tmux_owner TMUX_USER: sets TMUX_OWNER and TMUX_OWNER_HOME, the user whose tmux server the
+# service talks to. That is the service user, unless the service runs as root and
+# GHOSTDEV_TMUX_USER names somebody else: the server then runs tmux as that user.
+tmux_owner() {
+  local home
+  TMUX_OWNER="$GHOSTDEV_USER" TMUX_OWNER_HOME="$GHOSTDEV_HOME"
+  [ "$GHOSTDEV_USER" = root ] && [[ ${1:-} =~ ^[A-Za-z_][A-Za-z0-9_.-]*\$?$ ]] && [ "$1" != root ] || return 0
+  home="$(getent passwd "$1" 2>/dev/null | cut -d: -f6 || true)"
+  [[ $home == /* && $home != *[[:space:]]* ]] || return 0
+  TMUX_OWNER="$1" TMUX_OWNER_HOME="$home"
+}
+# default_state_dir DIR: is DIR the ~/.ghostdev of the tmux owner or of the service user? Those
+# keep the default tmux server; the server gives any other state directory a gd-<hash> socket.
+default_state_dir() {
+  local dir home
+  dir="$(readlink -m "${ROOT:-}$1" 2>/dev/null || printf '%s' "$1")"
+  for home in "$TMUX_OWNER_HOME" "$GHOSTDEV_HOME"; do
+    [ "$dir" != "$(readlink -m "${ROOT:-}$home/.ghostdev" 2>/dev/null || printf '%s' "$home/.ghostdev")" ] || return 0
+  done
+  return 1
+}
+# <<< tmux owner
+
 # >>> session check (install/test sources this block)
-# Names of the terminal user's tmux sessions, one per line.
+# Names of the tmux owner's sessions, one per line.
 tmux_sessions() {
-  local args=() sock="${TMUX_SOCKET:-}"
+  local args=() sock="${TMUX_SOCKET:-}" owner="${TMUX_OWNER:-$GHOSTDEV_USER}"
   if [ -n "$sock" ] && [ "$sock" != default ]; then
     case "$sock" in */*) args=(-S "$sock") ;; *) args=(-L "$sock") ;; esac
   fi
-  { if [ "$(id -un)" = "$GHOSTDEV_USER" ]; then
+  { if [ "$(id -un)" = "$owner" ]; then
       env -u TMUX tmux "${args[@]}" list-sessions -F '#{session_name}'
     else
-      runuser -u "$GHOSTDEV_USER" -- env -u TMUX tmux "${args[@]}" list-sessions -F '#{session_name}'
+      runuser -u "$owner" -- env -u TMUX tmux "${args[@]}" list-sessions -F '#{session_name}'
     fi 2>/dev/null || true; } | sort
 }
 # check_sessions BEFORE: warn loudly about sessions in BEFORE that no longer exist.
@@ -677,10 +701,10 @@ STATE_DIR="$(pick "$(env_val GHOSTDEV_STATE_DIR)" "$GHOSTDEV_HOME/.ghostdev")"
 # An installed service owns the user's tmux sessions even when GHOSTDEV_STATE_DIR was moved
 # outside ~/.ghostdev: pin GHOSTDEV_TMUX_SOCKET=default unless one was set, so upgrading an
 # existing install keeps its sessions instead of switching to a derived gd-<hash> socket.
-default_state="$GHOSTDEV_HOME/.ghostdev"
-if [ "$(readlink -m "$ROOT$STATE_DIR" 2>/dev/null || printf '%s' "$STATE_DIR")" != \
-     "$(readlink -m "$ROOT$default_state" 2>/dev/null || printf '%s' "$default_state")" ] \
-   && [ -z "$(env_val GHOSTDEV_TMUX_SOCKET)" ]; then
+# A service running as root for another user (GHOSTDEV_TMUX_USER) owns that user's sessions:
+# their ~/.ghostdev is a default state directory as well, as in server/lib/config.js.
+tmux_owner "$(env_val GHOSTDEV_TMUX_USER)"
+if ! default_state_dir "$STATE_DIR" && [ -z "$(env_val GHOSTDEV_TMUX_SOCKET)" ]; then
   env_set GHOSTDEV_TMUX_SOCKET default
 fi
 TMUX_SOCKET="$(env_val GHOSTDEV_TMUX_SOCKET)"

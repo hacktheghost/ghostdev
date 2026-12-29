@@ -18,6 +18,7 @@ const CONVERSATION_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 // print the installed version; latest: where the newest release is published; install and
 // update: the command line shown to the user, one for every platform or { posix, win32 }.
 // A value that could not be verified is null or absent: nothing is offered for it.
+// superseded: { by: <agent id>, since: <date> } when the vendor replaced the CLI with another one.
 const BUILTINS = [
   {
     id: 'claude', name: 'Claude Code', command: 'claude', args: [], promptArg: 'positional', resumeArgs: ['--continue'],
@@ -55,7 +56,12 @@ const BUILTINS = [
     modelArg: 'flag:--model', detect: 'activity',
     setup: {
       version: ['--version'], latest: { npm: '@google/gemini-cli' },
-      install: 'npm install -g @google/gemini-cli', update: 'npm install -g @google/gemini-cli@latest'
+      install: 'npm install -g @google/gemini-cli', update: 'npm install -g @google/gemini-cli@latest',
+      // Google moved free individual access and the Google AI Pro and Ultra plans to Antigravity
+      // CLI on 2026-06-18; Gemini Code Assist licences keep using Gemini CLI (its README and the
+      // banner of its documentation, see docs/agent-updates.md). Installing it is no longer
+      // suggested; one that is installed is still kept current.
+      superseded: { by: 'antigravity', since: '2026-06-18' }
     }
   },
   {

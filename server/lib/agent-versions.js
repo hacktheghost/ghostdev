@@ -135,6 +135,13 @@ function createAgentVersions({ cfg, agents, resolvePath, terminal, shells = crea
     return entry.pending;
   }
 
+  // { by, name, since } when the vendor replaced this CLI with another built-in one, else null.
+  function supersededOf(def) {
+    const mark = def.setup.superseded;
+    const by = mark && agents.builtins().find((d) => d.id === mark.by);
+    return by ? { by: by.id, name: by.name, since: mark.since } : null;
+  }
+
   async function describe(def, fresh) {
     const mine = await installedOf(def, fresh);
     // Only an installed agent is looked up: an absent one has nothing to compare.
@@ -145,7 +152,8 @@ function createAgentVersions({ cfg, agents, resolvePath, terminal, shells = crea
       update: !!(mine.version && newest && compareVersions(newest, mine.version) > 0),
       source: enabled && def.setup.latest && def.setup.latest.npm ? 'npm' : null,
       installCommand: commandFor(def.setup, 'install', platform),
-      updateCommand: commandFor(def.setup, 'update', platform)
+      updateCommand: commandFor(def.setup, 'update', platform),
+      superseded: supersededOf(def)
     };
   }
 

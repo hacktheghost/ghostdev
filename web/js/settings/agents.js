@@ -3,11 +3,11 @@ import { h, iconButton } from '../core/dom.js';
 import * as store from '../core/store.js';
 import { get, post } from '../core/api.js';
 import { refresh } from '../core/live.js';
-import { t } from '../i18n/index.js';
+import { lang, t } from '../i18n/index.js';
 import { askDialog, createDialog, dialogHead, dialogShowing, openDialog } from '../ui/dialog.js';
 import { fail } from '../ui/toast.js';
 import { coarsePointer } from '../terminal/keybar.js';
-import { noAgentInstalled, setupOf } from './agent-model.js';
+import { dayText, noAgentInstalled, setupOf } from './agent-model.js';
 import { startSetup } from './agent-setup.js';
 
 const field = (label, control, hint) => h('label', { class: 'field-block' }, h('span', { class: 'field-label', text: label }), control, hint ? h('span', { class: 'field-hint', text: hint }) : null);
@@ -62,6 +62,18 @@ export function openAgents() {
     ];
   }
 
+  // The vendor replaced this CLI: a chip where "Install" would be, and a line that says with
+  // what, since when and for whom.
+  const supersededId = (a) => `agent-superseded-${a.id}`;
+  function supersededChip(a) {
+    return setupOf(a, versions?.[a.id]).superseded
+      ? h('span', { class: 'chip warn agent-superseded', text: t('agentSuperseded') }) : null;
+  }
+  function supersededNote(a) {
+    const s = setupOf(a, versions?.[a.id]).superseded;
+    return s ? h('span', { class: 'field-hint agent-superseded-note', id: supersededId(a), text: t('agentSupersededNote_' + a.id, { name: s.name, date: dayText(s.since, lang()) }) }) : null;
+  }
+
   function renderList() {
     none.hidden = !noAgentInstalled(store.data.agents);
     updatesNote.textContent = t(updatesOn ? 'agentUpdatesOn' : 'agentUpdatesOff');
@@ -70,10 +82,12 @@ export function openAgents() {
         h('span', { class: 'repo-name', text: a.name }),
         h('span', { class: 'repo-path', text: a.id === 'shell' ? t('shellHint') : [a.command, ...(a.args || [])].join(' ') })),
       a.available ? null : h('span', { class: 'chip warn', text: t('notInstalled') }),
+      supersededChip(a),
       ...setupParts(a),
       a.builtin ? h('span', { class: 'chip agent-builtin', text: t('builtIn') }) : null,
       a.builtin ? null : iconButton('edit', t('editAgent', { name: a.name }), () => showForm(a)),
-      a.builtin ? null : iconButton('trash', t('removeAgent', { name: a.name }), () => removeAgent(a), 'danger'))));
+      a.builtin ? null : iconButton('trash', t('removeAgent', { name: a.name }), () => removeAgent(a), 'danger'),
+      supersededNote(a))));
   }
 
   async function removeAgent(a) {

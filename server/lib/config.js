@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const P = require('path');
+const { execFileSync } = require('child_process');
 const { inside, realpathSoft } = require('./paths');
 
 function realUserHome({ userHome } = {}) {
@@ -12,18 +13,48 @@ function realUserHome({ userHome } = {}) {
   try { return os.userInfo().homedir; } catch (e) { return ''; }
 }
 
+// The home directory of another user, from the system's user database; '' when unknown.
+function homeOf(user) {
+  if (!/^[A-Za-z_][A-Za-z0-9_.-]*\$?$/.test(user)) return '';
+  const field = (text) => {
+    for (const line of String(text).split('\n')) {
+      const f = line.split(':');
+      if (f[0] === user && f.length >= 6 && P.isAbsolute(f[5])) return f[5];
+    }
+    return '';
+  };
+  // getent also knows users that are not in /etc/passwd (LDAP, systemd-homed).
+  try { return field(execFileSync('getent', ['passwd', user], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] })); } catch (e) { /* not there */ }
+  try { return field(fs.readFileSync('/etc/passwd', 'utf8')); } catch (e) { return ''; }
+}
+
+// A server running as root for another user (GHOSTDEV_TMUX_USER) runs every tmux command as
+// that user (lib/tmux.js): the tmux server it reads is theirs, and so is the home that counts.
+function tmuxUserHome(env, options = {}) {
+  const user = String(env.GHOSTDEV_TMUX_USER || '').trim();
+  const uid = options.uid !== undefined ? options.uid : (process.getuid ? process.getuid() : -1);
+  if (!user || user === 'root' || uid !== 0) return '';
+  return (options.homeOf || homeOf)(user) || '';
+}
+
 // Which tmux socket to talk to (`default`, a `-L` name, or a `-S` path). The user's own
 // ~/.ghostdev keeps the default tmux server; any other state directory gets a stable private
 // `gd-<hash>` socket so a test or dev server never shares sessions with the live product.
+// "The user" is whoever owns the tmux server: for root reading another user's tmux, that user,
+// so a state directory in their home reads their default tmux server and not a derived one.
+// Root's own ~/.ghostdev keeps meaning the default server there too, as it always has.
+// config/ghostdev-ttyd (tmux_socket) and install/install.sh follow the same rule.
 function resolveTmuxSocket(env = {}, stateDir, options = {}) {
   const explicit = String(env.GHOSTDEV_TMUX_SOCKET || '').trim();
   if (explicit) return explicit;
   const fallbackHome = env.HOME || env.USERPROFILE || os.homedir();
-  const defDir = realpathSoft(P.join(realUserHome(options) || fallbackHome, '.ghostdev'));
+  const homes = [tmuxUserHome(env, options), realUserHome(options) || fallbackHome].filter(Boolean);
   const curDir = realpathSoft(stateDir || P.join(fallbackHome, '.ghostdev'));
-  const same = (options.platform || process.platform) === 'win32'
-    ? curDir.toLowerCase() === defDir.toLowerCase()
-    : curDir === defDir;
+  const windows = (options.platform || process.platform) === 'win32';
+  const same = homes.some((home) => {
+    const defDir = realpathSoft(P.join(home, '.ghostdev'));
+    return windows ? curDir.toLowerCase() === defDir.toLowerCase() : curDir === defDir;
+  });
   if (same) return 'default';
   return 'gd-' + crypto.createHash('sha256').update(curDir).digest('hex').slice(0, 12);
 }

@@ -108,7 +108,8 @@ pub fn clamp(cols: u16, rows: u16) -> (u16, u16) {
 
 impl Session {
     /// Opens the terminal and starts the work. For a single command the result says whether
-    /// it could be started. `on_end` runs once, on the driver thread, after the session ended.
+    /// it could be started. `on_end` runs once, on the driver thread, after the session's
+    /// processes ended and before [`Session::wait_ended`] says so.
     pub fn start(spec: Spec, on_end: impl FnOnce(&Arc<Session>, i32) + Send + 'static) -> io::Result<Arc<Session>> {
         let (cols, rows) = clamp(spec.cols, spec.rows);
         let mut pty = pty::open(cols, rows)?;
@@ -177,6 +178,9 @@ impl Session {
             };
             for_driver.finish(code, &reader_done);
             on_end(&for_driver, code);
+            // Last: whoever waits for the end (`kill`) must find that `on_end` has already
+            // taken the session off the host's list, or a `list` right after still shows it.
+            for_driver.ended.send_replace(true);
         });
 
         match first.recv() {
@@ -221,7 +225,6 @@ impl Session {
             let _ = client.tx.send(Out::Close(CLOSE_ENDED));
         }
         drop(st);
-        self.ended.send_replace(true);
     }
 
     pub fn name(&self) -> String {
@@ -484,6 +487,11 @@ mod tests {
         assert!(info.panes[0].pid.parse::<u32>().unwrap() > 1);
         assert!(session.write(b"abc\r".to_vec()));
         assert_eq!(ended.recv_timeout(Duration::from_secs(10)).unwrap(), 4);
+        // The flag is raised right after the callback that `ended` reports.
+        let limit = Instant::now() + Duration::from_secs(10);
+        while !session.ended() && Instant::now() < limit {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert!(session.ended() && session.capture(false).contains("got abc"));
         assert!(!session.write(b"x".to_vec()) && session.attach().is_none());
     }

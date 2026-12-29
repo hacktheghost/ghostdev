@@ -111,29 +111,52 @@ exports.register = (app, options = {}) => {
     try { return (await app.sessions.list()) || []; } catch (e) { return []; }
   }
 
-  // Discovers or updates non-hook transcripts (such as Antigravity) for a workspace's sessions.
-  async function syncNonHook(wsId, list) {
-    const cwd = workspacePath(wsId);
-    if (!cwd) return false;
-    const items = (list || await listSessions()).filter((s) => s && (s.workspaceId === wsId || String(s.name).startsWith(`gw-${wsId}-`)));
-    if (!items.length) return false;
+  const ofWorkspace = (list, wsId) => list.filter((s) => s && (s.workspaceId === wsId || String(s.name).startsWith(`gw-${wsId}-`)));
+  const polledIn = (items) => {
     const matched = [];
     for (const info of items) {
       const adapter = adapterForInfo(info);
       if (adapter && adapter.locate && SESSION_RE.test(String(info.name))) matched.push({ info, adapter });
     }
-    if (!matched.length) return false;
+    return matched;
+  };
+
+  // Discovers or updates non-hook transcripts (such as Antigravity) for a workspace's sessions.
+  // `hint` is a session list the caller already has: it only says which adapters to ask.
+  //
+  // Which conversation a folder is on is read first and the sessions are listed after it, one
+  // run at a time per workspace. The other order pairs a session list from before a second
+  // session started with a conversation that second session has just begun, and hands that
+  // conversation to the first session for good: nothing corrects a remembered session that is
+  // no longer the newest live one. This order can at worst give a new session the previous
+  // conversation until the next look, which does correct it.
+  const syncing = new Map(); // workspace id -> the run in flight
+  function syncNonHook(wsId, hint) {
+    const run = () => syncOnce(wsId, hint);
+    const next = (syncing.get(wsId) || Promise.resolve()).then(run, run);
+    syncing.set(wsId, next);
+    const done = () => { if (syncing.get(wsId) === next) syncing.delete(wsId); };
+    next.then(done, done);
+    return next;
+  }
+  async function syncOnce(wsId, hint) {
+    const cwd = workspacePath(wsId);
+    if (!cwd) return false;
+    const asked = new Set(polledIn(ofWorkspace(hint || await listSessions(), wsId)).map((m) => m.adapter));
+    if (!asked.size) return false;
+    const located = new Map();
+    for (const adapter of asked) located.set(adapter.id, await adapter.locate({ env: app.cfg.env, cwd }));
+    const matched = polledIn(ofWorkspace(await listSessions(), wsId)).filter((m) => located.has(m.adapter.id));
     // If several sessions share one workspace, only an unremembered one or the newest live one updates.
     const newestLive = new Map();
     for (const m of matched) {
       if (LIVE_STATES.has(m.info.state)) newestLive.set(m.adapter.id, m.info.name);
     }
-    const cache = new Map();
     let changed = false;
     for (const { info, adapter } of matched) {
+      if (closed) break;
       if (known.has(info.name) && newestLive.get(adapter.id) !== info.name) continue;
-      if (!cache.has(adapter.id)) cache.set(adapter.id, await adapter.locate({ env: app.cfg.env, cwd }));
-      const found = cache.get(adapter.id);
+      const found = located.get(adapter.id);
       if (found && remember({ session: info.name, workspaceId: wsId, agent: info.agent || adapter.id }, adapter, found)) changed = true;
     }
     return changed;

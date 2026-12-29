@@ -17,6 +17,7 @@ const { moduleApi } = require('../lib/modules');
 const preview = require('../modules/preview');
 const { listPorts, parseAddress, loopbackFor } = require('../modules/preview/ports');
 const { createInspector } = require('../lib/inspector');
+const { heldPort } = require('./helpers/ports');
 
 const tmp = fs.mkdtempSync(P.join(os.tmpdir(), 'gdprev-'));
 const children = [];
@@ -137,7 +138,15 @@ test.before(async () => {
   one = await devServer('one');
   two = await devServer('two');
   nested = await devServer('nested', { nested: true });
-  six = await devServer('six', { host: '::1' }).catch(() => null); // no IPv6 loopback
+  // The kernel may give the IPv6 listener the number an IPv4 one already has (about once in
+  // 4000 here): a workspace would then own "the port of another workspace". Ask again.
+  for (;;) {
+    six = await devServer('six', { host: '::1' }).catch(() => null); // no IPv6 loopback
+    if (!six || ![one, two, nested].some((other) => other.port === six.port)) break;
+    const gone = new Promise((r) => six.child.once('exit', r));
+    stop(six.child);
+    await gone;
+  }
   for (const id of ['aaaaaaaa', 'bbbbbbbb', 'cccccccc', 'dddddddd', 'eeeeeeee']) workspaces.set(id, { id, status: 'ready' });
   workspaces.get('dddddddd').status = 'archived';
   panes.set('gw-aaaaaaaa-1', one.pid);
@@ -269,9 +278,9 @@ test('a port that opens is usable at once, one that closes is refused despite th
 // SEC-12: a scan is reused for cacheMs, but it approves a listener, not a port number.
 test('a port taken over by a process outside the workspace is refused within the cache window', async () => {
   const app = await boot({ options: { cacheMs: 60000 } });
-  const port = await freePort();
-  const mine = await devServer('mine', { from: port });
-  assert.strictEqual(mine.port, port);
+  // Its own port, from the kernel: one probed as free beforehand may be gone when it is bound.
+  const mine = await devServer('mine');
+  const port = mine.port;
   panes.set('gw-eeeeeeee-2', mine.pid);
   const cookie = await app.enter('eeeeeeee', port);
   assert.strictEqual((await app.browse(`/eeeeeeee/${port}/`, cookie)).text, 'mine /');
@@ -338,8 +347,11 @@ test('without a port the proxy is simply off', async () => {
   assert.deepStrictEqual([ticket.status, ticket.json.proxy, ticket.json.code], [409, false, 'preview.off']);
 });
 
-test('refuses to start, and says why, when the origin is not a separate one', async () => {
-  const port = await freePort();
+test('refuses to start, and says why, when the origin is not a separate one', async (t) => {
+  // Held while the refusals are checked: no other process can be the one that answers there.
+  const held = await heldPort();
+  t.after(held.release);
+  const port = held.port;
   const base = { GHOSTDEV_PREVIEW_PORT: String(port) };
   const cases = [
     [base, {}, /ORIGIN is not set/],
@@ -367,13 +379,19 @@ test('refuses to start, and says why, when the origin is not a separate one', as
     assert.strictEqual((await app.ticket('bbbbbbbb', two.port)).status, 409);
   }
   await assert.rejects(fetch(`http://127.0.0.1:${port}/`), 'nothing listens');
+  await held.release();
 
-  // A different port on the same host, or another name, is a different origin.
-  const fine = await boot({ env: { ...base, GHOSTDEV_PREVIEW_ORIGIN: 'https://preview.example.com/', GHOSTDEV_PUBLIC_ORIGIN: 'https://dev.example.com' } });
+  // A different port on the same host, or another name, is a different origin. On another port
+  // than the held one, which connections of other processes may still leave from.
+  let free, fine;
+  for (let attempt = 0; attempt < 5 && !(fine && fine.module.serving()); attempt++) { // somebody may take the port meanwhile
+    free = { GHOSTDEV_PREVIEW_PORT: String(await freePort()) };
+    fine = await boot({ env: { ...free, GHOSTDEV_PREVIEW_ORIGIN: 'https://preview.example.com/', GHOSTDEV_PUBLIC_ORIGIN: 'https://dev.example.com' } });
+  }
   assert.strictEqual(fine.module.serving(), true);
   assert.strictEqual((await fine.list('bbbbbbbb')).ports[0].url, `https://preview.example.com/bbbbbbbb/${two.port}/`);
   logged.length = 0;
-  const taken = await boot({ env: { ...base, GHOSTDEV_PREVIEW_ORIGIN: 'http://host:7690' } });
+  const taken = await boot({ env: { ...free, GHOSTDEV_PREVIEW_ORIGIN: 'http://host:7690' } });
   assert.strictEqual(taken.module.serving(), false);
   assert.match(logged.join('\n'), /cannot listen/);
   fine.module.close();
