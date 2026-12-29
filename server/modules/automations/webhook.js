@@ -115,17 +115,25 @@ function createWebhooks(app, engine, options = {}) {
       req.resume();
       return refuse(429, 'too many requests', 'webhook.rateLimited');
     };
-    if (limiter.full(failKey, MAX_REFUSED) || limiter.full('refused', MAX_REFUSED_ALL)) throw slowDown(failKey);
-
-    const body = await readBody(req, MAX_BODY);
-    if (body === null) throw refuse(413, `the body is larger than ${MAX_BODY} bytes`, 'webhook.tooLarge', { params: { max: MAX_BODY } });
-
+    // Too many refusals lately: a request that fails is told to wait and no longer counted.
+    // One that is authentic still passes, so that whoever only knows the address, or not even
+    // that, cannot keep the real sender out by guessing.
+    const limited = limiter.full(failKey, MAX_REFUSED) || limiter.full('refused', MAX_REFUSED_ALL);
     const a = known ? engine.get(id) : null;
     const usable = !!a && a.trigger.type === 'webhook' && secrets.has(id);
+    if (limited && !usable) throw slowDown(failKey); // nothing it could match: not even read
+
+    const body = await readBody(req, MAX_BODY);
+    if (body === null) {
+      if (limited) throw slowDown(failKey);
+      throw refuse(413, `the body is larger than ${MAX_BODY} bytes`, 'webhook.tooLarge', { params: { max: MAX_BODY } });
+    }
+
     // An unknown automation is checked against a secret nobody has, so that it takes as long
     // and answers the same as a wrong signature.
     const ok = authentic(usable ? a : { trigger: { auth: 'signature' } }, usable ? secrets.get(id).secret : 'no such automation', req, body) && usable;
     if (!ok) {
+      if (limited) throw slowDown(failKey);
       limiter.add(failKey);
       limiter.add('refused');
       throw refuse(401, 'the signature or token does not match', 'webhook.unauthorized');

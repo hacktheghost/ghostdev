@@ -488,12 +488,14 @@ test('webhook: size, frequency, pings, event filter and a disabled automation', 
   await settle(app);
   assert.strictEqual(app.requests.length, 1);
 
-  // Ten wrong guesses a minute for one automation; after that even a good request waits.
+  // Ten wrong guesses a minute for one automation: after that a guess is told to wait, and
+  // an authentic request still goes through. Whoever only knows the address cannot stop it.
   for (let i = 0; i < 10; i++) assert.strictEqual((await send('{}', { 'X-Hub-Signature-256': sign('guess', '{}') })).status, 401);
-  const limited = await signed('{"a":3}', { 'X-GitHub-Event': 'issues' });
+  const limited = await send('{}', { 'X-Hub-Signature-256': sign('guess', '{}') });
   assert.deepStrictEqual([limited.status, limited.json.code, limited.headers.get('retry-after')], [429, 'webhook.rateLimited', '60']);
-  app.clock.at += MINUTE;
   assert.strictEqual((await signed('{"a":3}', { 'X-GitHub-Event': 'issues' })).json.queued, true);
+  app.clock.at += MINUTE;
+  assert.strictEqual((await send('{}', { 'X-Hub-Signature-256': sign('guess', '{}') })).status, 401);
 
   // Thirty accepted a minute.
   app.clock.at += MINUTE;
@@ -505,6 +507,12 @@ test('webhook: size, frequency, pings, event filter and a disabled automation', 
   const statuses = [];
   for (let i = 0; i < 12; i++) statuses.push((await other.call('POST', '/automations/webhook?id=not-an-id', '{}', {})).status);
   assert.deepStrictEqual([statuses[9], statuses[10]], [401, 429]);
+
+  // Nor do guesses at any address, however many, close the door of an automation that exists.
+  const { signed: authentic, send: guess } = await webhook(other);
+  for (let i = 0; i < 70; i++) await other.call('POST', `/automations/webhook?id=${String(i).padStart(8, 'x')}`, '{}', {});
+  assert.strictEqual((await guess('{}', { 'X-Hub-Signature-256': sign('guess', '{}') })).status, 429, 'the limit for all of them is reached');
+  assert.strictEqual((await authentic('{"n":1}')).json.queued, true);
 });
 
 test('webhook runs respect the limits of the automation', async () => {

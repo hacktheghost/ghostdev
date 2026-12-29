@@ -86,7 +86,7 @@ The body cannot close that frame itself: runs of three or more dashes in it are 
 | 200 with `duplicate`, `ping` or `ignored` (`"event"`, `"disabled"`) | Accepted and not run: seen before, a ping, an event that is not listed, or the automation is switched off |
 | 401 | The signature or token does not match, or there is no such webhook. Both get the same answer |
 | 413 | The body is larger than 256 KB |
-| 429 with `Retry-After` | More than 30 accepted requests a minute for this automation, or more than 10 refused ones (60 for all automations together) |
+| 429 with `Retry-After` | More than 30 accepted requests a minute for this automation, or, for a request that fails the check, more than 10 refused ones (60 for all automations together). A request with a valid signature or token is not held back by the refusals of others |
 
 ### From GitHub
 

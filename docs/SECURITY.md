@@ -59,7 +59,7 @@ One thing: queue a run of the automation named in the address, with the request 
 
 | Someone who | Is stopped by |
 |---|---|
-| Guesses addresses or secrets | The secret is 32 random bytes per automation. An unknown automation and a wrong signature get the same 401 after the same work, and comparisons take the same time whatever is sent. 10 refused requests a minute per automation and 60 for all of them, then 429 |
+| Guesses addresses or secrets | The secret is 32 random bytes per automation. An unknown automation and a wrong signature get the same 401 after the same work, and comparisons take the same time whatever is sent. 10 refused requests a minute per automation and 60 for all of them, then 429 for every further request that fails. An authentic request still passes, so guessing cannot keep the real sender out |
 | Recorded a signed request and sends it again | A signed body is accepted once in 7 days, across restarts |
 | Sends very large or very many requests | 256 KB per body, read without buffering more; 30 accepted requests a minute per automation; then the automation's own limits per day and on concurrent runs, and `GHOSTDEV_AUTO_MAX` for all automations |
 | Read the secret once in the interface, a log or a screenshot | The secret is shown once, when it is made or replaced, and never again by any route. Replacing it makes the old one useless at once |
