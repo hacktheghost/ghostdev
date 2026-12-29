@@ -34,16 +34,17 @@ function listen(server) {
 
 // A dev server on a port of its own, answering with its name.
 const SERVER = `
-  const [host, name] = process.argv.slice(1);
+  const [host, name, port] = process.argv.slice(1);
   const http = require('http');
   const server = http.createServer((q, r) => r.end(name + ' ' + q.url));
   server.on('listening', () => console.log(server.address().port));
-  server.listen(0, host);
+  server.listen(Number(port) || 0, host);
 `;
 
-// Resolves { pid, port }. With `nested`, the server is a grandchild of the returned pid.
-function devServer(name, { host = '127.0.0.1', nested = false } = {}) {
-  const args = ['-e', SERVER, host, name];
+// Resolves { pid, port }. With `nested`, the server is a grandchild of the returned pid; `from`
+// asks for one port (the takeover test binds the same one again), else the kernel picks.
+function devServer(name, { host = '127.0.0.1', nested = false, from = 0 } = {}) {
+  const args = ['-e', SERVER, host, name, String(from)];
   // Its own process group, so that a grandchild can be stopped too.
   const child = nested
     ? spawn('/bin/sh', ['-c', '"$0" "$@" & wait', process.execPath, ...args], { detached: true, stdio: ['ignore', 'pipe', 'inherit'] })
@@ -268,7 +269,7 @@ test('a port that opens is usable at once, one that closes is refused despite th
 // SEC-12: a scan is reused for cacheMs, but it approves a listener, not a port number.
 test('a port taken over by a process outside the workspace is refused within the cache window', async () => {
   const app = await boot({ options: { cacheMs: 60000 } });
-  const port = await freePort(19390);
+  const port = await freePort();
   const mine = await devServer('mine', { from: port });
   assert.strictEqual(mine.port, port);
   panes.set('gw-eeeeeeee-2', mine.pid);
