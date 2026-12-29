@@ -19,6 +19,13 @@ function checkName(s) {
   return s;
 }
 
+// The checks every backend makes on a `send` message ({ s, text, keys, ... }) before acting.
+function validateSend({ s, text, keys }) {
+  checkName(s);
+  if (text != null && (typeof text !== 'string' || text.length > 4096 || text.includes('\0'))) throw new HttpError(400, 'invalid text', { code: 'session.badText', params: {} });
+  if (keys != null && (!Array.isArray(keys) || keys.length > 64 || !keys.every((k) => SEND_KEYS.has(k)))) throw new HttpError(400, 'key not allowed', { code: 'session.badKey', params: {} });
+}
+
 /**
  * @typedef {object} Pane
  * @property {string} id       opaque pane id, as newSession returned it
@@ -67,4 +74,4 @@ function checkName(s) {
  *   pty only (on Linux ttyd attaches): takes over an authenticated websocket upgrade for a session
  */
 
-module.exports = { SESS_RE, SEND_KEYS, PASTE_UNSAFE, stripAnsi, checkName };
+module.exports = { SESS_RE, SEND_KEYS, PASTE_UNSAFE, stripAnsi, checkName, validateSend };

@@ -28,8 +28,16 @@ function make() {
 }
 
 const SHELL = ['bash', '--norc', '-i'];
+const bash = {
+  argv: SHELL,
+  arith: (a, b) => `$((${a}+${b}))`,
+  echo: (text) => `echo ${text}`,
+  sleep: (n) => `sleep ${n}`,
+  setVar: (name, value) => `export ${name}=${value}`,
+  printVar: (name) => `echo "${name}=$${name}."`
+};
 
-runContract('tmux', { make, shellArgv: SHELL, supports: { firstEnv: false } });
+runContract('tmux', { make, shell: bash, supports: { copyMode: true, launch: false, firstEnv: false } });
 
 // What tmux does where it differs from the contract's wording.
 
@@ -39,14 +47,6 @@ test('tmux: env is set on the session, for the windows opened later', async (t) 
   await backend.newSession('one', SHELL, { cwd: os.tmpdir(), env: { GD_T: 'x', GD_END: 'semi;' } });
   assert.strictEqual(tmux('show-environment', '-t', '=one:', 'GD_T').trim(), 'GD_T=x');
   assert.strictEqual(tmux('show-environment', '-t', '=one:', 'GD_END').trim(), 'GD_END=semi;');
-});
-
-test('tmux: a dot in a new name becomes an underscore', async (t) => {
-  const { backend, cleanup } = make();
-  t.after(cleanup);
-  await backend.newSession('one', SHELL, { cwd: os.tmpdir() });
-  assert.deepStrictEqual(await backend.rename('one', 'a.b'), { ok: true, name: 'a_b' });
-  assert.strictEqual(await backend.has('a_b'), true);
 });
 
 test('tmux: nothing is sent to a pane the user is scrolling, and send leaves copy mode', async (t) => {
