@@ -141,4 +141,94 @@ if (!BIN) {
     const csp = ttyPage.headers.get('content-security-policy');
     assert.ok(csp.includes(`ws://127.0.0.1:${server.app.terminal.wsPort()}`), `unexpected CSP: ${csp}`);
   });
+
+  test('host: workspace with fake agent runs through launch, setup, exit file and gateway enter key', async (t) => {
+    const { execFileSync } = require('child_process');
+    const { createServer } = require('../index');
+    const tmp = fs.realpathSync(fs.mkdtempSync(P.join(os.tmpdir(), 'gdhost-launch-')));
+    const stateDir = P.join(tmp, 'state');
+    const filesRoot = P.join(tmp, 'files');
+    const repoDir = P.join(filesRoot, 'demo');
+    fs.mkdirSync(stateDir, { mode: 0o700 });
+    fs.mkdirSync(repoDir, { recursive: true });
+    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repoDir });
+    execFileSync('git', ['config', 'user.email', 't@example.com'], { cwd: repoDir });
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repoDir });
+    fs.writeFileSync(P.join(repoDir, 'README.md'), 'hi\n');
+    execFileSync('git', ['add', '.'], { cwd: repoDir });
+    execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: repoDir });
+
+    const env = Object.assign({}, process.env, {
+      HOME: tmp, PS1: '$ ', HISTFILE: '/dev/null',
+      GHOSTDEV_STATE_DIR: stateDir, GHOSTDEV_FILES_ROOT: filesRoot,
+      GHOSTDEV_TERMINAL: 'host', GHOSTDEV_WEB_ROOT: P.resolve(__dirname, '../../web'),
+      GHOSTDEV_STATS_BIND: '127.0.0.1', GHOSTDEV_STATS_PORT: '0',
+      GHOSTDEV_ENTER_KEY: 'test-enter-key', GHOSTDEV_FAKE_AGENT: '1',
+      GHOSTDEV_SHOW_PUBLIC_IP: 'false', GHOSTDEV_PUSH: 'false'
+    });
+    for (const name of ['TMUX', 'TMUX_PANE', 'ENV', 'BASH_ENV', 'PROMPT_COMMAND', 'GHOSTDEV_HOST_ENDPOINT', 'GHOSTDEV_HOST_TOKEN', 'GHOSTDEV_HOST_TOKEN_FILE']) {
+      delete env[name];
+    }
+    const child = spawn(BIN, ['--state-dir', stateDir, '--idle-exit', '0'], { env, stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
+    await waitForHostInfo(P.join(stateDir, 'host.json'), child, () => stderr.trim());
+
+    const server = createServer({ env });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+    t.after(async () => {
+      try { await server.app.terminal.shutdown(true); } catch (e) { /* gone */ }
+      await new Promise((resolve) => server.close(() => resolve()));
+      await server.app.stop();
+      await waitExit(child, 5000);
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
+    });
+
+    const base = `http://127.0.0.1:${port}`;
+    assert.strictEqual((await fetch(`${base}/api/sessions`)).status, 401);
+    const enter = await fetch(`${base}/api/local/enter?k=test-enter-key`, { redirect: 'manual' });
+    assert.strictEqual(enter.status, 302);
+    const cookie = enter.headers.get('set-cookie').split(';')[0];
+    const hdrs = { Cookie: cookie, 'X-Ghostdev': '1', 'Content-Type': 'application/json' };
+
+    const proj = await (await fetch(`${base}/api/projects/add`, { method: 'POST', headers: hdrs, body: JSON.stringify({ path: 'demo' }) })).json();
+    await fetch(`${base}/api/projects/update`, { method: 'POST', headers: hdrs, body: JSON.stringify({ id: proj.id, setup: 'echo ok > .setup' }) });
+    const ws = await (await fetch(`${base}/api/workspaces/create`, {
+      method: 'POST', headers: hdrs,
+      body: JSON.stringify({ projectId: proj.id, name: 'launch-check', agent: 'fake', prompt: 'hi' })
+    })).json();
+
+    let ready;
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
+      const list = await (await fetch(`${base}/api/workspaces`, { headers: { Cookie: cookie } })).json();
+      ready = list.find((w) => w.id === ws.id && w.status === 'ready' && w.sessions.length);
+      if (ready) break;
+      await sleep(50);
+    }
+    assert.ok(ready, 'workspace became ready');
+    const session = ready.sessions[0];
+    assert.strictEqual(fs.readFileSync(P.join(stateDir, 'run', session, 'setup-exit'), 'utf8').trim(), '0');
+
+    // Wait for fake agent prompt, then quit and verify exit=0 is recorded by host stages.
+    let peek = '';
+    while (Date.now() < deadline) {
+      peek = (await (await fetch(`${base}/api/sessions/peek?s=${session}&lines=40`, { headers: { Cookie: cookie } })).json()).text || '';
+      if (peek.includes('fake>')) break;
+      await sleep(50);
+    }
+    assert.ok(peek.includes('fake>'), `expected fake> prompt, got: ${peek}`);
+
+    await fetch(`${base}/api/sessions/send`, { method: 'POST', headers: hdrs, body: JSON.stringify({ s: session, text: 'quit', enter: true }) });
+    const exitFile = P.join(stateDir, 'run', session, 'exit');
+    while (!fs.existsSync(exitFile) && Date.now() < deadline) await sleep(50);
+    assert.strictEqual(fs.readFileSync(exitFile, 'utf8').trim(), '0');
+
+    const del = await fetch(`${base}/api/workspaces/delete`, {
+      method: 'POST', headers: hdrs,
+      body: JSON.stringify({ id: ready.id, deleteBranch: true, force: true })
+    });
+    assert.strictEqual(del.status, 200);
+  });
 }
