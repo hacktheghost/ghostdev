@@ -118,3 +118,17 @@ test('conflicts that are not between two texts have no blocks', async () => {
   assert.deepStrictEqual(added.sides, { base: false, ours: true, theirs: true });
   assert.deepStrictEqual(added.blocks, [{ ours: ['ours'], base: [], theirs: ['theirs'] }]);
 });
+
+test('read-only mode of the file explorer also stops resolutions', async () => {
+  const dir = conflicted('readonly', { 'f.txt': text() }, { 'f.txt': text({ 2: 'TWO ours' }) }, { 'f.txt': text({ 2: 'TWO theirs' }) });
+  const ws = box.workspace(dir);
+  const before = box.read(dir, 'f.txt');
+  const readOnly = await box.boot();
+  readOnly.app.cfg.filesRw = false;
+  const refused = await readOnly.post('resolve', { ws, path: 'f.txt', content: 'written in read-only mode\n' });
+  assert.strictEqual(refused.status, 403);
+  assert.strictEqual(refused.body.code, 'files.readOnly');
+  assert.strictEqual(box.read(dir, 'f.txt'), before);
+  // The conflict can still be read.
+  assert.strictEqual((await readOnly.fetch('conflict', { ws, path: 'f.txt' })).blocks.length > 0, true);
+});

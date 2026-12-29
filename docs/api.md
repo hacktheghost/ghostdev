@@ -281,7 +281,7 @@ Every route answers 409 when the workspace folder cannot be used as a repository
 
 `blocks` are in file order: `{ lines }` where the sides agree or git merged them, `{ base, ours, theirs }` where they conflict. Lines have no terminator except a `\r` they may end with; `eof` says whether the file ends with a line break. `operation` is `merge`, `rebase`, `cherry-pick`, `revert` or null. `blocks` is null, with a `reason`, when the conflict is not one between two texts: `deleted` (a side has no such file), `binary`, `submodule` or `unreadable`. Each side may be 2 MB at most (413 beyond).
 
-`POST /git/resolve` takes `{ path, content }` (up to 8 MB), replaces the working-tree file with `content` and runs `git add` on it. It answers 409 when the file is not in conflict or is not a regular file.
+`POST /git/resolve` takes `{ path, content }` (up to 8 MB), replaces the working-tree file with `content` and runs `git add` on it. It answers 409 when the file is not in conflict or is not a regular file. Like `/git/replace`, it answers 403 when files are read-only (`GHOSTDEV_FILES_READONLY=true`).
 
 ### Pull requests and issues
 

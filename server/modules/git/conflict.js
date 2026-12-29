@@ -113,6 +113,8 @@ async function conflict(repo, query) {
 
 // POST /git/resolve { path, content }: writes the file and stages it, which ends its conflict.
 async function resolve(repo, body) {
+  // It writes what the client sends into the work tree, like the file explorer and /git/replace.
+  if (repo.ctx.app.cfg.filesRw === false) throw repo.fail(403, 'read-only mode', { code: 'files.readOnly', params: {} });
   const path = await clientPath(repo, body.path);
   const { content } = body;
   if (typeof content !== 'string' || content.includes('\0')) throw repo.fail(400, 'content must be text');
