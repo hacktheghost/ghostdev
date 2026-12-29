@@ -13,6 +13,15 @@ const formatReset = (resetsAt) => (resetsAt > Date.now()
 
 const knownWindows = (limits) => WINDOWS.filter(([key]) => limits?.[key]);
 
+// What the bar shows of a meter: the five-hour window, or the only one known.
+const barWindows = (limits) => {
+  const known = knownWindows(limits);
+  const five = known.filter(([key]) => key === 'fiveHour');
+  return five.length ? five : known.slice(0, 1);
+};
+// The same as text ("5h 88%"), for the menu that stands in for the meters on a narrow screen.
+export const usageHint = (limits) => barWindows(limits).map(([key, short]) => t(short) + ' ' + limits[key].pct + '%').join('');
+
 export const hasClaudeUsage = (usage) => knownWindows(usage).length > 0;
 export const hasAntigravityUsage = (usage) => knownWindows(usage?.antigravity?.gemini).length > 0;
 
@@ -22,8 +31,7 @@ function renderMeter(button, limits, { mark, titleKey, popId, renderDetails }) {
   button.hidden = !known.length;
   if (!known.length) return;
   // The bar shows the five-hour window alone; the weekly one waits in the popover and the tooltip.
-  const five = known.filter(([key]) => key === 'fiveHour');
-  const parts = (five.length ? five : known.slice(0, 1)).map(([key, short]) => h('span', { class: 'usage-part ' + level(limits[key].pct) },
+  const parts = barWindows(limits).map(([key, short]) => h('span', { class: 'usage-part ' + level(limits[key].pct) },
     h('span', { class: 'usage-label', text: t(short) }), ' ', h('span', { class: 'usage-value', text: limits[key].pct + '%' })));
   // The service's mark instead of its name: the name is in the tooltip and the accessible label.
   const nodes = [h('img', { class: 'usage-mark', src: 'brand/services/' + mark + '.svg', alt: '', width: 14, height: 14 })];

@@ -1,0 +1,106 @@
+# Looking at the interface
+
+Changes to `web/` are checked in a browser before they are merged. On a machine without a display that means headless Chromium, and two scripts do the driving:
+
+| Script | What it does |
+|---|---|
+| `scripts/ui-stack.sh` | Starts a throwaway ghostdev and prints its address, or runs one command against it |
+| `scripts/ui-shot.mjs` | Opens an address in headless Chromium, runs steps, takes screenshots and reports what the browser complained about |
+
+Neither needs anything installed beyond Node, tmux, git and Chromium (`chromium` on `PATH`, or `CHROMIUM=/path`, or `--chromium /path`).
+
+## `scripts/ui-stack.sh`
+
+A server with a temporary `HOME`, state directory and files root, acting as its own gateway ([`GHOSTDEV_WEB_ROOT` and `GHOSTDEV_ENTER_KEY`](../configuration.md#app-and-ports)) on a free loopback port. tmux runs on a socket inside the temporary folder (`TMUX_TMPDIR`), so the sessions of a real ghostdev on the same machine are neither seen nor touched. On exit the server and that tmux server are stopped and the folder is removed.
+
+```
+scripts/ui-stack.sh [--fake-usage] [--fake-agent] [--demo] [--open] [--keep]             # stays up until Ctrl-C
+scripts/ui-stack.sh [--fake-usage] [--fake-agent] [--demo] [--open] [--keep] -- CMD...   # runs CMD, then stops
+```
+
+| Option | Effect |
+|---|---|
+| `--fake-usage` | Both usage meters have values: a Claude record in the state (five hours 88%, week 41%) and a stand-in `agy` on `PATH` that prints the lines `server/lib/usage-antigravity.js` reads (Gemini: five hours 72% used, week 9% used) and answers `agy --version` with 1.4.2 |
+| `--fake-agent` | `GHOSTDEV_FAKE_AGENT=1`: the stand-in agent of the test suite can be chosen for a workspace |
+| `--demo` | A git repository `demo/` in the files root, with one modified and one untracked file |
+| `--open` | No entry key: the address is `http://127.0.0.1:PORT/` and can be opened any number of times, by any local program. For several `ui-shot` runs against one stack; the key is otherwise spent by the first one |
+| `--keep` | Keep the temporary folder (state, `server.log`) |
+
+`CMD` gets `UI_STACK_URL` (the entry address with the one-time key: open it first, it sets the access cookie and lands on the app), `UI_STACK_ORIGIN`, `UI_STACK_WORK` and `UI_STACK_FILES`.
+
+Limits: the gateway has a terminal only with the session host (`GHOSTDEV_TERMINAL=host`), so in this stack a tab says "this server has no terminal host" and `POST /api/tty/ticket` answers 501. Everything else works. For a working terminal build the host and use `scripts/dev-host-stack.sh`, which prints the same kind of address.
+
+## `scripts/ui-shot.mjs`
+
+```
+node scripts/ui-shot.mjs [URL] [options] [steps]
+```
+
+`URL` defaults to `$UI_STACK_URL`. The page is opened once per width, on a fresh tab; the steps run on every pass. Widths up to 480 px are a phone (touch, mobile viewport, 844 px high), the others are 900 px high.
+
+| Option | |
+|---|---|
+| `--width 1440,390` | Widths, one pass each. Default 1440 |
+| `--height N` | Viewport height |
+| `--out PREFIX` | Screenshot at the end of each pass, `PREFIX-WIDTH.png` |
+| `--full` | The whole document, not only the viewport |
+| `--timeout MS` | For the whole run. Default 60000 |
+| `--allow REGEX` | Leave out failed requests and console errors that match (their address, status and text are searched). May be repeated |
+| `--no-sandbox` | For containers where Chromium's sandbox cannot start |
+
+| Step | |
+|---|---|
+| `--wait SEL` | Until `SEL` is in the page and visible. The first one, when no other step comes before it, replaces the wait after loading: the top bar once the app has wired itself, `html[data-ready="true"] #topbar`. For a page that is not ghostdev give your own, `--wait body` |
+| `--click SEL` | Wait for `SEL`, scroll it into view, click its centre |
+| `--key Alt+C` | A key with `Ctrl`, `Alt`, `Shift`, `Meta`: letters, digits, `Enter`, `Escape`, `Tab`, arrows, `F1` to `F12` and the like |
+| `--type TEXT` | Insert text into the focused element |
+| `--eval JS` | Evaluate in the page, await a promise, report the value |
+| `--sleep MS` | Wait |
+| `--shot PREFIX` | Screenshot now, `PREFIX-WIDTH.png` |
+
+It prints one JSON object: `screenshots`, `consoleErrors`, `failedRequests` (network errors and HTTP 400 and above), `exceptions`, `evals`, and `failure` when the run itself broke.
+
+| Exit status | Meaning |
+|---|---|
+| 0 | Nothing reported |
+| 1 | A console error, a failed request or an uncaught exception |
+| 2 | The run failed: bad arguments, a selector that never appeared, the timeout |
+
+Chromium runs with a temporary profile; it is killed and the profile removed in every case, also on `--timeout` and on Ctrl-C.
+
+Why it waits for selectors: the app keeps an event stream open, so the load event and "network idle" never come. `chromium --screenshot` and `--virtual-time-budget` hang on it for the same reason.
+
+Steps that change something on the server (creating a workspace) run once per width. Do those in a first run with one width, or through `--eval` with a check, when that matters.
+
+## Examples
+
+The app at desktop and phone width, with both usage meters; fails when the console has an error:
+
+```sh
+scripts/ui-stack.sh --fake-usage -- node scripts/ui-shot.mjs \
+  --width 1440,390 --allow 'tty/ticket 501' --out /tmp/ghostdev-home
+```
+
+The command palette after typing a query and moving the selection:
+
+```sh
+scripts/ui-stack.sh -- node scripts/ui-shot.mjs --allow 'tty/ticket 501' \
+  --click "#search-button" --wait "#palette-input" --type crew --key ArrowDown --out /tmp/ghostdev-palette
+```
+
+The weekly values of the Antigravity meter, which are only in its popover, and what the bar says:
+
+```sh
+scripts/ui-stack.sh --fake-usage -- node scripts/ui-shot.mjs --allow 'tty/ticket 501' \
+  --click '#usage-antigravity' --wait '#usage-antigravity-pop:popover-open' \
+  --eval 'document.querySelector("#usage-antigravity").getAttribute("aria-label")' \
+  --out /tmp/ghostdev-antigravity
+```
+
+Against a ghostdev that is already running, give its address instead: `node scripts/ui-shot.mjs http://127.0.0.1:7680/ --width 390 --out /tmp/shot`.
+
+## Reviews done with it
+
+- [`ui-review-brand.md`](ui-review-brand.md): the butter accent, the usage meters, the Antigravity version and the icons.
+- [`ui-smoke-v3.md`](ui-smoke-v3.md): the walk through the 3.0 screens (done by hand, before these scripts).
+- [`host-stack-e2e.md`](host-stack-e2e.md): the session host stack end to end.

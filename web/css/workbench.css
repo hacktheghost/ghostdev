@@ -140,7 +140,7 @@ body.no-terminals .view-tree .group-bar { visibility: hidden; }
 .step-mark { flex: none; display: grid; place-items: center; width: 14px; height: 14px; border: 1.5px solid var(--line-strong); border-radius: 50%; }
 .step-mark .icon { width: 10px; height: 10px; stroke-width: 3; }
 .steps li.done { color: var(--text-2); }
-.steps li.done .step-mark { border-color: transparent; color: var(--accent); }
+.steps li.done .step-mark { border-color: transparent; color: var(--ok); }
 .steps li.now { color: var(--text); }
 .steps li.now .step-mark { border-color: var(--text-2); border-right-color: transparent; animation: turn 1s linear infinite; }
 @media (prefers-reduced-motion: reduce) {

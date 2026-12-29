@@ -9,7 +9,7 @@ import * as wb from '../workbench/index.js';
 import * as panels from '../panels/host.js';
 import { openPalette } from '../palette/index.js';
 import { renderDetails, renderStats } from './status.js';
-import { hasAntigravityUsage, hasClaudeUsage, renderAntigravityUsageDetails, renderUsage, renderUsageDetails } from './usage.js';
+import { hasAntigravityUsage, hasClaudeUsage, renderAntigravityUsageDetails, renderUsage, renderUsageDetails, usageHint } from './usage.js';
 
 // Popovers open under the button that asked for them, kept inside the window.
 export function anchorPopover(pop, button) {
@@ -51,8 +51,8 @@ function moreMenu() {
     { label: t('rightPanel'), icon: 'panel', action: () => panels.toggle() },
     '-',
     { label: t('nodeStatus'), icon: 'info', action: openStatus },
-    hasClaudeUsage(usage) && { label: t('usageTitle'), icon: 'gauge', action: () => showPopover('usage-pop', $('more-button')) },
-    hasAntigravityUsage(usage) && { label: t('usageAntigravityTitle'), icon: 'gauge', action: () => showPopover('usage-antigravity-pop', $('more-button')) },
+    hasClaudeUsage(usage) && { label: t('usageTitle'), icon: 'gauge', hint: usageHint(usage), action: () => showPopover('usage-pop', $('more-button')) },
+    hasAntigravityUsage(usage) && { label: t('usageAntigravityTitle'), icon: 'gauge', hint: usageHint(usage.antigravity.gemini), action: () => showPopover('usage-antigravity-pop', $('more-button')) },
     { label: t('settings'), icon: 'settings', action: openSettings },
   ], $('more-button'));
 }
