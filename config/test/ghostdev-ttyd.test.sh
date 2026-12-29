@@ -99,5 +99,61 @@ derived_attached() {
 check "non-default GHOSTDEV_STATE_DIR attaches to the server's derived gd-<hash> socket" derived_attached
 check "and did not start a default tmux server in TMUX_TMPDIR" bash -c "! tmux -L default has-session 2>/dev/null"
 
+# Root reading another user's tmux (GHOSTDEV_TMUX_USER): that user's ~/.ghostdev means the default
+# tmux server too, as in resolveTmuxSocket(). `id`, `getent` and `tmux` are replaced to play root
+# and to see which socket the launcher asks for, without being root or touching a tmux server.
+mkdir -p "$tmp/rootbin" "$tmp/roothome/.ghostdev" "$tmp/alice/.ghostdev" "$tmp/elsewhere"
+cat > "$tmp/rootbin/id" <<EOF
+#!/bin/sh
+[ "\$1" = -u ] && { echo 0; exit 0; }
+exec $(command -v id) "\$@"
+EOF
+cat > "$tmp/rootbin/getent" <<EOF
+#!/bin/sh
+case "\$2" in
+  0|root) echo "root:x:0:0:root:$tmp/roothome:/bin/sh" ;;
+  alice) echo "alice:x:1000:1000::$tmp/alice:/bin/sh" ;;
+  *) exit 2 ;;
+esac
+EOF
+cat > "$tmp/rootbin/tmux" <<EOF
+#!/bin/sh
+echo "tmux \$*" >> "$tmp/tmux.args"
+exit 1
+EOF
+chmod +x "$tmp/rootbin/"*
+# asked STATE_DIR [VAR=value...]: the first tmux command line the launcher runs as "root".
+asked() {
+  local state="$1"; shift
+  rm -f "$tmp/tmux.args"
+  env -u GHOSTDEV_TMUX_SOCKET PATH="$tmp/rootbin:$tmp/bin:$PATH" HOME="$tmp/roothome" GHOSTDEV_STATE_DIR="$state" "$@" \
+    "$launcher" session gw-root0000-1 >/dev/null 2>&1 </dev/null
+  head -n 1 "$tmp/tmux.args" 2>/dev/null
+}
+by_default='tmux has-session -t =gw-root0000-1'
+derived_for() { printf 'tmux -L gd-%s has-session -t =gw-root0000-1' "$(printf '%s' "$1" | sha256sum | cut -c1-12)"; }
+check "root for another user: a state directory in that user's home uses their default tmux server" \
+  [ "$(asked "$tmp/alice/.ghostdev" GHOSTDEV_TMUX_USER=alice)" = "$by_default" ]
+check "root for another user: root's own ~/.ghostdev still uses the default tmux server" \
+  [ "$(asked "$tmp/roothome/.ghostdev" GHOSTDEV_TMUX_USER=alice)" = "$by_default" ]
+check "root for another user: any other state directory keeps its gd-<hash> socket" \
+  [ "$(asked "$tmp/elsewhere" GHOSTDEV_TMUX_USER=alice)" = "$(derived_for "$tmp/elsewhere")" ]
+check "root without GHOSTDEV_TMUX_USER: another user's ~/.ghostdev is not the default" \
+  [ "$(asked "$tmp/alice/.ghostdev")" = "$(derived_for "$tmp/alice/.ghostdev")" ]
+check "root for a user the system does not know: nothing changes" \
+  [ "$(asked "$tmp/alice/.ghostdev" GHOSTDEV_TMUX_USER=nobody-here)" = "$(derived_for "$tmp/alice/.ghostdev")" ]
+# The server agrees, given the same facts.
+as_server() { # STATE_DIR TMUX_USER
+  node -e '
+    const [config, state, user, rootHome, aliceHome] = process.argv.slice(1);
+    const { resolveTmuxSocket } = require(config);
+    console.log(resolveTmuxSocket({ HOME: rootHome, GHOSTDEV_TMUX_USER: user }, state,
+      { uid: 0, userHome: rootHome, homeOf: (name) => (name === "alice" ? aliceHome : "") }));
+  ' "$repo/server/lib/config.js" "$1" "$2" "$tmp/roothome" "$tmp/alice"
+}
+check "the server resolves the same socket for that user's state directory" [ "$(as_server "$tmp/alice/.ghostdev" alice)" = default ]
+check "and the same gd-<hash> for another directory" \
+  [ "tmux -L $(as_server "$tmp/elsewhere" alice) has-session -t =gw-root0000-1" = "$(derived_for "$tmp/elsewhere")" ]
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

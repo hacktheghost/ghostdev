@@ -8,7 +8,8 @@
 # Environment: GHOSTDEV_TTYD_PORT (7681), GHOSTDEV_BASIC_AUTH (user:pass),
 # GHOSTDEV_CHECK_ORIGIN (true), GHOSTDEV_SHELL (tmux new -A -s),
 # GHOSTDEV_STATE_DIR (~/.ghostdev), GHOSTDEV_TMUX_SOCKET (tmux socket name or path; when unset,
-# ~/.ghostdev uses the default server and any other state directory gets gd-<sha256[:12]>).
+# ~/.ghostdev uses the default server and any other state directory gets gd-<sha256[:12]>),
+# GHOSTDEV_TMUX_USER (as root: the user whose ~/.ghostdev also means the default server).
 #
 # Names starting with "gw-" belong to agent workspaces: the ghostdev server creates those tmux
 # sessions, and this script only ever attaches to them.
@@ -23,17 +24,26 @@ tmux_socket() {
     printf '%s' "$sock"
     return
   fi
-  local user_home state_dir real_default real_state
+  local user_home tmux_home="" tmux_user="${GHOSTDEV_TMUX_USER:-}" state_dir real_state home
   user_home="$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6 || true)"
   [ -n "$user_home" ] || user_home="${HOME:-}"
-  state_dir="${GHOSTDEV_STATE_DIR:-${HOME:-$user_home}/.ghostdev}"
-  real_default="$(readlink -m "$user_home/.ghostdev" 2>/dev/null || printf '%s' "$user_home/.ghostdev")"
-  real_state="$(readlink -m "$state_dir" 2>/dev/null || printf '%s' "$state_dir")"
-  if [ "$real_state" = "$real_default" ]; then
-    printf 'default'
-  else
-    printf 'gd-%s' "$(printf '%s' "$real_state" | sha256sum | cut -c1-12)"
+  # Root reading another user's tmux: that user's ~/.ghostdev is the default one as well.
+  tmux_user="${tmux_user#"${tmux_user%%[![:space:]]*}"}"
+  tmux_user="${tmux_user%"${tmux_user##*[![:space:]]}"}"
+  if [ "$(id -u)" -eq 0 ] && [[ $tmux_user =~ ^[A-Za-z_][A-Za-z0-9_.-]*\$?$ ]] && [ "$tmux_user" != root ]; then
+    tmux_home="$(getent passwd "$tmux_user" 2>/dev/null | cut -d: -f6 || true)"
+    [[ $tmux_home == /* ]] || tmux_home=""
   fi
+  state_dir="${GHOSTDEV_STATE_DIR:-${HOME:-$user_home}/.ghostdev}"
+  real_state="$(readlink -m "$state_dir" 2>/dev/null || printf '%s' "$state_dir")"
+  for home in "$tmux_home" "$user_home"; do
+    [ -n "$home" ] || continue
+    if [ "$real_state" = "$(readlink -m "$home/.ghostdev" 2>/dev/null || printf '%s' "$home/.ghostdev")" ]; then
+      printf 'default'
+      return
+    fi
+  done
+  printf 'gd-%s' "$(printf '%s' "$real_state" | sha256sum | cut -c1-12)"
 }
 
 if [ "${1:-}" = "session" ]; then

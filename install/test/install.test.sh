@@ -221,6 +221,34 @@ pin_decides() { # the pinned path of install.sh and of the Dockerfile never read
 check "a pinned version is checked against the pin alone, natively and in the image" pin_decides
 REPO="$repo"
 
+# Root reading another user's tmux (GHOSTDEV_TMUX_USER in /etc/ghostdev.env): that user's
+# ~/.ghostdev is a default state directory too, and it is their sessions that are checked.
+# `getent` and `runuser` are replaced; nothing here needs root or runs tmux.
+(
+  # shellcheck disable=SC1090  # the block is cut out of install.sh
+  source <(sed -n '/^# >>> tmux owner/,/^# <<< tmux owner/p; /^# >>> session check/,/^# <<< session check/p' "$repo/install/install.sh")
+  getent() { case "$2" in alice) echo "alice:x:1000:1000::/home/alice:/bin/sh" ;; odd) echo "odd:x:1001:1001::relative home:/bin/sh" ;; *) return 2 ;; esac; }
+  runuser() { echo "as:$2"; }
+  ROOT="" GHOSTDEV_USER=root GHOSTDEV_HOME=/root
+  tmux_owner alice
+  [ "$TMUX_OWNER $TMUX_OWNER_HOME" = "alice /home/alice" ] || exit 1
+  default_state_dir /home/alice/.ghostdev || exit 2
+  default_state_dir /root/.ghostdev || exit 3
+  ! default_state_dir /var/lib/ghostdev || exit 4
+  [ "$(tmux_sessions)" = "as:alice" ] || exit 5
+  for name in "" root nobody-here odd '$(id)'; do
+    tmux_owner "$name"
+    [ "$TMUX_OWNER $TMUX_OWNER_HOME" = "root /root" ] || exit 6
+  done
+  ! default_state_dir /home/alice/.ghostdev || exit 7
+  # A service that does not run as root never reads somebody else's tmux.
+  GHOSTDEV_USER=bob GHOSTDEV_HOME=/home/bob
+  tmux_owner alice
+  [ "$TMUX_OWNER $TMUX_OWNER_HOME" = "bob /home/bob" ] || exit 8
+  default_state_dir /home/bob/.ghostdev && ! default_state_dir /home/alice/.ghostdev || exit 9
+)
+check "root for another user: their home decides the default state directory and whose sessions are checked" [ "$?" -eq 0 ]
+
 # The session check the installer runs around the service restart.
 export TMUX_TMPDIR="$tmp/tmux"
 unset TMUX TMUX_PANE
