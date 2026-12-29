@@ -15,7 +15,7 @@ Two kinds of statement are kept apart below: what was **run and seen** here, and
 | Headless run | `agy -p "<prompt>" --output-format json` returns `conversation_id`, `status`, `response`, `duration_seconds`, `num_turns`, `usage` (input, output, thinking, cached tokens) and `denied_actions`. `stream-json` and `--json-schema` (structured output) are offered too |
 | A real task | A read-only review of two files took 158 s and 75,909 tokens, and moved the five-hour Gemini meter from 100% to 98%. Its four findings were all confirmed in the code |
 | Permissions | Modes `accept-edits`, `auto`, `plan` (`--mode`), and `--dangerously-skip-permissions`. In headless mode a tool that needs the "command" permission is denied without asking and the run ends with an empty response; `denied_actions` names it. Allow rules go in `permissions.allow` of `settings.json` |
-| Trusted folders | Opening a directory for the first time asks "Do you trust the contents of this project?". An interactive session waits there until answered |
+| Trusted folders | Opening a directory for the first time asks `"Do you trust the contents of this project?"` and appends accepted paths to `"trustedWorkspaces"` in `~/.gemini/antigravity-cli/settings.json`. Passing `--settings '{"trustedWorkspaces":["<dir>"]}'` trusts `<dir>` for that session only without writing `settings.json` |
 | In a ghostdev crew | Started as a custom agent (`agy`, prompt through `--prompt-interactive`, resume with `--continue`), it read the brief, ran shell commands in its worktree in `auto` mode and showed its steps. ghostdev sees it through screen activity only: no hooks, no chat view, no usage meter |
 | Image generation | Three 1024×1024 PNG icons from a brief and the existing brand mark, in 191 s, with `--sandbox --dangerously-skip-permissions` in a throwaway directory. The drafts are in `docs/design/icon-drafts/` |
 | Sandbox | `--sandbox` runs with terminal restrictions. By the model's own account the default sandbox has no network and limits reads and writes to the workspace, scratch directories and `/tmp` |
@@ -82,6 +82,18 @@ Usage of agy:
   --server                        Attach to a running shared CLI server (fail if none is running)
   --settings                      Settings for this session only, never saved: a JSON object of settings.json keys, inline or as a file path
 ```
+
+### Folder trust (`agy` and `gemini`, verified in a temporary `HOME`)
+
+Checked on 2026-12-29 in isolated temporary `HOME` directories without sending prompts or touching user settings:
+
+- **Antigravity CLI 1.6.5 (`agy`)**:
+  - **Where trust is stored**: `~/.gemini/antigravity-cli/settings.json`, as a JSON string array under `"trustedWorkspaces"`. Answering `Yes, I trust this folder` to `"Accessing workspace: <path> / Do you trust the contents of this project?"` appends `<path>` to `"trustedWorkspaces"` and keeps existing entries and other keys intact.
+  - **Flags and environment variables**: `agy` has no `--skip-trust` flag and no workspace-trust environment variable in its binary or `--help`, but `--settings '{"trustedWorkspaces":["<path>"]}'` (`--settings` is documented in `agy --help` as *"Settings for this session only, never saved: a JSON object of settings.json keys, inline or as a file path"*) skips the trust dialog for `<path>` in that session.
+  - **Session isolation**: verified across four concurrent sessions sharing one `agy server` daemon and across an in-session `/theme` change. Each session evaluates its own `--settings` override without granting trust to untrusted sibling sessions or revoking `"trustedWorkspaces"` entries from `settings.json` in sessions started without `--settings`, and saving another setting in `/theme` writes only that setting to `settings.json` while leaving `"trustedWorkspaces"` on disk untouched.
+- **Gemini CLI 0.74.1 (`gemini`)**:
+  - **Where trust is stored**: `~/.gemini/trustedFolders.json` (overridable via `GEMINI_CLI_TRUSTED_FOLDERS_PATH`), as a JSON object mapping real paths to `"TRUST_FOLDER"`, `"TRUST_PARENT"` or `"DO_NOT_TRUST"`. Although the bundled `trusted-folders.md` still says folder trust is off by default, `isFolderTrustEnabled` in `trustedFolders.ts` defaults `security.folderTrust.enabled` to `true`, so new directories stop at `"Do you trust the files in this folder?"`.
+  - **Flags and environment variables**: both `--skip-trust` (*"Trust the current workspace for this session"*) and `GEMINI_CLI_TRUST_WORKSPACE=true` are documented in `gemini --help` and `docs/cli/trusted-folders.md`; `--skip-trust` sets `GEMINI_CLI_TRUST_WORKSPACE=true` inside the `gemini` process only (so it does not leak into an interactive wrapper shell after `gemini` exits) and leaves `~/.gemini/trustedFolders.json` untouched.
 
 ## What the model says it has
 
