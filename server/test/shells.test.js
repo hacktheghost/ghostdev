@@ -154,8 +154,16 @@ test('commandShell runs user text and keeps its exit status', () => {
   for (const id of ['pwsh', 'powershell']) {
     const argv = commandShell({ id, file: PWSH }, text);
     assert.deepStrictEqual(argv.slice(0, 5), [PWSH, '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand']);
-    assert.strictEqual(decode(argv[5]), text + '\nexit $LASTEXITCODE');
+    const script = decode(argv[5]);
+    assert.match(script, /\[Console\]::OutputEncoding = \[Text\.UTF8Encoding\]::new\(\)/);
+    assert.match(script, /\$global:LASTEXITCODE = 0/);
+    assert.ok(script.includes(`& {\n${text}\n\n}`), 'user text runs in a scriptblock isolated from a trailing backtick');
+    assert.match(script, /if \(-not \$\?\) \{ exit \$\(if \(\$LASTEXITCODE\) \{ \$LASTEXITCODE \} else \{ 1 \}\) \}/);
+    assert.match(script, /exit \$\(if \(\$LASTEXITCODE\) \{ \$LASTEXITCODE \} else \{ 0 \}\)$/);
   }
+  // A trailing backtick cannot swallow the closing brace or exit statements.
+  const tickScript = decode(commandShell({ id: 'pwsh', file: PWSH }, 'Write-Output hi `')[5]);
+  assert.ok(tickScript.includes('Write-Output hi `\n\n}\n'));
 });
 
 test('commandSpawn gives cmd.exe its command line verbatim', () => {
@@ -201,7 +209,9 @@ test('a check runs through bash on posix and through the default shell on win32'
   const shells = (def) => async () => ({ shells: [def], default: def });
   const ps = await checkSpawn('npm test', env, { platform: 'win32', shells: shells({ id: 'pwsh', file: PWSH }) });
   assert.strictEqual(ps.file, PWSH);
-  assert.strictEqual(decode(ps.args[ps.args.length - 1]), 'npm test\nexit $LASTEXITCODE');
+  const psScript = decode(ps.args[ps.args.length - 1]);
+  assert.ok(psScript.includes('& {\nnpm test\n\n}'));
+  assert.match(psScript, /if \(-not \$\?\)/);
   assert.deepStrictEqual(ps.options, { windowsHide: true });
   const cmd = await checkSpawn('npm test', env, { platform: 'win32', shells: shells({ id: 'cmd', file: CMD }) });
   assert.deepStrictEqual(cmd, { file: CMD, args: ['/d', '/s', '/c', '"npm test"'], options: { windowsHide: true, windowsVerbatimArguments: true } });

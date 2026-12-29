@@ -122,13 +122,26 @@ function shellEnv(sh, { init = initEnabled() } = {}) {
   return {};
 }
 
+// Runs user text in PowerShell with UTF-8 pipe output and non-zero exit on both cmdlet/missing-
+// command errors ($?) and native tool failures ($LASTEXITCODE). The blank line isolates a trailing `.
+const psCommand = (text) => [
+  'try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new() } catch {}',
+  '$global:LASTEXITCODE = 0',
+  '& {',
+  String(text),
+  '',
+  '}',
+  'if (-not $?) { exit $(if ($LASTEXITCODE) { $LASTEXITCODE } else { 1 }) }',
+  'exit $(if ($LASTEXITCODE) { $LASTEXITCODE } else { 0 })'
+].join('\n');
+
 // Runs text the user wrote (a check, a setup command) and exits with its status.
 // For cmd the last element is a whole command line: start it through commandSpawn().
 function commandShell(sh, text) {
   switch (family(sh)) {
     case 'pwsh':
     case 'powershell':
-      return [sh.file, '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', base64utf16le(text + '\nexit $LASTEXITCODE')];
+      return [sh.file, '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', base64utf16le(psCommand(text))];
     case 'cmd': return [sh.file, '/d', '/s', '/c', text];
     default: return [sh.file, '-c', text];
   }

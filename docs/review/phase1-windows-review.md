@@ -173,6 +173,7 @@
   exit $(if ($LASTEXITCODE) { $LASTEXITCODE } else { 0 })
   ```
   (Also set `[Console]::OutputEncoding = [Text.UTF8Encoding]::new()` inside a `try {} catch {}` for non-ASCII pipe output.)
+- **Status:** fixed in `F14: propagate PowerShell cmdlet errors and set UTF-8 output in commandShell`
 
 ### F15. [High / Correctness] `commandSpawn()` for `cmd.exe` silently truncates multiline user commands at the first newline
 - **Location:** `server/lib/shells.js:133-137`
