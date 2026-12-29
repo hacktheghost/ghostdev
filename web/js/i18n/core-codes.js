@@ -14,6 +14,7 @@ export default {
   or_c_request_tooManyStreams: ['Too many open windows are listening to the server.', 'Demasiadas ventanas abiertas escuchando al servidor.', 'Janelas demais conectadas ao servidor.', 'Trop de fenêtres à l’écoute du serveur.'],
   or_c_session_badName: ['That session name is not valid.', 'Ese nombre de sesión no es válido.', 'Esse nome de sessão não é válido.', 'Nom de session non valide.'],
   or_c_session_tmuxUnavailable: ['tmux is not available.', 'tmux no está disponible.', 'O tmux não está disponível.', 'tmux n’est pas disponible.'],
+  or_c_session_backendUnavailable: ['The terminal backend is not available.', 'El servicio de terminales no está disponible.', 'O serviço de terminais não está disponível.', 'Le service de terminaux n’est pas disponible.'],
   or_c_session_notFound: ['That session no longer exists.', 'Esa sesión ya no existe.', 'Essa sessão não existe mais.', 'Cette session n’existe plus.'],
   or_c_session_tmuxFailed: ['tmux failed.', 'tmux falló.', 'O tmux falhou.', 'tmux a échoué.'],
   or_c_session_exists: ['There is already a session with that name.', 'Ya hay una sesión con ese nombre.', 'Já existe uma sessão com esse nome.', 'Une session porte déjà ce nom.'],
