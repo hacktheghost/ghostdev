@@ -76,6 +76,11 @@ const UNAUTHORIZED = '<!doctype html><html lang="en"><meta charset="utf-8"><titl
   '<p>Seeing this inside the preview panel of ghostdev means the browser did not keep the cookie of the preview address ' +
   '(third-party cookies blocked, or the two addresses are different sites without https): reload the panel, or open the port in a new tab.</p></html>';
 
+// What somebody who types the preview address itself gets: it has no page of its own.
+const NO_PREVIEW = '<!doctype html><html lang="en"><meta charset="utf-8"><title>ghostdev preview</title>' +
+  '<h1>Nothing to show here</h1><p>This address only serves the previews of ghostdev workspaces. It has no page of its own: ' +
+  'open ghostdev, select a workspace, and open one of its ports from the preview panel.</p></html>';
+
 // Cookies of the preview are stored under a prefix, so ghostdev's own never reach it.
 const cookiePrefix = (ws, port) => `gdp_${ws}_${port}_`;
 
@@ -245,6 +250,14 @@ function createProxy({ resolve, access, origin, frameAncestors = () => [], picks
     } catch (e) {
       req.resume();
       if (e.status === 401) return locked(res);
+      // An address that names no workspace and port, asked for by a person: a page that says so.
+      if (e.status === 404 && !parse(req.url) && (req.method === 'GET' || req.method === 'HEAD') && /text\/html/.test(String(req.headers.accept || ''))) {
+        res.writeHead(404, {
+          'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'", 'Referrer-Policy': 'no-referrer'
+        });
+        return res.end(req.method === 'HEAD' ? undefined : NO_PREVIEW);
+      }
       const { status, body } = describe(e.code === 'ERR_UNESCAPED_CHARACTERS' ? { status: 400, message: 'invalid path' } : e);
       return sendError(res, status, body);
     }

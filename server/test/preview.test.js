@@ -475,3 +475,17 @@ test('a ticket for the embedded panel: where it lands, and who may then frame th
   assert.strictEqual((await app.ticket(ws, one.port, {}, { path: '/..a/.b/c..' })).status, 200);
   assert.strictEqual((await app.ticket(ws, one.port, {}, { embed: 'yes' })).json.code, 'preview.embed');
 });
+
+test('the preview address itself tells a person there is no page; a program gets the plain 404', async () => {
+  const app = await boot();
+  const asBrowser = await fetch(`${app.origin}/`, { headers: { Accept: 'text/html,application/xhtml+xml', Connection: 'close' } });
+  const page = await asBrowser.text();
+  assert.strictEqual(asBrowser.status, 404);
+  assert.match(asBrowser.headers.get('content-type'), /^text\/html/);
+  assert.match(page, /only serves the previews of ghostdev workspaces/);
+  assert.match(asBrowser.headers.get('content-security-policy'), /default-src 'none'/);
+  const asProgram = await app.browse('/');
+  assert.deepStrictEqual([asProgram.status, asProgram.json], [404, { error: 'not found' }]);
+  // Nothing is learnt about a workspace or a port this way.
+  assert.strictEqual((await fetch(`${app.origin}/aaaaaaaa/1/`, { headers: { Accept: 'text/html', Connection: 'close' } })).status, 401);
+});
