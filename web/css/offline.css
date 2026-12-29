@@ -14,4 +14,4 @@ a {
   color: #e6e7ea; text-decoration: none;
 }
 a:hover { border-color: #8d919a; }
-a:focus-visible { outline: 2px solid #3de3a0; outline-offset: 2px; }
+a:focus-visible { outline: 2px solid #fcedb1; outline-offset: 2px; }

@@ -79,7 +79,7 @@ function announce(notice) {
 const mark = new Image();
 mark.src = 'ghost-mark.png';
 let faviconKey = '';
-const FAVICON = { perms: '#f5b544', error: '#ff7a84', done: '#3de3a0' };
+const FAVICON = { perms: '#f5b544', error: '#ff7a84', done: '#6fd79d' };
 function drawFavicon(state) {
   const link = $('favicon');
   if (!state || !mark.complete || !mark.naturalWidth) { link.href = 'ghost-mark.png'; return; }
