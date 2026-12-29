@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const P = require('path');
 const { createSandbox, HttpError } = require('./helpers/git-harness');
-const { PROVIDERS } = require('../modules/git/forge/index');
+const { PROVIDERS, openPath } = require('../modules/git/forge/index');
 const github = require('../modules/git/forge/github');
 const { checksPrompt, PROMPT_CHARS } = require('../modules/git/forge/prompts');
 
@@ -605,4 +605,16 @@ test('workspace from an issue in one call', async () => {
   for (const id of [undefined, 'abc', '--web']) assert.strictEqual((await api.post('issue/workspace', { project: 'p1', id })).body.code, 'issue.badId');
   assert.strictEqual((await noGh.post('issue/workspace', { ws, id: '42' })).body.code, 'forge.cliMissing');
   assert.strictEqual(created.length, before + 1);
+});
+
+test('openPath: the forge of a folder, for callers outside the git module', async () => {
+  const { dir } = githubRepo('open-path');
+  const app = { cfg: { env: box.env }, HttpError, resolvePath: async () => box.env.PATH };
+  const handle = await openPath(app, dir);
+  assert.deepStrictEqual([handle.provider.id, handle.remotes.map((r) => r.name)], ['github', ['origin']]);
+  rules({ when: ['pr', 'list'], stdout: [{ number: 5, title: 'Five', state: 'OPEN', url: 'https://github.com/acme/widgets/pull/5', headRefName: 'five' }] });
+  const list = await handle.provider.pullRequests(handle.repo, { state: 'open', search: '', limit: 10 });
+  assert.deepStrictEqual(list.items.map((pr) => [pr.number, pr.head]), [[5, 'five']]);
+  await assert.rejects(openPath(app, box.repo('open-path-local')), (e) => e.status === 409 && e.extra.code === 'forge.none');
+  await assert.rejects(openPath({ ...app, resolvePath: async () => box.path('tools') }, dir), (e) => e.status === 503 && e.extra.code === 'forge.cliMissing');
 });

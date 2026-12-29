@@ -72,7 +72,7 @@ The caller chooses `agent`, `permission` and `model`, and may send its own `name
 
 The `GET` form returns the same plan without creating anything: `create` (the body for `/workspaces/create`), `blocked` and `checkout`.
 
-Behind it, `/workspaces/create` takes four optional fields, usable on their own: `start`, `fetch`, `upstream` and `reuseBranch` (see [api.md](api.md#projects-and-workspaces)). The remote must be one of the project's remotes and the ref a branch or a forge's pull request ref; anything else is refused before git runs. Without `reuseBranch`, an existing branch name is refused as before.
+Behind it, `/workspaces/create` takes four optional fields, usable on their own: `start`, `fetch`, `upstream` and `reuseBranch` (see [api.md](api.md#agents-projects-workspaces)). The remote must be one of the project's remotes and the ref a branch or a forge's pull request ref; anything else is refused before git runs. Without `reuseBranch`, an existing branch name is refused as before.
 
 ## Limits
 

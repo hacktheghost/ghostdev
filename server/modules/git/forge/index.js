@@ -27,6 +27,7 @@
 // All of them return the normalised shapes documented in docs/api.md and throw HttpErrors that
 // carry a stable `code` (forge.*, pr.*, issue.*).
 const github = require('./github');
+const { run, childEnv } = require('../run');
 
 const PROVIDERS = [github];
 
@@ -54,4 +55,28 @@ async function requireForge(repo, capability) {
   return { provider, remotes };
 }
 
-module.exports = { forgeOf, requireForge, PROVIDERS };
+// A handle on the repository at `path` for callers outside the git module (the automations
+// poller): enough for the provider functions that only talk to the forge.
+async function openPath(app, path) {
+  const env = childEnv(app.cfg.env);
+  if (app.resolvePath) { const found = await app.resolvePath(); if (found) env.PATH = found; }
+  const repo = {
+    root: path, env,
+    fail: (status, message, extra) => new app.HttpError(status, message, extra),
+    async remotes() {
+      const result = await run('git', ['remote', '-v'], { cwd: path, env, timeout: 15000, maxBytes: 1 << 20 });
+      const found = new Map();
+      for (const line of result.code === 0 ? result.stdout.toString('utf8').split('\n') : []) {
+        const match = /^([^\t]+)\t(.*) \((?:fetch|push)\)/.exec(line);
+        if (!match) continue;
+        if (!found.has(match[1])) found.set(match[1], new Set());
+        found.get(match[1]).add(match[2]);
+      }
+      return [...found].map(([name, urls]) => ({ name, urls: [...urls] }));
+    }
+  };
+  const { provider, remotes } = await requireForge(repo);
+  return { provider, repo, remotes };
+}
+
+module.exports = { forgeOf, requireForge, openPath, PROVIDERS };

@@ -40,6 +40,20 @@ The scope limits what the `ghostdev` command does. It does not contain an agent:
 
 The task approval gate (`gate: human`), crew spawn approvals, crew limits, message rate limits, required checks and the harness manager's refusal of agents keep cooperating agents on course and put decisions in front of you. **They are not security boundaries.** An agent that can run `curl` can approve its own task or request through the browser routes, define a check, or change the harness by leaving out the `X-Ghostdev-Agent` header. What actually restricts an agent is its own permission system, the operating system user it runs as, and what that user can reach.
 
+## Incoming webhooks
+
+`POST /api/automations/webhook?id=<automation>` is the only route meant for requests from outside: it does not ask for the `X-Ghostdev` header, and it checks each request itself. A request must carry an HMAC SHA-256 of its body made with the automation's secret (`X-Hub-Signature-256`, as GitHub sends) or, for automations set to `token`, the secret itself. Comparisons take the same time whatever is sent; bodies are limited to 256 KB; refused and accepted requests are rate limited per automation; a signed body is accepted once. Details: [workspaces.md](workspaces.md#webhook-triggers).
+
+To receive webhooks from the internet:
+
+- Publish **only that path** on the public side of your proxy, without the login the rest has, and keep everything else behind the VPN or login. With nginx, an exact match does it: `location = /api/automations/webhook { proxy_pass http://127.0.0.1:7680; }` in the public server block, and nothing else there. Built-in basic auth (`GHOSTDEV_BASIC_AUTH`) covers this path too, and GitHub cannot send a password: use a proxy in front instead.
+- Use TLS. Prefer `signature`; a `token` travels with every request.
+- The secret is as good as the right to start that automation: anyone who has it can run the automation's agent, within its limits (per day, concurrent). Give such automations a low daily limit and a permission mode that asks.
+- **The body is untrusted text that ends up in an agent's prompt.** It is marked as quoted material from an external system and cannot close its own frame, but a model can still be talked into things by what it reads. The same holds for forge triggers: pull request and issue descriptions, review comments and CI logs are written by other people. Do not combine these triggers with `yolo` permission on repositories where strangers can open issues or pull requests.
+- Any local process can read the secret through the browser routes, as it can do everything else there (see above).
+
+If you do not need events pushed to you, use forge triggers instead: they poll with `gh` and expose nothing.
+
 ## Agents running without asking
 
 - Every Claude Code session that ghostdev starts gets allow rules for `ghostdev status`, `peers`, `inbox`, `task list`, `task show`, `checks` and `crew` (read only). Reading the inbox marks messages as read.
