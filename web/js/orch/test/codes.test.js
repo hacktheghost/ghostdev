@@ -137,5 +137,5 @@ test('the core\'s notices and failures are said in the user\'s language', () => 
   assert.match(noticeText({ code: 'workspace.createFailed', params: { workspace: 'w', message: 'x', reason: 'workspace.branchExists', reasonParams: { branch: 'main' } }, title: 'w' }, x).body, /rama main ya existe/);
   assert.match(noticeText({ code: 'check.failed', params: { check: 'c', name: 'unit', run: 'r', exitCode: 2 }, title: 't' }, x).body, /«unit» falló \(salida 2\)/);
   assert.equal(noticeText({ code: 'mission.done', params: { title: 'T' }, title: 'x', body: 'summary' }, x).title, 'Misión terminada: T');
-  assert.equal(errorText({ code: 'checkpoint.busy', params: {}, message: 'as sent' }, x), 'Hay otra operación de checkpoint en curso.');
+  assert.equal(errorText({ code: 'checkpoint.busy', params: {}, message: 'as sent' }, x), 'El agente está trabajando. Espera a que termine o restaura de todos modos.');
 });

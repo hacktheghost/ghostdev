@@ -5,6 +5,7 @@
 import { addStrings } from '../i18n/index.js';
 import files from './files/index.js';
 import info from './info.js';
+import { render as renderTools } from '../sidebar/tools.js';
 
 export const panels = [files, info];
 
@@ -26,14 +27,17 @@ export const ready = import('./changes.js')
 // So are activity, checks and checkpoints.
 import('../insight/index.js')
   .then((module) => module.init())
+  .then(renderTools)
   .catch((error) => console.warn('Insight not loaded:', error.message));
 
 // And the harness manager (what decides how agents behave in a project).
 import('../harness/index.js')
   .then((module) => module.init())
+  .then(renderTools)
   .catch((error) => console.warn('Agent setup not loaded:', error.message));
 
 // Orchestration (board, messages, automations, ports) is optional in the same way.
 import('../orch/index.js')
   .then((module) => module.init((panel) => register(panel, panels.length)))
+  .then(renderTools)
   .catch((error) => console.warn('Orchestration not loaded:', error.message));

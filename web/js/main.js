@@ -11,6 +11,7 @@ import { fail } from './ui/toast.js';
 import { initKeybar, onStickyInput, onStickyKey, showKeybarFor } from './terminal/keybar.js';
 import * as wb from './workbench/index.js';
 import * as sidebar from './sidebar/index.js';
+import * as sideTools from './sidebar/tools.js';
 import * as topbar from './topbar/index.js';
 import * as inbox from './topbar/inbox.js';
 import * as panels from './panels/host.js';
@@ -75,6 +76,7 @@ wb.init({
 shell.init();
 commands.init();
 sidebar.init({ onNavigate: shell.closeDrawer });
+sideTools.init({ onNavigate: shell.closeDrawer });
 inbox.init();
 panels.init({ onChange: () => topbar.renderChrome() });
 topbar.init();
@@ -112,6 +114,7 @@ for (const pop of document.querySelectorAll('.pop')) {
 onLang(() => {
   wb.relabel();
   sidebar.render();
+  sideTools.render();
   topbar.relabel();
   panels.relabel();
   inbox.renderBadge();
