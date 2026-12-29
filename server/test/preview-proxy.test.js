@@ -201,6 +201,22 @@ test('redirects stay below the preview prefix', async () => {
   assert.strictEqual(reply.headers.refresh, `3; url=/${WS}/${upstreamPort}/later`);
 });
 
+test('what an auth proxy says about the person does not reach the preview (SEC-04)', async () => {
+  let seen;
+  upstreamHandler = (req, res) => { seen = req.headers; res.end('ok'); };
+  const identity = ['X-Remote-User', 'X-Remote-Groups', 'X-WebAuth-User', 'X-Goog-IAP-JWT-Assertion', 'X-Goog-Authenticated-User-Email',
+    'X-Amzn-Oidc-Accesstoken', 'X-Amzn-Oidc-Data', 'X-Amzn-Oidc-Identity', 'Tailscale-User-Login', 'Tailscale-User-Name',
+    'X-Pomerium-Jwt-Assertion', 'X-Pomerium-Claim-Email', 'X-Vouch-User', 'X-Vouch-IdP-AccessToken', 'X-MS-Client-Principal',
+    'X-MS-Client-Principal-Name', 'X-MS-Token-AAD-Id-Token', 'X-MS-Token-AAD-Access-Token', 'X-Original-User', 'X-Original-URL',
+    'X-Authenticated-User', 'X-Token-User-Email', 'X-Id-Token', 'X-Access-Token', 'X-Identity-Token', 'X-User', 'X-User-Email', 'X-Email',
+    'X-Groups', 'CF-Connecting-IP', 'True-Client-IP', 'X-Auth-Request-Email', 'X-Authentik-Username', 'Remote-Email'];
+  const headers = { 'X-App': 'kept', 'X-Goog-Api-Key': 'kept', 'X-Requested-With': 'kept', 'X-MS-Blob-Type': 'kept', 'X-Username-Hint': 'kept' };
+  for (const name of identity) headers[name] = 'someone';
+  assert.strictEqual((await request(path('/'), { headers })).status, 200);
+  for (const name of identity) assert.strictEqual(seen[name.toLowerCase()], undefined, name);
+  for (const name of ['x-app', 'x-goog-api-key', 'x-requested-with', 'x-ms-blob-type', 'x-username-hint']) assert.strictEqual(seen[name], 'kept', name);
+});
+
 test('cookies are confined to the preview, origin-wide headers are removed', async () => {
   const prefix = `gdp_${WS}_${upstreamPort}_`;
   const base = `/${WS}/${upstreamPort}`;
