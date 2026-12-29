@@ -39,6 +39,13 @@ test('hooks drive the state, the notices and the unread mark; the status line fe
   assert.strictEqual(settings.hooks.Stop[0].hooks[0].type, 'http');
   assert.strictEqual(settings.hooks.SessionStart[0].hooks[0].type, 'command');
   assert.match(settings.statusLine.command, /ghostdev-statusline/);
+  // The SessionStart hook is bin/ghostdev-hook (the fake agent runs it); nothing needs curl.
+  const hookMeta = hooksFile(session).replace(/\.json$/, '.hook.json');
+  assert.match(settings.hooks.SessionStart[0].hooks[0].command, /^'[^']*node[^']*' '[^']*bin\/ghostdev-hook' --meta '[^']*\.hook\.json'$/);
+  assert.strictEqual(fs.statSync(hookMeta).mode & 0o777, 0o600);
+  assert.deepStrictEqual(Object.keys(JSON.parse(fs.readFileSync(hookMeta, 'utf8'))), ['url', 'token']);
+  assert.strictEqual(fs.existsSync(hooksFile(session).replace(/\.json$/, '.curl')), false);
+  assert.strictEqual(fs.readFileSync(P.join(app.server.config.stateDir, 'run', session, 'env', 'GHOSTDEV_STATE_DIR'), 'utf8'), app.server.config.stateDir);
 
   const waiting = await app.session(session, (s) => s.state === 'perms');
   assert.deepStrictEqual([waiting.source, waiting.detail, waiting.claude, waiting.agent], ['hooks', 'Bash: npm test', 'perms', 'fake-claude']);

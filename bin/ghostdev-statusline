@@ -3,7 +3,7 @@
 // Status line wrapper for Claude Code sessions started by ghostdev. It sends the status JSON
 // (context, cost, usage limits) to the ghostdev server and then prints the status line the
 // session would otherwise have: the project's, or else the user's from ~/.claude/settings.json.
-// usage: ghostdev-statusline META.json
+// usage: ghostdev-statusline META.json | SESSION   (a session's file is in the state directory)
 const fs = require('fs');
 const os = require('os');
 const P = require('path');
@@ -12,6 +12,13 @@ const { spawn } = require('child_process');
 
 const MAX_INPUT = 1 << 20;
 const USER_TIMEOUT_MS = 10000;
+const SESSION = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$/; // SESS_RE of the server
+
+// The bare form is for Windows, where a path in a hook command would need quoting rules of its own.
+function metaFile(arg) {
+  if (!arg || !SESSION.test(arg) || fs.existsSync(arg)) return arg;
+  return P.join(process.env.GHOSTDEV_STATE_DIR || P.join(os.homedir(), '.ghostdev'), 'hooks', `${arg}.statusline.json`);
+}
 
 function readStdin() {
   return new Promise((resolve) => {
@@ -85,7 +92,7 @@ function runUser(command, input) {
 
 async function main() {
   const input = await readStdin();
-  const meta = readJson(process.argv[2]) || {};
+  const meta = readJson(metaFile(process.argv[2])) || {};
   const command = userCommand(Array.isArray(meta.projectSettings) ? meta.projectSettings : []);
   const [, code] = await Promise.all([report(meta, input), runUser(command, input)]);
   process.exitCode = code;

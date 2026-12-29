@@ -52,7 +52,7 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
         const dir = launches.runDir(session);
         await writeLaunchDir(dir, {
           cwd, label: agent.name, argv, stdin, setup,
-          env: Object.assign(agentEnv({ url: baseUrl(), workspaceId, token: record.agentToken, path, files }), shared)
+          env: Object.assign(agentEnv({ url: baseUrl(), workspaceId, token: record.agentToken, path, files, stateDir: cfg.stateDir }), shared)
         });
         Object.assign(record, { created: Date.now(), argc: argv.length, command: argv[0] || '' });
         launches.put(record); // before the agent runs, so that its first hook is accepted

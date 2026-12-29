@@ -30,6 +30,7 @@ Docker reads `.env` next to `docker-compose.yml`. The native install reads `/etc
 | `GHOSTDEV_SHELL_INIT` | on | `off` starts PowerShell and cmd terminals without the prompt hook that reports the current folder (Windows only) |
 | `GHOSTDEV_CLI_BIN` | the installed `ghostdev` | The command given to agents |
 | `GHOSTDEV_SKILL_DIR` | the installed skill | Claude Code skill given to agents; `off` leaves it out |
+| `GHOSTDEV_HOOK_BIN` | the installed `ghostdev-hook` | Command hook that reports the start of a Claude Code session |
 | `GHOSTDEV_STATUSLINE_BIN` | the installed `ghostdev-statusline` | Status line wrapper that reports context and usage |
 | `GHOSTDEV_GIT_TIMEOUT_MS` | `120000` | Longest a fetch, pull or push may take |
 | `GHOSTDEV_AI_CMD` | `claude -p`, small model, no tools | Writes commit messages: prompt on stdin, message on stdout; split on spaces |
