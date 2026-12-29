@@ -40,6 +40,16 @@ test('which uses the default PATHEXT when the variable is missing', async () => 
   assert.strictEqual(await which('x', PATH, { platform: 'win32', pathExt: '', isFile }), 'C:\\Windows\\System32\\x.bat');
 });
 
+test('which on win32 skips PATHEXT entries that CreateProcessW and spawnPlan cannot run', () => {
+  const fullPathExt = '.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC';
+  const isFile = files('C:\\first\\tool.js', 'C:\\first\\tool.vbs', 'C:\\first\\tool.msc', 'C:\\second\\tool.exe');
+  assert.strictEqual(whichSync('tool', 'C:\\first;C:\\second', { platform: 'win32', pathExt: fullPathExt, isFile }), 'C:\\second\\tool.exe');
+  assert.strictEqual(whichSync('C:\\first\\tool.js', 'C:\\first', { platform: 'win32', pathExt: fullPathExt, isFile }), null);
+  // Ordering among runnable extensions from PATHEXT is still preserved.
+  const both = files('C:\\bin\\app.exe', 'C:\\bin\\app.cmd');
+  assert.strictEqual(whichSync('app', 'C:\\bin', { platform: 'win32', pathExt: '.CMD;.EXE', isFile: both }), 'C:\\bin\\app.cmd');
+});
+
 test('which on posix is unchanged: no extensions, ":" as the delimiter', async () => {
   const isFile = files('/usr/bin/git', '/opt/x/claude');
   const find = (command) => which(command, 'rel:/usr/bin:/opt/x', { platform: 'linux', isFile });

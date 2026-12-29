@@ -133,17 +133,20 @@ function isExecutableSync(file) {
 }
 
 const DEFAULT_PATHEXT = '.COM;.EXE;.BAT;.CMD';
+// Only extensions CreateProcessW or spawnPlan() can execute; Windows' default PATHEXT also lists
+// script/MMC extensions (.js, .vbs, .wsf, .msc) that fail spawn().
+const WIN_RUNNABLE = new Set(['.com', '.exe', '.bat', '.cmd']);
 
 // Every file that could be `command`, best first. posix: one per PATH directory. win32: a name
-// is tried as written when it already ends in one of PATHEXT, then with each of them added;
-// the comparison ignores case, as the file system does.
+// is tried as written when it already ends in a runnable PATHEXT entry, then with each of them
+// added; the comparison ignores case, as the file system does.
 function whichCandidates(command, pathVar, { platform = process.platform, pathExt = process.env.PATHEXT } = {}) {
   if (!command) return [];
   const path = pathOf(platform);
   const win = platform === 'win32';
   let names = [command];
   if (win) {
-    const exts = String(pathExt || DEFAULT_PATHEXT).split(';').map((e) => e.trim().toLowerCase()).filter((e) => /^\.[^.\\/]+$/.test(e));
+    const exts = [...new Set(String(pathExt || DEFAULT_PATHEXT).split(';').map((e) => e.trim().toLowerCase()).filter((e) => WIN_RUNNABLE.has(e)))];
     const has = exts.includes(path.extname(command).toLowerCase());
     names = (has ? [command] : []).concat(exts.map((ext) => command + ext));
   }

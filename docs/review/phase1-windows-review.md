@@ -71,6 +71,7 @@
 - **What happens:** Confirmed in Node: `whichSync()` returns `'C:\\first\\tool.js'` instead of `'C:\\second\\tool.exe'`. On real Windows, the default `PATHEXT` includes `.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC`, and `fs.access(file, fs.constants.X_OK)` in `isExecutable()` / `isExecutableSync()` succeeds for **every** readable regular file (libuv maps `X_OK` to existence on Windows). Because `whichCandidates()` iterates directories in the outer loop and `PATHEXT` in the inner loop, `C:\first\tool.js` beats `C:\second\tool.exe`. Then `spawnPlan()` only wraps `.cmd`/`.bat`, and `CreateProcessW` cannot launch `.js`/`.vbs`/`.wsf`/`.msc`, causing `spawn()` to fail.
 - **What should happen:** `which()` on Windows should only return files that `spawnPlan()` + `CreateProcessW` can actually execute (`.exe`, `.com`, `.bat`, `.cmd`), intersecting `PATHEXT` with the runnable extensions (or preserving `PATHEXT` ordering among runnable extensions).
 - **Suggested fix:** Filter `exts` to the extensions `spawnPlan` + `CreateProcessW` support (`const RUNNABLE = new Set(['.com', '.exe', '.bat', '.cmd']);`) before building candidates.
+- **Status:** fixed in `F6: limit Windows PATHEXT lookup to runnable extensions`
 
 ### F7. [Medium / Security] `spawnPlan()` omits `/v:off` / `!` rejection (delayed expansion) and misses trailing dots/spaces on `.cmd`/`.bat` filenames
 - **Location:** `server/lib/exec.js:33, 40-50`
