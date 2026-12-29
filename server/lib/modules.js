@@ -47,7 +47,7 @@ function createGuards() {
 }
 
 function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, gitStats, notices, hooks, agentAuth,
-  hookSettings, terminal, inspector, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags() }) {
+  hookSettings, terminal, inspector, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags() }) {
   const key = (k) => `mod:${name}:${k}`;
   return {
     route: (method, path, handler) => router.route(method, path, handler),
@@ -123,7 +123,10 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     beforeComplete,
     humanWaits,
     // Turns that end without being news to the user: add(fn(workspaceId) -> boolean).
-    quietFinish
+    quietFinish,
+    // Workspaces whose agents must not be started again after a reboot (a finished mission):
+    // add(fn(workspaceId) -> boolean).
+    keepStopped
   };
 }
 
@@ -133,7 +136,7 @@ function loadModules(dir, deps) {
   try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.js')).sort(); }
   catch (e) { if (e.code !== 'ENOENT') console.error(`[modules] ${e.message}`); return []; }
 
-  const shared = Object.assign({ beforeComplete: createGuards(), humanWaits: createHumanWaits(), quietFinish: createFlags() }, deps);
+  const shared = Object.assign({ beforeComplete: createGuards(), humanWaits: createHumanWaits(), quietFinish: createFlags(), keepStopped: createFlags() }, deps);
   const loaded = [];
   for (const file of files) {
     const name = file.slice(0, -3);

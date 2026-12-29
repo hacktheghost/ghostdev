@@ -156,6 +156,8 @@ function createCrewSystem({ app, board, messages, valid }) {
   // turn is not news when the report goes to another agent.
   app.humanWaits.add((workspaceId) => missions.humanWaits(workspaceId));
   app.quietFinish.add((workspaceId) => missions.quietFinish(workspaceId));
+  // After a reboot the agents of a finished or stopped mission stay stopped.
+  app.keepStopped.add((workspaceId) => missions.settled(workspaceId));
 
   // ---- what happens elsewhere ------------------------------------------------
 

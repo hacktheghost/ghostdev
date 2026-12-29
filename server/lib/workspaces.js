@@ -232,14 +232,16 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
     try { return (await fsp.stat(path)).isDirectory(); } catch (e) { return false; }
   }
 
-  async function terminal({ id, agent, prompt, permission, model, resume }) {
+  // `conversation`: which conversation to resume, for the agents that can be told.
+  async function terminal({ id, agent, prompt, permission, model, resume, conversation }) {
     const ws = find(id);
     if (ws.status === 'archived') throw new HttpError(409, 'restore the workspace first', { archived: true, code: 'workspace.restoreFirst', params: {} });
     if (ws.status === 'creating') throw new HttpError(409, 'the workspace is still being created', { creating: true, code: 'workspace.creating', params: {} });
     if (!await isDirectory(ws.path)) throw new HttpError(409, 'the workspace folder is missing', { missing: true, code: 'workspace.folderMissing', params: {} });
-    const prepared = await agents.prepare(agent || (resume ? ws.agent : null) || 'shell', { prompt, permission, model, resume });
+    const prepared = await agents.prepare(agent || (resume ? ws.agent : null) || 'shell', { prompt, permission, model, resume, conversation });
     const record = await launcher.start({
-      workspaceId: id, agent: prepared.agent, cwd: ws.path, command: prepared.command, prompted: prepared.prompted
+      workspaceId: id, agent: prepared.agent, cwd: ws.path, command: prepared.command, prompted: prepared.prompted,
+      options: { permission, model }
     });
     patch(id, { lastActive: Date.now() });
     return { session: record.session };
@@ -300,8 +302,9 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
 
   // Called once at startup: creations interrupted by a restart either resume or fail cleanly.
   async function recover() {
-    for (const ws of items.values()) {
-      if (ws.status !== 'creating') continue;
+    // Listed at once: a workspace created while this runs is not an interrupted one.
+    for (const ws of [...items.values()].filter((w) => w.status === 'creating')) {
+      if (ws.status !== 'creating' || !items.has(ws.id)) continue;
       const sessions = launches.ofWorkspace(ws.id).map((r) => r.session);
       const alive = [];
       for (const s of sessions) if (await tmux.has(s)) alive.push(s);

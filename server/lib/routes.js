@@ -8,7 +8,7 @@ const { createShellRegistry } = require('./shells');
 
 const SAVE_BODY = 8 * 1024 * 1024;
 
-function registerCore(route, { version, tmuxSocket = null, stats, sessions, events, notices, usage, watching, shells = createShellRegistry() }) {
+function registerCore(route, { version, tmuxSocket = null, stats, sessions, events, notices, usage, watching, restore, shells = createShellRegistry() }) {
   route('GET', '/healthz', () => ({ ok: true, version, tmuxSocket }));
   route('GET', '/stats', () => stats());
   route('GET', '/usage', () => {
@@ -32,6 +32,10 @@ function registerCore(route, { version, tmuxSocket = null, stats, sessions, even
   route('POST', '/sessions/kill', async (req) => sessions.kill((await readJson(req)).s));
   route('POST', '/sessions/rename', async (req) => { const j = await readJson(req); return sessions.rename(j.s, j.to); });
   route('POST', '/sessions/send', async (req) => sessions.send(await readJson(req)));
+  // Agent sessions that died with the machine: list them, start them again, or forget them.
+  route('GET', '/sessions/restore', () => restore.view());
+  route('POST', '/sessions/restore', async (req) => restore.run(await readJson(req)));
+  route('POST', '/sessions/restore/dismiss', async (req) => restore.dismiss(await readJson(req)));
   // A page says which sessions it has on screen (none when it is hidden).
   route('POST', '/sessions/watching', async (req) => watching.report(await readJson(req)));
 }

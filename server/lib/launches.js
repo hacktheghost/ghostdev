@@ -11,6 +11,7 @@ const GRACE_MS = 10000; // a record never seen in tmux is not dropped before thi
 function createLaunches({ cfg, store, hookSettings }) {
   const records = new Map(Object.entries(store.get('launches') || {}));
   const seen = new Set(); // sessions tmux has listed at least once
+  let held = false; // while the records of a previous run are still being looked at
   const runDir = (session) => P.join(cfg.stateDir, 'run', session);
   const persist = () => store.set('launches', Object.fromEntries(records));
 
@@ -27,6 +28,9 @@ function createLaunches({ cfg, store, hookSettings }) {
 
   return {
     runDir,
+    // Between hold() and release() no record is dropped for having no tmux session.
+    hold() { held = true; },
+    release() { held = false; },
     get: (session) => records.get(session),
     all: () => [...records.values()],
     ofWorkspace: (id) => [...records.values()].filter((r) => r.workspaceId === id),
@@ -75,6 +79,7 @@ function createLaunches({ cfg, store, hookSettings }) {
     },
     // `live`: Map session name -> created (epoch seconds) of the sessions tmux has now.
     async collect(live, now = Date.now()) {
+      if (held) return [];
       const gone = [...records.values()].filter((r) => {
         const created = live.get(r.session);
         if (created === undefined) return seen.has(r.session) || now - r.created >= GRACE_MS;
@@ -92,4 +97,4 @@ function createLaunches({ cfg, store, hookSettings }) {
   };
 }
 
-module.exports = { createLaunches, SESSION_RE };
+module.exports = { createLaunches, SESSION_RE, SAME_SESSION_MS };

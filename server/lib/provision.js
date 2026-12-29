@@ -46,7 +46,7 @@ function createProvisioner({ git, worktrees, projects, agents, launcher, launche
   async function startSession(ws, job, setup) {
     const { agent, command, prompted } = await agents.prepare(ws.agent || 'shell', ws.launch || {});
     check(job);
-    const record = await launcher.start({ workspaceId: ws.id, agent, cwd: ws.path, command, setup, prompted });
+    const record = await launcher.start({ workspaceId: ws.id, agent, cwd: ws.path, command, setup, prompted, options: ws.launch || {} });
     if (setup) {
       patch(ws.id, { step: 'setup', setupSession: record.session });
       await waitForSetup(record.session, job);

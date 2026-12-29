@@ -38,7 +38,8 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
   let isWorktree = () => true;
 
   // agent: { id, name, detect }; command(settingsFile, { pluginDir, trustedDir }) -> { argv, stdin }
-  async function start({ workspaceId, agent, cwd, command, setup, prompted = false }) {
+  // options: { permission, model } the agent was started with, kept to start it again alike.
+  async function start({ workspaceId, agent, cwd, command, setup, prompted = false, options = {} }) {
     assertCanLaunch(cfg);
     const taken = (await tmux.list()).map((s) => s.name);
     const path = await resolvePath();
@@ -49,7 +50,8 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
       const session = launches.reserve(workspaceId, taken);
       const record = {
         session, workspaceId, agent: agent.id, detect: agent.detect, token: crypto.randomBytes(24).toString('base64url'), agentToken: crypto.randomBytes(24).toString('base64url'),
-        created: 0, argc: 0, paneId: null, exitCode: null, claudeSessionId: null, usage: null, prompted
+        created: 0, argc: 0, paneId: null, exitCode: null, claudeSessionId: null, usage: null, prompted,
+        permission: options.permission || null, model: options.model || null
       };
       try {
         const settingsFile = agent.detect === 'claude-hooks' ? await hookSettings.write(record, cwd) : null;
