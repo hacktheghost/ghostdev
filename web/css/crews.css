@@ -33,7 +33,7 @@
 .cr-mission-open > .cr-stack { grid-area: stack; justify-content: flex-end; max-width: 200px; }
 .cr-flags { grid-area: flags; display: flex; flex-direction: column; gap: 3px; align-items: flex-end; }
 .cr-status { font-size: 11px; line-height: 18px; padding: 0 7px; border-radius: var(--radius); border: 1px solid var(--line-strong); color: var(--text-2); white-space: nowrap; }
-.cr-status.is-running, .cr-status.is-planning { border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--accent); }
+.cr-status.is-running, .cr-status.is-planning { border-color: var(--text-3); color: var(--text); }
 .cr-status.is-review { border-color: color-mix(in srgb, var(--warn) 60%, transparent); color: var(--warn); }
 .cr-status.is-failed { border-color: color-mix(in srgb, var(--danger) 60%, transparent); color: var(--danger); }
 .cr-crew { padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-start; }
