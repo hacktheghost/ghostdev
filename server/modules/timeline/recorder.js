@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const { summaryLine } = require('../shared/redact');
 
 const SUMMARY = 120;
+const FILE = 1024; // longer than any path worth a link
 const PROMPT = 200;
 const ERROR = 160;
 const USAGE_EVERY_MS = 30000;
@@ -39,7 +40,9 @@ function describe(name, input, root) {
       default: return '';
     }
   };
-  return { summary: summaryLine(pick(), SUMMARY), file: path && FILE_TOOLS.has(name) ? path : null };
+  // A path is kept to open the file with, so only whole: not one that is very long or reads as a secret.
+  const whole = path && FILE_TOOLS.has(name) && summaryLine(path, FILE) === path;
+  return { summary: summaryLine(pick(), SUMMARY), file: whole ? path : null };
 }
 
 // The same key for a permission request and the tool call it was about.
@@ -147,7 +150,7 @@ function createRecorder({ journal, publish, pathOf, now = Date.now }) {
     const call = describe(name, event.tool_input, root);
     return add(log, ws, s, 'tool', at, {
       id: text(event.tool_use_id).slice(0, 80) || newId(), turn: turn && turn.id, name, summary: call.summary, file: call.file,
-      key: callKey(name, event.tool_input), agentId: event.agent_id || null, agentType: event.agent_type || null,
+      key: callKey(name, event.tool_input), agentId: text(event.agent_id).slice(0, 80) || null, agentType: summaryLine(event.agent_type, 60) || null,
       end: null, durationMs: null, ok: null
     });
   }
