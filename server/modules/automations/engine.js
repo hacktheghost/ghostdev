@@ -5,7 +5,7 @@
  * creating the workspace cannot interleave with another run.
  */
 const crypto = require('crypto');
-const { nextDue, stamp } = require('./model');
+const { nextDue, stamp, MAX_PROMPT } = require('./model');
 const { localZone } = require('./cron');
 
 const HOUR = 60 * 60 * 1000;
@@ -20,6 +20,18 @@ const KEEP_SPAWNED = 2000;
 const MAX_QUEUE = 100;
 const MAX_NOTICED = 500;
 const DEFAULT_GLOBAL_MAX = 4;
+const KEEP_INPLACE = 200;
+const NAME_CHARS = 120;
+
+// The automation's prompt followed by what the event brought, cut so that both fit.
+function withContext(prompt, context) {
+  if (!context) return prompt;
+  let room = MAX_PROMPT - Buffer.byteLength(prompt) - 64;
+  if (room < 200) return prompt;
+  let text = context;
+  while (Buffer.byteLength(text) > room) text = text.slice(0, Math.floor(text.length * 0.9));
+  return `${prompt}\n\n${text}${text.length < context.length ? '\n[cut: the event was longer]' : ''}`;
+}
 
 const newId = () => crypto.randomInt(36 ** 8).toString(36).padStart(8, '0');
 const short = (error) => String((error && error.message) || error).replace(/\s+/g, ' ').slice(0, 300);
@@ -44,6 +56,8 @@ function createEngine(app, options = {}) {
   // Workspaces that exist because of an automation (and their children): they never trigger one.
   const spawned = new Map(Object.entries(app.store.get('spawned') || {}));
   const statuses = new Map(app.workspaces.list().map((w) => [w.id, w.status]));
+  // Sessions that an automation started in a workspace that was already there.
+  const inplace = new Map(Object.entries(app.store.get('inplace') || {}));
 
   const queued = new Set();
   const noticed = new Map(); // "automation kind" -> time
@@ -57,6 +71,7 @@ function createEngine(app, options = {}) {
     app.store.set('starts', Object.fromEntries(starts));
   };
   const persistSpawned = () => app.store.set('spawned', Object.fromEntries(spawned));
+  const persistInplace = () => app.store.set('inplace', Object.fromEntries(inplace));
 
   const view = (a) => {
     const { lastSlot, ...rest } = a;
@@ -92,13 +107,14 @@ function createEngine(app, options = {}) {
   }
 
   // why: [code, params, English text], for runs that were not started.
-  function record(a, source, status, { workspace = null, why = null } = {}) {
+  function record(a, source, status, { workspace = null, why = null, session = null } = {}) {
     const [reasonCode, reasonParams, reason] = why || [null, null, null];
     const list = runs.get(a.id) || [];
     const last = list[list.length - 1];
     if (status !== 'started' && source !== 'manual' && last && last.status === status && last.reason === reason &&
       now() - last.startedAt < REPEAT_MS) return last;
     const run = { id: newId(), automation: a.id, startedAt: now(), workspace, status, reason, reasonCode, reasonParams, trigger: source };
+    if (session) run.session = session;
     list.push(run);
     runs.set(a.id, list.slice(-KEEP_RUNS));
     a.lastRun = summary(run);
@@ -132,10 +148,19 @@ function createEngine(app, options = {}) {
     const per = new Map();
     let total = 0;
     const direct = [...spawned].filter(([, e]) => !e.child);
-    if (!direct.length) return { per, total };
+    if (!direct.length && !inplace.size) return { per, total };
     const workspaces = new Map(app.workspaces.list().map((w) => [w.id, w]));
     let sessions = null;
     try { sessions = await app.sessions.list(); } catch (e) { /* count what we cannot see */ }
+    let forgotten = false;
+    for (const [session, entry] of inplace) {
+      const live = sessions && sessions.find((s) => s.name === session);
+      if (sessions && !live && now() - entry.at >= graceMs) { inplace.delete(session); forgotten = true; continue; }
+      if (sessions && live && now() - entry.at >= graceMs && live.state !== 'busy' && live.state !== 'perms') continue;
+      total++;
+      per.set(entry.automation, (per.get(entry.automation) || 0) + 1);
+    }
+    if (forgotten) persistInplace();
     for (const [id, entry] of direct) {
       const ws = workspaces.get(id);
       if (!ws || !['creating', 'ready'].includes(ws.status)) continue;
@@ -169,7 +194,10 @@ function createEngine(app, options = {}) {
     return false;
   }
 
-  async function execute(a, source) {
+  // `event`, from a forge or webhook trigger: { key, title?, context?, workspace?, create? }.
+  // `context` is added to the prompt; with `workspace` the agent starts in that workspace
+  // instead of a new one; `create` adds fields to the request for a new one.
+  async function execute(a, source, event) {
     const skip = (code, params, reason) => {
       const run = record(a, source, 'skipped', { why: [code, params, reason] });
       notify(a, 'info', code, `Automation run skipped: ${reason}`, 'automation.skipped', run);
@@ -194,8 +222,26 @@ function createEngine(app, options = {}) {
     if (closed || !items.has(a.id)) return null;
     if (!app.projects.get(a.project)) return fail('project.gone', {}, 'the project no longer exists');
 
-    const request = { projectId: a.project, name: `${a.name} ${stamp(now(), a.trigger.tz)}`, agent: a.agent, prompt: a.prompt };
+    const prompt = withContext(a.prompt, event && event.context);
+    if (event && event.workspace) {
+      const target = app.workspaces.get(event.workspace);
+      if (!target || target.status !== 'ready') return skip('target.notReady', {}, 'the workspace of the event is not ready any more');
+      const options = { agent: a.agent, prompt };
+      for (const key of ['model', 'permission']) if (a[key]) options[key] = a[key];
+      let started;
+      try { started = await app.workspaces.terminal(target.id, options); }
+      catch (e) { return fail('start.failed', { message: short(e) }, short(e)); }
+      inplace.set(started.session, { automation: a.id, workspace: target.id, at: now() });
+      while (inplace.size > KEEP_INPLACE) inplace.delete(inplace.keys().next().value);
+      persistInplace();
+      recent.push(now());
+      return record(a, source, 'started', { workspace: target.id, session: started.session });
+    }
+
+    const label = event && event.title ? event.title : stamp(now(), a.trigger.tz);
+    const request = { projectId: a.project, name: Array.from(`${a.name} ${label}`).slice(0, NAME_CHARS).join('').trim(), agent: a.agent, prompt };
     for (const key of ['model', 'base', 'permission']) if (a[key]) request[key] = a[key];
+    if (event && event.create) Object.assign(request, event.create);
     let ws;
     try { ws = await app.workspaces.create(request); }
     catch (e) { return fail('create.failed', { message: short(e) }, short(e)); }
@@ -206,8 +252,8 @@ function createEngine(app, options = {}) {
 
   // Queue a run of automation `id`; `source` is manual, schedule, interval or event.
   // `cause` is the workspace an event came from.
-  function enqueue(id, source, cause) {
-    const key = `${id} ${source} ${cause || ''}`;
+  function enqueue(id, source, cause, event) {
+    const key = `${id} ${source} ${cause || ''} ${event ? event.key : ''}`;
     if (source !== 'manual') {
       if (queued.has(key) || queued.size >= MAX_QUEUE) return Promise.resolve(null);
       queued.add(key);
@@ -218,7 +264,7 @@ function createEngine(app, options = {}) {
       if (closed || !a || (source !== 'manual' && !a.enabled)) return null;
       // Checked here, after earlier runs have recorded the workspaces they created.
       if (cause && fromAutomation(cause)) return null;
-      return execute(a, source);
+      return execute(a, source, event);
     });
     chain = task.catch((e) => console.error(`[automations] ${short(e)}`));
     return task;
@@ -372,6 +418,22 @@ function createEngine(app, options = {}) {
     },
 
     run: (id) => enqueue(id, 'manual'),
+    // A run caused by something outside (`source` is forge or webhook); see execute() for `event`.
+    trigger: (id, source, event) => enqueue(id, source, null, event),
+    // A run that was not started, in the history (and, once an hour, as a notice).
+    skipped(id, source, why) {
+      const a = items.get(id);
+      return a ? record(a, source, 'skipped', { why }) : null;
+    },
+    // Fields kept on the automation by another part of the module (the poller's status).
+    patch(id, fields) {
+      const a = items.get(id);
+      if (!a) return;
+      Object.assign(a, fields);
+      persist();
+      emit(a);
+    },
+    closed: () => closed,
     runs: (id) => structuredClone(runs.get(id) || []).reverse(),
     // Resolves when the queued runs are done (tests).
     idle: () => chain,

@@ -4,8 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const P = require('path');
-const { createSandbox } = require('./helpers/git-harness');
-const { PROVIDERS } = require('../modules/git/forge/index');
+const { createSandbox, HttpError } = require('./helpers/git-harness');
+const { PROVIDERS, openPath } = require('../modules/git/forge/index');
 const github = require('../modules/git/forge/github');
 const { checksPrompt, PROMPT_CHARS } = require('../modules/git/forge/prompts');
 
@@ -28,11 +28,21 @@ process.exit(reply.code || 0);
 
 const box = createSandbox();
 const project = { id: 'p1', name: 'widgets', path: null, defaultBase: 'origin/main' };
+const created = [];
 let api, noGh;
 test.before(async () => {
   fs.writeFileSync(P.join(box.bin, 'gh'), `#!${process.execPath}\n${FAKE_GH}`, { mode: 0o755 });
   const projects = { get: (id) => (id === project.id && project.path ? project : null), list: () => [project] };
-  api = await box.boot({}, { projects });
+  // The core's part of creating a workspace: what it was asked is all these tests look at.
+  const workspaces = {
+    get: (id) => box.workspaces.get(id) || null, list: () => [...box.workspaces.values()], path: (id) => (box.workspaces.get(id) || {}).path,
+    async create(request) {
+      if (request.agent === 'nope') throw new HttpError(400, 'unknown agent', { code: 'agent.unknown', params: {} });
+      created.push(request);
+      return { id: `new${created.length}`, name: request.name, branch: request.branch, status: 'creating' };
+    }
+  };
+  api = await box.boot({}, { projects, workspaces });
   // A PATH with git and nothing else.
   const tools = box.path('tools');
   fs.mkdirSync(tools);
@@ -513,8 +523,9 @@ test('workspace from an issue: name, free branch, base and first prompt', async 
   assert.ok(odd.create.prompt.length < 26000 && /\[cut: 6000 more characters\]/.test(odd.create.prompt));
 });
 
-test('workspace from a pull request: branch, base and where its commits are', async () => {
+test('workspace from a pull request: branch at its head, base kept, fetched from the forge', async () => {
   const { dir, bare, ws } = githubRepo('seed-pr');
+  box.workspaces.get(ws).projectId = 'p9';
   // The pull request's branch exists on the remote only.
   box.git(dir, 'push', '-q', bare, 'topic:feature');
   box.git(dir, 'fetch', '-q', bare, '+refs/heads/*:refs/remotes/origin/*');
@@ -523,23 +534,87 @@ test('workspace from a pull request: branch, base and where its commits are', as
   const { result: seed, made } = await during(() => api.fetch('pr/workspace', { ws, number: '12' }));
   assert.deepStrictEqual(made[0].slice(0, 3), ['pr', 'view', '12']);
   assert.deepStrictEqual(seed.source, { type: 'pr', id: '12', key: '#12', title: PR.title, url: PR.url, state: 'open' });
-  assert.deepStrictEqual({ ...seed.create, prompt: null }, { name: '#12 Add the topic', branch: 'feature', base: 'origin/main', prompt: null });
+  const wanted = { name: '#12 Add the topic', branch: 'feature', base: 'origin/main', prompt: null,
+    fetch: { remote: 'origin', ref: 'refs/pull/12/head' }, start: head, upstream: 'origin/feature' };
+  assert.deepStrictEqual({ ...seed.create, prompt: null }, wanted);
   assert.match(seed.create.prompt, /^Continue the work on GitHub pull request #12: Add the topic\nhttps:\/\/github\.com\/acme\/widgets\/pull\/12\nBranch feature into main\.\n/);
   assert.match(seed.create.prompt, /--- pull request description ---\nDoes things\.\n/);
+  assert.strictEqual(seed.blocked, null);
   assert.deepStrictEqual(seed.checkout, { head: 'feature', headSha: head, base: 'main', crossRepository: false, headOwner: 'acme', remote: 'origin',
     ref: 'refs/pull/12/head', trackingRef: 'origin/feature', headPresent: true, branchExists: false, branchAtHead: false, branchCheckedOut: false });
 
-  // The branch of this workspace: it exists, at the head, and is checked out.
-  rules(view({ headRefOid: head }));
-  const own = (await api.fetch('pr/workspace', { ws, number: '12', fresh: '1' })).checkout;
-  assert.deepStrictEqual([own.branchExists, own.branchAtHead, own.branchCheckedOut], [true, true, true]);
+  // One call creates it: the seed's body, plus what the caller chose.
+  const before = created.length;
+  const made1 = await api.send('pr/workspace', { ws, number: 12, agent: 'fake', permission: 'auto', model: 'm1', branch: 'ignored', base: 'ignored' });
+  assert.deepStrictEqual([made1.provider, made1.source.key, made1.workspace.id, made1.workspace.branch], ['github', '#12', `new${before + 1}`, 'feature']);
+  assert.deepStrictEqual({ ...created[before], prompt: null }, { projectId: 'p9', ...wanted, agent: 'fake', permission: 'auto', model: 'm1' });
+  assert.strictEqual(created[before].prompt, seed.create.prompt);
+  await api.send('pr/workspace', { ws, number: '12', name: 'Mine', prompt: 'Just review it.' });
+  assert.deepStrictEqual([created[before + 1].name, created[before + 1].prompt, 'agent' in created[before + 1]], ['Mine', 'Just review it.', false]);
+  const refused = await api.post('pr/workspace', { ws, number: 12, agent: 'nope' });
+  assert.deepStrictEqual([refused.status, refused.body.code], [400, 'agent.unknown'], 'the core\'s refusal is passed on');
 
-  // From a fork, with commits that were never fetched and a branch name git would not take.
-  rules(view({ headRefName: '-evil', headRefOid: 'a'.repeat(40), isCrossRepository: true, headRepositoryOwner: { login: 'mallory' }, baseRefName: 'gone' }));
+  // A local branch nobody uses is taken over; one that is checked out blocks.
+  box.git(dir, 'branch', 'feature', 'main');
+  const reuse = await api.fetch('pr/workspace', { ws, number: '12', fresh: '1' });
+  assert.deepStrictEqual([reuse.create.reuseBranch, reuse.blocked, reuse.checkout.branchExists, reuse.checkout.branchAtHead], [true, null, true, false]);
+  rules(view({ headRefOid: head }));
+  const own = await api.fetch('pr/workspace', { ws, number: '12', fresh: '1' });
+  assert.deepStrictEqual([own.checkout.branchExists, own.checkout.branchAtHead, own.checkout.branchCheckedOut], [true, true, true]);
+  assert.deepStrictEqual(own.blocked, { code: 'pr.branchCheckedOut', message: 'branch "topic" is already checked out in a workspace or folder', params: { branch: 'topic' } });
+  const count = created.length;
+  const blocked = await api.post('pr/workspace', { ws, number: 12 });
+  assert.deepStrictEqual([blocked.status, blocked.body.code, blocked.body.params, created.length], [409, 'pr.branchCheckedOut', { branch: 'topic' }, count]);
+
+  // From a fork: a branch name of its own, no upstream, commits only in the forge's ref.
+  rules(view({ headRefName: 'main', headRefOid: 'a'.repeat(40), isCrossRepository: true, headRepositoryOwner: { login: 'mallory' }, baseRefName: 'gone' }));
   const fork = await api.fetch('pr/workspace', { ws, number: '12', fresh: '1' });
-  assert.deepStrictEqual([fork.create.branch, fork.create.base], [null, 'origin/main']);
-  rules(view({ headRefName: 'main', isCrossRepository: true }));
-  assert.strictEqual((await api.fetch('pr/workspace', { ws, number: '12', fresh: '1' })).create.branch, 'pr-12-main', 'not the name of our own main');
-  assert.deepStrictEqual([fork.checkout.trackingRef, fork.checkout.headPresent, fork.checkout.crossRepository, fork.checkout.headOwner, fork.checkout.branchExists],
-    [null, false, true, 'mallory', false]);
+  assert.deepStrictEqual({ ...fork.create, prompt: null, name: null }, { name: null, branch: 'pr-12-main', base: 'origin/main', prompt: null,
+    fetch: { remote: 'origin', ref: 'refs/pull/12/head' }, start: 'a'.repeat(40) });
+  assert.deepStrictEqual([fork.checkout.trackingRef, fork.checkout.headPresent, fork.checkout.crossRepository, fork.checkout.headOwner, fork.blocked],
+    [null, false, true, 'mallory', null]);
+  // A branch name git would not take never reaches it.
+  rules(view({ headRefName: '-evil', headRefOid: 'not-a-sha' }));
+  const odd = await api.fetch('pr/workspace', { ws, number: '12', fresh: '1' });
+  assert.deepStrictEqual([odd.create.branch, 'start' in odd.create, 'upstream' in odd.create], ['pr-12-evil', false, false]);
+
+  // No remote points at the pull request's repository and its commits are not here.
+  rules(view({ url: 'https://github.com/other/place/pull/12', headRefName: 'elsewhere', headRefOid: 'b'.repeat(40) }));
+  const lost = await api.post('pr/workspace', { ws, number: 12 });
+  assert.deepStrictEqual([lost.status, lost.body.code], [409, 'pr.noRemote']);
+  rules({ when: ['pr', 'view'], code: 1, stderr: 'GraphQL: Could not resolve to a PullRequest with the number of 12.' });
+  assert.strictEqual((await api.post('pr/workspace', { ws, number: 12 })).body.code, 'pr.notFound');
+  for (const number of [undefined, 0, '--web', 1.5]) assert.strictEqual((await api.post('pr/workspace', { ws, number })).body.code, 'pr.badNumber');
+});
+
+test('workspace from an issue in one call', async () => {
+  const { ws } = githubRepo('create-issue');
+  project.path = box.workspaces.get(ws).path;
+  rules({ when: ['issue', 'view'], stdout: DETAIL });
+  const before = created.length;
+  const { result, made } = await during(() => api.send('issue/workspace', { project: 'p1', id: '#42', agent: 'fake' }));
+  assert.deepStrictEqual(made[0].slice(0, 3), ['issue', 'view', '42']);
+  assert.deepStrictEqual([result.source.type, result.source.key, result.workspace.branch], ['issue', '#42', 'issue-42-login-crashes-on-unicode-names']);
+  assert.deepStrictEqual({ ...created[before], prompt: null }, { projectId: 'p1', name: '#42 Login crashes on Ünicode names!',
+    branch: 'issue-42-login-crashes-on-unicode-names', base: 'origin/main', prompt: null, agent: 'fake' });
+  assert.match(created[before].prompt, /^Work on GitHub issue #42/);
+
+  // A workspace that belongs to no project cannot create another.
+  const loose = await api.post('issue/workspace', { ws, id: '42' });
+  assert.deepStrictEqual([loose.status, loose.body.code], [409, 'forge.noProject']);
+  for (const id of [undefined, 'abc', '--web']) assert.strictEqual((await api.post('issue/workspace', { project: 'p1', id })).body.code, 'issue.badId');
+  assert.strictEqual((await noGh.post('issue/workspace', { ws, id: '42' })).body.code, 'forge.cliMissing');
+  assert.strictEqual(created.length, before + 1);
+});
+
+test('openPath: the forge of a folder, for callers outside the git module', async () => {
+  const { dir } = githubRepo('open-path');
+  const app = { cfg: { env: box.env }, HttpError, resolvePath: async () => box.env.PATH };
+  const handle = await openPath(app, dir);
+  assert.deepStrictEqual([handle.provider.id, handle.remotes.map((r) => r.name)], ['github', ['origin']]);
+  rules({ when: ['pr', 'list'], stdout: [{ number: 5, title: 'Five', state: 'OPEN', url: 'https://github.com/acme/widgets/pull/5', headRefName: 'five' }] });
+  const list = await handle.provider.pullRequests(handle.repo, { state: 'open', search: '', limit: 10 });
+  assert.deepStrictEqual(list.items.map((pr) => [pr.number, pr.head]), [[5, 'five']]);
+  await assert.rejects(openPath(app, box.repo('open-path-local')), (e) => e.status === 409 && e.extra.code === 'forge.none');
+  await assert.rejects(openPath({ ...app, resolvePath: async () => box.path('tools') }, dir), (e) => e.status === 503 && e.extra.code === 'forge.cliMissing');
 });

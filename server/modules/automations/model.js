@@ -10,6 +10,12 @@ const PERMISSIONS = ['manual', 'auto', 'yolo'];
 const EVENTS = ['workspace-ready', 'workspace-archived', 'notice'];
 const LEVELS = ['info', 'attention', 'error'];
 const MIN_INTERVAL = 5;
+const FORGE_EVENTS = ['pr-opened', 'check-failed', 'review-comment', 'issue-labeled'];
+const MIN_POLL = 2; // minutes: each poll is one to a dozen API requests
+const DEFAULT_POLL = 5;
+const MAX_POLL = 24 * 60;
+const WEBHOOK_AUTH = ['signature', 'token'];
+const MAX_HOOK_EVENTS = 20;
 const MAX_INTERVAL = 366 * 24 * 60;
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -67,7 +73,36 @@ function cleanTrigger(input, fail) {
     if (Object.keys(filter).length) trigger.filter = filter;
     return trigger;
   }
-  throw fail('trigger.type', 'trigger type must be schedule, interval, manual or event', 'trigger.type');
+  if (input.type === 'forge') {
+    if (!FORGE_EVENTS.includes(input.on)) throw fail('trigger.on', `on must be one of ${FORGE_EVENTS.join(', ')}`, 'forge.on', { values: FORGE_EVENTS });
+    const minutes = empty(input.minutes) ? DEFAULT_POLL : input.minutes;
+    if (!Number.isInteger(minutes) || minutes < MIN_POLL || minutes > MAX_POLL) {
+      throw fail('trigger.minutes', `minutes must be a whole number from ${MIN_POLL} to ${MAX_POLL}`, 'interval.range', { min: MIN_POLL, max: MAX_POLL });
+    }
+    const trigger = { type: 'forge', on: input.on, minutes };
+    if (input.on === 'issue-labeled') {
+      const label = typeof input.label === 'string' ? input.label.trim() : '';
+      // It becomes part of a search expression: no quotes, nothing that could end it.
+      if (!label || label.length > 50 || CONTROL_RE.test(label) || /["\\]/.test(label)) {
+        throw fail('trigger.label', 'label is required (at most 50 characters, without quotes)', 'forge.label', { max: 50 });
+      }
+      trigger.label = label;
+    }
+    return trigger;
+  }
+  if (input.type === 'webhook') {
+    const auth = empty(input.auth) ? 'signature' : input.auth;
+    if (!WEBHOOK_AUTH.includes(auth)) throw fail('trigger.auth', `auth must be one of ${WEBHOOK_AUTH.join(', ')}`, 'webhook.auth', { values: WEBHOOK_AUTH });
+    const trigger = { type: 'webhook', auth };
+    if (empty(input.events)) return trigger;
+    const events = input.events;
+    if (!Array.isArray(events) || events.length > MAX_HOOK_EVENTS || events.some((name) => typeof name !== 'string' || !/^[a-z][a-z0-9_.-]{0,49}$/.test(name))) {
+      throw fail('trigger.events', `events must be at most ${MAX_HOOK_EVENTS} event names`, 'webhook.events', { max: MAX_HOOK_EVENTS });
+    }
+    if (events.length) trigger.events = [...new Set(events)];
+    return trigger;
+  }
+  throw fail('trigger.type', 'trigger type must be schedule, interval, manual, event, forge or webhook', 'trigger.type');
 }
 
 function wholeNumber(value, fallback, max, field, fail) {
@@ -139,4 +174,4 @@ function stamp(time, tz) {
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
 }
 
-module.exports = { cleanAutomation, cleanTrigger, nextDue, stamp, MAX_PROMPT, EVENTS };
+module.exports = { cleanAutomation, cleanTrigger, nextDue, stamp, MAX_PROMPT, EVENTS, FORGE_EVENTS };

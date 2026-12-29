@@ -57,6 +57,9 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
       if (!String(path).startsWith('/agent/')) throw new Error('agent routes live under /agent/');
       router.route(method, path, (req, res, query) => handler(req, res, query, req.agent), { agent: agentAuth });
     },
+    // For machines that cannot send the X-Ghostdev header (incoming webhooks). Nothing has
+    // checked the request: the handler must authenticate it before doing anything.
+    hookRoute: (method, path, handler) => router.route(method, path, handler, { hook: true }),
     HttpError,
     readJson,
     cfg,

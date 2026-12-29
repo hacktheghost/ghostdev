@@ -85,11 +85,16 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
   // ---- creation ------------------------------------------------------------
 
   // Choose a free branch and folder; callers hold the project lock.
-  async function reserveWorktree(project, name, requested, id) {
+  // `reuse`: an existing local branch may be taken over, when nothing else has it.
+  async function reserveWorktree(project, name, requested, id, reuse = false) {
     const used = (key, value) => [...items.values()].some((w) => w[key] === value && w.projectId === project.id);
     const taken = async (branch) => used('branch', branch) || worktrees.branchConflict(project, branch);
     let branch = requested;
-    if (branch) {
+    if (branch && reuse && await git.hasRef(project.path, `refs/heads/${branch}`)) {
+      if (used('branch', branch) || (await git.worktrees(project.path)).some((w) => w.branch === branch)) {
+        throw new HttpError(409, `branch "${branch}" is checked out in another folder or belongs to a workspace`, { branch: true, code: 'workspace.branchInUse', params: { branch } });
+      }
+    } else if (branch) {
       if (await taken(branch)) throw new HttpError(409, `branch "${branch}" already exists; choose another name`, { branch: true, code: 'workspace.branchExists', params: { branch } });
     } else {
       let base = slug(name);
@@ -106,6 +111,31 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
       return [...items.values()].some((w) => w.path === path) || exists(path);
     });
     return { branch, path: P.join(real, folder) };
+  }
+
+  // Where the branch of a new worktree comes from, when not simply from the base: `start` (a
+  // commit the branch starts at), `fetch` ({ remote, ref } to bring it in first), `upstream`
+  // ("remote/branch" to track) and `reuseBranch`. Validated here, used by worktrees.add().
+  async function startOptions(project, body) {
+    const bad = (message, code) => new HttpError(400, message, { code, params: {} });
+    const out = {};
+    if (body.reuseBranch !== undefined && typeof body.reuseBranch !== 'boolean') throw bad('reuseBranch must be true or false', 'workspace.badReuse');
+    if (body.reuseBranch === true && !body.branch) throw bad('reuseBranch needs a branch', 'workspace.badReuse');
+    if (body.fetch !== undefined && body.fetch !== null) {
+      out.fetch = await worktrees.fetchSource(project, body.fetch);
+      if (!out.fetch) throw bad('fetch must name a remote of the project and a branch or pull request ref', 'workspace.badFetch');
+    }
+    if (body.start !== undefined && body.start !== null) {
+      // Before the fetch the commit may not be here yet, so only its form can be checked.
+      const ok = out.fetch ? typeof body.start === 'string' && /^[0-9a-f]{40,64}$/.test(body.start) : await git.isCommit(project.path, body.start);
+      if (!ok) throw new HttpError(400, out.fetch ? 'with fetch, start must be a full commit id' : `start "${String(body.start).slice(0, 80)}" does not exist`, { code: 'workspace.noStart', params: {} });
+      out.start = body.start;
+    }
+    if (body.upstream !== undefined && body.upstream !== null) {
+      out.upstream = await worktrees.upstreamRef(project, body.upstream);
+      if (!out.upstream) throw bad('upstream must be a branch of a remote of the project, as in origin/topic', 'workspace.badUpstream');
+    }
+    return out;
   }
 
   const activeAt = (kind, path) => [...items.values()].find((w) => w.kind === kind && w.path === path && w.status !== 'archived');
@@ -135,8 +165,9 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
       if (!await git.isCommit(project.path, ws.base)) throw new HttpError(400, `base "${ws.base}" does not exist`, { code: 'workspace.noBase', params: { base: ws.base } });
       const requested = body.branch || null;
       if (requested && !await git.isBranchName(project.path, requested)) throw new HttpError(400, 'not a valid branch name', { code: 'workspace.badBranch', params: {} });
+      const origin = await startOptions(project, body);
       await lock(project.id, async () => {
-        Object.assign(ws, await reserveWorktree(project, ws.name, requested, id));
+        Object.assign(ws, await reserveWorktree(project, ws.name, requested, id, body.reuseBranch === true), origin);
         save();
       });
     } else {

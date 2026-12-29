@@ -1,6 +1,6 @@
 'use strict';
 // What POST /workspaces/create needs to start a workspace from an issue or a pull request.
-// Nothing is created or fetched here.
+// Nothing is created or fetched here: routes.js posts `create`, the core does the rest.
 const { slug } = require('../../../lib/names');
 const { issuePrompt, pullRequestPrompt } = require('./prompts');
 
@@ -55,8 +55,9 @@ async function worktreeOf(repo, branch) {
   return blocks.some((block) => block.split('\n').includes(`branch refs/heads/${branch}`));
 }
 
-// `create` is the body the workspace should be made with; `checkout` says where the branch's
-// commits are, because /workspaces/create cannot fetch them or reuse a local branch yet.
+// `create` is the body the workspace is made with: the branch starts at the head of the pull
+// request, fetched from the ref the forge keeps for it (forks included), while `base` stays the
+// base branch. `checkout` says what is here already; `blocked` why it cannot be created.
 async function pullRequestSeed(repo, provider, remotes, pr) {
   const usable = !!pr.head && await repo.isBranchName(pr.head);
   const remote = pr.repo ? provider.remoteOf(remotes, pr.repo) : null;
@@ -69,18 +70,29 @@ async function pullRequestSeed(repo, provider, remotes, pr) {
     pr.base ? repo.resolveCommit(`refs/heads/${pr.base}`) : null
   ]);
   // A fork's branch is often called like one of ours ("main"), so it gets a name of its own.
-  const branch = !usable ? null : pr.crossRepository ? await freeBranch(repo, `pr-${pr.number}-${slug(pr.head).slice(0, SLUG_CHARS)}`.replace(/[-._]+$/, '')) : pr.head;
+  const own = usable && !pr.crossRepository;
+  const branch = own ? pr.head
+    : await freeBranch(repo, `pr-${pr.number}-${slug(pr.head || '').slice(0, SLUG_CHARS)}`.replace(/[-._]+$/, '')) || `pr-${pr.number}`;
+  const checkedOut = own && exists ? await worktreeOf(repo, pr.head) : false;
   const prompt = pullRequestPrompt(provider, pr);
+  let blocked = null;
+  if (checkedOut) blocked = { code: 'pr.branchCheckedOut', message: `branch "${pr.head}" is already checked out in a workspace or folder`, params: { branch: pr.head } };
+  else if (!remote && !headPresent) blocked = { code: 'pr.noRemote', message: 'no remote of this repository points at the pull request, and its commits are not here', params: { number: pr.number } };
+  const create = {
+    name: nameOf(`#${pr.number}`, pr.title), branch,
+    base: remoteBase ? `${remote}/${pr.base}` : localBase ? pr.base : await defaultBase(repo),
+    prompt: prompt.text
+  };
+  if (remote) create.fetch = { remote, ref: provider.pullRequestRef(pr) };
+  if (sha && (remote || headPresent)) create.start = sha;
+  if (own && remote) create.upstream = `${remote}/${pr.head}`;
+  if (own && exists) create.reuseBranch = true;
   return {
     provider: provider.id,
     source: { type: 'pr', id: String(pr.number), key: `#${pr.number}`, title: pr.title, url: pr.url, state: pr.state },
-    create: {
-      name: nameOf(`#${pr.number}`, pr.title),
-      branch,
-      base: remoteBase ? `${remote}/${pr.base}` : localBase ? pr.base : await defaultBase(repo),
-      prompt: prompt.text
-    },
+    create,
     promptTruncated: prompt.truncated,
+    blocked,
     checkout: {
       head: pr.head, headSha: pr.headSha, base: pr.base, crossRepository: pr.crossRepository, headOwner: pr.headOwner,
       remote, ref: provider.pullRequestRef(pr),
@@ -88,7 +100,7 @@ async function pullRequestSeed(repo, provider, remotes, pr) {
       trackingRef: tracking && tracking === sha ? `${remote}/${pr.head}` : null,
       headPresent: !!headPresent,
       branchExists: !!exists, branchAtHead: !!exists && exists === sha,
-      branchCheckedOut: exists ? await worktreeOf(repo, pr.head) : false
+      branchCheckedOut: checkedOut
     }
   };
 }

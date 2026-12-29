@@ -1,7 +1,10 @@
 'use strict';
-// Automations: saved prompts that start a workspace on a schedule, an interval, an event or a
-// click. Routes under /automations; events `automation`, `automation-removed`, `automation-run`.
+// Automations: saved prompts that start a workspace on a schedule, an interval, an event, a
+// change on the forge, a webhook or a click. Routes under /automations; events `automation`,
+// `automation-removed`, `automation-run`.
 const { createEngine } = require('./automations/engine');
+const { createPoller } = require('./automations/forge');
+const { createWebhooks } = require('./automations/webhook');
 const { cleanAutomation, cleanTrigger, nextDue } = require('./automations/model');
 const { localZone } = require('./automations/cron');
 
@@ -11,6 +14,8 @@ const PREVIEW_RUNS = 5;
 
 exports.register = (app, options) => {
   const engine = createEngine(app, options);
+  const poller = createPoller(app, engine, Object.assign({}, options, { tickMs: options && options.pollTickMs, open: options && options.openForge }));
+  const webhooks = createWebhooks(app, engine, options);
   // `code` and `params` are for translation; errors passed on from the core have neither.
   const fail = (field, message, code, params = {}) => new app.HttpError(400, message, code ? { field, code, params } : { field });
 
@@ -82,5 +87,16 @@ exports.register = (app, options) => {
     return { next, tz: trigger.tz || localZone() };
   });
 
-  return { engine, close: engine.close };
+  // The address and secret of a webhook automation; `renew` replaces the secret.
+  post('/automations/webhook/secret', ({ id, renew }) => {
+    const a = find(id);
+    if (a.trigger.type !== 'webhook') throw new app.HttpError(409, 'this automation is not started by a webhook', { code: 'automation.notWebhook', params: {} });
+    return webhooks.describe(a, renew === true);
+  });
+  // No browser header here: webhooks.receive authenticates the request itself.
+  app.hookRoute('POST', '/automations/webhook', webhooks.receive);
+
+  const close = () => { poller.close(); webhooks.close(); engine.close(); };
+  app.events.on('shutdown', () => poller.close());
+  return { engine, poller, webhooks, close };
 };

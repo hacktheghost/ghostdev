@@ -52,22 +52,27 @@ Logs and comments are written by other people and by programs. The prompts mark 
 
 ### A workspace from an issue
 
-`GET /git/issue/workspace?id=42` returns `create: { name, branch, base, prompt }`. Add `projectId` and `agent` and post it to `/workspaces/create`:
+`POST /git/issue/workspace { id, agent }` creates it in one call; the `GET` form of the same route returns what would be created, as `create: { name, branch, base, prompt }`:
 
 - `name`: `#42` and the title.
-- `branch`: `issue-42-` and the title as a slug, with a number added when that name is taken. `null` if no valid name was found; leave it out and the server picks one.
+- `branch`: `issue-42-` and the title as a slug, with a number added when that name is taken. `null` if no valid name was found; the server then picks one from the name.
 - `base`: the project's default base.
 - `prompt`: title, link and description, said to be the author's text.
 
+The caller chooses `agent`, `permission` and `model`, and may send its own `name` and `prompt`.
+
 ### A workspace from a pull request
 
-`GET /git/pr/workspace?number=12` returns the same `create` (the branch is the pull request's, the base is its base branch) and a `checkout` object. **`/workspaces/create` cannot use it fully yet**, for three reasons that need a change in `server/lib`:
+`POST /git/pr/workspace { number, agent }` creates a workspace on the pull request's branch:
 
-1. It starts a new branch at `base`. A pull request's branch must start at the pull request's head while `base` stays the base branch, so that the changes panel compares against the right thing. This needs a separate start point (`checkout.trackingRef` or `checkout.headSha`).
-2. It refuses a branch name that already exists (`workspace.branchExists`), although the worktree code can reuse a local branch that is not checked out (`checkout.branchExists`, `branchCheckedOut`).
-3. It never fetches. When `checkout.headPresent` is false the commits must be fetched first: `git fetch <checkout.remote> <checkout.ref>`. For a fork (`crossRepository`) that is the only place they are, and pushing back needs the fork as a remote.
+- The head is fetched from the ref the forge keeps for every pull request (`refs/pull/12/head` on GitHub), so pull requests from forks work too. If the fetch fails and the commit is already in the repository, that commit is used; otherwise the workspace ends in the error `workspace.fetchFailed` and can be retried.
+- The new branch starts at that head. `base` stays the pull request's base branch, so the changes panel shows what the pull request changes.
+- A pull request of the repository itself gets its own branch name and tracks the remote branch, so pull and push work. One from a fork gets the name `pr-12-<branch>` and no upstream: to push to the fork, add it as a remote from a terminal.
+- A local branch of that name that nothing has checked out is taken over **as it is**, even when it is not at the pull request's head (`checkout.branchAtHead` in the `GET` form says so beforehand). A branch that is checked out in a folder or belongs to a workspace is refused with `pr.branchCheckedOut`: open that workspace instead.
 
-Until then an interface can offer the case that already works: when `trackingRef` is set and `branchExists` is false, create with `base: trackingRef`. The workspace is then on the right commits, with the limitation of point 1.
+The `GET` form returns the same plan without creating anything: `create` (the body for `/workspaces/create`), `blocked` and `checkout`.
+
+Behind it, `/workspaces/create` takes four optional fields, usable on their own: `start`, `fetch`, `upstream` and `reuseBranch` (see [api.md](api.md#agents-projects-workspaces)). The remote must be one of the project's remotes and the ref a branch or a forge's pull request ref; anything else is refused before git runs. Without `reuseBranch`, an existing branch name is refused as before.
 
 ## Limits
 

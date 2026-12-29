@@ -186,7 +186,7 @@ Permission is `manual`, `auto` or `yolo`. Prompts are at most 64 KB.
 | `POST /projects/update` | `{ id, name?, defaultBase?, setup? }` | `setup` is a shell command, at most 4096 characters |
 | `POST /projects/remove` | `{ id, force? }` | 409 if it has workspaces; deletes no files |
 | `GET /workspaces` | | |
-| `POST /workspaces/create` | `{ projectId, name, base?, branch?, agent?, prompt?, permission?, model?, parentId?, kind?, path? }` | `kind`: `worktree` (default), `main`, `dir` (with `path`) |
+| `POST /workspaces/create` | `{ projectId, name, base?, branch?, agent?, prompt?, permission?, model?, parentId?, kind?, path?, start?, fetch?, upstream?, reuseBranch? }` | `kind`: `worktree` (default), `main`, `dir` (with `path`). For a worktree whose branch does not start at the base (a pull request): `start` is the commit or ref the new branch starts at, while `base` stays what changes are compared with; `fetch: { remote, ref }` brings it in first, where `remote` is a remote of the project and `ref` is `refs/heads/<branch>` or a forge's pull request ref such as `refs/pull/12/head` (with `fetch`, `start` is a full commit id used when the fetch fails); `upstream: "origin/topic"` sets the branch to track; `reuseBranch: true` takes over an existing local `branch` as it is, 409 `workspace.branchInUse` when a folder or workspace has it. 400 `workspace.badFetch`, `workspace.noStart`, `workspace.badUpstream`, `workspace.badReuse`; a failed fetch ends the creation with `workspace.fetchFailed` |
 | `POST /workspaces/terminal` | `{ id, agent?, prompt?, permission?, model?, resume? }` | Returns `{ session }` |
 | `POST /workspaces/update` | `{ id, name?, note?, unread?, parentId? }` | |
 | `POST /workspaces/retry`, `/archive`, `/restore` | `{ id }` | |
@@ -229,15 +229,17 @@ Served by the repository's forge provider; GitHub through `gh` is the only one t
 | `/git/prs` | `state` (`open`, `closed`, `merged`, `all`), `q` (the forge's search syntax, 256 characters), `limit` (30, max 100) | `{ provider, items, more }`; items are pull requests without `body`, `checks` and `reviews` |
 | `/git/pr/prompt/checks` | `number`, `logs=0` (no job logs) | `{ provider, pr: { number, title, url, head, headSha }, count, pending, text, truncated, checks: [{ name, workflow, conclusion, url, log }] }`. `text` is the prompt, empty when `count` is 0 |
 | `/git/pr/prompt/comments` | `number` | `{ provider, pr, count, text, truncated }`: unresolved review threads and reviews that request changes |
-| `/git/pr/workspace` | `number` (required) | `{ provider, source, create, promptTruncated, checkout }` |
+| `/git/pr/workspace` | `number` (required) | `{ provider, source, create, promptTruncated, blocked, checkout }`: what the `POST` below would create |
 | `/git/issues` | `state` (`open`, `closed`, `all`), `q`, `limit` | `{ provider, items, more }`; items are issues without `body` and `comments` |
 | `/git/issue` | `id` (`42` or `#42`) | `{ provider, issue }` |
-| `/git/issue/workspace` | `id` | `{ provider, source, create, promptTruncated }` |
+| `/git/issue/workspace` | `id` | `{ provider, source, create, promptTruncated }`: what the `POST` below would create |
 
 | `POST` | Body | Returns |
 |---|---|---|
 | `/git/pr/merge` | `{ method, auto?, sha?, number? }`: `method` is `merge`, `squash` or `rebase`; `auto: true` merges when the requirements are met; `sha` is the head commit the user looked at (7 to 64 hex digits) | `{ provider, merged, auto, queued, already, method, pr }`. `already: true` when it had been merged before (a retry) |
 | `/git/pr/auto-merge/disable` | `{ number? }` | `{ provider, auto: false, pr }`; also when it was not on |
+| `/git/pr/workspace` | `{ number, agent?, permission?, model?, name?, prompt?, parentId? }` | `{ provider, source, workspace }`: a workspace on the pull request's branch, created as by `/workspaces/create` (same errors). Up to 512 KB |
+| `/git/issue/workspace` | `{ id, agent?, permission?, model?, name?, prompt?, parentId? }` | `{ provider, source, workspace }`: a workspace on a new branch for the issue |
 
 ```
 pr: {
@@ -284,7 +286,7 @@ issue: {
 }
 ```
 
-`/git/issue/workspace` and `/git/pr/workspace` create nothing. `create` holds `{ name, branch, base, prompt }` for `POST /workspaces/create` (add `projectId` and `agent`); `branch` or `base` may be `null`, then leave them out. `source` is `{ type: "issue" | "pr", id, key, title, url, state }`. For a pull request, `checkout` says where its commits are: `{ head, headSha, base, crossRepository, headOwner, remote, ref, trackingRef, headPresent, branchExists, branchAtHead, branchCheckedOut }`. `/workspaces/create` cannot yet start a branch at a pull request's head; see [the guide](pull-requests-and-issues.md#a-workspace-from-a-pull-request).
+The `GET` forms of `/git/issue/workspace` and `/git/pr/workspace` create nothing: they show what the `POST` forms would do. `create` is the body for `POST /workspaces/create` without `projectId` and `agent`: `{ name, branch, base, prompt }` and, for a pull request, `start`, `fetch`, `upstream` and `reuseBranch` where they apply; a `null` field is left out. `source` is `{ type: "issue" | "pr", id, key, title, url, state }`. For a pull request, `blocked` is `null` or `{ code, message, params }` saying why it cannot be created, and `checkout` says what is in the repository already: `{ head, headSha, base, crossRepository, headOwner, remote, ref, trackingRef, headPresent, branchExists, branchAtHead, branchCheckedOut }`. The `POST` forms need a target that belongs to a project; `name` and `prompt` replace the suggested ones. See [the guide](pull-requests-and-issues.md#a-workspace-from-a-pull-request).
 
 Errors carry a `code`, and `params` where there is something to show:
 
@@ -295,9 +297,11 @@ Errors carry a `code`, and `params` where there is something to show:
 | 403 | `forge.forbidden` | The account may not do this |
 | 404 | `pr.none` | The branch has no pull request (prompts, merge; `/git/pr/status` answers `pr: null` instead) |
 | 404 | `pr.notFound`, `issue.notFound`, `forge.noProject` | No such pull request, issue or project |
+| 409 | `forge.noProject` | A workspace was to be created from a workspace that belongs to no project |
 | 409 | `forge.none` | No remote on a supported host (`/git/pr/status` and `/git/forge` answer `provider: null` instead) |
 | 409 | `pr.closed`, `pr.draft`, `pr.conflicts`, `pr.blocked`, `pr.headChanged`, `pr.methodNotAllowed`, `pr.autoMergeUnavailable`, `pr.autoMergeNotNeeded` | The merge was refused; `params: { number }`. `pr.blocked`: required checks or reviews are missing. `pr.headChanged`: commits arrived after `sha`. `pr.autoMergeNotNeeded`: it can be merged now, without `auto` |
 | 409 | `issues.disabled` | The repository has no issues |
+| 409 | `pr.branchCheckedOut`, `pr.noRemote` | A workspace cannot be made from the pull request: its branch is checked out already (`params: { branch }`), or no remote points at its repository and its commits are not here |
 | 429 | `forge.rateLimited` | The forge is rate limiting |
 | 501 | `forge.unsupported` | The provider lacks the capability, `params: { provider, capability }` |
 | 502 | `forge.network`, `forge.failed`, `forge.badOutput`, `forge.tooLarge` | The forge could not be reached, the command failed for another reason (`output` has its text), or its answer could not be used |
@@ -338,8 +342,10 @@ Errors carry a `code`, and `params` where there is something to show:
 | `POST /automations/save` | `{ id?, name, project, agent, prompt, trigger, model?, base?, permission?, enabled?, limits? }` |
 | `POST /automations/delete`, `/enable`, `/disable`, `/run` | `{ id }` |
 | `POST /automations/preview-schedule` | `{ trigger }` |
+| `POST /automations/webhook/secret` | `{ id, renew? }`: returns `{ id, path, auth, secret, header, maxBytes }` for an automation with a webhook trigger (409 `automation.notWebhook` otherwise); `renew: true` replaces the secret |
+| `POST /automations/webhook?id=ID` | The raw body, up to 256 KB, with `X-Hub-Signature-256` or `X-Ghostdev-Token`. **No `X-Ghostdev` header needed.** Returns `{ ok: true }` with one of `queued`, `duplicate`, `ping`, `ignored` (`"event"` or `"disabled"`). 401 `webhook.unauthorized`, 413 `webhook.tooLarge`, 429 `webhook.rateLimited` with `Retry-After` |
 
-`agent` cannot be `shell`. `trigger` is `{ type: "manual" }`, `{ type: "interval", minutes }` (5 or more), `{ type: "schedule", cron, tz? }` or `{ type: "event", on, filter? }` with `on` one of `workspace-ready`, `workspace-archived`, `notice` and `filter` of `project`, `agent`, `contains`, `level`. `limits`: `maxConcurrent` (1, max 10), `maxPerDay` (10, max 100). At most 100 automations.
+`agent` cannot be `shell`. `trigger` is `{ type: "manual" }`, `{ type: "interval", minutes }` (5 or more), `{ type: "schedule", cron, tz? }`, `{ type: "event", on, filter? }` with `on` one of `workspace-ready`, `workspace-archived`, `notice` and `filter` of `project`, `agent`, `contains`, `level`, `{ type: "forge", on, minutes?, label? }` with `on` one of `pr-opened`, `check-failed`, `review-comment`, `issue-labeled` (which needs `label`) and `minutes` between polls (5; 2 to 1440), or `{ type: "webhook", auth?, events? }` with `auth` `signature` (default) or `token` and `events` a list of event names. See [workspaces.md](workspaces.md#forge-triggers). A run has `trigger` (`manual`, `schedule`, `interval`, `event`, `forge` or `webhook`) and, when the agent started in an existing workspace, `session`. An automation with a forge trigger has `forge: { checkedAt, error }` once a poll has failed, `error` being `null` or `{ code, message }`. New reasons for a skipped or failed run: `forge.burst`, `target.notReady`, `start.failed`. `limits`: `maxConcurrent` (1, max 10), `maxPerDay` (10, max 100). At most 100 automations.
 
 ## Crews
 
