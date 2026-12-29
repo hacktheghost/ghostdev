@@ -59,6 +59,32 @@ check "--no-allow" install_ --no-allow
 check "allowlist gone" absent 'deny all' "$site"
 check "an allow list with directives is refused" refused --allow '192.0.2.1;return'
 
+# SEC-01: what the terminal user plants in their home is never run with root's rights. `id`
+# and `runuser` are replaced to play root without being root.
+# shellcheck disable=SC1090  # the block is cut out of install.sh
+source <(sed -n '/^# >>> user home/,/^# <<< user home/p' "$repo/install/install.sh")
+mkdir -p "$tmp/home/.local/bin"
+printf '#!/bin/sh\n: > "%s/planted-ran"\necho 99\n' "$tmp" > "$tmp/home/.local/bin/node"
+chmod +x "$tmp/home/.local/bin/node"
+probe() ( # ME UID USER: node_major as seen by user ME, with the home above belonging to USER
+  me="$1" uid="$2"
+  id() { case "$1" in -u) echo "$uid" ;; -un) echo "$me" ;; esac; }
+  runuser() { shift 3; echo "as-user $*" >> "$tmp/dropped"; "$@"; }
+  GHOSTDEV_USER="$3" GHOSTDEV_HOME="$tmp/home"
+  rm -f "$tmp/planted-ran" "$tmp/dropped"
+  node_major
+)
+as_root_drops() { [ "$(probe root 0 ghost)" = 99 ] && grep -q "^as-user env PATH=$tmp/home/.local/bin:" "$tmp/dropped"; }
+check "root runs the user's own node only as that user" as_root_drops
+other_user_skips() { [ "$(probe alice 1001 ghost)" != 99 ] && [ ! -e "$tmp/planted-ran" ] && [ ! -e "$tmp/dropped" ]; }
+check "another user never runs a node from that home" other_user_skips
+owner_uses_it() { [ "$(probe ghost 1000 ghost)" = 99 ] && [ ! -e "$tmp/dropped" ]; }
+check "the user's own node still counts for the user" owner_uses_it
+root_as_root() { [ "$(probe root 0 root)" = 99 ] && [ ! -e "$tmp/dropped" ]; }
+check "root installing for root needs no change of user" root_as_root
+no_direct_probe() { ! grep -nE '^[^#]*GHOSTDEV_HOME/\.local/bin[^ ]* node ' "$repo/install/install.sh"; }
+check "install.sh has no node probe outside node_major" no_direct_probe
+
 # The session check the installer runs around the service restart.
 export TMUX_TMPDIR="$tmp/tmux"
 unset TMUX TMUX_PANE

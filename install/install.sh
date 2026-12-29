@@ -202,6 +202,26 @@ norm_origin() {
 # Whether something on this machine accepts connections on a port.
 port_busy() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 
+# >>> user home (install/test sources this block)
+# The terminal user, and every agent that runs as them, can rewrite their home at any time,
+# also while this script runs. Nothing found there is run or followed with more rights than
+# theirs: as_user runs a command as that user whenever this script has more.
+as_user() {
+  if [ "$(id -u)" -eq 0 ] && [ "$GHOSTDEV_USER" != root ]; then
+    runuser -u "$GHOSTDEV_USER" -- "$@"
+  else
+    "$@"
+  fi
+}
+# Major version of the node the units will find: they run `env node` with this PATH. A node
+# in the user's home is only tried with the user's own rights.
+node_major() {
+  local path="/usr/local/bin:/usr/bin:/bin"
+  if [ "$(id -u)" -eq 0 ] || [ "$(id -un)" = "$GHOSTDEV_USER" ]; then path="$GHOSTDEV_HOME/.local/bin:$path"; fi
+  as_user env PATH="$path" node -p 'process.versions.node.split(".")[0]' 2>/dev/null || true
+}
+# <<< user home
+
 # >>> session check (install/test sources this block)
 # Names of the terminal user's tmux sessions, one per line.
 tmux_sessions() {
@@ -385,7 +405,7 @@ fi
 command -v envsubst >/dev/null || die "envsubst is required ($gettext)"
 
 # The units run `env node` with this PATH; a node from nvm would not be found.
-node_major="$(PATH="$GHOSTDEV_HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" node -p 'process.versions.node.split(".")[0]' 2>/dev/null || true)"
+node_major="$(node_major)"
 if live; then
   [ -n "$node_major" ] || die "node is not installed in /usr/local/bin or /usr/bin"
   [ "$node_major" -ge 20 ] || die "Node.js 20 or newer is required (found major $node_major)"
