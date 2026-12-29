@@ -35,6 +35,7 @@ const CONTRACT = {
   'target.notReady': {}, 'start.failed': { message: 'no such agent' }, 'webhook.auth': { values: ['signature', 'token'] }, 'webhook.events': { max: 20 },
   'preview.wsRequired': {}, 'preview.noWorkspace': {}, 'preview.archived': {}, 'preview.port': { min: 1024, max: 65535 }, 'preview.portForbidden': { port: 22 },
   'preview.notListening': { port: 3000 }, 'preview.off': {}, 'preview.sameOrigin': {}, 'preview.keepPrefix': {}, 'preview.path': {}, 'preview.embed': {},
+  'preview.pick': {}, 'preview.pickEmbed': {}, 'preview.pickOrigin': {},
   // orchestration, crews and the core
   'check.blocking': { checks: ['a', 'b'] }, 'field.required': { field: 'x' }, 'field.type': { field: 'x' }, 'field.tooLong': { field: 'x', max: 3 }, 'field.ids': { field: 'x', max: 3 },
   'request.invalidJson': {}, 'request.tooLarge': {}, 'request.failed': { message: 'x' }, 'project.notFound': {}, 'workspace.notFound': {},

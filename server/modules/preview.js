@@ -4,11 +4,13 @@
  * GET /preview/ports?ws= lists its ports. With GHOSTDEV_PREVIEW_PORT and GHOSTDEV_PREVIEW_ORIGIN
  * set, a second server proxies /<ws>/<port>/... to them on an origin of its own, and
  * POST /preview/ticket gives the address that lets a browser in, in a tab or (`embed`) in the
- * frame of the app's preview panel.
+ * frame of the app's preview panel. With `pick` that frame's next page gets the element picker
+ * (preview/pick.js).
  */
 const { createProxy } = require('./preview/proxy');
 const { createAccess } = require('./preview/access');
 const { readConfig, listen } = require('./preview/listener');
+const { createPicks } = require('./preview/pick');
 
 const CACHE_MS = 3000;       // how long a scan is reused; each use checks the listener is the same
 const FRESH_MS = 500;        // a port that is not in the list is looked for again after this
@@ -104,12 +106,13 @@ exports.register = (app, options = {}) => {
   }
 
   let access = null, listener = null;
+  const picks = createPicks({ now: options.now });
   if (serve) {
     access = createAccess({
       secure: serve.origin.protocol === 'https:', now: options.now, ticketMs: options.ticketMs, sessionMs: options.sessionMs
     });
     const proxy = createProxy({
-      resolve, access, origin, frameAncestors: () => [...framers],
+      resolve, access, origin, frameAncestors: () => [...framers], picks,
       headerTimeout: Number(app.cfg.env.GHOSTDEV_PREVIEW_TIMEOUT_MS) || options.headerTimeout,
       idleTimeout: options.idleTimeout, maxSockets: options.maxSockets
     });
@@ -145,16 +148,25 @@ exports.register = (app, options = {}) => {
       throw error(409, 'GHOSTDEV_PREVIEW_ORIGIN is the origin of the app itself; previews need a different one',
         'preview.sameOrigin', {}, { proxy: false, sameOrigin: true });
     }
-    const { embed, path = '/' } = body;
+    const { embed, pick, path = '/' } = body;
     if (embed !== undefined && typeof embed !== 'boolean') throw error(400, 'embed must be true or false', 'preview.embed');
+    if (pick !== undefined && typeof pick !== 'boolean') throw error(400, 'pick must be true or false', 'preview.pick');
+    // The picker talks to the page that frames the preview, so there must be one.
+    if (pick && !embed) throw error(400, 'pick is for the embedded preview: send embed too', 'preview.pickEmbed');
     // Where in the previewed program to land; the proxy takes the ticket out again.
     const at = typeof path === 'string' && path.length <= MAX_PATH ? PATH.exec(path) : null;
     // A browser would resolve dot segments, out of the workspace and port the ticket is for.
     if (!at || at[1].split('/').some((part) => DOTS.test(part))) throw error(400, 'path must start with / and have no spaces, dot segments or fragment', 'preview.path');
     await resolve(id, port);
     if (embed && req.headers.origin) allowFramer(req.headers.origin);
+    // The picker reports to one address only: the app's, as this very request names it.
+    const appOrigin = pick && framers.has(req.headers.origin) ? req.headers.origin : null;
+    if (pick && !appOrigin) throw error(400, 'the element picker needs the Origin header of the app', 'preview.pickOrigin');
     const ticket = access.ticket(id, port, { frame: !!embed });
-    return { url: `${origin}/${id}/${port}${at[1]}${at[2] && at[2].length > 1 ? at[2] + '&' : '?'}gdp_ticket=${ticket}` };
+    const answer = { url: `${origin}/${id}/${port}${at[1]}${at[2] && at[2].length > 1 ? at[2] + '&' : '?'}gdp_ticket=${ticket}` };
+    // `pick` in the answer is what the picker will put in its messages, for the app to compare.
+    if (pick) answer.pick = picks.issue(ticket, id, port, appOrigin, Number(ticket.split('.')[0]));
+    return answer;
   });
 
   // keepPrefix: forward the whole path, for apps started with /<ws>/<port>/ as their base path.

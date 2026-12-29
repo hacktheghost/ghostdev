@@ -134,8 +134,29 @@ Off by default. A previewed program runs whatever scripts it likes, so it is ser
 - The cookie of a frame ticket is `SameSite=None; Secure; Partitioned` when the preview origin is https, so that it works when the app is another site; browsers that know `Partitioned` send it only in frames under the site it was set from. Over http it stays `SameSite=Lax`, like a tab's.
 - The frame is sandboxed without `allow-top-navigation`: a previewed page cannot replace the app in its tab. The app's own policy lets it frame only itself and the preview origin.
 - Reporting headers (`NEL`, `Report-To`, `Reporting-Endpoints`) do not: they would apply to every preview of the origin.
+- The proxy does not rewrite what a program answers, with one exception that the user starts: [the element picker](#the-element-picker).
 - Keep `GHOSTDEV_CHECK_ORIGIN` on; without it a previewed page could open the terminal websocket.
 - The preview origin needs the same authentication as the app.
+
+### The element picker
+
+"Pick element" in the preview browser lets the user click an element of the previewed page and send its selector, text and an excerpt of its HTML to the workspace's agent. The app cannot look into the frame, and that stays so: the frame keeps its other origin, its `sandbox` attribute is unchanged (no `allow-top-navigation`), cookies and `frame-ancestors` are as described above, and the app never gets a reference into the page. Instead:
+
+1. The app asks `POST /preview/ticket` with `pick: true` (a request that needs the `X-Ghostdev` header, like every frame ticket). The answer carries a random nonce.
+2. When the frame redeems that ticket, the proxy marks the workspace and port for 20 seconds. The first request for a page in a frame (`Sec-Fetch-Dest: iframe`; by `Accept` where the browser sends no such header) uses the mark up. A redirect passes it on to the page it leads to.
+3. If the answer is HTML, status 200 and not compressed (the proxy asks the program for that, for this request only), the proxy appends one `<script>` to it and sends it with `Cache-Control: no-store`. Any other answer goes through untouched and the mark is gone. No other answer of any preview is ever changed, and without the mark the code path is the one that was there before.
+4. The script outlines the element under the pointer, swallows the click that picks, and posts `{ selector, tag, text, html, page }` to its parent with `postMessage`, addressed to the app's origin (the `Origin` of the request in step 1) so that no other embedder could receive it. Then it removes itself. It makes no request, reads no cookie or storage, and listens only for "stop" from the app's origin.
+
+What this does and does not rely on:
+
+- **The page is not trusted, and neither is the script once it is in the page.** It runs among the page's own scripts, which can read it (nonce included), change it, or post the same messages themselves. A framed page could always post messages to its parent; what is new is that the app listens. So the app listens only between the user pressing the button and one answer, only to the window of that frame, only from the preview origin, only with the nonce of that pick (which keeps out other frames and earlier loads, not the page itself), and treats what arrives as text of unknown honesty: every field must be a string, is cut to a fixed length (selector 500, text 600, HTML 4000 characters), and loses control characters and the Unicode marks that reorder or hide text. It is shown with `textContent`, never parsed as HTML.
+- **Nothing reaches an agent without the user.** A pick, real or forged, only fills a review in the panel. The user sees the selector, the text and the excerpt that would be sent and presses "Send to agent", or does not. The message tells the agent that the excerpt is data copied from a page. The text is typed through `POST /sessions/send` as a paste, which removes what a terminal would act on.
+- **The worst a hostile page can do** is show the user a pick they did not make, while they are picking, and hope they send it: the same text the page could put on screen for the agent to read in a screenshot or for the user to copy. It cannot make the app send anything, read anything of the app, or keep the picker for later loads.
+- **The program's `Content-Security-Policy`.** If its policy for script elements would refuse the appended script, the proxy adds the SHA-256 hash of exactly that script to it, for that one answer. A policy that already runs inline scripts is left alone. Nothing else of the policy changes.
+- **The page learns the app's origin** (it is in the script). A page framed by the app can usually learn it anyway (`location.ancestorOrigins`).
+- The user decides when a previewed page is modified, and it is one page load. Someone who can call the API with the app's cookie could ask for a pick ticket, but that someone can already type into every terminal.
+
+Not relied on: the secrecy of the nonce inside the page, the page's cooperation, or the picker's own size limits (the app applies its own).
 
 ## What the app does to protect the browser session
 
@@ -146,6 +167,10 @@ Off by default. A previewed program runs whatever scripts it likes, so it is ser
 - Files are served with `nosniff`. HTML, JavaScript and other text are sent as plain text, SVG is sandboxed, unknown types are downloads.
 - "Download from URL" refuses loopback, link-local, unspecified, multicast and NAT64 addresses, the cloud metadata addresses outside the link-local range (`fd00:ec2::254`, `100.100.100.200`, `192.0.0.192`) and the machine's own addresses, on each redirect. Private LAN addresses are **allowed**, so it can reach services on your network. Set `GHOSTDEV_FETCH_URL=false` to turn it off.
 - nginx sends a same-origin Content Security Policy for the UI, `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy: no-referrer`. API responses get a policy that runs no script and loads nothing (`default-src 'none'`, `sandbox`); only ttyd's own page under `/tty` is left with the framing rule alone.
+
+## Voice dictation
+
+The microphone button uses the browser's speech recognizer (Web Speech API). ghostdev does not capture, store or transmit audio, and its server has no route that accepts any; it receives the recognized text only when the user confirms it and then sends it, as typed text. The browser itself may send the audio to its vendor's speech service (Chrome and Edge do): that is outside ghostdev's control, so do not dictate what must not leave the machine. See [dictation.md](dictation.md).
 
 ## Secrets
 

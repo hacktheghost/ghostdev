@@ -7,6 +7,8 @@ import { t } from '../i18n/index.js';
 import { toast } from '../ui/toast.js';
 import { composerState, promptHistory } from './model.js';
 import { messageSend, stopSends } from './keys.js';
+import { micButton, openDictation } from '../dictation/index.js';
+import { joinDictated } from '../dictation/model.js';
 
 const SETTLE_MS = 350;
 const STEER_WAIT_MS = 5000;
@@ -38,9 +40,14 @@ export function createComposer(ctx) {
   const mode = h('span', { class: 'cv-mode muted' });
   const sendButton = h('button', { type: 'button', class: 'btn primary cv-send' });
   const stopButton = h('button', { type: 'button', class: 'btn cv-stop', text: t('chat_stop'), hidden: true });
+  // Dictation lands in the box, never in the agent: sending stays a separate step.
+  const micBtn = micButton(() => openDictation({
+    okLabel: t('dict_insert'),
+    onConfirm: (text) => { historyAt = -1; setValue(joinDictated(input.value, text)); input.focus(); },
+  }), 'cv-mic');
   const queueList = h('ul', { class: 'cv-queue', hidden: true });
   const el = h('div', { class: 'cv-composer' }, queueList,
-    h('div', { class: 'cv-inputrow' }, input, h('div', { class: 'cv-buttons' }, stopButton, sendButton)),
+    h('div', { class: 'cv-inputrow' }, input, h('div', { class: 'cv-buttons' }, micBtn, stopButton, sendButton)),
     h('div', { class: 'cv-under' }, mode, hint));
   let sent = [];        // messages typed while the agent worked, not yet in the conversation
   let busy = false;
@@ -137,6 +144,7 @@ export function createComposer(ctx) {
     setAttr(input, 'placeholder', t('chat_placeholder', { agent }));
     setAttr(input, 'aria-label', t('chat_label', { agent }));
     input.disabled = st === 'stopped';
+    if (micBtn) micBtn.disabled = st === 'stopped';
     setText(sendButton, st === 'working' || st === 'waiting' ? t('chat_queue') : t('chat_send'));
     sendButton.disabled = !has || busy || !online || st === 'stopped';
     setAttr(sendButton, 'title', st === 'working' ? t('chat_sendNow') + ' — Ctrl+Enter. ' + t('chat_sendNowHint') : null);
