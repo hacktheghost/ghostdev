@@ -17,6 +17,7 @@ Two kinds of statement are kept apart below: what was **run and seen** here, and
 | Permissions | Modes `accept-edits`, `auto`, `plan` (`--mode`), and `--dangerously-skip-permissions`. In headless mode a tool that needs the "command" permission is denied without asking and the run ends with an empty response; `denied_actions` names it. Allow rules go in `permissions.allow` of `settings.json` |
 | Trusted folders | Opening a directory for the first time asks "Do you trust the contents of this project?". An interactive session waits there until answered |
 | In a ghostdev crew | Started as a custom agent (`agy`, prompt through `--prompt-interactive`, resume with `--continue`), it read the brief, ran shell commands in its worktree in `auto` mode and showed its steps. ghostdev sees it through screen activity only: no hooks, no chat view, no usage meter |
+| Image generation | Three 1024×1024 PNG icons from a brief and the existing brand mark, in 191 s, with `--sandbox --dangerously-skip-permissions` in a throwaway directory. The drafts are in `docs/design/icon-drafts/` |
 | Sandbox | `--sandbox` runs with terminal restrictions. By the model's own account the default sandbox has no network and limits reads and writes to the workspace, scratch directories and `/tmp` |
 
 ### Subcommands (`agy --help`)
@@ -84,7 +85,7 @@ Usage of agy:
 
 ## What the model says it has
 
-Asked in a headless session to list only what it had available, without calling anything. This is its answer, unedited. Not verified item by item; image generation and web search were not exercised by this check.
+Asked in a headless session to list only what it had available, without calling anything. This is its answer, unedited. Not verified item by item; web search was not exercised by this check.
 
 ```
 TOOLS
@@ -186,7 +187,7 @@ These are proposals, not built.
 ## Not verified
 
 - Every line under "What the model says it has", including file-size limits and the list of slash commands.
-- Image generation end to end, web search, subagents, workflows, swarm, schedules, MCP servers, plugins, `--hub`, `remote-control`, `mic-serve`, `agentview` and `acp`.
+- Web search, subagents, workflows, swarm, schedules, MCP servers, plugins, `--hub`, `remote-control`, `mic-serve`, `agentview` and `acp`.
 - What the Google AI Pro plan grants in numbers: the meters show percentages only.
 - Whether the Claude models listed can be used on this plan (their meter read 100%; none was called).
 - Windows: nothing here ran on Windows.
