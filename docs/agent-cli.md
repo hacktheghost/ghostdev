@@ -21,6 +21,22 @@ Never print or pass on `GHOSTDEV_TOKEN`.
 | `ghostdev inbox [--unread] [--peek]` | Messages to you; `--peek` leaves them unread |
 | `ghostdev notify [TEXT] [--file PATH]... [--timeout S]` | Send a message and/or file(s) to the user's private Telegram chat(s) (`-` reads stdin; `--file` may be repeated) |
 
+## Ghost, the assistant
+
+Only in the session of [Ghost](assistant.md); every other session is refused (403, exit status 3).
+
+| Command | Effect |
+|---|---|
+| `ghostdev assistant overview` | Every project, workspace and session with its state, what waits for the user, the newest notices |
+| `ghostdev assistant inbox [--unread]` | What agents wrote to the user, in every project |
+| `ghostdev assistant peek <workspace\|session> [--lines N]` | The last lines an agent's terminal shows |
+| `ghostdev assistant open <project> [PROMPT] [--name N] [--agent A] [--model M]` | A new workspace in a project, with an agent started on the prompt (`-` reads stdin) |
+| `ghostdev assistant start <workspace> [PROMPT] [--agent A] [--model M]` | One more agent session in a workspace |
+| `ghostdev assistant kill <session\|workspace> [--reason TEXT] [--timeout S]` | Ask the user to end a session, and wait for the answer (240 s by default; `--timeout 0` does not wait). Exit status 0 only when the user allowed it and it was done, 5 otherwise |
+| `ghostdev assistant archive <workspace> [--reason TEXT] [--timeout S]` | The same for archiving a workspace |
+
+From Ghost's session, `ghostdev msg send <workspace> [TEXT]` reaches a workspace of any project.
+
 ## In a crew mission
 
 | Command | Effect |

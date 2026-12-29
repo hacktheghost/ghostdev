@@ -7,6 +7,10 @@
 //   "ask:question"  (with --settings) ask a question and wait for an answer
 //   "fail:api"      (with --settings) end the turn with an API error
 // With --settings it behaves like Claude Code towards hooks and the status line.
+// GHOSTDEV_FAKE_TRANSCRIPT=1 (the interface checks, under a temporary HOME only): it also keeps
+// a transcript the way Claude Code does, so the chat view has a conversation to show; the
+// answer of every turn is GHOSTDEV_FAKE_REPLY, and a prompt "sh:COMMAND" runs COMMAND in the
+// session's environment (the `ghostdev` command is "$GHOSTDEV_CLI"), as an agent's tool would.
 // `node --test` also loads this file, so without --agent it does nothing.
 const fs = require('fs');
 const P = require('path');
@@ -41,6 +45,39 @@ function report(options) {
   fs.renameSync(`${file}.tmp`, file);
 }
 
+// A transcript as Claude Code writes it (see server/modules/chat/claude.js): one JSON line per
+// event under <config dir>/projects/<folder>/<conversation id>.jsonl.
+function transcript() {
+  if (process.env.GHOSTDEV_FAKE_TRANSCRIPT !== '1') return null;
+  const cwd = process.cwd();
+  const id = 'fake-' + require('crypto').createHash('sha1').update(cwd).digest('hex').slice(0, 12);
+  const root = process.env.CLAUDE_CONFIG_DIR || P.join(process.env.HOME || require('os').homedir(), '.claude');
+  const dir = P.join(root, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'));
+  fs.mkdirSync(dir, { recursive: true });
+  const path = P.join(dir, id + '.jsonl');
+  let n = 0;
+  let parent = null;
+  const line = (type, message, more) => {
+    const uuid = `${id}-${process.pid}-${++n}`;
+    fs.appendFileSync(path, JSON.stringify(Object.assign({
+      parentUuid: parent, isSidechain: false, type, uuid, timestamp: new Date().toISOString(), userType: 'external', entrypoint: 'cli',
+      cwd, sessionId: id, version: '2.1.358', message
+    }, more)) + '\n');
+    parent = uuid;
+  };
+  const says = (content, stop) => line('assistant', {
+    model: 'fake-1', id: `msg_${process.pid}_${n}`, type: 'message', role: 'assistant', content, stop_reason: stop,
+    usage: { input_tokens: 10, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 20 }
+  });
+  return {
+    id, path,
+    user: (text) => line('user', { role: 'user', content: text }, { origin: { kind: 'human' }, promptSource: 'typed', permissionMode: 'default' }),
+    toolUse: (toolId, name, input) => says([{ type: 'tool_use', id: toolId, name, input }], 'tool_use'),
+    toolResult: (toolId, content) => line('user', { role: 'user', content: [{ tool_use_id: toolId, type: 'tool_result', content }] }),
+    text: (text) => says([{ type: 'text', text }], 'end_turn')
+  };
+}
+
 function post(hook, body) {
   return new Promise((resolve) => {
     const data = JSON.stringify(body);
@@ -73,7 +110,10 @@ async function main() {
   const options = parse(process.argv.slice(process.argv.indexOf('--agent') + 1));
   report(options);
   const settings = options.settings ? JSON.parse(fs.readFileSync(options.settings, 'utf8')) : null;
-  const base = { session_id: 'fake-session', cwd: process.cwd(), permission_mode: 'default' };
+  const record = transcript();
+  const base = { session_id: record ? record.id : 'fake-session', cwd: process.cwd(), permission_mode: 'default' };
+  if (record) base.transcript_path = record.path;
+  let turns = 0;
   const hook = async (event, fields) => {
     if (!settings) return;
     const config = settings.hooks[event][0].hooks[0];
@@ -101,9 +141,13 @@ async function main() {
 
   const turn = async (prompt) => {
     console.log(`> ${prompt.split('\n')[0].slice(0, 60)}`);
+    const toolId = `toolu_fake_${process.pid}_${++turns}`;
+    if (record) record.user(prompt);
     await hook('UserPromptSubmit', { prompt });
     const exit = /exit:(\d+)/.exec(prompt);
     if (exit) process.exit(Number(exit[1]));
+    const run = record && /^sh:(.+)$/s.exec(prompt);
+    if (run) console.log((await sh(run[1], '')).trim());
     const busy = /busy:(\d+)/.exec(prompt);
     for (let i = 0; busy && i < Number(busy[1]) * 4; i++) {
       process.stdout.write('.');
@@ -119,20 +163,24 @@ async function main() {
       await hook('PostToolUse', question);
     }
     const tool = { tool_name: 'Bash', tool_input: { command: 'npm test' } };
+    if (record) { tool.tool_use_id = toolId; record.toolUse(toolId, tool.tool_name, tool.tool_input); }
     await hook('PreToolUse', tool);
     if (/permission/.test(prompt) && settings) {
       await hook('PermissionRequest', tool);
       console.log('Do you want to proceed?\n❯ 1. Yes\n  2. No');
       await nextLine();
     }
+    if (record) record.toolResult(toolId, 'ok');
     await hook('PostToolUse', tool);
     console.log('done.');
+    const answer = (record && process.env.GHOSTDEV_FAKE_REPLY) || 'All tests pass.';
+    if (record) record.text(answer);
     const background_tasks = [];
     for (const [, kind, count] of prompt.matchAll(/(shells|agents):(\d+)/g)) {
       const type = kind === 'shells' ? 'shell' : 'subagent';
       for (let i = 0; i < Number(count); i++) background_tasks.push({ id: `${type}${i}`, type, status: 'running' });
     }
-    await hook('Stop', { last_assistant_message: 'All tests pass.', background_tasks });
+    await hook('Stop', { last_assistant_message: answer, background_tasks });
   };
 
   if (options.prompt) await turn(options.prompt);

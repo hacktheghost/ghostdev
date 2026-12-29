@@ -53,3 +53,8 @@ import('../forge/index.js')
   .then((module) => module.init())
   .then(renderTools)
   .catch((error) => console.warn('Forge browser not loaded:', error.message));
+
+// Ghost, the assistant that sees every workspace (a floating mascot and its panel).
+import('../assistant/index.js')
+  .then((module) => module.init())
+  .catch((error) => console.warn('Assistant not loaded:', error.message));

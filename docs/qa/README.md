@@ -131,6 +131,12 @@ Voice dictation in the chat view and on the key bar, with a stand-in for the bro
 scripts/ui-stack.sh --fake-clis --open --demo -- node scripts/ui-dictation-check.mjs --out /tmp/ghostdev-dictation
 ```
 
+Ghost, the assistant: every pose of the mascot, the panel, a typed message answered by a stand-in agent, voice with a stand-in recognizer, a request that needs the user's yes, reduced motion (`ui-shot.mjs --reduced-motion`):
+
+```sh
+scripts/ui-stack.sh --fake-clis --fake-agent --open --demo -- node scripts/ui-assistant-check.mjs --out /tmp/ghostdev-assistant
+```
+
 Against a ghostdev that is already running, give its address instead: `node scripts/ui-shot.mjs http://127.0.0.1:7680/ --width 390 --out /tmp/shot`.
 
 ## Reviews done with it
@@ -142,4 +148,5 @@ Against a ghostdev that is already running, give its address instead: `node scri
 - [`automation-triggers.md`](automation-triggers.md): automations started by GitHub events and by incoming webhooks, at 1440 and 390 px.
 - [`preview-browser.md`](preview-browser.md): the preview browser against a dev server, at 1440 and 390 px.
 - [`dictation.md`](dictation.md): voice dictation with a stand-in recognizer, at 1440 and 390 px.
+- [`assistant.md`](assistant.md): Ghost, the assistant, with a stand-in agent and a stand-in recognizer, at 1440 and 390 px.
 - [`preview-pick.md`](preview-pick.md): the element picker of the preview browser, at 1440 and 390 px.

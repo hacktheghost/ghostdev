@@ -535,6 +535,25 @@ Used by the [`ghostdev` command](agent-cli.md). They need `X-Ghostdev-Agent: <to
 | `/agent/crew` | `/agent/crew/delegate`, `/spawn`, `/report`, `/say` |
 | `/agent/checks`, `/agent/checks/run` | `/agent/checks/run` |
 
+### Ghost, the assistant
+
+Only the token of [Ghost's](assistant.md) session may call these; any other agent token gets 403 `agent.capability`. They are refused with 403 `assistant.disabled` while Ghost is turned off.
+
+| Route | |
+|---|---|
+| `GET /agent/assistant/overview` | `{ projects, workspaces, looseSessions, needsYou, notices, agents, pendingConfirmations }`. A workspace carries its sessions with `state`, `attention`, `asked` and a redacted `detail`; `needsYou` lists what waits for the user as `approval`, `question` or `error`. Ghost's own home and session are left out |
+| `GET /agent/assistant/peek?target=&lines=` | The last lines of a session's terminal (a session name, or a workspace by id or name: its agent session), redacted |
+| `GET /agent/assistant/messages[?unread=1]` | What agents wrote to the user, in every project, with `fromWorkspace`. Nothing is marked read |
+| `POST /agent/assistant/open` | `{ project, prompt, name?, agent?, model?, permission?, base? }`: a new workspace in a project with an agent started on the prompt |
+| `POST /agent/assistant/start` | `{ workspace, agent?, prompt?, model?, permission? }`: one more session in a workspace |
+| `POST /agent/assistant/kill` | `{ session, reason? }`: a request to the user to end a session. Answers the request (`{ id, action, target, reason, state: "pending", … }`); nothing is ended |
+| `POST /agent/assistant/archive` | `{ workspace, reason? }`: the same for archiving a workspace |
+| `GET /agent/assistant/confirm?id=` | The request and its `state`: `pending`, `approved`, `denied`, `expired` or `failed` |
+
+From Ghost's token, `POST /agent/msg/send` reaches a workspace of any project (by id, or by a name or branch only one has); `all` is refused (400 `message.assistantAll`).
+
+The browser's side (`GET /assistant`, `POST /assistant/open`, `/restart`, `/stop`, `/settings`, `/confirm`) is in [assistant.md](assistant.md#api). `POST /assistant/confirm` is the only route that carries out a request, and it is a browser route: it needs `X-Ghostdev: 1` and is not among the agent routes.
+
 ## Hooks
 
 `POST /hooks/claude?s=SESSION` and `POST /hooks/statusline?s=SESSION` receive Claude Code's events and status line. They need the session's `X-Ghostdev-Hook` token and accept only direct requests from the same machine. They are configured by ghostdev and are not meant for other clients.

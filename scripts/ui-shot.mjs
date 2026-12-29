@@ -18,6 +18,7 @@
 //                      those whose text matches (may be repeated)
 //   --chromium PATH    the browser (default $CHROMIUM, then chromium on PATH)
 //   --no-sandbox       pass --no-sandbox to Chromium (containers without user namespaces)
+//   --reduced-motion   the page is told the user prefers reduced motion
 //
 // Steps, run in the order given, on every pass:
 //   --wait SEL         until SEL is in the page and visible. The first --wait before any
@@ -48,7 +49,7 @@ import path from 'node:path';
 const READY = 'html[data-ready="true"] #topbar';
 const STEP_FLAGS = new Set(['wait', 'click', 'hover', 'key', 'type', 'eval', 'sleep', 'shot']);
 const VALUE_FLAGS = new Set(['width', 'height', 'out', 'timeout', 'chromium', 'allow']);
-const BOOL_FLAGS = new Set(['full', 'no-sandbox', 'help']);
+const BOOL_FLAGS = new Set(['full', 'no-sandbox', 'reduced-motion', 'help']);
 
 function parseArgs(argv) {
   const opts = { url: process.env.UI_STACK_URL || '', widths: [1440], height: 0, out: '', full: false, timeout: 60000, chromium: process.env.CHROMIUM || '', noSandbox: false, allow: [], steps: [], help: false };
@@ -56,7 +57,7 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (!arg.startsWith('--')) { opts.url = arg; continue; }
     const name = arg.slice(2);
-    if (BOOL_FLAGS.has(name)) { opts[name === 'no-sandbox' ? 'noSandbox' : name] = true; continue; }
+    if (BOOL_FLAGS.has(name)) { opts[name === 'no-sandbox' ? 'noSandbox' : name === 'reduced-motion' ? 'reducedMotion' : name] = true; continue; }
     if (!STEP_FLAGS.has(name) && !VALUE_FLAGS.has(name)) throw new Error(`unknown option ${arg}`);
     if (i + 1 >= argv.length) throw new Error(`${arg} needs a value`);
     const value = argv[++i];
@@ -262,6 +263,7 @@ async function main() {
       await Promise.all([send('Page.enable'), send('Runtime.enable'), send('Network.enable'), send('Log.enable')]);
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
       if (phone) await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+      if (opts.reducedMotion) await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
 
       const evaluate = async (expression) => {
         const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true });

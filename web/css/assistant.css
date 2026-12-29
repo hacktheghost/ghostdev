@@ -1,0 +1,294 @@
+/* Ghost, the assistant: the floating mascot, its poses, and the panel it opens.
+   Everything that moves is a transform or an opacity; every pose also reads as a still
+   picture, which is what prefers-reduced-motion gets (the last block of this file). */
+
+/* ---- the mascot ------------------------------------------------------------ */
+
+.gm { display: block; width: 100%; height: 100%; --gm-level: 0; }
+.gm-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.gm-svg * { transform-box: fill-box; transform-origin: center; }
+.gm-eye, .gm-mouth { fill: #23252b; }
+.gm-crosses path { fill: none; stroke: #23252b; stroke-width: 2.6; stroke-linecap: round; }
+.gm-shadow { fill: #000; opacity: .28; }
+.gm-glow { opacity: .55; }
+.gm-glow-warn, .gm-body-dim, .gm-crosses, .gm-mouth, .gm-dots, .gm-mark, .gm-slash, .gm-ripples { opacity: 0; }
+.gm-level, .gm-ripple { fill: none; stroke: #fcedb1; stroke-width: 1.6; }
+.gm-level { stroke-width: 2.4; }
+.gm-dot { fill: #fcedb1; }
+.gm-mark circle { fill: #f5b544; }
+.gm-mark rect, .gm-mark .gm-mark-dot { fill: #23252b; }
+.gm-slash circle { fill: #23252b; stroke: #8d919a; stroke-width: 1.6; }
+.gm-slash path { fill: none; stroke: #8d919a; stroke-width: 2.2; stroke-linecap: round; }
+.gm-body, .gm-body-dim, .gm-glow, .gm-eyes, .gm-crosses, .gm-mouth, .gm-dots, .gm-mark, .gm-slash, .gm-ripples { transition: opacity .28s ease; }
+.gm-lean, .gm-eyes, .gm-mouth, .gm-shadow { transition: transform .38s cubic-bezier(.3, 1.3, .5, 1), opacity .28s ease; }
+
+/* idle: floats, blinks */
+.gm-float { animation: gm-float 4.6s ease-in-out infinite; }
+.gm-shadow { animation: gm-shadow 4.6s ease-in-out infinite; }
+.gm-eye { animation: gm-blink 5.2s ease-in-out infinite; }
+.gm-eye-r { animation-delay: .03s; }
+@keyframes gm-float { 0%, 100% { transform: translateY(2.5px); } 50% { transform: translateY(-3.5px); } }
+@keyframes gm-shadow { 0%, 100% { transform: scaleX(1); opacity: .3; } 50% { transform: scaleX(.8); opacity: .18; } }
+@keyframes gm-blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.08); } }
+
+/* listening: leans in, mouth a small o, rings that follow the voice */
+.gm[data-state="listening"] .gm-lean { transform: rotate(-8deg) translate(-2px, 1px) scale(1.06); }
+.gm[data-state="listening"] .gm-eyes { transform: scale(1.12); }
+.gm[data-state="listening"] .gm-mouth { opacity: 1; transform: scale(.62); }
+.gm[data-state="listening"] .gm-ripples { opacity: 1; }
+.gm[data-state="listening"] .gm-glow { opacity: .8; }
+.gm-level { opacity: calc(.3 + var(--gm-level) * .7); transform: scale(calc(.82 + var(--gm-level) * .42)); transition: transform .1s linear, opacity .1s linear; }
+.gm-ripple { opacity: 0; }
+.gm[data-state="listening"] .gm-ripple { animation: gm-ripple 2.1s cubic-bezier(.2, .6, .4, 1) infinite; }
+.gm[data-state="listening"] .gm-r2 { animation-delay: .7s; }
+.gm[data-state="listening"] .gm-r3 { animation-delay: 1.4s; }
+@keyframes gm-ripple { 0% { transform: scale(.78); opacity: .55; } 100% { transform: scale(1.42); opacity: 0; } }
+
+/* thinking: looks up, three thoughts rise one after another */
+.gm[data-state="thinking"] .gm-eyes { transform: translate(2px, -3.2px); }
+.gm[data-state="thinking"] .gm-lean { transform: rotate(4deg); }
+.gm[data-state="thinking"] .gm-dots { opacity: 1; }
+.gm[data-state="thinking"] .gm-dot { animation: gm-think 1.5s ease-in-out infinite; }
+.gm[data-state="thinking"] .gm-d2 { animation-delay: .22s; }
+.gm[data-state="thinking"] .gm-d3 { animation-delay: .44s; }
+@keyframes gm-think { 0%, 100% { opacity: .25; transform: translateY(1.5px) scale(.8); } 45% { opacity: 1; transform: translateY(-1.5px) scale(1); } }
+
+/* speaking: the mouth moves, the glow breathes with it */
+.gm[data-state="speaking"] .gm-mouth { opacity: 1; animation: gm-talk .62s ease-in-out infinite; }
+.gm[data-state="speaking"] .gm-glow { opacity: .85; animation: gm-breathe 1.24s ease-in-out infinite; }
+.gm[data-state="speaking"] .gm-bob { animation: gm-nod 1.24s ease-in-out infinite; }
+@keyframes gm-talk { 0%, 100% { transform: scale(1, .35); } 30% { transform: scale(1.1, 1.15); } 60% { transform: scale(.85, .6); } 80% { transform: scale(1.05, 1); } }
+@keyframes gm-breathe { 0%, 100% { opacity: .55; transform: scale(.94); } 50% { opacity: .95; transform: scale(1.04); } }
+@keyframes gm-nod { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.4px); } }
+
+/* needs you: wide eyes, an amber light, a hop, a mark */
+.gm[data-state="needs-you"] .gm-glow { opacity: 0; }
+.gm[data-state="needs-you"] .gm-glow-warn { opacity: .95; animation: gm-breathe 1.8s ease-in-out infinite; }
+.gm[data-state="needs-you"] .gm-eyes { transform: scale(1.16); }
+.gm[data-state="needs-you"] .gm-mouth { opacity: 1; transform: scale(.5); }
+.gm[data-state="needs-you"] .gm-mark { opacity: 1; animation: gm-mark 1.8s cubic-bezier(.3, 1.4, .5, 1) infinite; }
+.gm[data-state="needs-you"] .gm-bob { animation: gm-hop 1.8s cubic-bezier(.3, 1.4, .5, 1) infinite; }
+@keyframes gm-hop { 0%, 30%, 100% { transform: translateY(0); } 12% { transform: translateY(-5px); } 22% { transform: translateY(.8px); } }
+@keyframes gm-mark { 0%, 30%, 100% { transform: scale(1); } 12% { transform: scale(1.18); } }
+
+/* error: crossed eyes, a flat mouth, a shiver; no glow */
+.gm[data-state="error"] .gm-eyes { opacity: 0; }
+.gm[data-state="error"] .gm-crosses { opacity: 1; }
+.gm[data-state="error"] .gm-mouth { opacity: 1; transform: scale(1.5, .3); }
+.gm[data-state="error"] .gm-glow { opacity: .12; }
+.gm[data-state="error"] .gm-lean { transform: rotate(7deg) translateY(2px); }
+.gm[data-state="error"] .gm-bob { animation: gm-shiver 3.4s ease-in-out infinite; }
+@keyframes gm-shiver { 0%, 86%, 100% { transform: translateX(0); } 89% { transform: translateX(-1.6px); } 92% { transform: translateX(1.6px); } 95% { transform: translateX(-1px); } 98% { transform: translateX(.6px); } }
+
+/* offline and asleep: grey, still, eyes shut; offline also says why */
+.gm[data-state="offline"] .gm-body-dim, .gm[data-state="asleep"] .gm-body-dim { opacity: 1; }
+.gm[data-state="offline"] .gm-glow, .gm[data-state="asleep"] .gm-glow { opacity: 0; }
+.gm[data-state="offline"] .gm-eyes, .gm[data-state="asleep"] .gm-eyes { transform: translateY(3px) scaleY(.16); }
+.gm[data-state="offline"] .gm-eye, .gm[data-state="asleep"] .gm-eye { animation: none; }
+.gm[data-state="offline"] .gm-float, .gm[data-state="asleep"] .gm-float { animation-duration: 9s; }
+.gm[data-state="offline"] .gm-slash { opacity: 1; }
+.gm[data-state="offline"] .gm-lean { transform: translateY(3px); }
+
+/* ---- the floating button ------------------------------------------------------ */
+
+.gh-fab {
+  position: absolute;
+  z-index: 60;
+  left: -200px;
+  top: -200px;
+  width: 60px;
+  height: 60px;
+  padding: 4px;
+  border: 1px solid #3a3d45;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 25%, #33363e, #23252b 70%);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, .5), 0 0 0 0 rgba(252, 237, 177, 0);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform .18s ease, opacity .18s ease, border-color .18s ease;
+}
+.gh-fab[hidden] { display: none; }
+.gh-fab.is-settling { transition: transform .18s ease, opacity .18s ease, left .32s cubic-bezier(.3, 1.2, .5, 1), top .32s cubic-bezier(.3, 1.2, .5, 1); }
+.gh-fab:hover { transform: scale(1.06); border-color: #5a5e68; }
+.gh-fab:active, .gh-fab.is-dragging { transform: scale(.96); }
+.gh-fab.is-dragging { cursor: grabbing; transition: none; }
+.gh-fab:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.gh-fab[data-state="listening"] { border-color: var(--accent); transform: scale(1.1); }
+.gh-fab[data-state="needs-you"] { border-color: color-mix(in srgb, var(--warn) 70%, #3a3d45); }
+.gh-fab[data-state="error"] { border-color: color-mix(in srgb, var(--danger) 60%, #3a3d45); }
+.gh-fab .gm { pointer-events: none; }
+.gh-fab .gm-svg { transform: scale(1.26); }
+.gh-head-mascot .gm-svg { transform: scale(1.12); }
+.gh-fab .gm-mark { display: none; } /* the count beside it says it */
+.gh-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--bg);
+  border-radius: 10px;
+  background: var(--warn);
+  color: #1d1b12;
+  font: 700 11px/1 var(--ui);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.gh-badge[hidden] { display: none; }
+.gh-fab[data-side="left"] .gh-badge { right: auto; left: -4px; }
+/* The open panel has the mascot in its head. */
+body.gh-open .gh-fab { opacity: 0; pointer-events: none; transform: scale(.6); }
+/* A phone's message box is being typed into: the button is not in the way of it. */
+@media (pointer: coarse) {
+  body:has(textarea.cv-input:focus) .gh-fab:not([data-state="listening"]) { opacity: 0; pointer-events: none; }
+}
+
+/* ---- the panel ------------------------------------------------------------------- */
+
+.gh-panel {
+  position: absolute;
+  z-index: 61;
+  top: calc(var(--bar) + 8px);
+  right: 8px;
+  bottom: 8px;
+  width: min(430px, calc(100% - 16px));
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--bg);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, .6);
+  overflow: hidden;
+  animation: gh-in .24s cubic-bezier(.2, .9, .3, 1);
+}
+.gh-panel[hidden] { display: none; }
+.gh-panel[data-side="left"] { right: auto; left: 8px; animation-name: gh-in-left; }
+.gh-panel:focus { outline: none; }
+@keyframes gh-in { from { opacity: 0; transform: translateX(24px); } }
+@keyframes gh-in-left { from { opacity: 0; transform: translateX(-24px); } }
+@keyframes gh-up { from { opacity: 0; transform: translateY(28px); } }
+
+.gh-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 12px; border-bottom: 1px solid var(--line); background: #23252b; }
+.gh-head .spacer { flex: 1; }
+.gh-head-mascot { flex: none; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; background: transparent; }
+.gh-title { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.gh-name { font-size: 15px; font-weight: 650; letter-spacing: .01em; color: var(--accent); }
+.gh-line { font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gh-panel[data-state="needs-you"] .gh-line { color: var(--warn); }
+.gh-panel[data-state="error"] .gh-line, .gh-panel[data-state="offline"] .gh-line { color: var(--danger); }
+.gh-speak[aria-pressed="true"] { color: var(--accent); }
+
+.gh-banner { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: 12.5px; line-height: 1.45; color: var(--text-2); }
+.gh-banner[hidden] { display: none; }
+.gh-banner.is-error { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, var(--surface)); }
+.gh-banner-text { flex: 1; min-width: 0; }
+.gh-banner .btn { flex: none; }
+
+.gh-waiting, .gh-confirms { flex: none; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.gh-waiting[hidden], .gh-confirms[hidden] { display: none; }
+.gh-waiting { background: color-mix(in srgb, var(--warn) 7%, var(--bg)); }
+.gh-sub { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--warn); }
+.gh-waitlist { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.gh-waitlist li { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; }
+.gh-waitlist .dot { position: static; flex: none; }
+.gh-waittext { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gh-mini { flex: none; height: 24px; padding: 0 10px; font-size: 12px; }
+.gh-morewait { margin: 6px 0 0; font-size: 12px; }
+.gh-confirms { display: flex; flex-direction: column; gap: 8px; max-height: 45%; overflow-y: auto; }
+.gh-confirm { margin: 0; }
+.gh-confirm p { margin: 0 0 4px; overflow-wrap: anywhere; }
+
+.gh-intro { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 18px 26px; text-align: center; }
+.gh-intro[hidden] { display: none; }
+.gh-intro-mascot { width: 132px; height: 132px; margin-bottom: 4px; }
+.gh-intro h2 { margin: 0; font-size: 20px; font-weight: 650; color: var(--accent); }
+.gh-intro p { margin: 0; max-width: 34ch; font-size: 13.5px; line-height: 1.55; color: var(--text-2); }
+.gh-intro p.muted { font-size: 12px; color: var(--text-3); }
+
+.gh-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.gh-chat[hidden], .gh-dockbox[hidden], .gh-composerbox[hidden], .gh-first[hidden], .gh-actions[hidden] { display: none; }
+.gh-chat .cv-thread { padding: 10px 12px 14px; }
+.gh-dockbox { flex: none; max-height: 55%; overflow-y: auto; }
+.gh-dockbox .cv-dock { padding-left: 12px; padding-right: 12px; }
+.gh-composerbox, .gh-first { flex: none; }
+.gh-panel .cv-composer { padding: 6px 12px 12px; }
+
+.gh-actions { flex: none; margin-top: auto; display: flex; align-items: center; gap: 8px; padding: 8px 12px 2px; }
+.gh-talk { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--surface); color: var(--accent); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: transform .16s ease, background .16s ease; }
+.gh-talk[hidden] { display: none; }
+.gh-talk .icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.gh-talk:hover { background: var(--surface-2); }
+.gh-talk[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); transform: scale(1.1); }
+.gh-quick { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
+.gh-quick::-webkit-scrollbar { display: none; }
+.gh-chip { flex: none; height: 30px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 15px; background: var(--surface); color: var(--text); font-size: 12.5px; white-space: nowrap; }
+.gh-chip:hover { border-color: var(--accent); color: var(--accent); }
+.gh-note { flex: none; margin: 0; padding: 0 14px 10px; font-size: 11.5px; line-height: 1.45; }
+.gh-note[hidden] { display: none; }
+
+/* ---- what was heard ----------------------------------------------------------------- */
+
+.gh-voiceslot { flex: none; }
+.gh-voice { margin: 8px 12px 0; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 12px; background: #23252b; color: var(--text); }
+.gh-voice[hidden] { display: none; }
+.gh-voice.is-floating { position: absolute; z-index: 62; margin: 0; width: min(300px, calc(100% - 96px)); box-shadow: var(--shadow); animation: gh-up .18s ease; }
+.gh-voice-head { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--accent); }
+.gh-voice-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: pulse 1s ease-in-out infinite; }
+.gh-voice[data-phase="undo"] .gh-voice-dot { animation: none; }
+.gh-voice-text { margin: 6px 0 0; max-height: 7.5em; overflow-y: auto; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.gh-voice-text[hidden], .gh-voice-bar[hidden], .gh-voice .btn[hidden] { display: none; }
+.gh-voice-bar { display: block; height: 2px; margin-top: 8px; border-radius: 1px; background: var(--accent); transform-origin: left center; animation: gh-undo 3.5s linear forwards; }
+@keyframes gh-undo { to { transform: scaleX(0); } }
+.gh-voice-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.gh-voice-actions:not(:has(.btn:not([hidden]))) { display: none; }
+
+/* ---- settings ---------------------------------------------------------------------------- */
+
+.gh-settings { min-width: 0; margin: 10px 0 4px; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px; }
+.gh-settings[hidden] { display: none; }
+.gh-settings legend { padding: 0; margin-bottom: 6px; }
+.gh-settings .field[hidden], .gh-settings p[hidden] { display: none; }
+.gh-settings small { display: block; color: var(--text-3); font-size: 11.5px; }
+
+/* ---- a phone: the panel is the whole screen ------------------------------------------------ */
+
+@media (max-width: 799px) {
+  .gh-panel, .gh-panel[data-side="left"] {
+    top: 0; right: 0; bottom: 0; left: 0;
+    width: auto;
+    border: 0;
+    border-radius: 0;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    animation-name: gh-up;
+  }
+  .gh-head { padding: 10px 8px 10px 12px; }
+  .gh-head .iconbtn { width: 40px; height: 40px; }
+  .gh-head-mascot { width: 50px; height: 50px; }
+  .gh-chip { height: 36px; border-radius: 18px; font-size: 13.5px; padding: 0 14px; }
+  .gh-talk { width: 46px; height: 46px; }
+  .gh-mini { height: 32px; }
+  .gh-first .cv-input { font-size: 16px; }
+  .gh-voice-actions .btn { min-height: 36px; }
+}
+
+/* ---- no motion asked for: every pose holds still ------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .gm *, .gm-svg *, .gh-fab, .gh-fab.is-settling, .gh-panel, .gh-voice, .gh-voice-dot, .gh-voice-bar, .gh-talk { animation: none !important; transition: none !important; }
+  .gm[data-state="listening"] .gm-r1 { opacity: .4; transform: scale(1.12); }
+  .gm[data-state="thinking"] .gm-dot { opacity: 1; }
+  .gm[data-state="speaking"] .gm-mouth { transform: scale(1.05, 1); }
+  .gh-voice-bar { transform: none; }
+}
+
+/* One way to speak in the panel: Ghost's own button. The chat's dictation box stays in the chat view. */
+.gh-panel .cv-mic { display: none; }
