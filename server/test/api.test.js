@@ -251,7 +251,9 @@ test('read-only and disabled modes', async () => {
 
 test('fetch-url: SSRF refusal', async () => {
   for (const a of ['127.0.0.1', '127.9.9.9', '0.0.0.0', '169.254.169.254', '::1', '::', 'fe80::1', '::ffff:127.0.0.1']) assert.ok(isBlockedAddress(a), a);
-  for (const a of ['10.1.2.3', '192.168.1.1', '172.16.0.9', '1.1.1.1', '2606:4700::1111']) assert.ok(!isBlockedAddress(a), a);
+  // SEC-22: metadata services outside the link-local range.
+  for (const a of ['fd00:ec2::254', 'fd00:ec2:0:0:0:0:0:254', '100.100.100.200', '::ffff:100.100.100.200', '192.0.0.192']) assert.ok(isBlockedAddress(a), a);
+  for (const a of ['10.1.2.3', '192.168.1.1', '172.16.0.9', '1.1.1.1', '2606:4700::1111', 'fd00:ec2::253', '100.100.100.201']) assert.ok(!isBlockedAddress(a), a);
   const urls = ['http://127.0.0.1:1/', 'http://localhost:1/', 'http://2130706433/', 'http://[::1]:1/', 'http://[::ffff:127.0.0.1]/', 'http://0/', 'http://169.254.169.254/'];
   for (const url of urls) {
     const r = await post('/fs/fetch-url', { path: '', url });

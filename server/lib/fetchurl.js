@@ -17,6 +17,11 @@ const FETCH_DEADLINE = 30 * 60 * 1000;
 const BLOCKED = new net.BlockList(); // IPv4-mapped IPv6 addresses match the IPv4 rules
 for (const [addr, bits] of [['0.0.0.0', 8], ['127.0.0.0', 8], ['169.254.0.0', 16], ['224.0.0.0', 4]]) BLOCKED.addSubnet(addr, bits, 'ipv4');
 BLOCKED.addAddress('255.255.255.255', 'ipv4');
+// Cloud metadata services that are not link-local (AWS over IPv6, Alibaba, Oracle): they hand out
+// the machine's credentials, and "private addresses are allowed" was never meant for them.
+BLOCKED.addAddress('100.100.100.200', 'ipv4');
+BLOCKED.addAddress('192.0.0.192', 'ipv4');
+BLOCKED.addAddress('fd00:ec2::254', 'ipv6');
 for (const [addr, bits] of [['::', 96], ['fe80::', 10], ['ff00::', 8], ['64:ff9b::', 96]]) BLOCKED.addSubnet(addr, bits, 'ipv6');
 
 function isBlockedAddress(addr) {
