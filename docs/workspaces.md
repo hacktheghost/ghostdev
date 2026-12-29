@@ -21,7 +21,7 @@ A workspace has **sessions**: tmux sessions named `gw-<workspace>-<n>`, each wit
 
 ## Agents
 
-Built in: Claude Code, Codex, Gemini CLI, opencode and Shell. One is offered when its command is on `PATH`. You can add your own command line (Settings, agents). Permission modes `manual`, `auto` and `yolo` map to each agent's own flags; `yolo` turns permission prompts off.
+Built in: Claude Code, Codex, Gemini CLI, opencode, GitHub Copilot CLI, Qwen Code, Kiro CLI, Pi, Antigravity CLI and Shell. The last five were added from their vendors' documentation and have not been run by the project ([research/agent-clis.md](research/agent-clis.md)). One is offered when its command is on `PATH`. You can add your own command line (Settings, agents). Permission modes `manual`, `auto` and `yolo` map to each agent's own flags; `yolo` turns permission prompts off.
 
 Claude Code gets hooks, the `ghostdev` skill and a status line wrapper through files passed for that session only; your `~/.claude` settings are not modified, and your own status line still shows. Other agents' state is inferred from their output. See [claude-status.md](claude-status.md).
 

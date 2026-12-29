@@ -35,6 +35,30 @@ const BUILTINS = [
     id: 'opencode', name: 'opencode', command: 'opencode', args: [], promptArg: 'flag:--prompt', resumeArgs: ['--continue'],
     permissionModes: { manual: [], auto: [], yolo: ['--auto'] }, modelArg: 'flag:--model', detect: 'activity'
   },
+  // Added from docs/research/agent-clis.md: every field has a source in the vendor's documentation,
+  // none was run here. An agent only shows up when its command is installed.
+  {
+    id: 'copilot', name: 'GitHub Copilot CLI', command: 'copilot', args: [], promptArg: 'flag:-i', resumeArgs: ['--continue'],
+    permissionModes: { manual: [], auto: [], yolo: ['--allow-all'] }, modelArg: 'flag:--model', detect: 'activity'
+  },
+  {
+    id: 'qwen', name: 'Qwen Code', command: 'qwen', args: [], promptArg: 'flag:--prompt-interactive', resumeArgs: ['--continue'],
+    permissionModes: { manual: ['--approval-mode', 'default'], auto: ['--approval-mode', 'auto-edit'], yolo: ['--approval-mode', 'yolo'] },
+    modelArg: 'flag:--model', detect: 'activity'
+  },
+  {
+    id: 'kiro', name: 'Kiro CLI', command: 'kiro-cli', args: ['chat'], promptArg: 'positional', resumeArgs: ['--resume'],
+    permissionModes: { manual: [], auto: [], yolo: ['--trust-all-tools'] }, modelArg: 'flag:--model', detect: 'activity'
+  },
+  {
+    id: 'pi', name: 'Pi', command: 'pi', args: [], promptArg: 'positional', resumeArgs: ['--continue'], permissionModes: null,
+    modelArg: 'flag:--model', detect: 'activity'
+  },
+  {
+    id: 'antigravity', name: 'Antigravity CLI', command: 'agy', args: [], promptArg: 'flag:--prompt-interactive', resumeArgs: ['--continue'],
+    permissionModes: { manual: [], auto: ['--mode', 'accept-edits'], yolo: ['--dangerously-skip-permissions'] },
+    modelArg: 'flag:--model', detect: 'activity'
+  },
   {
     id: 'shell', name: 'Shell', command: '', args: [], promptArg: 'none', resumeArgs: null, permissionModes: null,
     modelArg: null, detect: 'activity'

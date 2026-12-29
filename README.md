@@ -69,7 +69,7 @@ Not tested: real phones and tablets (only narrow browser windows), Safari, Firef
 ## What you get
 
 - One git worktree and branch per task, so agents do not overwrite each other. A project can have a setup command for new worktrees, and a `.worktreeinclude` file lists ignored files (such as `.env`) to copy into them.
-- Agents: Claude Code, Codex, Gemini CLI, opencode and a plain shell when their command is installed, plus your own command lines.
+- Agents: Claude Code, Codex, Gemini CLI, opencode, GitHub Copilot CLI, Qwen Code, Kiro CLI, Pi, Antigravity CLI and a plain shell when their command is installed, plus your own command lines.
 - A state per session: working, waiting for you, asking for permission, finished, failed. For Claude Code sessions that ghostdev starts it comes from Claude Code hooks; otherwise it is inferred. [docs/claude-status.md](docs/claude-status.md)
 - Source control for each workspace: stage, unstage and discard by file, hunk or line, commit, push, pull, compare with the base branch, history, pull requests through `gh`.
 - The same prompt sent to 2 to 8 agents, compared side by side.

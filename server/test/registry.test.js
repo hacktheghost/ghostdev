@@ -75,9 +75,15 @@ test('refs, default base and settings', async () => {
   assert.strictEqual((await app.post('/projects/remove', { id: 'constructor' })).status, 404);
 });
 
+const byIdOf = (agents) => Object.fromEntries(agents.map((a) => [a.id, a]));
+
 test('built-in agents are listed with whether they are installed', async () => {
   const agents = await app.get('/agents');
-  assert.deepStrictEqual(agents.map((a) => a.id).slice(0, 6), ['claude', 'codex', 'gemini', 'opencode', 'shell', 'fake']);
+  assert.deepStrictEqual(agents.map((a) => a.id).slice(0, 11),
+    ['claude', 'codex', 'gemini', 'opencode', 'copilot', 'qwen', 'kiro', 'pi', 'antigravity', 'shell', 'fake']);
+  // kiro-cli chat --resume: the resume arguments come after the fixed ones.
+  assert.deepStrictEqual(byIdOf(agents).kiro.args, ['chat']);
+  assert.strictEqual(byIdOf(agents).pi.permissionModes, null);
   const byId = Object.fromEntries(agents.map((a) => [a.id, a]));
   assert.ok(byId.shell.available && byId.fake.available && byId.claude.builtin);
   assert.deepStrictEqual(Object.keys(byId.claude.permissionModes), ['manual', 'auto', 'yolo']);
