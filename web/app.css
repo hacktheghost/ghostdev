@@ -13,6 +13,9 @@
   --accent: #fcedb1;
   --accent-hover: #fff6d8;
   --accent-ink: #1d1b12;
+  /* The accent as a text colour: deeper, because butter itself is too close to --text. Pair it
+     with an underline or weight. */
+  --accent-text: #f6dc86;
   /* Finished, passed: green, as in the tab icon. The accent is too close to --warn to say it. */
   --ok: #6fd79d;
   --warn: #f5b544;
@@ -285,7 +288,7 @@ fieldset.segmented label:has(:checked) + label { border-left: 0; }
 .combo-group { padding: 6px 8px 2px; font: 11px var(--ui); color: var(--text-3); }
 .combo-item { min-height: var(--row); display: flex; align-items: center; padding: 2px 8px; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
 .combo-item.active { background: var(--surface-2); }
-.combo-item[aria-selected="true"] { color: var(--accent); }
+.combo-item[aria-selected="true"] { color: var(--accent-text); font-weight: 600; }
 
 /* ---- while dragging (tabs, dividers, column edges) ---- */
 body.dragging { user-select: none; -webkit-user-select: none; }

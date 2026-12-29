@@ -108,7 +108,7 @@
 .or-card.is-archived .or-card-title { color: var(--text-2); }
 .or-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .or-card-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.or-winner { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.or-winner { color: var(--accent-text); border-color: color-mix(in srgb, var(--accent-text) 55%, transparent); font-weight: 600; }
 .or-card-chips { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; }
 .or-card-branch { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 11px var(--mono); color: var(--text-3); }
 .or-card-line { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; }
