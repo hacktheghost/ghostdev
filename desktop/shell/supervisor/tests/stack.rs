@@ -1,6 +1,8 @@
 //! The supervisor against the real `ghostdev-host` binary and the real Node server.
 //! Needs `cargo build -p ghostdev-host` (a plain `cargo test` in the workspace does it)
-//! and `node` in PATH. Unix only: it signals processes with kill(1).
+//! and `node` in PATH. Unix only: it signals processes with kill(1), and it runs the Node
+//! server, which nobody has run on Windows with a host yet. `control.rs` next to this file is
+//! the part that runs on Windows too: the control client against the real host.
 #![cfg(unix)]
 
 use std::fs;

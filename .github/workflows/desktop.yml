@@ -2,8 +2,7 @@
 # Runs by hand or on a `desktop-v*` tag, never on an ordinary push.
 #
 # Nothing here is signed (owner decision P2 of docs/adr/0001-desktop-app.md), and no
-# release is created. This workflow has not run yet: see desktop/README.md for what
-# its first run has to settle.
+# release is created. See desktop/README.md for what has run here and what has not.
 name: desktop
 
 on:
@@ -60,15 +59,49 @@ jobs:
       - name: Build the session host
         run: cargo build --release --locked -p ghostdev-host
 
+      # The failure of the first installer: the host started and exited at once, and nothing
+      # before a real machine noticed. The release binary is started on an empty state
+      # directory and has to write host.json; then a Node client does what the server does
+      # (hello over the named pipe, a session, shutdown). The host's stderr is printed
+      # whatever happens.
+      - name: Smoke test the session host (starts, writes host.json, answers on its pipe)
+        run: |
+          $state = Join-Path $env:RUNNER_TEMP "ghostdev-smoke-state"
+          $log = Join-Path $env:RUNNER_TEMP "ghostdev-smoke-host.log"
+          Remove-Item -Recurse -Force $state -ErrorAction SilentlyContinue
+          $proc = Start-Process -FilePath "target/release/ghostdev-host.exe" `
+            -ArgumentList "--state-dir", $state, "--idle-exit", "0" `
+            -RedirectStandardError $log -NoNewWindow -PassThru
+          $null = $proc.Handle  # without this ExitCode stays empty after the process ends
+          function Fail($why) {
+            Write-Host "::error::$why"
+            Write-Host "---- stderr of ghostdev-host ----"
+            if (Test-Path $log) { Get-Content $log | Write-Host }
+            Write-Host "---------------------------------"
+            if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+            exit 1
+          }
+          $json = Join-Path $state "host.json"
+          $deadline = (Get-Date).AddSeconds(30)
+          while (-not (Test-Path $json)) {
+            if ($proc.HasExited) { Fail "ghostdev-host exited with code $($proc.ExitCode) before it was ready" }
+            if ((Get-Date) -gt $deadline) { Fail "ghostdev-host wrote no host.json within 30 seconds" }
+            Start-Sleep -Milliseconds 100
+          }
+          Write-Host "host.json is there; endpoint: $((Get-Content $json -Raw | ConvertFrom-Json).endpoint)"
+          node host/examples/smoke.js $state
+          if ($LASTEXITCODE -ne 0) { Fail "the Node client could not use the host (exit code $LASTEXITCODE)" }
+          if (-not $proc.WaitForExit(15000)) { Fail "ghostdev-host did not exit after shutdown" }
+          if ($proc.ExitCode -ne 0) { Fail "ghostdev-host exited with code $($proc.ExitCode) after shutdown" }
+          Write-Host "---- stderr of ghostdev-host ----"
+          Get-Content $log | Write-Host
+
+      # First: it also builds the debug host that the supervisor's control test starts.
+      - name: Test the session host
+        run: cargo test --locked -p ghostdev-host
+
       - name: Test the protocol and the supervisor
         run: cargo test --locked -p ghostdev-proto -p ghostdev-supervisor
-
-      # The host's Windows listener and Job Objects are stubs until phase 5 of
-      # docs/desktop-plan.md, so its tests are expected to fail here until then.
-      # Remove continue-on-error when phase 5 lands.
-      - name: Test the session host (expected to fail before phase 5)
-        continue-on-error: true
-        run: cargo test --locked -p ghostdev-host
 
       - name: Put the sidecars where Tauri looks for them
         run: |

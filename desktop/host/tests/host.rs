@@ -1,28 +1,49 @@
-//! The host as its clients see it: the real binary, its control socket and its websocket.
-#![cfg(unix)]
+//! The host as its clients see it: the real binary, its control channel and its websocket.
+//!
+//! Tests without a `cfg` run on Linux and on Windows, with the commands of
+//! `common::command`. Those marked `cfg(unix)` drive bash, `stty`, `cat -v` or `head` and
+//! assert on what those print; `cfg(windows)` ones do the same ground with `cmd.exe` and
+//! PowerShell, and cover what only Windows has (the pipe, the Job Object).
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 use common::*;
+#[cfg(unix)]
 use futures_util::SinkExt;
 use ghostdev_proto::{ErrorCode, Incoming, PROTOCOL};
 use serde_json::{json, Value};
+#[cfg(unix)]
 use tokio_tungstenite::tungstenite::Message;
 
+#[cfg(unix)]
 const BASH: [&str; 4] = ["bash", "--norc", "--noprofile", "-i"];
 
 fn code(result: Result<Value, ghostdev_proto::ErrorBody>) -> ErrorCode {
     result.expect_err("an error").code
 }
 
-fn alive(pid: u64) -> bool {
-    // A zombie still has a directory; its state says it is gone.
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.rsplit(')').next().unwrap_or("").trim_start().starts_with('Z'))
+/// The pids of a session's processes once one of them is `image`.
+async fn pids_with(c: &mut Client, name: &str, image: &str) -> Vec<u64> {
+    let end = tokio::time::Instant::now() + LIMIT;
+    loop {
+        let tree = c.call("tree", json!({})).await.unwrap();
+        let procs = tree[name].as_array().cloned().unwrap_or_default();
+        if procs.iter().any(|p| p["image"].as_str().is_some_and(|i| i.eq_ignore_ascii_case(image))) {
+            return procs.iter().map(|p| p["pid"].as_u64().unwrap()).collect();
+        }
+        assert!(tokio::time::Instant::now() < end, "{image} never showed up in {tree}");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
 }
 
+/// Polls until none of the processes is left.
+async fn gone(pids: &[u64]) {
+    eventually(|| pids.iter().all(|&pid| !alive(pid)).then_some(())).await;
+}
+
+#[cfg(unix)]
 #[tokio::test]
 async fn bash_session_text_keys_and_captures() {
     let host = HostProcess::start("bash").await;
@@ -88,6 +109,7 @@ async fn bash_session_text_keys_and_captures() {
     assert_eq!(code(c.call("create", json!({"name": "x"})).await), ErrorCode::BadRequest);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn paste_is_bracketed_only_when_the_program_asked() {
     let host = HostProcess::start("paste").await;
@@ -113,6 +135,7 @@ async fn paste_is_bracketed_only_when_the_program_asked() {
     assert!(screen.contains("^[[200~pasted^[[201~"), "{screen}");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn resize_rename_and_kill() {
     let host = HostProcess::start("life").await;
@@ -170,27 +193,31 @@ async fn resize_rename_and_kill() {
 async fn a_session_ends_when_its_command_does() {
     let host = HostProcess::start("ends").await;
     let mut c = host.client().await;
-    c.create("short", &["sh", "-c", "echo bye; exit 5"]).await;
+    c.create("short", &command::exits(5)).await;
     let exit = c.event("exit", |p| p["name"] == "short").await;
     assert_eq!(exit["code"], 5);
     c.event("changed", |_| true).await;
     assert!(!c.has("short").await);
     assert_eq!(c.call("list", json!({})).await.unwrap(), json!({"sessions": []}));
     // The name is free again.
-    c.create("short", &["cat"]).await;
-    assert_eq!(code(c.call("create", json!({"name": "short", "argv": ["cat"], "cwd": "/"})).await), ErrorCode::Exists);
+    let waits = command::waits();
+    c.create("short", &waits).await;
+    assert_eq!(code(c.call("create", json!({"name": "short", "argv": waits, "cwd": "/"})).await), ErrorCode::Exists);
     assert_eq!(code(c.call("create", json!({"name": "nope", "argv": ["/nonexistent/program"], "cwd": "/"})).await), ErrorCode::SpawnFailed);
     assert!(!c.has("nope").await);
-    c.create("probe", &["true"]).await;
+    c.create("probe", &command::exits(0)).await;
     c.event("exit", |p| p["name"] == "probe").await;
     assert!(c.events.iter().all(|e| e.p["name"] != "nope"), "a session that never started sent an event");
-    assert_eq!(code(c.call("create", json!({"name": "-bad", "argv": ["cat"], "cwd": "/"})).await), ErrorCode::BadName);
+    assert_eq!(code(c.call("create", json!({"name": "-bad", "argv": waits, "cwd": "/"})).await), ErrorCode::BadName);
     assert_eq!(code(c.call("create", json!({"name": "empty", "argv": [], "cwd": "/"})).await), ErrorCode::BadRequest);
-    c.call("create", json!({"name": "sized", "argv": ["cat"], "cwd": "/", "cols": 132, "rows": 43})).await.unwrap();
-    let pane = c.session("sized").await.unwrap()["panes"][0].clone();
-    assert_eq!((pane["size"].clone(), pane["cmd"].clone()), (json!("132x43"), json!("cat")));
+    c.call("create", json!({"name": "sized", "argv": waits, "cwd": "/", "cols": 132, "rows": 43})).await.unwrap();
+    // Polled: right after the start the process still has the name of the host it came from.
+    let sized =
+        c.session_with("sized", |s| s["panes"][0]["cmd"].as_str().is_some_and(|cmd| cmd.eq_ignore_ascii_case(command::WAITS))).await;
+    assert_eq!(sized["panes"][0]["size"], "132x43");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn clients_come_and_go_while_the_session_lives() {
     let host = HostProcess::start("reconnect").await;
@@ -237,16 +264,22 @@ async fn clients_come_and_go_while_the_session_lives() {
 #[tokio::test]
 async fn a_wrong_token_or_protocol_is_refused() {
     let host = HostProcess::start("auth").await;
-    let mode = |path: std::path::PathBuf| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode(host.dir.clone()), 0o700);
-    assert_eq!(mode(host.socket()), 0o600);
-    assert_eq!(mode(host.dir.join("host.json")), 0o600);
+    // Windows has no modes: the pipe has an access list, which a test running as the same
+    // user cannot see from outside.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: std::path::PathBuf| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(host.dir.clone()), 0o700);
+        assert_eq!(mode(host.endpoint.clone().into()), 0o600);
+        assert_eq!(mode(host.dir.join("host.json")), 0o600);
+    }
     assert_eq!(host.token.len(), 64);
 
     let refused = |hello: Value, want: ErrorCode| {
-        let socket = host.socket();
+        let endpoint = host.endpoint.clone();
         async move {
-            let mut c = Client::open(&socket).await;
+            let mut c = Client::open(&endpoint).await;
             let method = hello["m"].as_str().unwrap().to_string();
             assert_eq!(code(c.call(&method, hello["p"].clone()).await), want);
             assert!(c.next().await.is_none(), "the connection stays open after {want:?}");
@@ -261,7 +294,7 @@ async fn a_wrong_token_or_protocol_is_refused() {
     // Garbage instead of a frame, and a frame over the limit, close the connection.
     for bytes in [&b"GET / HTTP/1.1\r\n\r\n"[..], &[0xff, 0xff, 0xff, 0x7f][..]] {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let mut raw = tokio::net::UnixStream::connect(host.socket()).await.unwrap();
+        let mut raw = open_control(&host.endpoint).await.unwrap();
         raw.write_all(bytes).await.unwrap();
         let mut rest = Vec::new();
         let read = tokio::time::timeout(LIMIT, raw.read_to_end(&mut rest)).await.expect("closed");
@@ -269,10 +302,10 @@ async fn a_wrong_token_or_protocol_is_refused() {
     }
 
     // The right token works, and says what the driver needs to know.
-    let mut c = Client::open(&host.socket()).await;
+    let mut c = Client::open(&host.endpoint).await;
     let hello = c.call("hello", json!({"token": host.token, "protocol": PROTOCOL})).await.unwrap();
     assert_eq!(hello["protocol"], PROTOCOL);
-    assert_eq!(hello["platform"], "linux");
+    assert_eq!(hello["platform"], if cfg!(windows) { "win32" } else { std::env::consts::OS });
     assert_eq!(hello["version"], env!("CARGO_PKG_VERSION"));
     assert!(hello["wsPort"].as_u64().unwrap() > 0);
     assert_eq!(c.call("list", json!({})).await.unwrap(), json!({"sessions": []}));
@@ -289,8 +322,14 @@ async fn a_wrong_token_or_protocol_is_refused() {
     .unwrap();
     assert_eq!(status.code(), Some(3));
     assert!(host.client().await.call("list", json!({})).await.is_ok());
+
+    // Several control connections at once: the server and the supervisor both hold one.
+    let mut both = (host.client().await, host.client().await);
+    assert!(both.0.call("list", json!({})).await.is_ok() && both.1.call("list", json!({})).await.is_ok());
+    assert!(both.0.call("list", json!({})).await.is_ok());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_ticket_opens_one_terminal_for_its_origin() {
     let host = HostProcess::start("ticket").await;
@@ -345,6 +384,7 @@ async fn a_ticket_opens_one_terminal_for_its_origin() {
     assert!(c.has("scratch").await && c.has("scratch2").await);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_terminal_client_that_stops_reading_is_dropped() {
     let host = HostProcess::start("slow").await;
@@ -371,6 +411,7 @@ async fn a_terminal_client_that_stops_reading_is_dropped() {
     assert!(c.has("flood").await);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn launch_runs_the_stages_of_a_launch_directory() {
     let host = HostProcess::start("launch").await;
@@ -412,10 +453,10 @@ async fn launch_runs_the_stages_of_a_launch_directory() {
 async fn shutdown_and_idle_exit() {
     let mut host = HostProcess::start("shutdown").await;
     let mut c = host.client().await;
-    let pane = c.create("stays", &["sh", "-c", "sleep 300 & echo up; cat"]).await;
+    let pane = c.create("stays", &command::stays_with_a_child()).await;
     c.screen_with(&pane, |s| s.contains("up")).await;
-    let tree = c.call("tree", json!({})).await.unwrap();
-    let pids: Vec<u64> = tree["stays"].as_array().unwrap().iter().map(|p| p["pid"].as_u64().unwrap()).collect();
+    let pids = pids_with(&mut c, "stays", command::CHILD).await;
+    assert!(pids.len() >= 2 && pids.iter().all(|&pid| alive(pid)), "{pids:?}");
 
     // Not while sessions are alive, unless forced.
     assert_eq!(c.call("shutdown", json!({})).await.unwrap(), json!({"stopping": false, "sessions": 1}));
@@ -423,8 +464,8 @@ async fn shutdown_and_idle_exit() {
     assert_eq!(c.call("shutdown", json!({"force": true})).await.unwrap(), json!({"stopping": true, "sessions": 1}));
     let status = eventually(|| host.child.try_wait().unwrap()).await;
     assert!(status.success());
-    assert!(!host.socket().exists() && !host.dir.join("host.json").exists());
-    assert!(pids.iter().all(|&pid| !alive(pid)), "{pids:?}");
+    assert!(host.control_is_gone().await && !host.dir.join("host.json").exists());
+    gone(&pids).await;
     loop {
         match c.next().await {
             Some(Incoming::Event(_)) => {}
@@ -443,5 +484,150 @@ async fn shutdown_and_idle_exit() {
     }
     let status = eventually(|| idle.child.try_wait().unwrap()).await;
     assert!(status.success());
-    assert!(!idle.socket().exists());
+    assert!(idle.control_is_gone().await);
+}
+
+#[tokio::test]
+async fn a_killed_session_takes_what_it_started_with_it() {
+    let host = HostProcess::start("tree").await;
+    let mut c = host.client().await;
+    let pane = c.create("work", &command::stays_with_a_child()).await;
+    c.screen_with(&pane, |s| s.contains("up")).await;
+
+    // The command and the process it started are both in the tree, and both alive.
+    let pids = pids_with(&mut c, "work", command::CHILD).await;
+    assert!(pids.len() >= 2 && pids.iter().all(|&pid| alive(pid)), "{pids:?}");
+    let s = c.session("work").await.unwrap();
+    assert_eq!((s["windows"].clone(), s["attached"].clone()), (json!(1), json!(false)));
+    assert_eq!(s["panes"][0]["id"], pane);
+    assert!(pids.contains(&s["panes"][0]["pid"].as_str().unwrap().parse().unwrap()), "{s}");
+    assert_eq!(c.call("ports", json!({"name": "work"})).await.unwrap(), json!([]));
+
+    // A terminal client gets what the session printed, and its size becomes the session's.
+    let mut ws = c.attach("work", (100, 30)).await;
+    output_until(&mut ws, "up").await;
+    let s = c.session("work").await.unwrap();
+    assert_eq!((s["panes"][0]["size"].clone(), s["attached"].clone()), (json!("100x30"), json!(true)));
+
+    c.call("kill", json!({"name": "work"})).await.unwrap();
+    assert!(!c.has("work").await);
+    gone(&pids).await;
+    assert_eq!(c.event("exit", |p| p["name"] == "work").await["pane"], pane);
+    loop {
+        if let Got::Closed(code) = receive(&mut ws).await {
+            assert_eq!(code, Some(4000));
+            break;
+        }
+    }
+    assert_eq!(code(c.call("kill", json!({"name": "work"})).await), ErrorCode::NotFound);
+}
+
+/// A Job Object is closed by the system when the host dies, however it dies, and takes
+/// the sessions' processes with it. Unix has nothing like it: there a host that is killed
+/// leaves its sessions' processes behind.
+#[cfg(windows)]
+#[tokio::test]
+async fn windows_a_host_that_dies_takes_its_sessions_with_it() {
+    let mut host = HostProcess::start("job").await;
+    let mut c = host.client().await;
+    let pane = c.create("orphan", &command::stays_with_a_child()).await;
+    c.screen_with(&pane, |s| s.contains("up")).await;
+    let pids = pids_with(&mut c, "orphan", command::CHILD).await;
+    assert!(pids.len() >= 2 && pids.iter().all(|&pid| alive(pid)), "{pids:?}");
+    host.child.kill().unwrap();
+    host.child.wait().unwrap();
+    gone(&pids).await;
+    assert!(host.control_is_gone().await);
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn windows_cmd_session_text_keys_and_environment() {
+    let host = HostProcess::start("cmd").await;
+    let mut c = host.client().await;
+    let pane = c.create("work", &["cmd.exe", "/d", "/k", "echo ready"]).await;
+    c.screen_with(&pane, |s| s.contains("ready")).await;
+
+    // The shell expands the variables, so the answer is not what was typed: the host's own
+    // variable is there, the server's secret is not (cmd.exe leaves an unknown name as it
+    // is), and TERM is the one the host sets.
+    let line = "echo [%GD_FROM_HOST%][%GHOSTDEV_BASIC_AUTH%][%TERM%]";
+    c.call("send", json!({"name": "work", "text": line, "enter": true})).await.unwrap();
+    c.screen_with(&pane, |s| s.contains("[inherited][%GHOSTDEV_BASIC_AUTH%][xterm-256color]")).await;
+
+    // Keys: two backspaces eat "XY" before Enter.
+    c.call("send", json!({"name": "work", "text": "echo keys-%OS%XY", "keys": ["BSpace", "BSpace", "Enter"]})).await.unwrap();
+    c.screen_with(&pane, |s| s.contains("keys-Windows_NT")).await;
+
+    // `type` goes by pane and presses Enter itself.
+    assert_eq!(c.call("type", json!({"pane": pane, "text": "echo typed-%OS%"})).await.unwrap(), json!({"typed": true}));
+    c.screen_with(&pane, |s| s.contains("typed-Windows_NT")).await;
+
+    let s = c.session("work").await.unwrap();
+    assert!(s["cmd"].as_str().unwrap().eq_ignore_ascii_case("cmd.exe"), "{s}");
+    assert_eq!(s["panes"][0]["size"], "200x50");
+    let peek = c.call("peek", json!({"name": "work", "lines": 3})).await.unwrap();
+    assert!(peek["text"].as_str().unwrap().lines().count() <= 3, "{peek}");
+
+    c.call("send", json!({"name": "work", "text": "exit 9", "enter": true})).await.unwrap();
+    assert_eq!(c.event("exit", |p| p["name"] == "work").await["code"], 9);
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn windows_launch_runs_setup_agent_and_shell() {
+    let host = HostProcess::start("launch").await;
+    let mut c = host.client().await;
+    let dir = host.dir.join("run");
+    for (file, content) in [
+        ("cwd", std::env::temp_dir().to_str().unwrap()),
+        ("label", "Fake Agent"),
+        ("env/GD_AGENT", "from-env-file"),
+        // No setup-argv: the host runs the text in PowerShell.
+        ("setup", "Write-Output ('setup-' + $env:GD_AGENT)"),
+        ("argv/0", "cmd.exe"),
+        ("argv/1", "/d"),
+        ("argv/2", "/c"),
+        ("argv/3", "echo agent-%GD_AGENT%-%GHOSTDEV_SESSION%& exit 3"),
+        ("shell/0", "cmd.exe"),
+        ("shell/1", "/d"),
+        ("shell-env/GD_SHELL", "only-the-shell"),
+    ] {
+        let path = dir.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+    let launched =
+        c.call("launch", json!({"name": "gw-agent-1", "dir": dir, "cwd": "/", "env": {"GHOSTDEV_SESSION": "gw-agent-1"}})).await.unwrap();
+    let pane = launched["pane"].as_str().unwrap().to_string();
+    let screen = c.screen_with(&pane, |s| s.contains("[ghostdev] Fake Agent exited with status 3")).await;
+    assert!(screen.contains("[ghostdev] running the project setup command"), "{screen}");
+    assert!(screen.contains("setup-from-env-file"), "{screen}");
+    assert!(screen.contains("agent-from-env-file-gw-agent-1"), "{screen}");
+    assert_eq!(std::fs::read_to_string(dir.join("setup-exit")).unwrap(), "0\n");
+    assert_eq!(std::fs::read_to_string(dir.join("exit")).unwrap(), "3\n");
+    assert!(c.has("gw-agent-1").await); // the shell keeps the session
+
+    // The shell left behind: a third command on the same pseudo-console, with its own variable.
+    c.call("send", json!({"name": "gw-agent-1", "text": "echo [%GD_SHELL%][%GD_AGENT%]", "enter": true})).await.unwrap();
+    c.screen_with(&pane, |s| s.contains("[only-the-shell][from-env-file]")).await;
+    c.call("send", json!({"name": "gw-agent-1", "text": "exit 9", "enter": true})).await.unwrap();
+    assert_eq!(c.event("exit", |p| p["name"] == "gw-agent-1").await["code"], 9);
+}
+
+/// A name that is not a workspace session is created on attach with the default shell:
+/// PowerShell 7 when it is installed, else Windows PowerShell.
+#[cfg(windows)]
+#[tokio::test]
+async fn windows_attach_creates_a_session_with_powershell() {
+    let host = HostProcess::start("shell").await;
+    let mut c = host.client().await;
+    let mut ws = c.attach("scratch", (120, 30)).await;
+    assert_eq!(receive(&mut ws).await, Got::Preferences(json!({})));
+    let s = c.session_with("scratch", |s| s["panes"][0]["size"] == "120x30").await;
+    let cmd = s["cmd"].as_str().unwrap().to_ascii_lowercase();
+    assert!(cmd == "pwsh.exe" || cmd == "powershell.exe", "{s}");
+    // The prompt of either PowerShell starts with "PS ".
+    output_until(&mut ws, "PS ").await;
+    c.call("kill", json!({"name": "scratch"})).await.unwrap();
 }

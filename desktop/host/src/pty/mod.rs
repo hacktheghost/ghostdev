@@ -1,6 +1,7 @@
 //! The pseudo-terminal behind a trait, so that the rest of the host never names a platform.
 //! One implementation today, [`portable`], on `portable-pty` (openpty on Unix, ConPTY on
-//! Windows). A Windows implementation on the `windows` crate can replace it later.
+//! Windows). A Windows implementation with its own `CreateProcessW` call can replace it
+//! later; `stdin` from a file and `verbatim` need one.
 
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
@@ -43,6 +44,102 @@ pub trait Child: Send {
 
 pub fn open(cols: u16, rows: u16) -> io::Result<Box<dyn Pty>> {
     portable::open(cols, rows)
+}
+
+/// `ESC [ 6 n`: where is the cursor?
+const CURSOR_REQUEST: &[u8] = b"\x1b[6n";
+
+/// Finds the cursor position requests in the output of a pseudo-terminal.
+///
+/// A Windows pseudo-console asks where the cursor is as soon as it is created
+/// (`portable-pty` passes `PSEUDOCONSOLE_INHERIT_CURSOR`) and waits for the answer before
+/// the first command runs. A session has no terminal attached at that moment, so the host
+/// answers from its own screen model, and takes the request out of the output so that no
+/// terminal attached later answers it a second time.
+#[derive(Default)]
+pub struct CursorRequests {
+    /// The beginning of a request that the end of a read cut in two.
+    held: Vec<u8>,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Piece {
+    Output(Vec<u8>),
+    CursorRequest,
+}
+
+impl CursorRequests {
+    /// The next bytes read, as output and requests in the order they came.
+    pub fn split(&mut self, data: &[u8]) -> Vec<Piece> {
+        let mut bytes = std::mem::take(&mut self.held);
+        bytes.extend_from_slice(data);
+        let mut pieces = Vec::new();
+        let mut rest = bytes.as_slice();
+        while let Some(at) = rest.windows(CURSOR_REQUEST.len()).position(|w| w == CURSOR_REQUEST) {
+            if at > 0 {
+                pieces.push(Piece::Output(rest[..at].to_vec()));
+            }
+            pieces.push(Piece::CursorRequest);
+            rest = &rest[at + CURSOR_REQUEST.len()..];
+        }
+        let cut = (1..CURSOR_REQUEST.len()).rev().find(|n| rest.ends_with(&CURSOR_REQUEST[..*n])).unwrap_or(0);
+        let (output, held) = rest.split_at(rest.len() - cut);
+        if !output.is_empty() {
+            pieces.push(Piece::Output(output.to_vec()));
+        }
+        self.held = held.to_vec();
+        pieces
+    }
+}
+
+#[cfg(test)]
+mod requests {
+    use super::*;
+
+    fn out(text: &str) -> Piece {
+        Piece::Output(text.as_bytes().to_vec())
+    }
+
+    #[test]
+    fn cursor_requests_are_taken_out_of_the_output() {
+        let mut requests = CursorRequests::default();
+        assert_eq!(requests.split(b"plain \x1b[1mbold"), [out("plain \x1b[1mbold")]);
+        assert_eq!(requests.split(b"\x1b[6n"), [Piece::CursorRequest]);
+        assert_eq!(requests.split(b"a\x1b[6nb\x1b[6n"), [out("a"), Piece::CursorRequest, out("b"), Piece::CursorRequest]);
+        assert!(requests.split(b"").is_empty());
+    }
+
+    #[test]
+    fn a_request_cut_by_a_read_is_still_found() {
+        for cut in 1..CURSOR_REQUEST.len() {
+            let mut requests = CursorRequests::default();
+            let (head, tail) = CURSOR_REQUEST.split_at(cut);
+            assert_eq!(requests.split(&[b"x", head].concat()), [out("x")], "cut at {cut}");
+            assert_eq!(requests.split(&[tail, b"y"].concat()), [Piece::CursorRequest, out("y")], "cut at {cut}");
+        }
+        // The beginning of something else is output, one read later.
+        let mut requests = CursorRequests::default();
+        assert!(requests.split(b"\x1b[").is_empty());
+        assert_eq!(requests.split(b"2J"), [out("\x1b[2J")]);
+    }
+}
+
+/// Helpers of the Windows tests of other modules.
+#[cfg(all(test, windows))]
+pub(crate) mod tests {
+    use super::*;
+
+    /// `cmd.exe /d /c <line>`. The line must not contain a double quote: it is quoted as an
+    /// argument for a C program, which is not how cmd.exe reads its command line.
+    pub(crate) fn cmd(line: &str) -> Command {
+        assert!(!line.contains('"'));
+        Command {
+            argv: vec!["cmd.exe".into(), "/d".into(), "/c".into(), line.into()],
+            cwd: std::env::temp_dir(),
+            env: crate::stages::base_env(),
+            ..Default::default()
+        }
+    }
 }
 
 #[cfg(all(test, unix))]

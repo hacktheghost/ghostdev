@@ -39,11 +39,23 @@ fn open(endpoint: &str, timeout: Duration) -> io::Result<Box<dyn Stream>> {
     Ok(Box::new(stream))
 }
 
-/// A named pipe opens as a file. There is no timeout on it: a host that accepts and
-/// then never answers would block the caller. Not run anywhere yet (see ../../README.md).
+/// A named pipe opens as a file. The host keeps one free instance of its pipe and makes the
+/// next when a client takes it; in between, opening fails with ERROR_PIPE_BUSY, so that is
+/// tried again until `timeout`. Reads have no timeout: a host that accepts and then never
+/// answers would block the caller (see ../../README.md).
 #[cfg(windows)]
-fn open(endpoint: &str, _timeout: Duration) -> io::Result<Box<dyn Stream>> {
-    Ok(Box::new(fs::OpenOptions::new().read(true).write(true).open(endpoint)?))
+fn open(endpoint: &str, timeout: Duration) -> io::Result<Box<dyn Stream>> {
+    const ERROR_PIPE_BUSY: i32 = 231;
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        match fs::OpenOptions::new().read(true).write(true).open(endpoint) {
+            Ok(pipe) => return Ok(Box::new(pipe)),
+            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) && std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 pub struct HostClient {

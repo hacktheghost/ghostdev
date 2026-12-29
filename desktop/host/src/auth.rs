@@ -1,8 +1,14 @@
 //! The state directory, the access token and `host.json`.
 //!
-//! Access to the control channel has two layers on Unix: the socket is owner-only (0600, in a
+//! Access to the control channel has two layers. Unix: the socket is owner-only (0600, in a
 //! directory the host creates 0700), and the first message must carry a random token that
-//! only `host.json` (0600) holds. Windows adds the pipe's ACL in phase 5.
+//! only `host.json` (0600) holds. Windows: the pipe can be opened by the host's user alone
+//! (`ipc::Listener`), and the token is in a `host.json` that has no mode of its own: it has
+//! the access list of the directory it is created in. The state directory is under the
+//! user's profile (`%USERPROFILE%\.ghostdev` unless the caller chose another), which
+//! Windows opens to that user, SYSTEM and the administrators only; a state directory put
+//! somewhere others can read gives the token away, and then the pipe's own protection is
+//! what is left.
 
 use std::fs;
 use std::io::{self, Write};
@@ -25,7 +31,8 @@ pub fn same(a: &str, b: &str) -> bool {
 
 /// Creates the state directory for the owner only. One that already exists is used as it is;
 /// when others can enter it a warning is printed, since the socket and `host.json` are still
-/// protected by their own mode.
+/// protected by their own mode. On Windows the directory gets the access list of its parent,
+/// and nothing is checked: see the top of this file.
 pub fn prepare_state_dir(dir: &Path) -> io::Result<()> {
     if dir.is_dir() {
         #[cfg(unix)]
@@ -76,7 +83,23 @@ pub fn write_host_file(dir: &Path, file: &HostFile) -> io::Result<()> {
     out.write_all(serde_json::to_string(file)?.as_bytes())?;
     out.write_all(b"\n")?;
     drop(out);
-    fs::rename(&tmp, dir.join(HOST_FILE))
+    replace(&tmp, &dir.join(HOST_FILE))
+}
+
+/// Renames `from` over `to`. On Windows the rename is refused while another process has
+/// `to` open without sharing it for deletion, which a reader does for a moment: tried again
+/// a few times before giving up.
+pub fn replace(from: &Path, to: &Path) -> io::Result<()> {
+    let tries = if cfg!(windows) { 10 } else { 1 };
+    let mut result = fs::rename(from, to);
+    for _ in 1..tries {
+        if result.is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        result = fs::rename(from, to);
+    }
+    result
 }
 
 #[cfg(test)]
@@ -98,6 +121,22 @@ mod tests {
         assert!(!same("abc", "ab"));
         assert!(!same("", "a"));
         assert!(same("", ""));
+    }
+
+    #[test]
+    fn host_file_is_written_whole_and_replaced() {
+        let dir = std::env::temp_dir().join(format!("gd-auth-file-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        prepare_state_dir(&dir).unwrap();
+        let endpoint = r"\\.\pipe\ghostdev-host-0123456789abcdef";
+        for token in ["first", "second"] {
+            let file = HostFile { pid: 7, endpoint: endpoint.into(), token: token.into(), protocol: 1, version: "0.1.0".into() };
+            write_host_file(&dir, &file).unwrap();
+            let value: serde_json::Value = serde_json::from_str(&fs::read_to_string(dir.join(HOST_FILE)).unwrap()).unwrap();
+            assert_eq!((value["endpoint"].as_str(), value["token"].as_str()), (Some(endpoint), Some(token)));
+        }
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(unix)]

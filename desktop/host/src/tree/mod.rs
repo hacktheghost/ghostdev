@@ -1,6 +1,6 @@
 //! The processes of one session: which they are, and how all of them die.
 //! Unix: the terminal sessions (setsid) of the commands started, read from `/proc`.
-//! Windows: a Job Object with kill-on-close.
+//! Windows: a Job Object with kill-on-close, read with the help of `table`.
 
 use std::io;
 use std::path::PathBuf;
@@ -9,6 +9,8 @@ pub use ghostdev_proto::{Port, Proc};
 
 use crate::pty::Child;
 
+#[cfg(any(windows, test))]
+mod table;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]

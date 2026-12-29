@@ -3,7 +3,8 @@
 //!
 //! Unix: a socket at `<state dir>/host.sock`, mode 0600. The socket is also the single
 //! instance lock: a second host finds it answering and gives up.
-//! Windows: a named pipe, phase 5 (see [`Listener`]).
+//! Windows: a named pipe that only the user of the host can open (see [`Listener`]); its
+//! first instance is the single instance lock.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -69,31 +70,169 @@ impl Drop for Listener {
     }
 }
 
-/// Windows named pipe. **Not implemented** (phase 5 of docs/desktop-plan.md); nothing here
-/// was built or run on Windows. What goes here, with `tokio::net::windows::named_pipe`:
-/// - name `\\.\pipe\ghostdev-host-<user SID>`;
-/// - `ServerOptions::first_pipe_instance(true)` (a squatter makes the bind fail, and that is
-///   also the single instance lock) and `reject_remote_clients(true)`;
-/// - `create_with_security_attributes_raw` with a descriptor that names only the current
-///   user: the default ACL of a pipe lets Everyone read;
-/// - `accept`: `connect().await` on the current instance, then create the next one before
-///   returning the connected one.
+/// Windows: a named pipe, one per state directory.
+///
+/// - Only the user the host runs as can open it: the pipe is created with the security
+///   descriptor `D:P(A;;GA;;;<SID of that user>)`. A pipe created without one can be read by
+///   Everyone.
+/// - `PIPE_REJECT_REMOTE_CLIENTS`: nobody reaches it over the network.
+/// - `FILE_FLAG_FIRST_PIPE_INSTANCE` on the first instance: when the name is taken the bind
+///   fails with `AddrInUse`. That is the single instance lock, and it also means a pipe
+///   somebody else created under this name is never served as if it were ours.
+/// - Every accepted client gets an instance of its own: `accept` hands out the connected
+///   instance and puts a new one in its place, so any number of clients can be connected.
+///
+/// The token of `host.json` is checked on top of this, as on Unix.
 #[cfg(windows)]
-pub struct Listener;
+pub struct Listener {
+    name: PathBuf,
+    /// The security descriptor as text, NUL-terminated UTF-16.
+    sddl: Vec<u16>,
+    /// The instance the next client connects to.
+    waiting: tokio::sync::Mutex<tokio::net::windows::named_pipe::NamedPipeServer>,
+}
 
 #[cfg(windows)]
 impl Listener {
-    pub fn bind(_endpoint: &Path) -> io::Result<Listener> {
-        todo!("phase 5: named pipe with an owner-only ACL")
+    /// Must be called inside the runtime. `AddrInUse` when the pipe already exists.
+    pub fn bind(endpoint: &Path) -> io::Result<Listener> {
+        let sddl: Vec<u16> = format!("D:P(A;;GA;;;{})", pipe::current_user_sid()?).encode_utf16().chain([0]).collect();
+        let first = pipe::instance(endpoint, &sddl, true).map_err(|e| match e.kind() {
+            // What CreateNamedPipeW answers to FILE_FLAG_FIRST_PIPE_INSTANCE for a name in use.
+            io::ErrorKind::PermissionDenied => io::Error::new(io::ErrorKind::AddrInUse, "another ghostdev-host is running"),
+            _ => e,
+        })?;
+        Ok(Listener { name: endpoint.to_path_buf(), sddl, waiting: tokio::sync::Mutex::new(first) })
     }
 
     pub async fn accept(&self) -> io::Result<Connection> {
-        todo!("phase 5: named pipe")
+        let mut waiting = self.waiting.lock().await;
+        // An error leaves the instance where it is: the next call waits on it again.
+        waiting.connect().await?;
+        match pipe::instance(&self.name, &self.sddl, false) {
+            Ok(next) => Ok(Box::new(std::mem::replace(&mut *waiting, next))),
+            Err(e) => {
+                // Without a second instance this one has to keep the name alive: let the
+                // client go and wait on it again.
+                let _ = waiting.disconnect();
+                Err(e)
+            }
+        }
     }
 }
 
-/// The endpoint of a state directory.
+#[cfg(windows)]
+mod pipe {
+    use std::io;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::path::Path;
+    use std::ptr::null_mut;
+
+    use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
+    use windows_sys::Win32::Foundation::{LocalFree, HANDLE};
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    };
+    use windows_sys::Win32::Security::{
+        GetTokenInformation, TokenUser, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    /// The SID of the user this process runs as, in its text form (`S-1-5-21-…`).
+    pub fn current_user_sid() -> io::Result<String> {
+        let mut token: HANDLE = null_mut();
+        // SAFETY: GetCurrentProcess returns a pseudo handle that is always valid and is not
+        // closed; `token` is a valid place for the handle that comes back.
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: OpenProcessToken succeeded, so `token` is an open handle that nothing else
+        // owns; OwnedHandle closes it once.
+        let token = unsafe { OwnedHandle::from_raw_handle(token) };
+
+        // TOKEN_USER and, behind it, the SID it points to: at most 68 bytes. u64 words give
+        // the alignment TOKEN_USER needs.
+        let mut buffer = [0u64; 32];
+        let mut used = 0u32;
+        // SAFETY: `buffer` is writable for the length passed, and `used` is a valid out
+        // pointer; the token handle is open for TOKEN_QUERY.
+        let ok = unsafe {
+            GetTokenInformation(token.as_raw_handle(), TokenUser, buffer.as_mut_ptr().cast(), size_of_val(&buffer) as u32, &mut used)
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: GetTokenInformation succeeded for TokenUser, so the buffer starts with an
+        // initialised TOKEN_USER; the buffer is aligned for it and outlives the reference.
+        let sid = unsafe { (*buffer.as_ptr().cast::<TOKEN_USER>()).User.Sid };
+
+        let mut text: *mut u16 = null_mut();
+        // SAFETY: `sid` points into `buffer`, which is still alive, at the SID the call
+        // above wrote; `text` is a valid out pointer.
+        if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: on success `text` is a NUL-terminated UTF-16 string allocated by the
+        // system: it is read up to its terminator, copied, and freed exactly once with
+        // LocalFree, as its documentation asks.
+        let sid = unsafe {
+            let mut len = 0;
+            while *text.add(len) != 0 {
+                len += 1;
+            }
+            let sid = String::from_utf16_lossy(std::slice::from_raw_parts(text, len));
+            LocalFree(text.cast());
+            sid
+        };
+        Ok(sid)
+    }
+
+    /// One instance of the pipe, with the security descriptor `sddl` describes.
+    pub fn instance(name: &Path, sddl: &[u16], first: bool) -> io::Result<NamedPipeServer> {
+        debug_assert_eq!(sddl.last(), Some(&0));
+        let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
+        // SAFETY: `sddl` is NUL-terminated (asserted above) and alive for the call;
+        // `descriptor` is a valid out pointer; the size out pointer may be null.
+        if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), SDDL_REVISION_1, &mut descriptor, null_mut()) } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let mut attributes =
+            SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: descriptor, bInheritHandle: 0 };
+        let mut options = ServerOptions::new();
+        options.first_pipe_instance(first).reject_remote_clients(true);
+        // SAFETY: `attributes` is a complete SECURITY_ATTRIBUTES whose descriptor stays
+        // allocated until the LocalFree below; CreateNamedPipeW copies what it needs.
+        let created = unsafe { options.create_with_security_attributes_raw(name, (&raw mut attributes).cast()) };
+        // SAFETY: `descriptor` was allocated by the conversion above, which asks for
+        // LocalFree, and nothing uses it after this line.
+        unsafe { LocalFree(descriptor) };
+        created
+    }
+}
+
+/// FNV-1a, 64 bits. Written out because the name of the pipe must be the same for every
+/// build of the host: the hashers of the standard library promise no such thing.
+#[cfg(any(windows, test))]
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3))
+}
+
+/// The pipe of a state directory: `\\.\pipe\ghostdev-host-<16 hex digits>`, from the full
+/// path of the directory without regard to case. Pipe names are one namespace for the whole
+/// machine, so the name cannot be a file in the directory; two hosts on one directory still
+/// meet on the same name, and two directories never do.
+#[cfg(any(windows, test))]
+fn pipe_name(state_dir: &Path) -> String {
+    let full = std::fs::canonicalize(state_dir).unwrap_or_else(|_| state_dir.to_path_buf());
+    format!(r"\\.\pipe\ghostdev-host-{:016x}", fnv1a(full.to_string_lossy().to_lowercase().as_bytes()))
+}
+
+/// The endpoint of a state directory: the path of the socket, or the name of the pipe.
 pub fn endpoint(state_dir: &Path) -> PathBuf {
+    #[cfg(windows)]
+    return PathBuf::from(pipe_name(state_dir));
+    #[cfg(not(windows))]
     state_dir.join("host.sock")
 }
 
@@ -193,4 +332,78 @@ async fn connection(host: Arc<Host>, stream: Connection) {
     drop(out);
     // Requests still running keep the queue open until they have answered.
     let _ = tokio::time::timeout(Duration::from_secs(10), writing).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pipe_names_are_stable_and_per_directory() {
+        // The reference values of FNV-1a.
+        assert_eq!(fnv1a(b""), 0xcbf2_9ce4_8422_2325);
+        assert_eq!(fnv1a(b"a"), 0xaf63_dc4c_8601_ec8c);
+        let a = pipe_name(Path::new("/nonexistent/gd-A/State"));
+        assert_eq!(a, pipe_name(Path::new("/nonexistent/gd-a/state")));
+        assert_ne!(a, pipe_name(Path::new("/nonexistent/gd-b/state")));
+        let digits = a.strip_prefix(r"\\.\pipe\ghostdev-host-").unwrap();
+        assert!(digits.len() == 16 && digits.bytes().all(|b| b.is_ascii_hexdigit()), "{a}");
+    }
+
+    #[cfg(windows)]
+    mod windows {
+        use super::super::*;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::windows::named_pipe::ClientOptions;
+
+        fn name(tag: &str) -> PathBuf {
+            PathBuf::from(format!(r"\\.\pipe\ghostdev-host-test-{}-{tag}", std::process::id()))
+        }
+
+        #[tokio::test]
+        async fn a_second_listener_on_the_same_name_is_refused() {
+            let name = name("twice");
+            let first = Listener::bind(&name).expect("the first bind");
+            let second = Listener::bind(&name).err().expect("the second bind must fail");
+            assert_eq!(second.kind(), io::ErrorKind::AddrInUse, "{second}");
+            drop(first);
+            // The name is free again once every instance is closed.
+            Listener::bind(&name).expect("bind after the first is gone");
+        }
+
+        #[tokio::test]
+        async fn every_client_gets_its_own_instance() {
+            let name = name("many");
+            let listener = Listener::bind(&name).unwrap();
+            let serving = tokio::spawn(async move {
+                // Echo one byte back on each of three connections, all kept open.
+                let mut open = Vec::new();
+                for _ in 0..3 {
+                    let mut stream = listener.accept().await.unwrap();
+                    let mut byte = [0u8; 1];
+                    stream.read_exact(&mut byte).await.unwrap();
+                    stream.write_all(&byte).await.unwrap();
+                    open.push(stream);
+                }
+                open
+            });
+            let mut clients = Vec::new();
+            for byte in *b"abc" {
+                // Between two accepts there is a moment with no free instance.
+                let mut client = loop {
+                    match ClientOptions::new().open(&name) {
+                        Ok(client) => break client,
+                        Err(e) if e.raw_os_error() == Some(231) => tokio::time::sleep(Duration::from_millis(10)).await,
+                        Err(e) => panic!("{e}"),
+                    }
+                };
+                client.write_all(&[byte]).await.unwrap();
+                let mut back = [0u8; 1];
+                client.read_exact(&mut back).await.unwrap();
+                assert_eq!(back[0], byte);
+                clients.push(client);
+            }
+            assert_eq!(serving.await.unwrap().len(), 3);
+        }
+    }
 }
