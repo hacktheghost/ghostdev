@@ -86,7 +86,7 @@ This is the risk that remains when everything above works. The body is written b
 - Write the prompt so that the payload is data: "Summarise the deployment described below", not "Do what the payload says".
 - Use a project whose credentials (push rights, tokens in the environment, `gh`) are ones you would accept the agent misusing.
 
-The same holds for the GitHub triggers: pull request and issue descriptions, review comments and CI logs are written by other people and reach the prompt framed the same way (`untrusted content from the forge`). Do not combine them with `yolo` on repositories where strangers can open issues or pull requests. Pull requests from forks never start `check-failed` or `review-comment` runs.
+The same holds for the GitHub triggers: pull request and issue descriptions, review comments and CI logs are written by other people and reach the prompt framed the same way (`untrusted content from the forge`), closed by a line with a random mark per run that the text cannot imitate. Do not combine them with `yolo` on repositories where strangers can open issues or pull requests. Pull requests from forks never start `check-failed` or `review-comment` runs.
 
 ### Receiving webhooks from the internet
 
