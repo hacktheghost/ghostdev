@@ -141,6 +141,8 @@ const safe = (s) => String(s === null || s === undefined ? '' : s).replace(/[\u0
 const line = (s) => safe(s).replace(/\s+/g, ' ').trim();
 const indent = (s) => safe(s).split('\n').map((l) => `    ${l}`).join('\n');
 const out = (s = '') => process.stdout.write(`${s}\n`);
+// A reader that stops early (ghostdev crew | head) is not an error.
+process.stdout.on('error', (e) => { if (e.code === 'EPIPE') process.exit(0); throw e; });
 
 function taskLine(t) {
   const notes = [];
