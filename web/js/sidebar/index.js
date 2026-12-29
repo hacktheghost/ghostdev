@@ -15,7 +15,7 @@ import * as actions from '../workspaces/actions.js';
 import { openNewWorkspace } from '../workspaces/new-dialog.js';
 import { openAddProject, openProjectSettings } from '../workspaces/projects.js';
 import { openAgents } from '../settings/agents.js';
-import { noAgentInstalled } from '../settings/agent-setup.js';
+import { noAgentInstalled } from '../settings/agent-model.js';
 import { buildSidebar } from './model.js';
 import { createRow, updateRow } from './rows.js';
 

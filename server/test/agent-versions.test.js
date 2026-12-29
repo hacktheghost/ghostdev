@@ -43,7 +43,8 @@ const registry = http.createServer((req, res) => {
   res.writeHead(found.status, { 'content-type': 'application/json' }).end(JSON.stringify(found.body));
 });
 
-// tmux, sh and node only: no agent CLI of this machine is on the PATH of the server under test.
+// GHOSTDEV_AGENT_PATH: agents are looked for among the stand-ins only, whatever this machine has
+// installed (the server adds /usr/local/bin and the home folders to every PATH it searches).
 const systemPath = ['/usr/bin', '/bin'].join(P.delimiter);
 let registryUrl;
 let app;
@@ -52,7 +53,7 @@ const byId = (view) => Object.fromEntries(view.agents.map((a) => [a.id, a]));
 test.before(async () => {
   await new Promise((r) => registry.listen(0, '127.0.0.1', r));
   registryUrl = `http://127.0.0.1:${registry.address().port}`;
-  app = await h.boot({ PATH: bin + P.delimiter + systemPath, GHOSTDEV_AGENT_REGISTRY: registryUrl, SHELL: '/bin/bash' });
+  app = await h.boot({ PATH: bin + P.delimiter + systemPath, GHOSTDEV_AGENT_PATH: bin, GHOSTDEV_AGENT_REGISTRY: registryUrl, SHELL: '/bin/bash' });
 });
 test.after(async () => {
   registry.close();
@@ -82,6 +83,8 @@ test('every built-in agent declares its setup, and none asks for administrator r
       for (const kind of ['install', 'update']) {
         const line = commandFor(def.setup, kind, platform);
         assert.ok(line === null || (typeof line === 'string' && !/sudo|runas|doas/i.test(line)), `${def.id} ${kind} ${platform}`);
+        // One line of printable text: nothing typed into the terminal can press Enter.
+        assert.ok(line === null || /^[\x20-\x7e]+$/.test(line), `${def.id} ${kind} ${platform}`);
         // Remote scripts and packages come over https from the vendor, never plain http.
         assert.ok(line === null || !/http:\/\//.test(line), `${def.id} ${kind} ${platform}`);
       }
@@ -124,6 +127,7 @@ test('GET /agents/versions: installed, latest and whether there is an update', a
   assert.deepStrictEqual([a.kiro.available, a.kiro.installed], [false, null]);
   assert.deepStrictEqual([a.opencode.available, a.opencode.latest], [false, null]);
   assert.ok(a.opencode.installCommand.startsWith('curl -fsSL https://opencode.ai/'));
+  assert.strictEqual(a.opencode.updateCommand, null, 'an update command that is not documented is not offered');
   assert.ok(!requests.some((q) => q.url.includes('opencode')));
 });
 
@@ -156,7 +160,7 @@ test('answers are cached: neither the CLIs nor the registry are asked twice', as
 test('GHOSTDEV_AGENT_UPDATES=off: installed versions only, no request leaves', async () => {
   const before = requests.length;
   const off = await h.boot({
-    PATH: bin + P.delimiter + systemPath, GHOSTDEV_AGENT_REGISTRY: registryUrl, GHOSTDEV_AGENT_UPDATES: 'off',
+    PATH: bin + P.delimiter + systemPath, GHOSTDEV_AGENT_PATH: bin, GHOSTDEV_AGENT_REGISTRY: registryUrl, GHOSTDEV_AGENT_UPDATES: 'off',
     GHOSTDEV_STATE_DIR: P.join(h.tmp, 'state-off')
   });
   try {

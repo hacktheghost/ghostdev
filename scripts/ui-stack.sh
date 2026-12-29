@@ -13,8 +13,8 @@
 #   --fake-agent   GHOSTDEV_FAKE_AGENT=1: the test suite's stand-in agent is offered
 #   --fake-clis    stand-in `claude`, `codex` and `agy` that only print a version, and a
 #                  registry on loopback that knows a newer `claude`; no agent CLI of this
-#                  machine is on PATH and the public registry is never asked
-#   --no-clis      no agent CLI on PATH at all (the first-run offer to install one)
+#                  machine is looked for and the public registry is never asked
+#   --no-clis      no agent CLI is found at all (the first-run offer to install one)
 #   --demo         a small git repository with changes in the files root (demo/)
 #   --preview      the preview proxy on a second free loopback port (UI_STACK_PREVIEW_ORIGIN),
 #                  so the preview browser can show ports of a workspace
@@ -82,7 +82,8 @@ unset TMUX TMUX_PANE GHOSTDEV_TMUX_SOCKET GHOSTDEV_TMUX_USER GHOSTDEV_HOST_ENDPO
   GHOSTDEV_TELEGRAM_TOKEN TELEGRAM_BOT_TOKEN GHOSTDEV_PROXMOX_ENABLED GHOSTDEV_WORKTREES_DIR \
   GHOSTDEV_TERMINAL GHOSTDEV_URL GHOSTDEV_WS GHOSTDEV_TOKEN GHOSTDEV_SESSION \
   GHOSTDEV_WORKSPACE GHOSTDEV_API GHOSTDEV_CLI GHOSTDEV_SKILL GHOSTDEV_AGENT_HINT \
-  GHOSTDEV_HOST_STATS_MODULE GHOSTDEV_FAKE_AGENT GHOSTDEV_AGENT_REGISTRY GHOSTDEV_AGENT_UPDATES
+  GHOSTDEV_HOST_STATS_MODULE GHOSTDEV_FAKE_AGENT GHOSTDEV_AGENT_REGISTRY GHOSTDEV_AGENT_UPDATES \
+  GHOSTDEV_AGENT_PATH
 
 TMUX_SOCKET="$(node -e 'console.log(require(process.argv[1]).loadConfig({ HOME: process.argv[2], GHOSTDEV_STATE_DIR: process.argv[3] }).tmuxSocket)' \
   "$ROOT/server/lib/config.js" "$TMP_HOME" "$STATE_DIR")"
@@ -114,16 +115,15 @@ AGY
   ' "$STATE_DIR/state.json"
 fi
 
-STACK_PATH="$PATH"
 AGENT_UPDATES=""
 REGISTRY_URL=""
+AGENT_PATH_SET=()
 if [[ "$FAKE_CLIS" -eq 1 || "$NO_CLIS" -eq 1 ]]; then
-  # Drop every PATH folder that holds a real agent CLI, so none is found, asked or run.
-  STACK_PATH="$(node -e '
-    const fs = require("fs"), P = require("path");
-    const names = ["claude", "codex", "gemini", "opencode", "copilot", "qwen", "kiro-cli", "pi", "agy"];
-    console.log(process.env.PATH.split(P.delimiter).filter((d) => d && !names.some((n) => fs.existsSync(P.join(d, n)))).join(P.delimiter));
-  ')"
+  # Agents are looked for in one folder of this stack: the stand-ins, or nothing at all. No
+  # agent CLI of this machine is found, asked or run.
+  mkdir -p "$WORK/no-clis"
+  AGENT_PATH_SET=("GHOSTDEV_AGENT_PATH=$WORK/no-clis")
+  [[ "$FAKE_CLIS" -eq 0 ]] || AGENT_PATH_SET=("GHOSTDEV_AGENT_PATH=$BIN_DIR")
   AGENT_UPDATES=off
 fi
 if [[ "$FAKE_CLIS" -eq 1 ]]; then
@@ -168,7 +168,7 @@ if [[ "$PREVIEW" -eq 1 ]]; then
 fi
 [[ "$OPEN" -eq 1 ]] || ENTER_KEY="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64url"))')"
 
-env HOME="$TMP_HOME" PATH="$BIN_DIR:$STACK_PATH" TMUX_TMPDIR="$TMUX_DIR" \
+env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" "${AGENT_PATH_SET[@]}" \
   GHOSTDEV_AGENT_UPDATES="$AGENT_UPDATES" GHOSTDEV_AGENT_REGISTRY="$REGISTRY_URL" \
   GHOSTDEV_STATE_DIR="$STATE_DIR" GHOSTDEV_FILES_ROOT="$FILES_ROOT" \
   GHOSTDEV_WEB_ROOT="$ROOT/web" GHOSTDEV_STATS_BIND=127.0.0.1 GHOSTDEV_STATS_PORT="$PORT" \

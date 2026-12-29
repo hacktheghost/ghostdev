@@ -22,8 +22,8 @@ scripts/ui-stack.sh [--fake-usage] [--fake-agent] [--fake-clis] [--no-clis] [--d
 |---|---|
 | `--fake-usage` | Both usage meters have values: a Claude record in the state (five hours 88%, week 41%) and a stand-in `agy` on `PATH` that prints the lines `server/lib/usage-antigravity.js` reads (Gemini: five hours 72% used, week 9% used) and answers `agy --version` with 1.4.2 |
 | `--fake-agent` | `GHOSTDEV_FAKE_AGENT=1`: the stand-in agent of the test suite can be chosen for a workspace |
-| `--fake-clis` | Stand-in `claude` (2.1.0), `codex` (0.9.0) and `agy` that only print a version, and a registry on loopback that answers 2.2.0 for Claude Code: the agents dialog shows a version, an update notice and the buttons. PATH folders that hold a real agent CLI are left out, and the public registry is never asked |
-| `--no-clis` | No agent CLI on `PATH`, and no update check: the first-run offer to install an agent |
+| `--fake-clis` | Stand-in `claude` (2.1.0), `codex` (0.9.0) and `agy` that only print a version, and a registry on loopback that answers 2.2.0 for Claude Code: the agents dialog shows a version, an update notice and the buttons. Agents are looked for among the stand-ins only (`GHOSTDEV_AGENT_PATH`), so no agent CLI of the machine is found or run, and the public registry is never asked |
+| `--no-clis` | No agent CLI is found (`GHOSTDEV_AGENT_PATH` names an empty folder) and there is no update check: the first-run offer to install an agent |
 | `--demo` | A git repository `demo/` in the files root, with one modified and one untracked file |
 | `--preview` | The preview proxy on a second free loopback port, so the preview browser can show a workspace's ports. `CMD` gets its address as `UI_STACK_PREVIEW_ORIGIN` |
 | `--open` | No entry key: the address is `http://127.0.0.1:PORT/` and can be opened any number of times, by any local program. For several `ui-shot` runs against one stack; the key is otherwise spent by the first one |

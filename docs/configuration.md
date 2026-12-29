@@ -34,6 +34,7 @@ Docker reads `.env` next to `docker-compose.yml`. The native install reads `/etc
 | `GHOSTDEV_STATE_DIR` | `~/.ghostdev` | State: workspaces, events, tasks, hook files, history. A path other than the user's `~/.ghostdev` also gets its own tmux socket unless `GHOSTDEV_TMUX_SOCKET` is set |
 | `GHOSTDEV_WORKTREES_DIR` | `worktrees/` in the state directory, or `.ghostdev-worktrees` in the files root when the state directory is outside it | Where worktrees are created; must be inside `GHOSTDEV_FILES_ROOT` |
 | `GHOSTDEV_LOGIN_PATH` | `true` | Also look for agents and tools on the login shell's `PATH` |
+| `GHOSTDEV_AGENT_UPDATES` | on | `off`: never ask the public npm registry for the newest version of the agent CLIs. Installed versions are still shown. See [agent-updates.md](agent-updates.md) |
 | `GHOSTDEV_DEFAULT_SHELL` | `auto` | Shell of new terminals, and on Windows of check commands: `auto`, one of `bash`, `zsh`, `pwsh`, `powershell`, `cmd`, `gitbash`, or the absolute path of a shell. `auto` is `$SHELL` when it is bash or zsh, else bash; on Windows PowerShell 7 when installed, else Windows PowerShell. A shell that is not installed falls back to `auto`. Until the desktop app's terminal backend exists, this only changes what `GET /shells` reports: terminals are still started by tmux |
 | `GHOSTDEV_SHELL_INIT` | on | `off` starts PowerShell and cmd terminals without the prompt hook that reports the current folder (Windows only) |
 | `GHOSTDEV_RESTORE_SESSIONS` | `ask` | Agent sessions that died in a reboot: `ask` (the web UI offers to restore them), `auto` (started again when the server starts) or `off`. See below |
@@ -132,7 +133,7 @@ See [telegram-bridge.md](telegram-bridge.md). Off unless a token is set.
 
 ## Variables ghostdev sets itself
 
-Do not configure these. Workspace sessions get `GHOSTDEV_URL`, `GHOSTDEV_WS`, `GHOSTDEV_TOKEN`, `GHOSTDEV_SESSION`, `GHOSTDEV_WORKSPACE`, `GHOSTDEV_API`, `GHOSTDEV_CLI`, `GHOSTDEV_SKILL` and `GHOSTDEV_AGENT_HINT`. Checks get `GHOSTDEV_WORKSPACE` and `GHOSTDEV_CHECK`. `GHOSTDEV_FAKE_AGENT` exists for the tests.
+Do not configure these. Workspace sessions get `GHOSTDEV_URL`, `GHOSTDEV_WS`, `GHOSTDEV_TOKEN`, `GHOSTDEV_SESSION`, `GHOSTDEV_WORKSPACE`, `GHOSTDEV_API`, `GHOSTDEV_CLI`, `GHOSTDEV_SKILL` and `GHOSTDEV_AGENT_HINT`. Checks get `GHOSTDEV_WORKSPACE` and `GHOSTDEV_CHECK`. `GHOSTDEV_FAKE_AGENT` exists for the tests. So do `GHOSTDEV_AGENT_PATH` (agent commands are looked for in these folders only, instead of the login `PATH` and the usual install folders) and `GHOSTDEV_AGENT_REGISTRY` (a registry to ask instead of the public one; honoured only for an `http://` address on loopback).
 
 ## Installer options
 

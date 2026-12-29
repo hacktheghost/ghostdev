@@ -63,7 +63,8 @@ const BUILTINS = [
     permissionModes: { manual: [], auto: [], yolo: ['--auto'] }, modelArg: 'flag:--model', detect: 'activity',
     setup: {
       version: ['--version'], latest: { npm: '@opencode/cli' },
-      install: { posix: 'curl -fsSL https://opencode.ai/v2/install | bash' }, update: 'opencode upgrade'
+      // `opencode upgrade` exists in its source but on no documentation page: not offered.
+      install: { posix: 'curl -fsSL https://opencode.ai/v2/install | bash' }, update: null
     }
   },
   // Added from docs/research/agent-clis.md: every field has a source in the vendor's documentation,
@@ -220,8 +221,13 @@ function createAgents({ cfg, store, resolvePath }) {
   const get = (id) => builtins.find((d) => d.id === id) ||
     (Object.prototype.hasOwnProperty.call(custom(), id) ? Object.assign({ id, builtin: false }, custom()[id]) : null);
 
+  // GHOSTDEV_AGENT_PATH (tests and the interface stack): agent commands are looked for in
+  // these folders only, so the CLIs installed on the machine are neither found nor run.
+  const only = cfg.env && typeof cfg.env.GHOSTDEV_AGENT_PATH === 'string' ? cfg.env.GHOSTDEV_AGENT_PATH : null;
+  const searchPath = () => (only === null ? resolvePath() : only);
+
   function lookup(command) {
-    if (!found.has(command)) found.set(command, cached(30000, async () => which(command, await resolvePath())));
+    if (!found.has(command)) found.set(command, cached(30000, async () => which(command, await searchPath())));
     return found.get(command)();
   }
 

@@ -7,7 +7,8 @@ import { t } from '../i18n/index.js';
 import { askDialog, createDialog, dialogHead, dialogShowing, openDialog } from '../ui/dialog.js';
 import { fail } from '../ui/toast.js';
 import { coarsePointer } from '../terminal/keybar.js';
-import { noAgentInstalled, setupOf, startSetup } from './agent-setup.js';
+import { noAgentInstalled, setupOf } from './agent-model.js';
+import { startSetup } from './agent-setup.js';
 
 const field = (label, control, hint) => h('label', { class: 'field-block' }, h('span', { class: 'field-label', text: label }), control, hint ? h('span', { class: 'field-hint', text: hint }) : null);
 const lines = (text) => text.split('\n').map((x) => x.trim()).filter(Boolean);
