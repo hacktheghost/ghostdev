@@ -26,6 +26,7 @@
   ```js
   const WIN_DEVICE = /^(con|prn|aux|nul|com[1-9\u00b2\u00b3\u00b9]|lpt[1-9\u00b2\u00b3\u00b9]|conin\$|conout\$) *(\.|$)/i;
   ```
+- **Status:** fixed in `F2: reject spaced and superscript Windows DOS device names`
 
 ### F3. [High / Confinement & Correctness] `inside()` fails on `\\?\` / `\\?\UNC\` prefixes, trailing-slash roots, duplicate slashes, and unnormalized `..`
 - **Location:** `server/lib/paths.js:30-37`

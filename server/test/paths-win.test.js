@@ -13,7 +13,8 @@ const badName = (e) => e.status === 400 && e.extra.code === 'fs.badName';
 
 test('cleanRel on win32 refuses separators, drives, streams, devices and trailing dots', () => {
   const refused = ['..\\..\\x', 'a/..\\b', 'C:x', 'C:\\Windows', 'file.txt:stream', 'file.txt::$DATA', 'nul', 'NUL.txt', 'a/Com1/b',
-    'docs/LPT9.log', 'aux', 'x/PRN', 'CONIN$', 'conout$', 'dir./x', 'x/name ', 'x/name.', '\\\\server\\share', 'a\0b'];
+    'docs/LPT9.log', 'aux', 'x/PRN', 'CONIN$', 'conout$', 'CON .txt', 'NUL   .log', 'COM1 .json', 'COM\u00b9', 'LPT\u00b2.txt',
+    'dir./x', 'x/name ', 'x/name.', '\\\\server\\share', 'a\0b'];
   for (const rel of refused) assert.throws(() => cleanRel(rel, WIN), badPath, JSON.stringify(rel));
 });
 
@@ -28,7 +29,7 @@ test('cleanRel on win32 accepts ordinary paths and still normalises them', () =>
 });
 
 test('cleanRel on posix keeps taking what is an ordinary name there', () => {
-  for (const rel of ['a\\b', 'C:x', 'file.txt:stream', 'nul', 'NUL.txt', 'dir./x', 'name ']) assert.strictEqual(cleanRel(rel, LINUX), rel);
+  for (const rel of ['a\\b', 'C:x', 'file.txt:stream', 'nul', 'NUL.txt', 'CON .txt', 'COM\u00b9', 'dir./x', 'name ']) assert.strictEqual(cleanRel(rel, LINUX), rel);
   assert.strictEqual(cleanRel('a/..\\b', LINUX), 'a/..\\b');
   assert.throws(() => cleanRel('a\0b', LINUX), badPath);
 });
@@ -55,11 +56,11 @@ test('inside on posix is exact', () => {
 });
 
 test('safeName on win32 has the rules of one path segment', () => {
-  for (const name of ['nul', 'NUL.txt', 'com1', 'a:b', 'C:', 'name.', 'a\\b', 'a/b', '..', '.', '', '   ', 'x\0']) {
+  for (const name of ['nul', 'NUL.txt', 'com1', 'CON .txt', 'NUL   .log', 'COM1 .json', 'COM\u00b9', 'LPT\u00b2.txt', 'LPT\u00b3 .txt', 'a:b', 'C:', 'name.', 'a\\b', 'a/b', '..', '.', '', '   ', 'x\0']) {
     assert.throws(() => safeName(name, WIN), badName, JSON.stringify(name));
   }
   for (const name of ['notes.txt', '.env', 'console.log', 'com10', 'a b', '  padded  ']) assert.strictEqual(safeName(name, WIN), name.trim());
-  for (const name of ['nul', 'NUL.txt', 'a:b', 'name.']) assert.strictEqual(safeName(name, LINUX), name);
+  for (const name of ['nul', 'NUL.txt', 'CON .txt', 'COM\u00b9', 'a:b', 'name.']) assert.strictEqual(safeName(name, LINUX), name);
   assert.throws(() => safeName('a\\b', LINUX), badName);
 });
 

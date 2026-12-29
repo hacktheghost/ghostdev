@@ -8,9 +8,9 @@ const fsp = fs.promises;
 
 const badPath = () => new HttpError(400, 'bad path', { code: 'fs.badPath', params: {} });
 
-// Names Windows gives a meaning of its own, whatever folder they are in: a device (also with an
-// extension: "NUL.txt" is still the device), or a name whose trailing dots and spaces it drops.
-const WIN_DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9]|conin\$|conout\$)(\.|$)/i;
+// Names Windows gives a meaning of its own, whatever folder they are in: a device (also with
+// spaces before an extension, or superscript COM/LPT digits), or a name with trailing dots/spaces.
+const WIN_DEVICE = /^(con|prn|aux|nul|com[1-9\u00b2\u00b3\u00b9]|lpt[1-9\u00b2\u00b3\u00b9]|conin\$|conout\$) *(\.|$)/i;
 const winReserved = (segment) => WIN_DEVICE.test(segment) || /[. ]$/.test(segment);
 
 // A path relative to a root, with "/" between segments and no way up. On Windows "\" is a
