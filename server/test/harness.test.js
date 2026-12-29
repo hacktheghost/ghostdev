@@ -544,3 +544,23 @@ test('the tool lists of a subagent are shown with their secrets hidden (SEC-07)'
   noSecrets(reply.text);
   fs.rmSync(file(dir, path));
 });
+
+test('deleting through a linked folder does not reach another folder (SEC-08)', async () => {
+  write(file(dir, 'src/app.js'), 'code\n');
+  write(file(dir, '.claude/skills/linked/SKILL.md'), md(['name: linked', 'description: Has a link.']));
+  fs.symlinkSync('../../src', file(dir, '.claude/hooks/l'));
+  fs.symlinkSync('../../../src', file(dir, '.claude/skills/linked/docs'));
+  for (const path of ['.claude/hooks/l/app.js', '.claude/skills/linked/docs/app.js']) {
+    const reply = await remove(path);
+    assert.deepStrictEqual([reply.status, reply.json.code], [403, 'harness.outside'], `${path}: ${reply.text}`);
+  }
+  assert.strictEqual(read(file(dir, 'src/app.js')), 'code\n');
+  // A file that is in the folder is still deleted, and comes back.
+  write(file(dir, '.claude/hooks/old.sh'), '#!/bin/sh\n');
+  const gone = await remove('.claude/hooks/old.sh');
+  assert.strictEqual(gone.status, 200, gone.text);
+  assert.ok(!fs.existsSync(file(dir, '.claude/hooks/old.sh')));
+  assert.strictEqual((await restore(gone.json.trashed.id)).status, 200);
+  assert.ok(fs.existsSync(file(dir, '.claude/hooks/old.sh')));
+  for (const path of ['.claude/hooks/l', '.claude/skills/linked', '.claude/hooks/old.sh', 'src']) fs.rmSync(file(dir, path), { recursive: true });
+});
