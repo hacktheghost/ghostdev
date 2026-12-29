@@ -1,9 +1,11 @@
 'use strict';
-// Runs check commands like setup commands run (a login shell, then bash -c), in the workspace
-// folder, each in a process group of its own: one at a time per workspace, a few in all.
+// Runs check commands like setup commands run (a login shell, then bash -c; on Windows the
+// default shell), in the workspace folder, each in a process group of its own: one at a time
+// per workspace, a few in all.
 const { spawn } = require('child_process');
 const crypto = require('crypto');
 const { cleanEnv, killTree } = require('../../lib/exec');
+const { createShellRegistry, commandSpawn } = require('../../lib/shells');
 
 const KILL_GRACE_MS = 3000;
 const PIPE_GRACE_MS = 1000;
@@ -19,6 +21,19 @@ function tailOf(chunks, total, max) {
     text = text.slice(text.indexOf('\n') + 1);
   }
   return { outputTail: text, truncated: cut };
+}
+
+// How to start `command` with the session's PATH: { file, args, options } for spawn.
+async function checkSpawn(command, env, { platform = process.platform, shells = null } = {}) {
+  if (platform !== 'win32') {
+    return {
+      file: 'bash', args: ['-l', '-c', 'export PATH="$1"; exec bash -c "$2"', 'ghostdev-check', env.PATH, command],
+      options: { detached: true } // a process group, for killTree
+    };
+  }
+  const found = await (shells || createShellRegistry({ env: Object.assign({}, process.env, env), platform }))();
+  const plan = commandSpawn(found.default, command);
+  return Object.assign(plan, { options: Object.assign({ windowsHide: true }, plan.options) });
 }
 
 const lastLineOf = (text) => text.trimEnd().split('\n').pop().slice(0, 200);
@@ -76,13 +91,13 @@ function createRunner({ save, prepare, seal, done, outputBytes, parallel }) {
     let timer = null;
     try {
       const { cwd, env } = await prepare(run);
+      const plan = await checkSpawn(run.command, env);
       if (!reason) {
         run.status = 'running';
         run.startedAt = Date.now();
         save(run);
         const code = await new Promise((resolve, reject) => {
-          child = spawn('bash', ['-l', '-c', 'export PATH="$1"; exec bash -c "$2"', 'ghostdev-check', env.PATH, run.command],
-            { cwd, env: cleanEnv(env), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+          child = spawn(plan.file, plan.args, Object.assign({ cwd, env: cleanEnv(env), stdio: ['ignore', 'pipe', 'pipe'] }, plan.options));
           child.stdout.on('data', collect);
           child.stderr.on('data', collect);
           timer = setTimeout(() => job.stop('timeout'), run.timeoutSec * 1000).unref();
@@ -155,4 +170,4 @@ function createRunner({ save, prepare, seal, done, outputBytes, parallel }) {
   };
 }
 
-module.exports = { createRunner };
+module.exports = { createRunner, checkSpawn };

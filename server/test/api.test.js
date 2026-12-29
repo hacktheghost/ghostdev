@@ -80,6 +80,12 @@ test('healthz and stats', async () => {
   assert.ok(!('host' in s) && !('public' in s.ips) && 'claudeVersion' in s);
 });
 
+test('shells lists ids and names, never paths', async () => {
+  const r = (await api('GET', '/shells')).json;
+  assert.ok(r.shells.length > 0 && r.shells.some((s) => s.id === r.default));
+  for (const s of r.shells) assert.deepStrictEqual(Object.keys(s), ['id', 'name']);
+});
+
 test('CSRF header, cross-site and method checks', async () => {
   for (const path of ['/fs/mkdir', '/sessions/kill', '/fs/delete']) {
     const r = await api('POST', path, { body: {}, headers: { 'X-Ghostdev': '0' } });

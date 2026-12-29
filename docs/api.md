@@ -65,6 +65,14 @@ curl -X PUT -H 'X-Ghostdev: 1' --data-binary @notes.txt \
 
 `ips.host` is present when a host provider gives one. `ips.public` is present unless `GHOSTDEV_SHOW_PUBLIC_IP=false`, and is `–` until known.
 
+### GET /shells
+
+The shells found on the machine and the one new terminals get (`GHOSTDEV_DEFAULT_SHELL`). Ids are `bash`, `zsh`, `pwsh`, `powershell`, `cmd`, `gitbash`, or `custom` for a shell given by path. Paths are not returned.
+
+```
+{ "shells": [{ "id": "bash", "name": "Bash" }, { "id": "zsh", "name": "Zsh" }], "default": "bash" }
+```
+
 ## Sessions
 
 ### GET /sessions
