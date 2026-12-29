@@ -47,7 +47,7 @@ Each one checked at 1440 and 390 px: the status marks [before](img/fix-states-be
 
 | # | Where | What | Proposal |
 |---|---|---|---|
-| 9 | Crew template portraits | The helmets still have a mint visor ([crews](img/review-crews-1440.png)); they are pictures, not CSS | Left as it is on purpose: they are characters, not chrome |
+| 9 | Crew template portraits | The helmets still have a mint visor ([crews](img/review-crews-1440.png)); they are pictures, not CSS | First left as it was (characters, not chrome); on 2026-12-29 the fourteen mint portraits were recoloured to butter (`web/assets/crew/CREDITS.md`) |
 | 10 | `--accent-text` against `--warn` | The deeper butter is 26 away from amber (butter itself is 40). It is only used for words that are not states, never next to an amber one today | Keep it out of status marks; a state takes `--ok`, `--warn`, `--danger` or the text colour |
 
 After the fixes the same surfaces were gone through once more (top bar, sidebar, tabs, inbox, palette, changes panel, crews list, the specimen at both widths): nothing else looks wrong with the new brand. What is left of the accent is what it is good at: primary buttons, focus rings, selection, sliders, drop markers, the unread dot of a row.

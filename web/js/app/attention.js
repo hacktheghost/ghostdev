@@ -79,7 +79,9 @@ function announce(notice) {
 const mark = new Image();
 mark.src = 'ghost-mark.png';
 let faviconKey = '';
-const FAVICON = { perms: '#f5b544', error: '#ff7a84', done: '#6fd79d' };
+// The colours of the page (web/app.css), so the tab icon follows the brand tokens.
+const FAVICON = { perms: '--warn', error: '--danger', done: '--ok' };
+const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 function drawFavicon(state) {
   const link = $('favicon');
   if (!state || !mark.complete || !mark.naturalWidth) { link.href = 'ghost-mark.png'; return; }
@@ -88,10 +90,10 @@ function drawFavicon(state) {
   g.drawImage(mark, 0, 0, 64, 64);
   g.beginPath();
   g.arc(46, 46, 17, 0, Math.PI * 2);
-  g.fillStyle = FAVICON[state];
+  g.fillStyle = token(FAVICON[state]);
   g.fill();
   g.lineWidth = 5;
-  g.strokeStyle = '#0b0c0f';
+  g.strokeStyle = token('--chrome');
   g.stroke();
   link.href = canvas.toDataURL('image/png');
 }
