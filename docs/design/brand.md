@@ -30,3 +30,12 @@ To export again: open the SVG in a browser at the wanted size and take a screens
 - A wordmark in outlines, with a chosen typeface.
 - Icons for macOS (`.icns`) and the Tauri bundle, when the desktop shell exists.
 - The README screenshots still show the previous green.
+
+## Marks of other services (`web/brand/services/`)
+
+Used only to say which service a usage meter belongs to. They are trademarks of their owners, not part of ghostdev's brand, and are not to be recoloured or redrawn.
+
+| File | Source |
+|---|---|
+| `claude.svg` | The Claude mark as published by Simple Icons (`cdn.simpleicons.org/claude`), unchanged |
+| `antigravity.svg` | The mark from `antigravity.google/favicon.svg`, without the favicon's round plate and cropped to the mark so that it reads at 14 px |

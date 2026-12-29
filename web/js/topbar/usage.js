@@ -1,5 +1,5 @@
 // Usage limits for Claude and Antigravity: "5h 76% · wk 13%", with reset times in a tooltip and popover.
-import { $, h, icon, setAttr, setText } from '../core/dom.js';
+import { $, h, setAttr, setText } from '../core/dom.js';
 import * as store from '../core/store.js';
 import { clock, span } from '../core/format.js';
 import { t } from '../i18n/index.js';
@@ -24,7 +24,7 @@ function renderMeter(button, limits, { mark, titleKey, popId, renderDetails }) {
   const parts = known.map(([key, short]) => h('span', { class: 'usage-part ' + level(limits[key].pct) },
     h('span', { class: 'usage-label', text: t(short) }), ' ', h('span', { class: 'usage-value', text: limits[key].pct + '%' })));
   // The service's mark instead of its name: the name is in the tooltip and the accessible label.
-  const nodes = [icon(mark, 'usage-mark')];
+  const nodes = [h('img', { class: 'usage-mark', src: 'brand/services/' + mark + '.svg', alt: '', width: 14, height: 14 })];
   parts.forEach((p, i) => nodes.push(...(i ? [h('span', { class: 'usage-sep', text: '·' }), p] : [p])));
   button.replaceChildren(...nodes);
   const label = known.map(([key, , long]) => t(long) + ' ' + limits[key].pct + '%').join(', ');
