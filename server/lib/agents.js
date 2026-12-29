@@ -13,13 +13,23 @@ const FLAG_RE = /^flag:--?[A-Za-z0-9][A-Za-z0-9-]{0,39}$/;
 const PERMISSIONS = ['manual', 'auto', 'yolo'];
 const CONVERSATION_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 
+// `setup` says how an agent CLI is installed and kept current (agent-versions.js); every value
+// comes from the vendor's documentation, see docs/agent-updates.md. version: the arguments that
+// print the installed version; latest: where the newest release is published; install and
+// update: the command line shown to the user, one for every platform or { posix, win32 }.
+// A value that could not be verified is null or absent: nothing is offered for it.
 const BUILTINS = [
   {
     id: 'claude', name: 'Claude Code', command: 'claude', args: [], promptArg: 'positional', resumeArgs: ['--continue'],
     // Used instead of resumeArgs when the conversation of the lost session is known.
     resumeSessionArgs: ['--resume', '{id}'],
     permissionModes: { manual: ['--permission-mode', 'manual'], auto: ['--permission-mode', 'auto'], yolo: ['--dangerously-skip-permissions'] },
-    modelArg: 'flag:--model', detect: 'claude-hooks'
+    modelArg: 'flag:--model', detect: 'claude-hooks',
+    setup: {
+      version: ['--version'], latest: { npm: '@anthropic-ai/claude-code' },
+      install: { posix: 'curl -fsSL https://claude.ai/install.sh | bash', win32: 'irm https://claude.ai/install.ps1 | iex' },
+      update: 'claude update'
+    }
   },
   {
     id: 'codex', name: 'Codex', command: 'codex', args: [], promptArg: 'positional', resumeArgs: ['resume', '--last'],
@@ -28,40 +38,81 @@ const BUILTINS = [
       auto: ['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'],
       yolo: ['--dangerously-bypass-approvals-and-sandbox']
     },
-    modelArg: 'flag:--model', detect: 'activity'
+    modelArg: 'flag:--model', detect: 'activity',
+    setup: {
+      // --version: from the `version` attribute of the command in its source, not from a documentation page.
+      version: ['--version'], latest: { npm: '@openai/codex' },
+      install: {
+        posix: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh',
+        win32: 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"'
+      },
+      update: 'codex update'
+    }
   },
   {
     id: 'gemini', name: 'Gemini CLI', command: 'gemini', args: [], promptArg: 'flag:--prompt-interactive', resumeArgs: ['--resume', 'latest'],
     permissionModes: { manual: ['--approval-mode', 'default'], auto: ['--approval-mode', 'auto_edit'], yolo: ['--approval-mode', 'yolo'] },
-    modelArg: 'flag:--model', detect: 'activity'
+    modelArg: 'flag:--model', detect: 'activity',
+    setup: {
+      version: ['--version'], latest: { npm: '@google/gemini-cli' },
+      install: 'npm install -g @google/gemini-cli', update: 'npm install -g @google/gemini-cli@latest'
+    }
   },
   {
     id: 'opencode', name: 'opencode', command: 'opencode', args: [], promptArg: 'flag:--prompt', resumeArgs: ['--continue'],
-    permissionModes: { manual: [], auto: [], yolo: ['--auto'] }, modelArg: 'flag:--model', detect: 'activity'
+    permissionModes: { manual: [], auto: [], yolo: ['--auto'] }, modelArg: 'flag:--model', detect: 'activity',
+    setup: {
+      version: ['--version'], latest: { npm: '@opencode/cli' },
+      install: { posix: 'curl -fsSL https://opencode.ai/v2/install | bash' }, update: 'opencode upgrade'
+    }
   },
   // Added from docs/research/agent-clis.md: every field has a source in the vendor's documentation,
   // none was run here. An agent only shows up when its command is installed.
   {
     id: 'copilot', name: 'GitHub Copilot CLI', command: 'copilot', args: [], promptArg: 'flag:-i', resumeArgs: ['--continue'],
-    permissionModes: { manual: [], auto: [], yolo: ['--allow-all'] }, modelArg: 'flag:--model', detect: 'activity'
+    permissionModes: { manual: [], auto: [], yolo: ['--allow-all'] }, modelArg: 'flag:--model', detect: 'activity',
+    setup: {
+      version: ['version'], latest: { npm: '@github/copilot' },
+      install: { posix: 'curl -fsSL https://gh.io/copilot-install | bash', win32: 'winget install GitHub.Copilot' },
+      update: 'copilot update'
+    }
   },
   {
     id: 'qwen', name: 'Qwen Code', command: 'qwen', args: [], promptArg: 'flag:--prompt-interactive', resumeArgs: ['--continue'],
     permissionModes: { manual: ['--approval-mode', 'default'], auto: ['--approval-mode', 'auto-edit'], yolo: ['--approval-mode', 'yolo'] },
-    modelArg: 'flag:--model', detect: 'activity'
+    modelArg: 'flag:--model', detect: 'activity',
+    setup: {
+      version: ['--version'], latest: { npm: '@qwen-code/qwen-code' },
+      install: 'npm install -g @qwen-code/qwen-code@latest', update: 'npm install -g @qwen-code/qwen-code@latest'
+    }
   },
   {
     id: 'kiro', name: 'Kiro CLI', command: 'kiro-cli', args: ['chat'], promptArg: 'positional', resumeArgs: ['--resume'],
-    permissionModes: { manual: [], auto: [], yolo: ['--trust-all-tools'] }, modelArg: 'flag:--model', detect: 'activity'
+    permissionModes: { manual: [], auto: [], yolo: ['--trust-all-tools'] }, modelArg: 'flag:--model', detect: 'activity',
+    setup: {
+      version: ['--version'], latest: null,
+      install: { posix: 'curl -fsSL https://cli.kiro.dev/install | bash', win32: "irm 'https://cli.kiro.dev/install.ps1' | iex" },
+      update: 'kiro-cli update'
+    }
   },
   {
     id: 'pi', name: 'Pi', command: 'pi', args: [], promptArg: 'positional', resumeArgs: ['--continue'], permissionModes: null,
-    modelArg: 'flag:--model', detect: 'activity'
+    modelArg: 'flag:--model', detect: 'activity',
+    setup: {
+      version: ['--version'], latest: { npm: '@earendil-works/pi-coding-agent' },
+      install: { posix: 'curl -fsSL https://pi.dev/install.sh | sh', win32: 'powershell -c "irm https://pi.dev/install.ps1 | iex"' },
+      update: 'pi update'
+    }
   },
   {
     id: 'antigravity', name: 'Antigravity CLI', command: 'agy', args: [], promptArg: 'flag:--prompt-interactive', resumeArgs: ['--continue'],
     permissionModes: { manual: [], auto: ['--mode', 'accept-edits'], yolo: ['--dangerously-skip-permissions'] },
-    modelArg: 'flag:--model', detect: 'activity'
+    modelArg: 'flag:--model', detect: 'activity',
+    setup: {
+      version: ['--version'], latest: null,
+      install: { posix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', win32: 'irm https://antigravity.google/cli/install.ps1 | iex' },
+      update: 'agy update'
+    }
   },
   {
     id: 'shell', name: 'Shell', command: '', args: [], promptArg: 'none', resumeArgs: null, permissionModes: null,
@@ -180,6 +231,12 @@ function createAgents({ cfg, store, resolvePath }) {
 
   return {
     get,
+    // Absolute path of a command or null; `fresh` forgets what was found before.
+    locate(command, { fresh = false } = {}) {
+      if (fresh) found.delete(command);
+      return lookup(command);
+    },
+    builtins: () => builtins.slice(),
     list: () => Promise.all(builtins.concat(Object.keys(custom()).map(get)).map(describe)),
 
     // Everything needed to start `id`; throws a 400 the user can act on.

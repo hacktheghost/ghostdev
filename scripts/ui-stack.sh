@@ -11,6 +11,10 @@
 #   --fake-usage   usage limits for both meters: a Claude record in the state and a
 #                  stand-in `agy` on PATH (also answers `agy --version`)
 #   --fake-agent   GHOSTDEV_FAKE_AGENT=1: the test suite's stand-in agent is offered
+#   --fake-clis    stand-in `claude`, `codex` and `agy` that only print a version, and a
+#                  registry on loopback that knows a newer `claude`; no agent CLI of this
+#                  machine is on PATH and the public registry is never asked
+#   --no-clis      no agent CLI on PATH at all (the first-run offer to install one)
 #   --demo         a small git repository with changes in the files root (demo/)
 #   --preview      the preview proxy on a second free loopback port (UI_STACK_PREVIEW_ORIGIN),
 #                  so the preview browser can show ports of a workspace
@@ -22,17 +26,19 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0 PREVIEW=0
+FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --fake-usage) FAKE_USAGE=1 ;;
     --fake-agent) FAKE_AGENT=1 ;;
+    --fake-clis) FAKE_CLIS=1 ;;
+    --no-clis) NO_CLIS=1 ;;
     --demo) DEMO=1 ;;
     --preview) PREVIEW=1 ;;
     --open) OPEN=1 ;;
     --keep) KEEP=1 ;;
     --) shift; break ;;
-    -h|--help) sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "ui-stack: unknown option $1" >&2; exit 2 ;;
   esac
   shift
@@ -47,7 +53,7 @@ mkdir -p "$TMP_HOME" "$FILES_ROOT" "$BIN_DIR"
 mkdir -m 0700 -p "$STATE_DIR" "$TMUX_DIR"
 TMUX_SOCKET=""
 
-SERVER_PID=""
+SERVER_PID="" REGISTRY_PID=""
 CLEANED=0
 cleanup() {
   local rc=$?
@@ -60,6 +66,7 @@ cleanup() {
     kill -KILL "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
   fi
+  [[ -z "$REGISTRY_PID" ]] || kill -TERM "$REGISTRY_PID" 2>/dev/null || true
   # Only this stack's private tmux server (derived from STATE_DIR, inside TMUX_DIR).
   if [[ -n "$TMUX_SOCKET" && "$TMUX_SOCKET" != "default" ]]; then
     TMUX_TMPDIR="$TMUX_DIR" tmux -L "$TMUX_SOCKET" kill-server 2>/dev/null || true
@@ -75,7 +82,7 @@ unset TMUX TMUX_PANE GHOSTDEV_TMUX_SOCKET GHOSTDEV_TMUX_USER GHOSTDEV_HOST_ENDPO
   GHOSTDEV_TELEGRAM_TOKEN TELEGRAM_BOT_TOKEN GHOSTDEV_PROXMOX_ENABLED GHOSTDEV_WORKTREES_DIR \
   GHOSTDEV_TERMINAL GHOSTDEV_URL GHOSTDEV_WS GHOSTDEV_TOKEN GHOSTDEV_SESSION \
   GHOSTDEV_WORKSPACE GHOSTDEV_API GHOSTDEV_CLI GHOSTDEV_SKILL GHOSTDEV_AGENT_HINT \
-  GHOSTDEV_HOST_STATS_MODULE GHOSTDEV_FAKE_AGENT
+  GHOSTDEV_HOST_STATS_MODULE GHOSTDEV_FAKE_AGENT GHOSTDEV_AGENT_REGISTRY GHOSTDEV_AGENT_UPDATES
 
 TMUX_SOCKET="$(node -e 'console.log(require(process.argv[1]).loadConfig({ HOME: process.argv[2], GHOSTDEV_STATE_DIR: process.argv[3] }).tmuxSocket)' \
   "$ROOT/server/lib/config.js" "$TMP_HOME" "$STATE_DIR")"
@@ -107,6 +114,39 @@ AGY
   ' "$STATE_DIR/state.json"
 fi
 
+STACK_PATH="$PATH"
+AGENT_UPDATES=""
+REGISTRY_URL=""
+if [[ "$FAKE_CLIS" -eq 1 || "$NO_CLIS" -eq 1 ]]; then
+  # Drop every PATH folder that holds a real agent CLI, so none is found, asked or run.
+  STACK_PATH="$(node -e '
+    const fs = require("fs"), P = require("path");
+    const names = ["claude", "codex", "gemini", "opencode", "copilot", "qwen", "kiro-cli", "pi", "agy"];
+    console.log(process.env.PATH.split(P.delimiter).filter((d) => d && !names.some((n) => fs.existsSync(P.join(d, n)))).join(P.delimiter));
+  ')"
+  AGENT_UPDATES=off
+fi
+if [[ "$FAKE_CLIS" -eq 1 ]]; then
+  printf '#!/bin/sh\necho "2.1.0 (Claude Code)"\n' > "$BIN_DIR/claude"
+  printf '#!/bin/sh\necho "codex-cli 0.9.0"\n' > "$BIN_DIR/codex"
+  [[ -e "$BIN_DIR/agy" ]] || printf '#!/bin/sh\necho "agy 1.4.2"\n' > "$BIN_DIR/agy"
+  chmod +x "$BIN_DIR/claude" "$BIN_DIR/codex" "$BIN_DIR/agy"
+  # The only registry this stack asks: claude has a newer release, codex is current.
+  node -e '
+    const versions = { "@anthropic-ai/claude-code": "2.2.0", "@openai/codex": "0.9.0" };
+    const server = require("http").createServer((req, res) => {
+      const m = /^\/(.+)\/latest$/.exec(req.url);
+      const version = m && versions[m[1]];
+      res.writeHead(version ? 200 : 404, { "content-type": "application/json" }).end(JSON.stringify(version ? { version } : {}));
+    });
+    server.listen(0, "127.0.0.1", () => require("fs").writeFileSync(process.argv[1], String(server.address().port)));
+  ' "$WORK/registry.port" &
+  REGISTRY_PID=$!
+  for _ in $(seq 50); do [[ -s "$WORK/registry.port" ]] && break; sleep 0.1; done
+  REGISTRY_URL="http://127.0.0.1:$(cat "$WORK/registry.port")"
+  AGENT_UPDATES=on
+fi
+
 if [[ "$DEMO" -eq 1 ]]; then
   (
     cd "$FILES_ROOT" && git init -q -b main demo && cd demo
@@ -128,7 +168,8 @@ if [[ "$PREVIEW" -eq 1 ]]; then
 fi
 [[ "$OPEN" -eq 1 ]] || ENTER_KEY="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64url"))')"
 
-env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" \
+env HOME="$TMP_HOME" PATH="$BIN_DIR:$STACK_PATH" TMUX_TMPDIR="$TMUX_DIR" \
+  GHOSTDEV_AGENT_UPDATES="$AGENT_UPDATES" GHOSTDEV_AGENT_REGISTRY="$REGISTRY_URL" \
   GHOSTDEV_STATE_DIR="$STATE_DIR" GHOSTDEV_FILES_ROOT="$FILES_ROOT" \
   GHOSTDEV_WEB_ROOT="$ROOT/web" GHOSTDEV_STATS_BIND=127.0.0.1 GHOSTDEV_STATS_PORT="$PORT" \
   GHOSTDEV_ENTER_KEY="$ENTER_KEY" GHOSTDEV_NODE_LABEL=ui-stack GHOSTDEV_SHOW_PUBLIC_IP=false \

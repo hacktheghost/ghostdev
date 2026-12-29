@@ -4,12 +4,19 @@ const { HttpError, readJson } = require('./http');
 
 const PROMPT_BODY = 512 * 1024; // a 64 KB prompt, however escaped
 
-function registerWork(route, { agents, projects, workspaces, gitStats }) {
+function registerWork(route, { agents, agentVersions, projects, workspaces, gitStats, changed = () => {} }) {
   const post = (path, operation, cap) => route('POST', path, async (req) => operation(await readJson(req, cap)));
 
   route('GET', '/agents', () => agents.list());
   post('/agents/save', (body) => agents.save(body));
   post('/agents/delete', (body) => agents.remove(body.id));
+  route('GET', '/agents/versions', (req, res, query) => agentVersions.view({ refresh: query.get('refresh') === '1' }));
+  // Opens a terminal with the command typed; the user presses Enter there.
+  post('/agents/setup', async (body) => {
+    const result = await agentVersions.prepare(body);
+    changed();
+    return result;
+  });
 
   route('GET', '/projects', () => projects.list());
   route('GET', '/projects/discover', () => projects.discover());

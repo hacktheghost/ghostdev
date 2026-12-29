@@ -7,6 +7,7 @@ import { t } from '../i18n/index.js';
 import { askDialog, createDialog, dialogHead, dialogShowing, openDialog } from '../ui/dialog.js';
 import { fail } from '../ui/toast.js';
 import { coarsePointer } from '../terminal/keybar.js';
+import { noAgentInstalled, setupOf, startSetup } from './agent-setup.js';
 
 const field = (label, control, hint) => h('label', { class: 'field-block' }, h('span', { class: 'field-label', text: label }), control, hint ? h('span', { class: 'field-hint', text: hint }) : null);
 const lines = (text) => text.split('\n').map((x) => x.trim()).filter(Boolean);
@@ -22,13 +23,54 @@ export function openAgents() {
   dialog.prepend(dialogHead(t('agents'), dialog, 'agents-title'));
   dialog.setAttribute('aria-labelledby', 'agents-title');
 
+  let versions = null; // GET agents/versions, by agent id
+  let updatesOn = true;
+  const updatesNote = h('span', { class: 'field-hint' });
+  const recheck = h('button', { type: 'button', class: 'btn', id: 'agent-recheck', onclick: () => loadVersions(true) }, h('span', { text: t('agentCheckAgain') }));
+  const none = h('p', { class: 'agent-none', role: 'status', hidden: true, text: t('noAgentHint') });
+
+  async function loadVersions(again) {
+    recheck.disabled = true;
+    try {
+      const view = await get('agents/versions', again ? { refresh: true } : undefined);
+      versions = Object.fromEntries(view.agents.map((a) => [a.id, a]));
+      updatesOn = view.updates !== false;
+      if (again) await reload();
+    } catch (e) {
+      if (again) fail(e);
+    }
+    recheck.disabled = false;
+    renderList();
+  }
+
+  async function setup(a, s) {
+    const session = await startSetup(a, s.action, s.command);
+    if (session) dialog.close();
+  }
+
+  function setupParts(a) {
+    const s = setupOf(a, versions?.[a.id]);
+    return [
+      s.version ? h('span', { class: 'chip agent-version', title: t('agentVersion', { version: s.version }), text: s.version }) : null,
+      s.newer ? h('span', { class: 'chip agent-newer', text: t('agentUpdateTo', { version: s.newer }) }) : null,
+      s.action ? h('button', {
+        type: 'button', class: 'btn agent-setup-btn' + (s.newer ? ' primary' : ''), 'data-agent': a.id, 'data-action': s.action,
+        'aria-label': t(s.action === 'update' ? 'agentUpdateName' : 'agentInstallName', { name: a.name }),
+        text: t(s.action === 'update' ? 'agentUpdate' : 'agentInstall'), onclick: () => setup(a, s),
+      }) : null,
+    ];
+  }
+
   function renderList() {
+    none.hidden = !noAgentInstalled(store.data.agents);
+    updatesNote.textContent = t(updatesOn ? 'agentUpdatesOn' : 'agentUpdatesOff');
     list.replaceChildren(...store.data.agents.map((a) => h('li', { class: 'agent' },
       h('span', { class: 'repo-text' },
         h('span', { class: 'repo-name', text: a.name }),
         h('span', { class: 'repo-path', text: a.id === 'shell' ? t('shellHint') : [a.command, ...(a.args || [])].join(' ') })),
       a.available ? null : h('span', { class: 'chip warn', text: t('notInstalled') }),
-      a.builtin ? h('span', { class: 'chip', text: t('builtIn') }) : null,
+      ...setupParts(a),
+      a.builtin ? h('span', { class: 'chip agent-builtin', text: t('builtIn') }) : null,
       a.builtin ? null : iconButton('edit', t('editAgent', { name: a.name }), () => showForm(a)),
       a.builtin ? null : iconButton('trash', t('removeAgent', { name: a.name }), () => removeAgent(a), 'danger'))));
   }
@@ -56,7 +98,7 @@ export function openAgents() {
   const add = h('button', { type: 'button', class: 'btn', id: 'agent-add', onclick: () => showForm(null) }, h('span', { text: t('addAgent') }));
 
   function showList() {
-    body.replaceChildren(h('p', { class: 'field-hint', text: t('agentsHint') }), list, h('div', {}, add));
+    body.replaceChildren(h('p', { class: 'field-hint', text: t('agentsHint') }), none, list, h('div', { class: 'agent-foot' }, add, recheck), updatesNote);
     renderList();
   }
 
@@ -119,4 +161,5 @@ export function openAgents() {
   showList();
   openDialog(dialog);
   reload();
+  loadVersions(false);
 }
