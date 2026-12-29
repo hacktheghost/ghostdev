@@ -1,5 +1,5 @@
 // Usage limits for Claude and Antigravity: "5h 76% · wk 13%", with reset times in a tooltip and popover.
-import { $, h, setAttr, setText } from '../core/dom.js';
+import { $, h, icon, setAttr, setText } from '../core/dom.js';
 import * as store from '../core/store.js';
 import { clock, span } from '../core/format.js';
 import { t } from '../i18n/index.js';
@@ -16,14 +16,15 @@ const knownWindows = (limits) => WINDOWS.filter(([key]) => limits?.[key]);
 export const hasClaudeUsage = (usage) => knownWindows(usage).length > 0;
 export const hasAntigravityUsage = (usage) => knownWindows(usage?.antigravity?.gemini).length > 0;
 
-function renderMeter(button, limits, { nameKey, titleKey, popId, renderDetails }) {
+function renderMeter(button, limits, { mark, titleKey, popId, renderDetails }) {
   if (!button) return;
   const known = knownWindows(limits);
   button.hidden = !known.length;
   if (!known.length) return;
   const parts = known.map(([key, short]) => h('span', { class: 'usage-part ' + level(limits[key].pct) },
     h('span', { class: 'usage-label', text: t(short) }), ' ', h('span', { class: 'usage-value', text: limits[key].pct + '%' })));
-  const nodes = nameKey ? [h('span', { class: 'usage-name', text: t(nameKey) })] : [];
+  // The service's mark instead of its name: the name is in the tooltip and the accessible label.
+  const nodes = [icon(mark, 'usage-mark')];
   parts.forEach((p, i) => nodes.push(...(i ? [h('span', { class: 'usage-sep', text: '·' }), p] : [p])));
   button.replaceChildren(...nodes);
   const label = known.map(([key, , long]) => t(long) + ' ' + limits[key].pct + '%').join(', ');
@@ -60,15 +61,14 @@ function renderDetails(body, limits, emptyKey) {
 export function renderUsage() {
   const usage = store.data.usage;
   const antigravity = usage?.antigravity?.gemini || null;
-  const hasAgy = knownWindows(antigravity).length > 0;
   renderMeter($('usage'), usage, {
-    nameKey: hasAgy ? 'usageClaude' : null,
+    mark: 'claude',
     titleKey: 'usageTitle',
     popId: 'usage-pop',
     renderDetails: renderUsageDetails,
   });
   renderMeter($('usage-antigravity'), antigravity, {
-    nameKey: 'usageAntigravity',
+    mark: 'antigravity',
     titleKey: 'usageAntigravityTitle',
     popId: 'usage-antigravity-pop',
     renderDetails: renderAntigravityUsageDetails,
