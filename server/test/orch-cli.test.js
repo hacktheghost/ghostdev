@@ -4,6 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const P = require('path');
+const http = require('http');
+const os = require('os');
 const { spawn, execFileSync } = require('child_process');
 const { createProjectBox, waitFor, FAKE_AGENT } = require('./helpers/orch-harness');
 
@@ -204,6 +206,27 @@ test('exit status says what went wrong', async () => {
   const down = await cli(a, ['status'], { env: Object.assign(envOf(a), { GHOSTDEV_URL: 'http://127.0.0.1:1' }) });
   assert.strictEqual(down.code, 7);
   assert.ok(!down.stderr.includes(a.token));
+});
+
+test('the token is only sent to this machine (SEC-17)', async () => {
+  const seen = [];
+  const trap = http.createServer((req, res) => { seen.push(req.headers['x-ghostdev-agent']); res.end('{}'); });
+  await new Promise((resolve) => trap.listen(0, '0.0.0.0', resolve));
+  const port = trap.address().port;
+  const mine = Object.values(os.networkInterfaces()).flat().filter((i) => i.family === 'IPv4' && !i.internal).map((i) => i.address);
+  const elsewhere = [...mine.map((ip) => `http://${ip}:${port}`), `http://example.invalid:${port}`, `https://127.0.0.1:${port}`,
+    `http://127.0.0.1.example.invalid:${port}`, `http://127.0.0.1@example.invalid:${port}`, `http://someone@127.0.0.1:${port}`, `http://0.0.0.0:${port}`];
+  for (const url of elsewhere) {
+    const res = await cli(a, ['status'], { env: Object.assign(envOf(a), { GHOSTDEV_URL: url }) });
+    assert.strictEqual(res.code, 7, url);
+    assert.match(res.stderr, /not an http address of this machine/, url);
+  }
+  assert.deepStrictEqual(seen, [], 'no request, so no token, left the command');
+  for (const url of [`http://localhost:${port}`, `http://[::1]:${port}`, `http://127.0.0.2:${port}`]) {
+    const res = await cli(a, ['status'], { env: Object.assign(envOf(a), { GHOSTDEV_URL: url }) });
+    assert.doesNotMatch(res.stderr, /not an http address of this machine/, url);
+  }
+  trap.close();
 });
 
 test('a workspace without a project can still ask the user', async () => {
