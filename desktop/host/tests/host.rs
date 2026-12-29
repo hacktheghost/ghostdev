@@ -181,6 +181,9 @@ async fn a_session_ends_when_its_command_does() {
     assert_eq!(code(c.call("create", json!({"name": "short", "argv": ["cat"], "cwd": "/"})).await), ErrorCode::Exists);
     assert_eq!(code(c.call("create", json!({"name": "nope", "argv": ["/nonexistent/program"], "cwd": "/"})).await), ErrorCode::SpawnFailed);
     assert!(!c.has("nope").await);
+    c.create("probe", &["true"]).await;
+    c.event("exit", |p| p["name"] == "probe").await;
+    assert!(c.events.iter().all(|e| e.p["name"] != "nope"), "a session that never started sent an event");
     assert_eq!(code(c.call("create", json!({"name": "-bad", "argv": ["cat"], "cwd": "/"})).await), ErrorCode::BadName);
     assert_eq!(code(c.call("create", json!({"name": "empty", "argv": [], "cwd": "/"})).await), ErrorCode::BadRequest);
     c.call("create", json!({"name": "sized", "argv": ["cat"], "cwd": "/", "cols": 132, "rows": 43})).await.unwrap();

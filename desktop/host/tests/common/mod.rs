@@ -80,7 +80,8 @@ impl Drop for HostProcess {
 pub struct Client {
     stream: UnixStream,
     next_id: u64,
-    events: Vec<Event>,
+    /// Events received and not yet asked for.
+    pub events: Vec<Event>,
     pub ws_port: u16,
 }
 

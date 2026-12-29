@@ -135,12 +135,14 @@ impl Host {
         let spec = Spec { name: name.to_string(), pane, cols: size.0, rows: size.1, work };
         let session = Session::start(spec, move |session, code| {
             let Some(host) = host.upgrade() else { return };
-            let name = session.name();
-            // Only this very session: the name may already belong to a newer one.
+            // The name is read under the lock `rename` holds. Only this very session counts:
+            // one whose command never started was never listed, and says nothing.
             let mut sessions = host.sessions();
-            if sessions.get(&name).is_some_and(|s| Arc::ptr_eq(s, session)) {
-                sessions.remove(&name);
+            let name = session.name();
+            if !sessions.get(&name).is_some_and(|s| Arc::ptr_eq(s, session)) {
+                return;
             }
+            sessions.remove(&name);
             drop(sessions);
             host.emit("exit", json!(m::Exit { name, pane: session.pane.clone(), code }));
             host.changed();
