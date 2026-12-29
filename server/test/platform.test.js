@@ -146,3 +146,29 @@ test('.gitattributes pins the line endings of scripts', (t) => {
   assert.strictEqual(attr('desktop/host/win/launchers/ghostdev.cmd'), 'crlf');
   assert.strictEqual(attr('server/index.js'), 'unspecified');
 });
+
+// Found by an independent review (docs/review/phase1-windows-review.md, F1, F4, F5).
+test('.worktreeinclude never copies the file of a link that points outside the checkout', async () => {
+  const { source, target, git } = includeFixture('eperm-outside');
+  const secret = P.join(tmp, 'eperm-outside', 'secret.txt');
+  fs.writeFileSync(secret, 'not yours\n');
+  fs.symlinkSync(secret, P.join(source, 'local', 'to-outside'));
+  const symlink = async () => { throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); };
+  const totals = await copyIncluded(git, source, target, { symlink });
+  assert.strictEqual(fs.existsSync(P.join(target, 'local', 'to-outside')), false);
+  assert.deepStrictEqual(totals.unlinked.find((u) => u.path === 'local/to-outside'), { path: 'local/to-outside', action: 'skipped' });
+  assert.strictEqual(fs.readFileSync(P.join(target, 'local', 'to-file'), 'utf8'), 'the real file\n');
+});
+
+test('cleanEnv drops secrets whatever their case on Windows, and only the exact names elsewhere', () => {
+  const { cleanEnv, SECRET_ENV } = require('../lib/exec');
+  const name = SECRET_ENV[0], mixed = name.charAt(0) + name.slice(1).toLowerCase();
+  const env = { [mixed]: 'secret', KEEP: '1' };
+  assert.deepStrictEqual(cleanEnv(env, { platform: 'win32' }), { KEEP: '1' });
+  assert.deepStrictEqual(cleanEnv(env, { platform: 'linux' }), env);
+  assert.deepStrictEqual(cleanEnv({ [name]: 'secret', KEEP: '1' }, { platform: 'linux' }), { KEEP: '1' });
+});
+
+test('output over the limit ends the command once', async () => {
+  await assert.rejects(run('sh', ['-c', 'yes 0123456789 | head -c 4000000'], { maxBuffer: 1000 }), { code: 'ERR_OUTPUT_TOO_LARGE' });
+});

@@ -20,9 +20,13 @@ const PARENT_ENV = [
   'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS', 'CLAUDE_CODE_PERSONS_COREDUMP_FILTER', PARENT_TOKEN
 ];
 
-function cleanEnv(env) {
+// Windows treats variable names without case, so `Ghostdev_Basic_Auth` is the same secret there.
+function cleanEnv(env, { platform = process.platform } = {}) {
   const out = Object.assign({}, env);
-  for (const name of SECRET_ENV.concat(PARENT_ENV)) delete out[name];
+  const drop = SECRET_ENV.concat(PARENT_ENV);
+  if (platform !== 'win32') { for (const name of drop) delete out[name]; return out; }
+  const upper = new Set(drop.map((name) => name.toUpperCase()));
+  for (const name of Object.keys(out)) if (upper.has(name.toUpperCase())) delete out[name];
   return out;
 }
 
@@ -88,7 +92,9 @@ function run(cmd, args = [], options = {}) {
     const out = [], err = [];
     let size = 0, failure = null;
     const stop = (error) => {
-      failure = failure || error;
+      // Once: output keeps arriving in chunks after the limit, and on Windows each call starts taskkill.
+      if (failure) return;
+      failure = error;
       killTree(child, { platform });
     };
     const timer = timeout > 0 ? setTimeout(() => stop(Object.assign(new Error(`${cmd} timed out`), { code: 'ETIMEDOUT' })), timeout) : null;

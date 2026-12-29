@@ -35,6 +35,11 @@ async function copyOne(source, target, rel, budget, symlink) {
       catch (e) {
         // Windows without developer mode or elevation: links cannot be created.
         if (e.code !== 'EPERM') throw e;
+        // A copy holds the content, not the link: only of a file that is inside the checkout, so
+        // that a link to somewhere else never turns into a readable copy in the worktree.
+        const base = await fsp.realpath(source).catch(() => null);
+        const where = await fsp.realpath(from).catch(() => null);
+        if (!base || !where || !(where === base || where.startsWith(base + P.sep))) return false;
         const real = await fsp.stat(from).catch(() => null);
         if (!real || !real.isFile() || real.size > LIMITS.fileBytes || real.size > budget.bytes) return false;
         await fsp.copyFile(from, to, fs.constants.COPYFILE_EXCL);
