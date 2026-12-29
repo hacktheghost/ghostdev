@@ -181,6 +181,7 @@ function createCrewSystem({ app, board, messages, valid }) {
   app.events.on('shutdown', () => {
     dispatch.stop();
     presence.stop();
+    activity.stop();
   });
 
   // The mission (and member) names, for `ghostdev msg send <name>` and the status of a caller.

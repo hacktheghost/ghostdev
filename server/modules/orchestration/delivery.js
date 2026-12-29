@@ -68,7 +68,7 @@ function createDelivery({ app, messages, name, held }) {
     const line = compose(allowed, name);
     const started = Date.now();
     const result = await app.sessions.deliver({ s: session.name, text: line.text });
-    if (!result.delivered) return;
+    if (stopped || !result.delivered) return;
     const at = Date.now();
     typed.set(id, times.concat(at));
     const ids = new Set(line.included.map((m) => m.id));
@@ -86,6 +86,7 @@ function createDelivery({ app, messages, name, held }) {
     messages.mark((m, r) => r.session === session && r.whole && r.deliveredAt, { readAt: at });
   }
   app.sessions.onPrompt((session) => {
+    if (stopped) return;
     turns.delete(session);
     turns.set(session, Date.now());
     if (turns.size > 200) turns.delete(turns.keys().next().value);

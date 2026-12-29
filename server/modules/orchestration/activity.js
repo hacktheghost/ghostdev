@@ -13,6 +13,7 @@ const MAX_PAGE = 1000;
 function createActivity(app) {
   const dir = P.join(app.cfg.stateDir, 'crews');
   const logs = new Map(); // mission -> { entries, next, torn }
+  let stopped = false;
   const file = (mission) => P.join(dir, `${mission}.jsonl`);
   const report = (e) => console.error(`[crews] activity log: ${e.message}`);
   const lines = (entries) => entries.map((e) => JSON.stringify(e) + '\n').join('');
@@ -44,6 +45,7 @@ function createActivity(app) {
 
   return {
     add(mission, type, data) {
+      if (stopped) return null;
       const log = load(mission);
       const entry = Object.assign({ seq: log.next++, at: Date.now(), mission, type }, data);
       log.entries.push(entry);
@@ -78,7 +80,9 @@ function createActivity(app) {
     remove(mission) {
       logs.delete(mission);
       try { fs.rmSync(file(mission), { force: true }); } catch (e) { report(e); }
-    }
+    },
+
+    stop() { stopped = true; }
   };
 }
 
