@@ -112,7 +112,9 @@ const heardCount = `(document.querySelector('.gh-chat').textContent.split(${JSON
 const press = (type, at) => `(() => { const fab = document.querySelector('#ghost-fab'); const r = fab.getBoundingClientRect(); const to = ${at || '{ x: r.x + r.width / 2, y: r.y + r.height / 2 }'};
   fab.dispatchEvent(new PointerEvent(${JSON.stringify(type)}, { bubbles: true, pointerId: 7, button: 0, clientX: to.x, clientY: to.y })); return ${JSON.stringify(type)}; })()`;
 const sessionsOfDemo = `import('/js/core/store.js').then((m) => m.allSessions().filter((s) => s.workspaceId === ${JSON.stringify(ws.id)}).length)`;
-const ask = (text) => ['--eval', focusBox, '--type', text, '--key', 'Enter'];
+// Sent with the button: on a touch screen (the 390 px pass) Enter is a new line.
+const SEND = `(() => { const b = [...document.querySelectorAll('#ghost-panel .cv-send')].find((x) => x.getClientRects().length && !x.disabled); if (!b) throw new Error('no send button to press'); b.click(); return 'sent with the button'; })()`;
+const ask = (text) => ['--eval', focusBox, '--type', text, '--eval', SEND];
 const OFFLINE = `import('/js/core/store.js').then((m) => { window.__offline = setInterval(() => { m.setOnline(false); m.setOnline(false); }, 40); return 'connection reported lost'; })`;
 const ONLINE = `import('/js/core/store.js').then((m) => { clearInterval(window.__offline); m.setOnline(true); return 'connection back'; })`;
 
@@ -188,7 +190,7 @@ const talk = shot('conversation', [
   '--wait', '#ghost-panel',
   '--eval', focusBox,
   '--type', 'What needs me? busy:3',
-  '--key', 'Enter',
+  '--eval', SEND,
   '--wait', state('thinking'),
   '--shot', `${out}-thinking`,
   '--wait', state('speaking'),
@@ -240,14 +242,14 @@ const talk = shot('conversation', [
   // The agent fails: Ghost shows it.
   '--eval', focusBox,
   '--type', 'fail:api',
-  '--key', 'Enter',
+  '--eval', SEND,
   '--wait', state('error'),
   '--shot', `${out}-error`,
   // The next turn clears it; replies are read aloud once that is turned on.
   '--click', '.gh-speak',
   '--eval', focusBox,
   '--type', 'And now?',
-  '--key', 'Enter',
+  '--eval', SEND,
   '--eval', poll(`window.__spoken.length === 1 && /^Two things need you: api waits for your approval to run npm test/.test(window.__spoken[0])`, 'turned on, the final answer is read aloud once, without its marks'),
   '--click', '.gh-speak',
   '--wait', state('idle'),

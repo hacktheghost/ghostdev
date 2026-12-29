@@ -210,7 +210,15 @@ function buildPanel() {
   const sendFirst = () => { const text = firstInput.value.trim(); if (!text) return; firstInput.value = ''; growFirst(); ask(text); };
   const growFirst = () => { firstInput.style.height = 'auto'; firstInput.style.height = Math.min(firstInput.scrollHeight, 160) + 'px'; firstSend.disabled = !firstInput.value.trim(); };
   firstInput.addEventListener('input', growFirst);
-  firstInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendFirst(); } });
+  // As in the chat box: on a touch screen Enter is a new line and the button sends.
+  const touchTyping = window.matchMedia('(pointer: coarse)');
+  firstInput.setAttribute('enterkeyhint', touchTyping.matches ? 'enter' : 'send');
+  firstInput.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+    if (touchTyping.matches && !(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    sendFirst();
+  });
   firstSend.addEventListener('click', sendFirst);
 
   // The talk button: hold to speak, or tap to start and tap again to stop.
