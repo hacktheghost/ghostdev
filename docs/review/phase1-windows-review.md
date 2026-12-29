@@ -222,6 +222,7 @@
   }
   ```
   Invoking `$out = & $__gd` as the **first** statement inside `prompt` preserves `$?` naturally without touching automatic variables, then returns `$p + $out`. Align `CMD_INIT` to `prompt $E]9;9;"$P"$E\$P$G` (or remove quotes from `PS_INIT`) so both match the PTY parser.
+- **Status:** fixed in `F18: preserve $? and FileSystem guard in PS_INIT, align OSC 9;9 quotes in CMD_INIT`
 
 ### F19. [Medium / Availability & Security] `killTree()` on `win32` spawns bare `'taskkill'` with no `child.kill()` fallback
 - **Location:** `server/lib/exec.js:55-63`

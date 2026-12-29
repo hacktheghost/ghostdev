@@ -19,13 +19,13 @@ const PS_INIT = [
   '[Console]::OutputEncoding = [Text.UTF8Encoding]::new()',
   // The prompt the user's profile defined (or the built-in one) keeps drawing itself.
   '$__gd = $function:prompt',
-  // ESC ] 9 ; 9 ; "path" ESC \ in front of it; ProviderPath is the plain file system path.
-  'function prompt { "$([char]27)]9;9;`"$($PWD.ProviderPath)`"$([char]27)\\" + (& $__gd) }'
+  // Call $__gd first so $? is intact for prompts like Starship/posh-git; emit OSC 9;9 only for FileSystem.
+  'function prompt { $out = & $__gd; $osc = if ($PWD.Provider.Name -eq \'FileSystem\') { "$([char]27)]9;9;`"$($PWD.ProviderPath)`"$([char]27)\\" } else { \'\' }; "$osc$out" }'
 ].join('\n');
 
 // The same for cmd.exe: UTF-8 code page, and a prompt that starts with the OSC sequence
 // ($E is ESC, $P the current folder, $G is ">").
-const CMD_INIT = 'chcp 65001>nul & prompt $E]9;9;$P$E\\$P$G';
+const CMD_INIT = 'chcp 65001>nul & prompt $E]9;9;"$P"$E\\$P$G';
 
 // Git Bash: report the folder with OSC 7 before each prompt, percent-encoding $PWD in pure bash
 // (no subprocess per prompt; LC_ALL=C iterates bytes so spaces, #, %, ? and UTF-8 encode cleanly).

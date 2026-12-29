@@ -115,8 +115,11 @@ test('GHOSTDEV_SHELL_INIT=off turns the prompt hook off', () => {
 
 test('the init texts report the folder as OSC 9;9', () => {
   assert.strictEqual(PS_INIT.split('\n').length, 3);
-  assert.match(PS_INIT, /\]9;9;`"\$\(\$PWD\.ProviderPath\)`"\$\(\[char\]27\)\\"/);
-  assert.strictEqual(CMD_INIT, 'chcp 65001>nul & prompt $E]9;9;$P$E\\$P$G');
+  const promptLine = PS_INIT.split('\n')[2];
+  assert.match(promptLine, /\]9;9;`"\$\(\$PWD\.ProviderPath\)`"\$\(\[char\]27\)\\"/);
+  assert.match(promptLine, /\$PWD\.Provider\.Name -eq 'FileSystem'/);
+  assert.ok(promptLine.indexOf('& $__gd') < promptLine.indexOf('$PWD'), 'original prompt runs before touching $?');
+  assert.strictEqual(CMD_INIT, 'chcp 65001>nul & prompt $E]9;9;"$P"$E\\$P$G');
   assert.strictEqual(decode(base64utf16le('ñ → 💡 "x"')), 'ñ → 💡 "x"');
 });
 
