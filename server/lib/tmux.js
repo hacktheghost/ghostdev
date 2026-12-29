@@ -6,7 +6,7 @@ const { execFile } = require('child_process');
 const { HttpError } = require('./http');
 const { cached, logLimited, sleep } = require('./util');
 const { cleanEnv } = require('./exec');
-const { SESS_RE, SEND_KEYS, PASTE_UNSAFE, stripAnsi, checkName } = require('./terminal');
+const { SESS_RE, PASTE_UNSAFE, stripAnsi, checkName, validateSend } = require('./terminal');
 
 const SEP = '|~|';
 // pane_current_path goes last: a path may contain the separator.
@@ -212,9 +212,7 @@ function createTmux(cfg) {
       return { ok: true, name };
     },
     async send({ s, text, keys, enter, paste }) {
-      checkName(s);
-      if (text != null && (typeof text !== 'string' || text.length > 4096 || text.includes('\0'))) throw new HttpError(400, 'invalid text', { code: 'session.badText', params: {} });
-      if (keys != null && (!Array.isArray(keys) || keys.length > 64 || !keys.every((k) => SEND_KEYS.has(k)))) throw new HttpError(400, 'key not allowed', { code: 'session.badKey', params: {} });
+      validateSend({ s, text, keys });
       const target = `=${s}:`;
       const mode = await onSession(['display-message', '-p', '-t', target, '#{session_name}|#{pane_in_mode}']);
       if (mode.trim() === `${s}|1`) await onSession(['send-keys', '-t', target, '-X', 'cancel']); // leave copy mode

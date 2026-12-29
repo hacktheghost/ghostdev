@@ -1,7 +1,9 @@
 'use strict';
 // A program that asks for bracketed paste and prints what arrives, for the terminal contract
 // suite: "paste <json>" for each paste, "typed <json>" for anything else.
-// `node --test` also loads this file, so without --probe it does nothing.
+// With --styled it prints a line with dim, inverse and plain words and waits; with --child it
+// starts a child process, prints "child <pid>" and waits.
+// `node --test` also loads this file, so without one of these it does nothing.
 if (process.argv[2] === '--probe' && process.stdin.isTTY) {
   const OPEN = '\x1b[200~', CLOSE = '\x1b[201~';
   let buffer = '';
@@ -25,4 +27,13 @@ if (process.argv[2] === '--probe' && process.stdin.isTTY) {
   });
   process.stdout.write('\x1b[?2004hprobe ready\n');
   setTimeout(() => process.exit(0), 60000);
+}
+if (process.argv[2] === '--styled') {
+  console.log('\x1b[2mdim\x1b[0m \x1b[7minv\x1b[0m plain');
+  setTimeout(() => {}, 60000);
+}
+if (process.argv[2] === '--child') {
+  const child = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+  console.log(`child ${child.pid}`);
+  setTimeout(() => {}, 60000);
 }

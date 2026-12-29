@@ -1,10 +1,18 @@
 'use strict';
 // The TerminalBackend contract (lib/terminal.js) as tests, for any backend (no tests here):
-//   runContract(label, { make, shellArgv, supports })
+//   runContract(label, { make, shell, supports })
 // make()      -> { backend, cleanup } on an isolated instance; called once per test
-// shellArgv   two or more elements that give an interactive POSIX-like prompt
-// supports    what the backend lacks: { rename: false } skips the rename case,
-//             { firstEnv: false } the part of case 14 about `env` reaching the first process
+// shell       how to say things in the shell the sessions run, so that the same cases run
+//             under bash, PowerShell and cmd. Each function returns a command line:
+//               argv           two or more elements that give an interactive prompt
+//               arith(a, b)    an expression that expands to a + b inside echo's text
+//               echo(text)     prints `text`
+//               sleep(n)       waits n seconds
+//               setVar(k, v)   sets an environment variable
+//               printVar(k)    prints "<k>=<value>."
+// supports    { copyMode, launch }: for cases a backend may lack (none here uses them yet;
+//             case 16, launch, is not written). { firstEnv: false }: `env` does not reach
+//             the first process of a session, only what is started in it later (tmux).
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -30,7 +38,8 @@ const alive = (pid) => {
   try { process.kill(Number(pid), 0); return true; } catch (e) { return e.code === 'EPERM'; }
 };
 
-function runContract(label, { make, shellArgv, supports = {} }) {
+function runContract(label, { make, shell: sh, supports = {} }) {
+  const shellArgv = sh.argv;
   // Each case gets its own backend, a directory, and helpers bound to them.
   const contract = (name, fn, skip = false) => test(`${label}: ${name}`, { skip }, async (t) => {
     const { backend, cleanup } = await make();
@@ -93,7 +102,7 @@ function runContract(label, { make, shellArgv, supports = {} }) {
     const pane = await shell('one');
     const before = await find('one');
     await sleep(1100); // times are in whole seconds
-    assert.deepStrictEqual(await backend.send({ s: 'one', text: 'echo gd-$((40+2))', enter: true }), { ok: true });
+    assert.deepStrictEqual(await backend.send({ s: 'one', text: sh.echo(`gd-${sh.arith(40, 2)}`), enter: true }), { ok: true });
     await shows(pane, 'gd-42');
     const after = await find('one');
     assert.ok(after.panes[0].outputAt > before.panes[0].outputAt, 'outputAt advanced');
@@ -103,7 +112,7 @@ function runContract(label, { make, shellArgv, supports = {} }) {
 
   contract('5 several screens at once', async ({ backend, shell, shows }) => {
     const pane = await shell('one');
-    await backend.send({ s: 'one', text: 'echo many-$((1+1))', enter: true });
+    await backend.send({ s: 'one', text: sh.echo(`many-${sh.arith(1, 1)}`), enter: true });
     await shows(pane, 'many-2');
     const screens = await backend.captureMany([pane, '%missing']);
     assert.deepStrictEqual([...screens.keys()], [pane]);
@@ -111,15 +120,14 @@ function runContract(label, { make, shellArgv, supports = {} }) {
     assert.strictEqual((await backend.captureMany([])).size, 0);
   });
 
-  contract('6 a styled capture keeps dim and inverse', async ({ backend, shell, shows }) => {
-    const pane = await shell('one');
-    await backend.send({ s: 'one', text: String.raw`printf '\033[2mdim\033[0m \033[7minv\033[0m plain\n'`, enter: true });
+  contract('6 a styled capture keeps dim and inverse', async ({ backend, dir, shows }) => {
+    const pane = await backend.newSession('styled', [process.execPath, PROBE, '--styled'], { cwd: dir });
     await shows(pane, 'dim inv plain');
     const line = (await backend.captureStyled(pane)).split('\n').find((l) => strip(l).trimEnd() === 'dim inv plain');
     assert.ok(line, 'the printed line');
     assert.match(line, /\x1b\[(?:[0-9;]*;)?2m(?:\x1b\[[0-9;]*m)*dim/);
     assert.match(line, /\x1b\[(?:[0-9;]*;)?7m(?:\x1b\[[0-9;]*m)*inv/);
-    assert.strictEqual(solidText(line).trimEnd(), '  plain'); // the two spaces are neither dim nor inverse
+    assert.strictEqual(solidText(line).trim(), 'plain'); // only the spaces and the plain word are solid
     assert.ok(!(await backend.capture(pane)).includes('\x1b'), 'the plain capture has no sequences');
   });
 
@@ -138,10 +146,10 @@ function runContract(label, { make, shellArgv, supports = {} }) {
 
   contract('8 keys, and what send refuses', async ({ backend, shell, shows }) => {
     const pane = await shell('one');
-    await backend.send({ s: 'one', text: 'sleep 30', enter: true });
+    await backend.send({ s: 'one', text: sh.sleep(30), enter: true });
     await sleep(300);
     await backend.send({ s: 'one', keys: ['C-c'] });
-    await backend.send({ s: 'one', text: 'echo after-$((1+1))', enter: true });
+    await backend.send({ s: 'one', text: sh.echo(`after-${sh.arith(1, 1)}`), enter: true });
     await shows(pane, 'after-2');
     await fails(backend.send({ s: 'one', keys: ['F13'] }), 400, 'session.badKey');
     await fails(backend.send({ s: 'one', keys: 'C-c' }), 400, 'session.badKey');
@@ -153,13 +161,14 @@ function runContract(label, { make, shellArgv, supports = {} }) {
 
   contract('9 a line is typed into a pane', async ({ backend, shell, shows }) => {
     const pane = await shell('one');
-    assert.strictEqual(await backend.typeInto(pane, 'echo typed-$((1+1))'), true);
+    assert.strictEqual(await backend.typeInto(pane, sh.echo(`typed-${sh.arith(1, 1)}`)), true);
     await shows(pane, 'typed-2');
   });
 
   contract('10 the last lines of a session', async ({ backend, shell, shows }) => {
     const pane = await shell('one');
-    await backend.send({ s: 'one', text: 'for i in 1 2 3 4 5 6 7 8 9; do echo row-$i; done; echo end-$((1+1))', enter: true });
+    for (let i = 1; i <= 8; i++) await backend.send({ s: 'one', text: sh.echo(`row-${i}`), enter: true });
+    await backend.send({ s: 'one', text: sh.echo(`end-${sh.arith(1, 1)}`), enter: true });
     await shows(pane, 'end-2');
     const { name, text } = await backend.peek('one', 5);
     assert.strictEqual(name, 'one');
@@ -167,7 +176,7 @@ function runContract(label, { make, shellArgv, supports = {} }) {
     assert.ok(lines.length <= 5 && lines.length > 1, `${lines.length} lines`);
     assert.ok(lines[lines.length - 1].trim(), 'the last line is not empty');
     assert.ok(lines.includes('end-2'));
-    assert.ok(!text.includes('row-1'));
+    assert.ok(!text.includes('row-1') && !text.includes('row-2'));
     assert.ok(!text.includes('\x1b'));
   });
 
@@ -180,18 +189,22 @@ function runContract(label, { make, shellArgv, supports = {} }) {
     await fails(backend.rename('three', 'two'), 409, 'session.exists');
     assert.deepStrictEqual(await backend.rename('three', 'three'), { ok: true, name: 'three' });
     await notFound(backend.rename('one', 'four'));
-  }, supports.rename === false);
+    assert.deepStrictEqual(await backend.rename('three', 'a.b'), { ok: true, name: 'a_b' });
+    assert.strictEqual(await backend.has('a_b'), true);
+  });
 
-  contract('12 kill', async ({ backend, shell, find }) => {
-    await shell('one');
+  contract('12 kill', async ({ backend, dir, shell, find, shows }) => {
+    const pane = await backend.newSession('one', [process.execPath, PROBE, '--child'], { cwd: dir });
     await shell('two');
+    await shows(pane, 'child ');
+    const child = /child ([0-9]+)/.exec(await backend.capture(pane))[1];
     const { pid } = (await find('one')).panes[0];
-    assert.ok(alive(pid));
+    assert.ok(alive(pid) && alive(child));
     assert.deepStrictEqual(await backend.kill('one'), { ok: true });
     assert.strictEqual(await find('one'), undefined);
     assert.strictEqual(await backend.has('one'), false);
     assert.ok(await find('two'), 'the other session stays');
-    await waitFor(() => !alive(pid), 'the process to end');
+    await waitFor(() => !alive(pid) && !alive(child), 'the process and its child to end');
     await notFound(backend.kill('one'));
   });
 
@@ -206,12 +219,13 @@ function runContract(label, { make, shellArgv, supports = {} }) {
 
   contract('14 directory and environment', async ({ backend, dir, shell, find, shows }) => {
     const pane = await shell('one', { env: { GD_T: 'x' } });
-    await backend.send({ s: 'one', text: 'echo "cwd=$PWD."', enter: true });
-    await shows(pane, `cwd=${dir}.`);
-    assert.strictEqual((await find('one')).cwd, dir);
+    await waitFor(async () => (await find('one')).cwd === dir, 'the session to be in its directory');
+    await backend.send({ s: 'one', text: sh.setVar('GD_V', 'y'), enter: true });
+    await backend.send({ s: 'one', text: sh.printVar('GD_V'), enter: true });
+    await shows(pane, 'GD_V=y.');
     if (supports.firstEnv !== false) {
-      await backend.send({ s: 'one', text: 'echo "env=$GD_T."', enter: true });
-      await shows(pane, 'env=x.');
+      await backend.send({ s: 'one', text: sh.printVar('GD_T'), enter: true });
+      await shows(pane, 'GD_T=x.');
     }
   });
 
