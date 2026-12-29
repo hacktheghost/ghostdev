@@ -12,3 +12,6 @@ node_modules/
 
 # runtime data
 /data/
+
+# rust (desktop/)
+target/
