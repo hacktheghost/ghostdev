@@ -11,6 +11,11 @@ const GRACE_MS = 10000; // a record never seen in tmux is not dropped before thi
 function createLaunches({ cfg, store, hookSettings }) {
   const records = new Map(Object.entries(store.get('launches') || {}));
   const seen = new Set(); // sessions tmux has listed at least once
+  // session -> when a listing first came back without it. A session whose agent has not
+  // reported its end is dropped only after it stayed missing for GRACE_MS: one listing that
+  // comes back empty (tmux failing to answer on a machine out of memory) must not take every
+  // record, hook token and run directory with it.
+  const missing = new Map();
   let held = false; // while the records of a previous run are still being looked at
   const runDir = (session) => P.join(cfg.stateDir, 'run', session);
   const persist = () => store.set('launches', Object.fromEntries(records));
@@ -82,13 +87,20 @@ function createLaunches({ cfg, store, hookSettings }) {
       if (held) return [];
       const gone = [...records.values()].filter((r) => {
         const created = live.get(r.session);
-        if (created === undefined) return seen.has(r.session) || now - r.created >= GRACE_MS;
+        if (created === undefined) {
+          if (!seen.has(r.session)) return now - r.created >= GRACE_MS;
+          if (r.exitCode !== null) return true; // the agent ended: nothing to wait for
+          if (!missing.has(r.session)) missing.set(r.session, now);
+          return now - missing.get(r.session) >= GRACE_MS;
+        }
+        missing.delete(r.session);
         seen.add(r.session);
         return created * 1000 > r.created + SAME_SESSION_MS;
       });
       for (const r of gone) {
         records.delete(r.session);
         seen.delete(r.session);
+        missing.delete(r.session);
       }
       if (gone.length) persist();
       await Promise.all(gone.map((r) => discard(r.session)));
