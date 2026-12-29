@@ -16,6 +16,7 @@
 - **What happens:** Confirmed by running `copyIncluded(git, source, target, { symlink: epermStub })`. `copyOne()` catches `EPERM`, calls `fsp.stat(from)` (which follows the link to any readable file on the host), and calls `fsp.copyFile(from, to, fs.constants.COPYFILE_EXCL)`. `target/leak` is created as a regular file (`lstatSync(copiedPath).isFile() === true`) containing `"TOP_SECRET_OUTSIDE_REPO\n"`, and `totals` reports `{ copied: 1, skipped: 0, unlinked: [{ path: 'leak', action: 'copied' }] }`. Once materialized as a regular file inside `target`, `resolveIn()` and `fsapi.js` no longer treat it as an external symlink, bypassing symlink confinement.
 - **What should happen:** Before copying a symlink's target under the `EPERM` fallback, the resolved real path of `from` must be verified to remain inside `source` (using `inside(realSource, await fsp.realpath(from))`). Links pointing outside `source` must be skipped, not materialized into `target`.
 - **Suggested fix:** Resolve `realSource = await fsp.realpath(source)` once in `copyIncluded()`, and in the `EPERM` catch branch resolve `const realPath = await fsp.realpath(from).catch(() => null);` and return `false` if `!realPath || !inside(realSource, realPath)`.
+- **Status:** fixed in `Phase 1 review fixes: outside links are never copied, secrets dropped without case on Windows, one kill on overflow`
 
 ### F2. [High / Security & Availability] `WIN_DEVICE` misses DOS device names with spaces before the dot and superscript `COM`/`LPT` digits
 - **Location:** `server/lib/paths.js:13-14, 18-26, 99-105`
@@ -57,6 +58,7 @@
     killTree(child, { platform });
   };
   ```
+- **Status:** fixed in `Phase 1 review fixes: outside links are never copied, secrets dropped without case on Windows, one kill on overflow`
 
 ### F5. [High / Security] `cleanEnv()` deletes secret and parent env vars case-sensitively, leaking mixed-case secrets on Windows
 - **Location:** `server/lib/exec.js:23-27, 85`
@@ -64,6 +66,7 @@
 - **What happens:** Confirmed in Node: `cleanEnv()` returns `{ Ghostdev_Basic_Auth: 'topsecret', ghostdev_token: 'tok123', Path: 'C:\\Old' }`. On Windows, `process.env` is a case-insensitive proxy, but `Object.assign({}, env)` materializes a plain case-sensitive object preserving whatever casing the host environment used. `delete out[name]` then misses any key whose casing differs from the uppercase list in `SECRET_ENV` / `PARENT_ENV`. Additionally, in `run()` line 85, `Object.assign({}, baseEnv, env)` creates duplicate keys (`Path` and `PATH`) when `baseEnv` has Windows' default `Path` and `env` passes `{ PATH: ... }`.
 - **What should happen:** On Windows (or unconditionally for these known ASCII env var names), `cleanEnv()` should strip matching keys case-insensitively, and env merging in `run()` should replace existing keys case-insensitively on `win32`.
 - **Suggested fix:** Build a lowercase `Set` of `SECRET_ENV.concat(PARENT_ENV)` and delete any key in `out` whose `.toLowerCase()` is in the set (or do so when `platform === 'win32'`). For `run()`, write a small `mergeEnv(baseEnv, env, platform)` helper that removes case-colliding keys on `win32` before assigning overrides.
+- **Status:** fixed in `Phase 1 review fixes: outside links are never copied, secrets dropped without case on Windows, one kill on overflow` (case-insensitive `cleanEnv()`; `mergeEnv()` in `run()` can still be verified on Windows if `Path`/`PATH` collisions arise)
 
 ### F6. [High / Correctness] `which()` / `whichCandidates()` returns non-directly-executable `PATHEXT` files (`.JS`, `.VBS`, `.WSF`, `.MSC`) on real Windows
 - **Location:** `server/lib/exec.js:113-126, 134-150`
@@ -190,6 +193,7 @@
 - **What happens:** Node's `fsp.realpath` and `fs.realpathSync` use the JavaScript implementation, which walks segments with `lstat`/`readlink` and **does not call `GetFinalPathNameByHandleW`**. As a result, 8.3 short names (`RUNNER~1`, `PROGRA~1`, `GIT~1`) are never canonicalized to their long names. Mixing short and long forms between `root` and `abs` causes `inside(root, real)` to return `false` (`403 fs.outsideRoot`) for valid subdirectories; conversely, callers that check segment names like `real.split(P.sep).includes('.git')` (`server/modules/harness/files.js:108`) can be bypassed via an 8.3 alias on volumes with 8.3 names enabled.
 - **What should happen:** Real-path canonicalization on Windows should resolve 8.3 short names to their canonical long names.
 - **Suggested fix:** Use `fsp.realpath.native` / `fs.realpathSync.native` on `win32` (falling back to JS `realpath` only if needed), paired with F3's `\\?\` / `\\?\UNC\` normalization in `inside()` so long paths returned by `GetFinalPathNameByHandleW` compare cleanly.
+- **Status:** open — cannot be tested on Linux (requires NTFS 8.3 short names and `GetFinalPathNameByHandleW`); see Open section below.
 
 ### F17. [High / Correctness] `worktreeinclude.js` creates broken file-type symlinks for directory symlinks on Windows when the target does not yet exist
 - **Location:** `server/lib/worktreeinclude.js:34`
@@ -248,6 +252,7 @@
   2. `statusLineOptions()` computes `const home = env.CLAUDE_CONFIG_DIR || P.join(env.HOME || os.homedir(), '.claude')`. On Windows, if `HOME` is set to a POSIX MSYS path (e.g. `/c/Users/x` from Git Bash), `P.win32.join('/c/Users/x', '.claude')` resolves to `\c\Users\x\.claude` on the current drive instead of `C:\Users\x\.claude` (`os.homedir()` / `USERPROFILE`).
 - **What should happen:** Either ship `bin/ghostdev-hook.cmd` / `bin/ghostdev-statusline.cmd` alongside `bin/` (or verify `whichSync('ghostdev-hook')` before omitting the warning), and prefer `os.homedir()` (or `env.USERPROFILE`) over `env.HOME` on `win32`.
 - **Suggested fix:** On `win32`, use `env.USERPROFILE || os.homedir()` instead of `env.HOME || os.homedir()` in `statusLineOptions()`, and either check `which('ghostdev-hook', ...)` on `win32` or add `.cmd` wrappers so standalone Windows server runs don't silently fail hooks.
+- **Status:** open — cannot be tested end-to-end on Linux (requires Windows `PATH`/`.cmd` launcher resolution and Claude Code hook execution); see Open section below.
 
 ### F21. [Low / Correctness] `cleanRel()` and `safeName()` allow Windows-illegal filename characters (`< > " | ? *` and `\x01-\x1f`), causing unhandled `EINVAL` in `resolveIn()`
 - **Location:** `server/lib/paths.js:18-26, 43-47, 99-105`
@@ -262,3 +267,10 @@
 ## Reviewed Without Code Defects
 
 - **`server/lib/util.js` (`renameRetry`, `renameRetrySync`, lines 77–98):** The retry schedule (1 initial attempt + 10 retries totaling 1,000 ms on `EPERM`/`EBUSY`/`EACCES`, `win32` only; single attempt elsewhere) matches the comments and tests cleanly, and `Atomics.wait` on a `SharedArrayBuffer` works on the Node.js main thread. One operational caveat worth keeping in mind on Windows: `MoveFileExW` also returns `EPERM`/`EACCES` for non-transient failures (e.g., overwriting a read-only file or an existing directory), in which case `renameRetrySync()` will block the event loop for a full 1 second before throwing.
+
+---
+
+## Open (To Check on a Windows Machine)
+
+- **F16 (`realpath.native` / 8.3 short names in `server/lib/paths.js`):** On a Windows volume with 8.3 name generation enabled (e.g. `C:\Users\RUNNER~1\...` or `.git` via `GIT~1`), verify whether switching `fsp.realpath` / `fs.realpathSync` to `.native` on `win32` expands 8.3 short names cleanly, whether any callers break on `\\?\` / `\\?\UNC\` prefixes returned by `GetFinalPathNameByHandleW` (`inside()` now normalizes them via F3), and whether network shares / subst drives / symlinks need a fallback to JS `realpath`.
+- **F20 (`.cmd` shims and `HOME` vs `USERPROFILE` in `server/lib/hook-settings.js`):** On Windows, verify how Claude Code invokes `SessionStart` and `statusLine` commands (through `cmd.exe`, PowerShell, or Git Bash), confirm whether standalone server runs need `bin/ghostdev-hook.cmd` and `bin/ghostdev-statusline.cmd` on `PATH` (alongside the desktop host launchers), and check `statusLineOptions()` when Git Bash / MSYS2 sets `HOME=/c/Users/...` alongside `USERPROFILE`.
