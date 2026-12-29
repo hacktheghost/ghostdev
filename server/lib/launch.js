@@ -56,13 +56,16 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
         });
         Object.assign(record, { created: Date.now(), argc: argv.length, command: argv[0] || '' });
         launches.put(record); // before the agent runs, so that its first hook is accepted
-        record.paneId = await tmux.newSession(session, launcherArgv(dir, { env: cfg.env }), { cwd, env: shared });
+        record.paneId = tmux.launch
+          ? await tmux.launch(session, { dir, cwd, env: shared })
+          : await tmux.newSession(session, launcherArgv(dir, { env: cfg.env }), { cwd, env: shared });
         launches.patch(session, { paneId: record.paneId });
         started();
         return record;
       } catch (e) {
         await launches.remove(session);
-        if (attempt >= 3 || !/duplicate session/i.test(e.stderr || '')) {
+        const duplicate = /duplicate session/i.test(e.stderr || '') || (e instanceof HttpError && e.extra && e.extra.code === 'session.exists');
+        if (attempt >= 3 || !duplicate) {
           if (e instanceof HttpError) throw e;
           throw new HttpError(500, `could not start the session: ${e.stderr || e.message}`, { code: 'session.startFailed', params: { detail: e.stderr || e.message } });
         }

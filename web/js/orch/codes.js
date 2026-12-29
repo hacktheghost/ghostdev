@@ -112,6 +112,7 @@ const RULES = {
   'request.tooManyStreams': none,
   'session.badName': none,
   'session.tmuxUnavailable': none,
+  'session.backendUnavailable': none,
   'session.notFound': none,
   'session.tmuxFailed': none,
   'session.exists': none,

@@ -53,7 +53,7 @@ const CONTRACT = {
   'crew.uncommitted': { count: 2 }, 'crew.openDelegations': {}, 'crew.noRecipients': {}, 'crew.memberGone': {}, 'crew.noMember': { to: 'x' },
   'crew.rate': { retryAfter: 5 }, 'message.toHuman': {}, 'message.idsRequired': {}, 'files.disabled': {}, 'files.readOnly': {},
   'files.fetchDisabled': {}, 'server.internal': {}, 'request.aborted': {}, 'request.crossSite': {}, 'request.header': {},
-  'request.notFound': {}, 'request.method': {}, 'request.tooManyStreams': {}, 'session.badName': {}, 'session.tmuxUnavailable': {},
+  'request.notFound': {}, 'request.method': {}, 'request.tooManyStreams': {}, 'session.badName': {}, 'session.tmuxUnavailable': {}, 'session.backendUnavailable': {},
   'session.notFound': {}, 'session.tmuxFailed': {}, 'session.exists': {}, 'session.badText': {}, 'session.badKey': {},
   'session.renameFailed': {}, 'session.workspaceRename': {}, 'session.startFailed': { detail: 'x' }, 'agent.command': {}, 'agent.promptArg': {},
   'agent.modelArg': {}, 'agent.detect': {}, 'agent.promptType': {}, 'agent.model': {}, 'agent.unknown': {},
