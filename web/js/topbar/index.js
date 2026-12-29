@@ -9,7 +9,7 @@ import * as wb from '../workbench/index.js';
 import * as panels from '../panels/host.js';
 import { openPalette } from '../palette/index.js';
 import { renderDetails, renderStats } from './status.js';
-import { renderUsage, renderUsageDetails } from './usage.js';
+import { hasAntigravityUsage, hasClaudeUsage, renderAntigravityUsageDetails, renderUsage, renderUsageDetails } from './usage.js';
 
 // Popovers open under the button that asked for them, kept inside the window.
 export function anchorPopover(pop, button) {
@@ -51,7 +51,8 @@ function moreMenu() {
     { label: t('rightPanel'), icon: 'panel', action: () => panels.toggle() },
     '-',
     { label: t('nodeStatus'), icon: 'info', action: openStatus },
-    usage && { label: t('usageTitle'), icon: 'gauge', action: () => showPopover('usage-pop', $('more-button')) },
+    hasClaudeUsage(usage) && { label: t('usageTitle'), icon: 'gauge', action: () => showPopover('usage-pop', $('more-button')) },
+    hasAntigravityUsage(usage) && { label: t('usageAntigravityTitle'), icon: 'gauge', action: () => showPopover('usage-antigravity-pop', $('more-button')) },
     { label: t('settings'), icon: 'settings', action: openSettings },
   ], $('more-button'));
 }
@@ -92,6 +93,7 @@ export function relabel() {
 export function init() {
   wirePopover('status-pop', [$('brand'), $('stats')], renderDetails);
   wirePopover('usage-pop', [$('usage')], renderUsageDetails);
+  wirePopover('usage-antigravity-pop', [$('usage-antigravity')], renderAntigravityUsageDetails);
   wirePopover('inbox-pop', [$('inbox-button')]);
   wirePopover('settings-pop', [$('settings-button')]);
   $('search-button').addEventListener('click', openPalette);

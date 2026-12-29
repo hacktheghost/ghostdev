@@ -93,3 +93,33 @@ test('notices the event stream missed are announced once, old ones never', () =>
   store.addNotice({ id: 'new', ts: now });
   assert.deepEqual(heard, ['new']);
 });
+
+test('setUsage preserves Claude limits and Antigravity quota independently', () => {
+  const resets = 1798536139;
+  store.setUsage({
+    fiveHour: null,
+    sevenDay: null,
+    antigravity: {
+      gemini: { fiveHour: { pct: 15, resetsAt: resets }, sevenDay: { pct: 4, resetsAt: null } },
+      other: { fiveHour: { pct: 0, resetsAt: null }, sevenDay: { pct: 0, resetsAt: null } }
+    }
+  });
+  assert.deepEqual(store.data.usage, {
+    fiveHour: null,
+    sevenDay: null,
+    antigravity: {
+      gemini: { fiveHour: { pct: 15, resetsAt: resets * 1000 }, sevenDay: { pct: 4, resetsAt: 0 } },
+      other: { fiveHour: { pct: 0, resetsAt: 0 }, sevenDay: { pct: 0, resetsAt: 0 } }
+    }
+  });
+
+  store.setUsage({ fiveHour: { pct: 40.4, resetsAt: resets }, sevenDay: null, antigravity: null });
+  assert.deepEqual(store.data.usage, {
+    fiveHour: { pct: 40, resetsAt: resets * 1000 },
+    sevenDay: null,
+    antigravity: null
+  });
+
+  store.setUsage({ fiveHour: null, sevenDay: null, antigravity: null });
+  assert.equal(store.data.usage, null);
+});

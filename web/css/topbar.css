@@ -40,7 +40,8 @@
 
 .offline { flex: none; height: 24px; margin-right: 4px; padding: 0 8px; border: 1px solid var(--warn); border-radius: var(--radius); color: var(--warn); font-size: 12px; white-space: nowrap; }
 
-.usage { flex: none; display: flex; align-items: baseline; gap: 6px; height: var(--hit); padding: 0 8px; border-radius: var(--radius); font-size: 12px; font-variant-numeric: tabular-nums; line-height: var(--hit); }
+.usage { flex: none; display: flex; align-items: baseline; gap: 6px; height: var(--hit); padding: 0 8px; border-radius: var(--radius); font-size: 12px; font-variant-numeric: tabular-nums; line-height: var(--hit); white-space: nowrap; }
+.usage-name { color: var(--text-3); font-size: 11px; }
 .usage-label { color: var(--text-3); }
 .usage-value { color: var(--text-2); }
 .usage-sep { color: var(--line-strong); }

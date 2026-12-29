@@ -1,4 +1,4 @@
-// Claude usage limits: "5h 76% · wk 13%", with reset times in a popover.
+// Usage limits for Claude and Antigravity: "5h 76% · wk 13%", with reset times in a tooltip and popover.
 import { $, h, setAttr, setText } from '../core/dom.js';
 import * as store from '../core/store.js';
 import { clock, span } from '../core/format.js';
@@ -7,35 +7,47 @@ import { t } from '../i18n/index.js';
 const level = (pct) => (pct >= 85 ? 'high' : pct >= 65 ? 'mid' : 'ok');
 const WINDOWS = [['fiveHour', 'usage5h', 'usage5hLong'], ['sevenDay', 'usageWeek', 'usageWeekLong']];
 
-export function renderUsage() {
-  const usage = store.data.usage;
-  const button = $('usage');
-  const known = WINDOWS.filter(([key]) => usage?.[key]);
+const formatReset = (resetsAt) => (resetsAt > Date.now()
+  ? t('resetsIn', { time: span(resetsAt - Date.now()), at: clock(resetsAt) })
+  : resetsAt ? t('resetsDue') : '');
+
+const knownWindows = (limits) => WINDOWS.filter(([key]) => limits?.[key]);
+
+export const hasClaudeUsage = (usage) => knownWindows(usage).length > 0;
+export const hasAntigravityUsage = (usage) => knownWindows(usage?.antigravity?.gemini).length > 0;
+
+function renderMeter(button, limits, { nameKey, titleKey, popId, renderDetails }) {
+  if (!button) return;
+  const known = knownWindows(limits);
   button.hidden = !known.length;
   if (!known.length) return;
-  const parts = known.map(([key, short]) => h('span', { class: 'usage-part ' + level(usage[key].pct) },
-    h('span', { class: 'usage-label', text: t(short) }), ' ', h('span', { class: 'usage-value', text: usage[key].pct + '%' })));
-  const nodes = [];
+  const parts = known.map(([key, short]) => h('span', { class: 'usage-part ' + level(limits[key].pct) },
+    h('span', { class: 'usage-label', text: t(short) }), ' ', h('span', { class: 'usage-value', text: limits[key].pct + '%' })));
+  const nodes = nameKey ? [h('span', { class: 'usage-name', text: t(nameKey) })] : [];
   parts.forEach((p, i) => nodes.push(...(i ? [h('span', { class: 'usage-sep', text: '·' }), p] : [p])));
   button.replaceChildren(...nodes);
-  const label = known.map(([key, , long]) => t(long) + ' ' + usage[key].pct + '%').join(', ');
-  setAttr(button, 'aria-label', t('usageTitle') + ': ' + label);
-  setAttr(button, 'title', label);
-  if ($('usage-pop').matches(':popover-open')) renderUsageDetails();
+  const label = known.map(([key, , long]) => t(long) + ' ' + limits[key].pct + '%').join(', ');
+  const tooltip = known.map(([key, , long]) => {
+    const reset = formatReset(limits[key].resetsAt);
+    return t(long) + ' ' + limits[key].pct + '%' + (reset ? ' (' + reset + ')' : '');
+  }).join(', ');
+  setAttr(button, 'aria-label', t(titleKey) + ': ' + label);
+  setAttr(button, 'title', t(titleKey) + ': ' + tooltip);
+  if ($(popId)?.matches(':popover-open')) renderDetails();
 }
 
-export function renderUsageDetails() {
-  const usage = store.data.usage;
-  const body = $('usage-body');
-  if (!usage) {
-    body.replaceChildren(h('p', { class: 'muted', text: t('noUsage') }));
+function renderDetails(body, limits, emptyKey) {
+  if (!body) return;
+  const known = knownWindows(limits);
+  if (!known.length) {
+    body.replaceChildren(h('p', { class: 'muted', text: t(emptyKey) }));
     return;
   }
-  body.replaceChildren(...WINDOWS.filter(([key]) => usage[key]).map(([key, , long]) => {
-    const { pct, resetsAt } = usage[key];
+  body.replaceChildren(...known.map(([key, , long]) => {
+    const { pct, resetsAt } = limits[key];
     const fill = h('span');
     fill.style.width = Math.min(100, pct) + '%';
-    const reset = resetsAt > Date.now() ? t('resetsIn', { time: span(resetsAt - Date.now()), at: clock(resetsAt) }) : resetsAt ? t('resetsDue') : '';
+    const reset = formatReset(resetsAt);
     const row = h('section', { class: 'limit ' + level(pct) },
       h('div', { class: 'limit-head' }, h('h3', { text: t(long) }), h('span', { class: 'limit-value' })),
       h('span', { class: 'meter-bar' }, fill),
@@ -43,4 +55,30 @@ export function renderUsageDetails() {
     setText(row.querySelector('.limit-value'), pct + '%');
     return row;
   }));
+}
+
+export function renderUsage() {
+  const usage = store.data.usage;
+  const antigravity = usage?.antigravity?.gemini || null;
+  const hasAgy = knownWindows(antigravity).length > 0;
+  renderMeter($('usage'), usage, {
+    nameKey: hasAgy ? 'usageClaude' : null,
+    titleKey: 'usageTitle',
+    popId: 'usage-pop',
+    renderDetails: renderUsageDetails,
+  });
+  renderMeter($('usage-antigravity'), antigravity, {
+    nameKey: 'usageAntigravity',
+    titleKey: 'usageAntigravityTitle',
+    popId: 'usage-antigravity-pop',
+    renderDetails: renderAntigravityUsageDetails,
+  });
+}
+
+export function renderUsageDetails() {
+  renderDetails($('usage-body'), store.data.usage, 'noUsage');
+}
+
+export function renderAntigravityUsageDetails() {
+  renderDetails($('usage-antigravity-body'), store.data.usage?.antigravity?.gemini || null, 'noAntigravityUsage');
 }
