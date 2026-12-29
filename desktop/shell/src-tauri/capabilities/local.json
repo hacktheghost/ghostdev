@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "local",
+  "description": "The bundled pages (start, error, quit question). The gateway on http://127.0.0.1 is remote content and gets no capability at all: it cannot call into the shell.",
+  "local": true,
+  "windows": ["main", "error", "quit"],
+  "permissions": ["core:event:default"]
+}

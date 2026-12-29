@@ -1,0 +1,4 @@
+# Sidecars are copied here before a build (see ../../README.md); they are not sources.
+/binaries/*
+!/binaries/.gitkeep
+/gen/

@@ -3,7 +3,7 @@ resolver = "2"
 # `shell/src-tauri` (the Tauri application) is a workspace member but not a default
 # one: it needs WebView2 or WebKitGTK to build. Plain `cargo test` and `cargo clippy`
 # cover the default members; see README.md.
-members = ["proto", "host", "shell/supervisor"]
+members = ["proto", "host", "shell/supervisor", "shell/src-tauri"]
 default-members = ["proto", "host", "shell/supervisor"]
 
 [workspace.package]
