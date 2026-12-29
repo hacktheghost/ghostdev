@@ -36,6 +36,8 @@ use crate::session::{Link, Out};
 pub const CLOSE_NOT_RUNNING: u16 = 4004;
 pub const CLOSE_TOO_SLOW: u16 = 4008;
 const CLOSE_INTERNAL: u16 = 1011;
+/// How long a close frame may wait behind output the client has not read yet.
+const CLOSE_WAIT: Duration = Duration::from_secs(5);
 /// Sessions of workspaces: a terminal may attach to one but never creates it.
 const WORKSPACE_PREFIX: &str = "gw-";
 
@@ -194,7 +196,7 @@ async fn serve_terminal(host: &Arc<Host>, mut ws: WebSocketStream<TcpStream>, at
                     let sent = tokio::select! {
                         biased;
                         _ = cut.notified() => {
-                            let _ = tokio::time::timeout(Duration::from_secs(2), sink.send(close(CLOSE_TOO_SLOW, "too far behind"))).await;
+                            let _ = tokio::time::timeout(CLOSE_WAIT, sink.send(close(CLOSE_TOO_SLOW, "too far behind"))).await;
                             return;
                         }
                         sent = sink.send(typed(b'0', &bytes)) => sent,
@@ -206,7 +208,7 @@ async fn serve_terminal(host: &Arc<Host>, mut ws: WebSocketStream<TcpStream>, at
                 }
                 Some(Out::Close(code)) => {
                     let reason = if code == CLOSE_TOO_SLOW { "too far behind" } else { "session ended" };
-                    let _ = tokio::time::timeout(Duration::from_secs(2), sink.send(close(code, reason))).await;
+                    let _ = tokio::time::timeout(CLOSE_WAIT, sink.send(close(code, reason))).await;
                     return;
                 }
                 None => return,

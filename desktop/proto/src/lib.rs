@@ -283,10 +283,8 @@ pub mod m {
 
     /// Result of `tree`: session name to its processes.
     pub type TreeResult = BTreeMap<String, Vec<Proc>>;
-    #[derive(Debug, Clone, Serialize, Deserialize)]
-    pub struct PortsResult {
-        pub ports: Vec<Port>,
-    }
+    /// Result of `ports`: the listening sockets of one session.
+    pub type PortsResult = Vec<Port>;
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
     pub struct Ticket {
