@@ -1,5 +1,6 @@
 //! A host process and a minimal client for it: what `server/lib/host-driver.js` does, in
-//! Rust. The integration tests talk to the real binary over its socket and websocket.
+//! Rust. The integration tests talk to the real binary over its control channel (a socket on
+//! Unix, a named pipe on Windows) and its websocket.
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
@@ -8,13 +9,94 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use ghostdev_proto::{read_frame, write_frame, ErrorBody, Event, Incoming, Request, PROTOCOL};
 use serde_json::{json, Value};
-use tokio::net::{TcpStream, UnixStream};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 
 pub const ORIGIN: &str = "http://127.0.0.1:4000";
-pub const LIMIT: Duration = Duration::from_secs(15);
+/// Windows gets longer: a first PowerShell on a cold machine takes seconds.
+pub const LIMIT: Duration = Duration::from_secs(if cfg!(windows) { 40 } else { 15 });
+
+pub trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> Stream for T {}
+
+/// Opens the control channel of a host, without saying hello.
+#[cfg(unix)]
+pub async fn open_control(endpoint: &str) -> std::io::Result<Box<dyn Stream>> {
+    Ok(Box::new(tokio::net::UnixStream::connect(endpoint).await?))
+}
+
+/// Opens the control channel of a host, without saying hello. Between two clients the pipe
+/// has no free instance for a moment (ERROR_PIPE_BUSY): tried again, as Node does.
+#[cfg(windows)]
+pub async fn open_control(endpoint: &str) -> std::io::Result<Box<dyn Stream>> {
+    const PIPE_BUSY: i32 = 231;
+    let end = tokio::time::Instant::now() + LIMIT;
+    loop {
+        match tokio::net::windows::named_pipe::ClientOptions::new().open(endpoint) {
+            Ok(pipe) => return Ok(Box::new(pipe)),
+            Err(e) if e.raw_os_error() == Some(PIPE_BUSY) && tokio::time::Instant::now() < end => {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Whether a process is still running.
+#[cfg(unix)]
+pub fn alive(pid: u64) -> bool {
+    // A zombie still has a directory; its state says it is gone.
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.rsplit(')').next().unwrap_or("").trim_start().starts_with('Z'))
+}
+
+/// Whether a process is still running: `tasklist` prints a row with its pid, or a notice.
+#[cfg(windows)]
+pub fn alive(pid: u64) -> bool {
+    let out =
+        std::process::Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]).output().expect("tasklist");
+    String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\""))
+}
+
+/// Commands that do the same thing with what each platform has.
+pub mod command {
+    fn argv(parts: &[&str]) -> Vec<String> {
+        parts.iter().map(|part| part.to_string()).collect()
+    }
+
+    /// Prints `bye` and exits with `code`.
+    pub fn exits(code: i32) -> Vec<String> {
+        if cfg!(windows) {
+            argv(&["cmd.exe", "/d", "/c", &format!("echo bye& exit {code}")])
+        } else {
+            argv(&["sh", "-c", &format!("echo bye; exit {code}")])
+        }
+    }
+
+    /// Stays until it is killed. The name the session listing shows for it is [`WAITS`].
+    pub fn waits() -> Vec<String> {
+        if cfg!(windows) {
+            argv(&["cmd.exe", "/d"])
+        } else {
+            argv(&["cat"])
+        }
+    }
+
+    pub const WAITS: &str = if cfg!(windows) { "cmd.exe" } else { "cat" };
+
+    /// Prints `up` and stays, with a child process of its own ([`CHILD`]) that stays too.
+    pub fn stays_with_a_child() -> Vec<String> {
+        if cfg!(windows) {
+            argv(&["cmd.exe", "/d", "/c", "echo up& ping -n 600 127.0.0.1 >nul"])
+        } else {
+            argv(&["sh", "-c", "sleep 300 & echo up; cat"])
+        }
+    }
+
+    pub const CHILD: &str = if cfg!(windows) { "ping.exe" } else { "sleep" };
+}
 
 pub type Ws = WebSocketStream<TcpStream>;
 pub type WsError = tokio_tungstenite::tungstenite::Error;
@@ -24,6 +106,8 @@ pub struct HostProcess {
     pub child: std::process::Child,
     pub dir: PathBuf,
     pub token: String,
+    /// `endpoint` of `host.json`: the path of the socket, or the name of the pipe.
+    pub endpoint: String,
 }
 
 impl HostProcess {
@@ -40,8 +124,12 @@ impl HostProcess {
         let info: Value = serde_json::from_str(&json).unwrap();
         assert_eq!(info["pid"], child.id());
         assert_eq!(info["protocol"], PROTOCOL);
-        assert_eq!(info["endpoint"], dir.join("host.sock").to_str().unwrap());
-        HostProcess { child, token: info["token"].as_str().unwrap().to_string(), dir }
+        let endpoint = info["endpoint"].as_str().unwrap().to_string();
+        #[cfg(unix)]
+        assert_eq!(endpoint, dir.join("host.sock").to_str().unwrap());
+        #[cfg(windows)]
+        assert!(endpoint.starts_with(r"\\.\pipe\ghostdev-host-"), "{endpoint}");
+        HostProcess { child, token: info["token"].as_str().unwrap().to_string(), dir, endpoint }
     }
 
     pub fn spawn(dir: &Path, args: &[&str]) -> std::process::Child {
@@ -56,12 +144,16 @@ impl HostProcess {
             .expect("start ghostdev-host")
     }
 
-    pub fn socket(&self) -> PathBuf {
-        self.dir.join("host.sock")
+    /// Whether nothing listens on the control channel any more.
+    pub async fn control_is_gone(&self) -> bool {
+        #[cfg(unix)]
+        return !Path::new(&self.endpoint).exists();
+        #[cfg(windows)]
+        return open_control(&self.endpoint).await.is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
     }
 
     pub async fn client(&self) -> Client {
-        let mut client = Client::open(&self.socket()).await;
+        let mut client = Client::open(&self.endpoint).await;
         let hello = client.call("hello", json!({"token": self.token, "protocol": PROTOCOL})).await.expect("hello");
         client.ws_port = hello["wsPort"].as_u64().unwrap() as u16;
         client
@@ -78,7 +170,7 @@ impl Drop for HostProcess {
 
 /// One control connection.
 pub struct Client {
-    stream: UnixStream,
+    stream: Box<dyn Stream>,
     next_id: u64,
     /// Events received and not yet asked for.
     pub events: Vec<Event>,
@@ -87,8 +179,8 @@ pub struct Client {
 
 impl Client {
     /// Connects without saying hello.
-    pub async fn open(socket: &Path) -> Client {
-        Client { stream: UnixStream::connect(socket).await.expect("connect"), next_id: 1, events: Vec::new(), ws_port: 0 }
+    pub async fn open(endpoint: &str) -> Client {
+        Client { stream: open_control(endpoint).await.expect("connect"), next_id: 1, events: Vec::new(), ws_port: 0 }
     }
 
     /// The next message of the host; `None` when it closed the connection.
@@ -132,7 +224,8 @@ impl Client {
         }
     }
 
-    pub async fn create(&mut self, name: &str, argv: &[&str]) -> String {
+    pub async fn create<S: AsRef<str>>(&mut self, name: &str, argv: &[S]) -> String {
+        let argv: Vec<&str> = argv.iter().map(AsRef::as_ref).collect();
         let p = json!({"name": name, "argv": argv, "cwd": std::env::temp_dir(), "env": {"PS1": "$ ", "ENV": "", "HISTFILE": ""}});
         self.call("create", p).await.expect("create")["pane"].as_str().unwrap().to_string()
     }
