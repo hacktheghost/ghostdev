@@ -9,7 +9,7 @@
 .palette-lead { flex: none; display: grid; place-items: center; width: 16px; color: var(--text-3); }
 .palette-lead .icon { width: 15px; height: 15px; }
 .palette-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.palette-title mark { background: none; color: var(--accent); font-weight: 600; }
+.palette-title mark { background: none; color: var(--accent-text); font-weight: 700; }
 .palette-sub { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px var(--mono); color: var(--text-3); text-align: right; }
 .palette-item kbd { flex: none; margin-left: auto; }
 .palette-sub + kbd { margin-left: 0; }

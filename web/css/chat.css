@@ -51,7 +51,7 @@
 .cv-text li > ul, .cv-text li > ol { margin: 2px 0; }
 .cv-text .cv-h { font-weight: 600; font-size: 14px; margin-top: 14px; }
 .cv-text code { font: 12px var(--mono); padding: 1px 4px; border-radius: 4px; background: var(--surface-2); }
-.cv-text a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.cv-text a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
 .cv-text blockquote { padding-left: 10px; border-left: 2px solid var(--line-strong); color: var(--text-2); }
 .cv-text hr { border: 0; border-top: 1px solid var(--line); }
 .cv-table { overflow-x: auto; }

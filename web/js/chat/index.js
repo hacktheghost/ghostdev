@@ -34,7 +34,11 @@ try { faces = JSON.parse(localStorage.getItem(FACES_KEY) || '{}') || {}; } catch
 const infoOf = (session) => store.session(session);
 const agentIdOf = (session) => agentOf(infoOf(session));
 const agentName = (session) => store.agentName(agentIdOf(session));
+// The server reads a conversation through the session's workspace (server/modules/chat.js):
+// a plain session has none, whatever runs in it.
+const inWorkspace = (session) => !!infoOf(session)?.workspaceId;
 const supported = (session) => {
+  if (!inWorkspace(session)) return false;
   const id = agentIdOf(session);
   return hasChat(store.data.agents.find((a) => a.id === id) || { id });
 };
@@ -42,7 +46,10 @@ const faceOf = (session) => (faces[session] === 'chat' && supported(session) ? '
 const frameOf = (tabId) => document.getElementById('content-' + tabId);
 
 function setFace(tab, face, { focus = true } = {}) {
-  if (face === 'chat' && !supported(tab.session)) { toast(t('chat_unsupported', { agent: agentName(tab.session) })); return; }
+  if (face === 'chat' && !supported(tab.session)) {
+    toast(inWorkspace(tab.session) ? t('chat_unsupported', { agent: agentName(tab.session) }) : t('chat_plainSession'));
+    return;
+  }
   if (face === 'chat') faces[tab.session] = 'chat'; else delete faces[tab.session];
   try { localStorage.setItem(FACES_KEY, JSON.stringify(faces)); } catch (e) { /* storage may be off */ }
   sync();

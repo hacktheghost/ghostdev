@@ -33,7 +33,7 @@
 .cr-mission-open > .cr-stack { grid-area: stack; justify-content: flex-end; max-width: 200px; }
 .cr-flags { grid-area: flags; display: flex; flex-direction: column; gap: 3px; align-items: flex-end; }
 .cr-status { font-size: 11px; line-height: 18px; padding: 0 7px; border-radius: var(--radius); border: 1px solid var(--line-strong); color: var(--text-2); white-space: nowrap; }
-.cr-status.is-running, .cr-status.is-planning { border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--accent); }
+.cr-status.is-running, .cr-status.is-planning { border-color: var(--text-3); color: var(--text); }
 .cr-status.is-review { border-color: color-mix(in srgb, var(--warn) 60%, transparent); color: var(--warn); }
 .cr-status.is-failed { border-color: color-mix(in srgb, var(--danger) 60%, transparent); color: var(--danger); }
 .cr-crew { padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-start; }
@@ -174,18 +174,20 @@ button.cr-name:hover, .cr-link:hover { text-decoration: underline; }
 
 /* What the server says about the agent: a mark, a word, and a ring on the portrait. */
 .cr-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; background: var(--text-3); }
-.cr-state.is-work .cr-dot { background: var(--accent); }
+/* Working is calm, as in the sidebar: the warm colours on the board are for "needs you". */
+.cr-state.is-work .cr-dot { background: var(--text); animation: pulse 1.6s ease-in-out infinite; }
 .cr-state.is-attention .cr-dot { background: var(--warn); }
 .cr-state.is-attention .cr-state-text { color: var(--warn); font-weight: 600; }
 .cr-state.is-error .cr-dot { background: var(--danger); }
 .cr-state.is-error .cr-state-text { color: var(--danger); }
 .cr-state.is-idle .cr-dot { background: var(--text-2); }
 .cr-state.is-done .cr-dot { background: transparent; border: 2px solid var(--ok); }
-.cr-state.is-background .cr-dot { background: transparent; border: 2px solid var(--accent); }
+.cr-state.is-background .cr-dot { background: transparent; border: 2px solid var(--text); }
 .cr-state.is-starting .cr-dot { background: transparent; border: 2px solid var(--text-2); }
 .cr-state.is-quiet .cr-dot, .cr-state.is-off .cr-dot { background: transparent; border: 1px solid var(--text-3); }
 .cr-state.is-pending .cr-dot, .cr-state.is-unknown .cr-dot { background: transparent; border: 1px dashed var(--text-3); }
-.cr-card.tone-work > .cr-face { box-shadow: 0 0 0 2px var(--accent); }
+.cr-card.tone-work > .cr-face { box-shadow: 0 0 0 2px var(--text-2); }
+@media (prefers-reduced-motion: reduce) { .cr-state.is-work .cr-dot { animation: none; } }
 .cr-card.tone-attention > .cr-face { box-shadow: 0 0 0 2px var(--warn); }
 .cr-card.tone-error > .cr-face { box-shadow: 0 0 0 2px var(--danger); }
 .cr-card.tone-pending > .cr-face, .cr-card.tone-off > .cr-face { filter: grayscale(1); opacity: .65; }
