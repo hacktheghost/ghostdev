@@ -25,7 +25,7 @@ use crate::host::Host;
 
 const USAGE: &str = "usage: ghostdev-host --state-dir <dir> [--idle-exit <seconds>]
 
-  --state-dir <dir>      where host.sock and host.json live (or GHOSTDEV_STATE_DIR)
+  --state-dir <dir>      where host.json lives, and on Unix host.sock (or GHOSTDEV_STATE_DIR)
   --idle-exit <seconds>  exit after this long with no session and no client; 0 never (default 600)
   --version              print the version and the protocol number";
 
@@ -135,7 +135,7 @@ async fn run(options: Options) -> ExitCode {
     // Let the answer to `shutdown` and the last events leave before the socket goes.
     tokio::time::sleep(Duration::from_millis(100)).await;
     control.abort();
-    let _ = control.await; // drops the listener, which removes the socket
+    let _ = control.await; // drops the listener: the socket is removed, the pipe is closed
     let _ = std::fs::remove_file(dir.join(auth::HOST_FILE));
     ExitCode::SUCCESS
 }
@@ -168,7 +168,28 @@ async fn signal() {
     }
 }
 
-#[cfg(not(unix))]
+/// What Windows has in place of signals: Ctrl+C and Ctrl+Break when the host has a console,
+/// the console closing, the user logging off and the system shutting down. For the last
+/// three Windows gives the process a few seconds and then ends it; whatever is left of the
+/// sessions then dies with their Job Objects.
+#[cfg(windows)]
+async fn signal() {
+    use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close, ctrl_logoff, ctrl_shutdown};
+    let (Ok(mut c), Ok(mut brk), Ok(mut close), Ok(mut logoff), Ok(mut shutdown)) =
+        (ctrl_c(), ctrl_break(), ctrl_close(), ctrl_logoff(), ctrl_shutdown())
+    else {
+        return std::future::pending().await;
+    };
+    tokio::select! {
+        _ = c.recv() => {}
+        _ = brk.recv() => {}
+        _ = close.recv() => {}
+        _ = logoff.recv() => {}
+        _ = shutdown.recv() => {}
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 async fn signal() {
     if tokio::signal::ctrl_c().await.is_err() {
         std::future::pending::<()>().await;

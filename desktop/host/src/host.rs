@@ -165,11 +165,11 @@ impl Host {
         let chosen = shell.and_then(|id| defaults.shells.get(id)).filter(|s| !s.argv.is_empty());
         let argv = match chosen {
             Some(spec) => {
-                env.extend(spec.env.clone());
+                stages::merge(&mut env, spec.env.clone());
                 spec.argv.clone()
             }
             None if !defaults.shell_argv.is_empty() => {
-                env.extend(defaults.shell_env.clone());
+                stages::merge(&mut env, defaults.shell_env.clone());
                 defaults.shell_argv.clone()
             }
             None => stages::default_shell(&env),
@@ -210,7 +210,7 @@ impl Host {
                     return Err(err(ErrorCode::BadRequest, "argv is empty"));
                 }
                 let mut env = stages::base_env();
-                env.extend(p.env);
+                stages::merge(&mut env, p.env);
                 let cmd = Command { argv: p.argv, cwd: PathBuf::from(p.cwd), env, ..Default::default() };
                 let size = (p.cols.unwrap_or(DEFAULT_SIZE.0), p.rows.unwrap_or(DEFAULT_SIZE.1));
                 let host = self.clone();
@@ -221,7 +221,7 @@ impl Host {
                 let p: m::Launch = params(p)?;
                 checked(&p.name)?;
                 let mut env = stages::base_env();
-                env.extend(p.env);
+                stages::merge(&mut env, p.env);
                 let shell = {
                     let defaults = self.defaults.lock().unwrap_or_else(|e| e.into_inner());
                     if defaults.shell_argv.is_empty() {

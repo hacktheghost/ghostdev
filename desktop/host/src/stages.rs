@@ -35,30 +35,159 @@ pub type Env = BTreeMap<String, String>;
 pub const SECRET_ENV: [&str; 5] =
     ["GHOSTDEV_BASIC_AUTH", "GHOSTDEV_TELEGRAM_TOKEN", "TELEGRAM_BOT_TOKEN", "GHOSTDEV_PROXMOX_TOKEN_SECRET", "GHOSTDEV_HOST_TOKEN"];
 
+/// Windows finds a variable whatever the case of its name (`Path`, `PATH`), and a process
+/// has one of each. Everything that reads or changes an [`Env`] goes through the functions
+/// below, so that a variable of a request replaces the inherited one instead of standing
+/// next to it under another spelling.
+const FOLD: bool = cfg!(windows);
+
+fn key_in<'a>(env: &'a Env, name: &str, fold: bool) -> Option<&'a String> {
+    if fold {
+        env.keys().find(|k| k.eq_ignore_ascii_case(name))
+    } else {
+        env.get_key_value(name).map(|(k, _)| k)
+    }
+}
+
+fn get_in<'a>(env: &'a Env, name: &str, fold: bool) -> Option<&'a String> {
+    key_in(env, name, fold).and_then(|k| env.get(k))
+}
+
+fn unset_in(env: &mut Env, name: &str, fold: bool) {
+    if fold {
+        env.retain(|k, _| !k.eq_ignore_ascii_case(name));
+    } else {
+        env.remove(name);
+    }
+}
+
+fn set_in(env: &mut Env, name: &str, value: String, fold: bool) {
+    unset_in(env, name, fold);
+    env.insert(name.to_string(), value);
+}
+
+/// The value of a variable.
+pub fn get<'a>(env: &'a Env, name: &str) -> Option<&'a String> {
+    get_in(env, name, FOLD)
+}
+
+/// Sets a variable, in place of any other spelling of its name where case does not count.
+pub fn set(env: &mut Env, name: &str, value: impl Into<String>) {
+    set_in(env, name, value.into(), FOLD);
+}
+
+/// Adds `more` to `env`; a variable of `more` wins.
+pub fn merge(env: &mut Env, more: Env) {
+    for (name, value) in more {
+        set_in(env, &name, value, FOLD);
+    }
+}
+
 /// The environment of a new session before the request adds to it: the host's own, without
 /// secrets and without the traces of a terminal the host itself may have been started from.
 pub fn base_env() -> Env {
     let mut env: Env = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect();
     for name in SECRET_ENV.iter().chain(&["TMUX", "TMUX_PANE", "TERM_PROGRAM", "TERM_PROGRAM_VERSION"]) {
-        env.remove(*name);
+        unset_in(&mut env, name, FOLD);
     }
-    env.insert("TERM".into(), "xterm-256color".into());
-    env.insert("COLORTERM".into(), "truecolor".into());
+    set(&mut env, "TERM", "xterm-256color");
+    set(&mut env, "COLORTERM", "truecolor");
     env
 }
 
-/// The shell of a session nobody chose one for.
-pub fn default_shell(env: &Env) -> Vec<String> {
-    if cfg!(windows) {
-        vec![env.get("ComSpec").cloned().unwrap_or_else(|| "cmd.exe".into())]
-    } else {
-        vec![env.get("SHELL").filter(|s| !s.is_empty()).cloned().unwrap_or_else(|| "/bin/bash".into()), "-l".into()]
+/// Where a program of this name is, on Windows: the first directory of `PATH` that has
+/// it. `exists` is the file system, so that the rule can be tested anywhere.
+#[cfg(any(windows, test))]
+fn find_program(env: &Env, name: &str, fold: bool, exists: &dyn Fn(&str) -> bool) -> Option<String> {
+    let path = get_in(env, "PATH", fold)?;
+    path.split(';')
+        .map(|dir| dir.trim().trim_matches('"').trim_end_matches(['\\', '/']))
+        .filter(|dir| !dir.is_empty())
+        .map(|dir| format!("{dir}\\{name}"))
+        .find(|file| exists(file))
+}
+
+/// PowerShell on Windows: PowerShell 7 (`pwsh.exe`) when it is installed, else Windows
+/// PowerShell, which every Windows has. `None` only when neither is found.
+#[cfg(any(windows, test))]
+fn powershell(env: &Env, fold: bool, exists: &dyn Fn(&str) -> bool) -> Option<String> {
+    let inbox = || {
+        let root = get_in(env, "SystemRoot", fold)?;
+        Some(format!("{}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", root.trim_end_matches('\\'))).filter(|file| exists(file))
+    };
+    find_program(env, "pwsh.exe", fold, exists).or_else(|| find_program(env, "powershell.exe", fold, exists)).or_else(inbox)
+}
+
+/// The default shell on Windows: PowerShell, else the command interpreter.
+#[cfg(any(windows, test))]
+fn windows_shell(env: &Env, fold: bool, exists: &dyn Fn(&str) -> bool) -> Vec<String> {
+    match powershell(env, fold, exists) {
+        Some(shell) => vec![shell, "-NoLogo".into()],
+        None => vec![get_in(env, "ComSpec", fold).filter(|s| !s.is_empty()).cloned().unwrap_or_else(|| "cmd.exe".into())],
     }
+}
+
+#[cfg(any(windows, test))]
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk.iter().fold(0u32, |n, b| (n << 8) | u32::from(*b)) << (8 * (3 - chunk.len()));
+        for i in 0..4 {
+            out.push(if i <= chunk.len() { ALPHABET[((n >> (18 - 6 * i)) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
+}
+
+/// The command that runs the setup text of a launch in PowerShell and exits with its
+/// status: what `commandShell` of `server/lib/shells.js` builds. The text travels as
+/// `-EncodedCommand` (base64 of UTF-16), so no quoting rule of any shell touches it.
+#[cfg(any(windows, test))]
+fn powershell_setup(shell: &str, text: &str) -> Vec<String> {
+    let script = [
+        "try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new() } catch {}",
+        "$global:LASTEXITCODE = 0",
+        "& {",
+        text,
+        "",
+        "}",
+        "if (-not $?) { exit $(if ($LASTEXITCODE) { $LASTEXITCODE } else { 1 }) }",
+        "exit $(if ($LASTEXITCODE) { $LASTEXITCODE } else { 0 })",
+    ]
+    .join("\n");
+    let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    [shell, "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", &base64(&utf16)].map(String::from).to_vec()
+}
+
+/// The command for the setup text of a launch that came without `setup-argv`.
+fn setup_command(env: &Env, text: String) -> Vec<String> {
+    #[cfg(windows)]
+    {
+        let exists = |file: &str| Path::new(file).is_file();
+        // With no PowerShell found the name alone: the stage then fails where the user sees it.
+        let shell = powershell(env, FOLD, &exists).unwrap_or_else(|| "powershell.exe".into());
+        powershell_setup(&shell, &text)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = env;
+        vec!["bash".into(), "-c".into(), text]
+    }
+}
+
+/// The shell of a session nobody chose one for. The server normally names one with
+/// `setDefaults`; this is what a host on its own falls back to.
+pub fn default_shell(env: &Env) -> Vec<String> {
+    #[cfg(windows)]
+    return windows_shell(env, FOLD, &|file: &str| Path::new(file).is_file());
+    #[cfg(not(windows))]
+    vec![env.get("SHELL").filter(|s| !s.is_empty()).cloned().unwrap_or_else(|| "/bin/bash".into()), "-l".into()]
 }
 
 pub fn home(env: &Env) -> PathBuf {
     let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    env.get(name).map(PathBuf::from).unwrap_or_else(std::env::temp_dir)
+    get(env, name).filter(|dir| !dir.is_empty()).map(PathBuf::from).unwrap_or_else(std::env::temp_dir)
 }
 
 /// Everything a launch needs, read once from the directory.
@@ -93,27 +222,35 @@ fn named(dir: &Path) -> Env {
         .collect()
 }
 
+/// Hooks must reach ghostdev directly even behind a proxy: when the environment names an
+/// HTTP proxy, loopback is added to the addresses that do not go through it. Where case
+/// does not count there is one such variable, not two.
+fn no_proxy_for_loopback(env: &mut Env, fold: bool) {
+    if !["http_proxy", "HTTP_PROXY"].iter().any(|n| get_in(env, n, fold).is_some_and(|v| !v.is_empty())) {
+        return;
+    }
+    let names: &[&str] = if fold { &["NO_PROXY"] } else { &["NO_PROXY", "no_proxy"] };
+    for name in names {
+        let old = get_in(env, name, fold).filter(|v| !v.is_empty()).map(|v| format!("{v},")).unwrap_or_default();
+        set_in(env, name, format!("{old}127.0.0.1,localhost"), fold);
+    }
+}
+
 impl Plan {
     /// `env` is the base environment with the request's variables; `cwd` the request's
     /// directory, used when the launch directory names none; `shell` the default shell.
     pub fn load(dir: &Path, mut env: Env, cwd: &Path, shell: Vec<String>) -> Plan {
         let missing = !dir.is_dir();
-        env.extend(named(&dir.join("env")));
-        // Hooks must reach ghostdev directly even behind a proxy.
-        if ["http_proxy", "HTTP_PROXY"].iter().any(|n| env.get(*n).is_some_and(|v| !v.is_empty())) {
-            for name in ["NO_PROXY", "no_proxy"] {
-                let old = env.get(name).filter(|v| !v.is_empty()).map(|v| format!("{v},")).unwrap_or_default();
-                env.insert(name.into(), format!("{old}127.0.0.1,localhost"));
-            }
-        }
+        merge(&mut env, named(&dir.join("env")));
+        no_proxy_for_loopback(&mut env, FOLD);
         let wanted = fs::read_to_string(dir.join("cwd")).map(PathBuf::from).unwrap_or_else(|_| cwd.to_path_buf());
         let cwd = if wanted.is_dir() { wanted } else { home(&env) };
 
         let mut setup = Some(numbered(&dir.join("setup-argv"))).filter(|argv| !argv.is_empty());
-        if setup.is_none() && cfg!(unix) {
+        if setup.is_none() {
             let text = fs::read_to_string(dir.join("setup")).unwrap_or_default();
             if !text.is_empty() {
-                setup = Some(vec!["bash".into(), "-c".into(), text]);
+                setup = Some(setup_command(&env, text));
             }
         }
         let stdin = Some(dir.join("stdin")).filter(|f| f.is_file());
@@ -159,7 +296,7 @@ pub trait Runner {
 fn record(dir: &Path, name: &str, code: i32) {
     let tmp = dir.join(format!("{name}.tmp"));
     if fs::write(&tmp, format!("{code}\n")).is_ok() {
-        let _ = fs::rename(&tmp, dir.join(name));
+        let _ = crate::auth::replace(&tmp, &dir.join(name));
     }
 }
 
@@ -181,7 +318,7 @@ fn stage(runner: &mut dyn Runner, cmd: &Command, resume: bool) -> Option<i32> {
 pub fn run(plan: &Plan, runner: &mut dyn Runner) -> Option<i32> {
     let shell = |runner: &mut dyn Runner| {
         let mut cmd = plan.command(&plan.shell);
-        cmd.env.extend(plan.shell_env.clone());
+        merge(&mut cmd.env, plan.shell_env.clone());
         stage(runner, &cmd, false)
     };
     if plan.missing {
@@ -244,8 +381,15 @@ mod tests {
         dir
     }
 
+    /// The home directory of the test environment: one that exists on every platform.
+    fn test_home() -> PathBuf {
+        std::env::temp_dir()
+    }
+
     fn load(dir: &Path) -> Plan {
-        let env = Env::from([("HOME".to_string(), "/".to_string()), ("GHOSTDEV_SESSION".to_string(), "s".to_string())]);
+        let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let env =
+            Env::from([(home.to_string(), test_home().to_str().unwrap().to_string()), ("GHOSTDEV_SESSION".to_string(), "s".to_string())]);
         Plan::load(dir, env, Path::new("/"), vec!["sh".into(), "-i".into()])
     }
 
@@ -283,7 +427,8 @@ mod tests {
         assert_eq!(plan.env["A"], "1\n"); // exactly, trailing line break included
         assert_eq!(plan.env["GHOSTDEV_SESSION"], "s");
         assert_eq!(plan.env["NO_PROXY"], "corp,127.0.0.1,localhost");
-        assert_eq!(plan.env["no_proxy"], "127.0.0.1,localhost");
+        // Unix has a second variable in lower case; on Windows it is the same one.
+        assert_eq!(plan.env.get("no_proxy").map(String::as_str), (!cfg!(windows)).then_some("127.0.0.1,localhost"));
         assert_eq!(plan.argv, ["claude", "--model", "x y\n"]);
         assert_eq!(plan.stdin, Some(dir.join("stdin")));
         assert_eq!(plan.setup.as_deref(), Some(&["sh".to_string()][..]));
@@ -296,11 +441,15 @@ mod tests {
     fn defaults_when_entries_are_absent() {
         let dir = launch_dir("defaults", &[("cwd", "/nonexistent/gd"), ("setup", "make deps")]);
         let plan = load(&dir);
-        assert_eq!(plan.cwd, Path::new("/")); // HOME of the test environment
+        assert_eq!(plan.cwd, test_home());
         assert_eq!(plan.shell, ["sh", "-i"]);
         assert!(plan.argv.is_empty() && plan.stdin.is_none());
+        let setup = plan.setup.unwrap();
         #[cfg(unix)]
-        assert_eq!(plan.setup.unwrap(), ["bash", "-c", "make deps"]);
+        assert_eq!(setup, ["bash", "-c", "make deps"]);
+        // Windows: PowerShell with the text encoded, see `the_setup_text_for_powershell`.
+        #[cfg(windows)]
+        assert_eq!(setup[1..5], ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand"]);
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -395,5 +544,63 @@ mod tests {
         assert!(SECRET_ENV.iter().all(|name| !env.contains_key(*name)));
         assert!(!env.contains_key("TMUX"));
         assert!(!default_shell(&env).is_empty());
+    }
+
+    #[test]
+    fn names_without_regard_to_case() {
+        let base = || Env::from([("Path".to_string(), "C:\\a".to_string()), ("HOME".to_string(), "/h".to_string())]);
+        // Unix: two spellings are two variables.
+        let mut env = base();
+        set_in(&mut env, "PATH", "C:\\b".into(), false);
+        assert_eq!((env.len(), get_in(&env, "path", false), env["Path"].as_str()), (3, None, "C:\\a"));
+        // Windows: one variable, and the newest spelling and value stay.
+        let mut env = base();
+        set_in(&mut env, "PATH", "C:\\b".into(), true);
+        assert_eq!(env, Env::from([("PATH".to_string(), "C:\\b".to_string()), ("HOME".to_string(), "/h".to_string())]));
+        assert_eq!(get_in(&env, "path", true).map(String::as_str), Some("C:\\b"));
+        unset_in(&mut env, "home", true);
+        assert_eq!(env.len(), 1);
+
+        let mut env = Env::from([("http_proxy".to_string(), "http://p:1".to_string()), ("No_Proxy".to_string(), "corp".to_string())]);
+        no_proxy_for_loopback(&mut env, true);
+        assert_eq!(env.len(), 2);
+        assert_eq!(env["NO_PROXY"], "corp,127.0.0.1,localhost");
+    }
+
+    #[test]
+    fn the_windows_shell_is_powershell_7_then_windows_powershell() {
+        let env = Env::from([
+            (
+                "Path".to_string(),
+                "C:\\tools\\;\"C:\\Program Files\\PowerShell\\7\";;C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\".to_string(),
+            ),
+            ("SystemRoot".to_string(), "C:\\Windows".to_string()),
+            ("ComSpec".to_string(), "C:\\Windows\\System32\\cmd.exe".to_string()),
+        ]);
+        let seven = "C:\\Program Files\\PowerShell\\7\\pwsh.exe";
+        let five = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+        let shell = |files: &[&str]| windows_shell(&env, true, &|file: &str| files.contains(&file));
+        assert_eq!(shell(&[seven, five]), [seven, "-NoLogo"]);
+        assert_eq!(shell(&[five]), [five, "-NoLogo"]);
+        assert_eq!(shell(&[]), ["C:\\Windows\\System32\\cmd.exe"]);
+        // Not in PATH, but where every Windows has it.
+        let bare = Env::from([("SYSTEMROOT".to_string(), "C:\\Windows\\".to_string())]);
+        assert_eq!(windows_shell(&bare, true, &|file: &str| file == five), [five, "-NoLogo"]);
+        assert_eq!(windows_shell(&Env::new(), true, &|_: &str| false), ["cmd.exe"]);
+    }
+
+    #[test]
+    fn the_setup_text_for_powershell() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+        assert_eq!(base64(&[0xfb, 0xff]), "+/8=");
+        let argv = powershell_setup("pwsh.exe", "npm ci");
+        assert_eq!(argv[..5], ["pwsh.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand"]);
+        assert_eq!(argv.len(), 6);
+        // UTF-16, little end first: the script starts with "try".
+        assert!(argv[5].starts_with(&base64(&[b't', 0, b'r', 0, b'y', 0])), "{}", argv[5]);
+        assert!(argv[5].bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=')));
     }
 }

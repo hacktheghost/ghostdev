@@ -30,6 +30,8 @@ pub trait Screen: Send {
     /// Bytes that reproduce the current screen and input modes on a freshly reset terminal.
     fn redraw(&self) -> Vec<u8>;
     fn modes(&self) -> Modes;
+    /// Row and column of the cursor, counted from 1: the answer to `ESC [ 6 n`.
+    fn cursor(&self) -> (u16, u16);
     /// From OSC 0 and OSC 2.
     fn title(&self) -> Option<&str>;
     /// From OSC 7 (`file://host/path`) and OSC 9;9 (`"path"`, ConEmu's form, which the
@@ -220,6 +222,11 @@ impl Screen for Vt100Screen {
         out
     }
 
+    fn cursor(&self) -> (u16, u16) {
+        let (row, col) = self.parser.screen().cursor_position();
+        (row + 1, col + 1)
+    }
+
     fn modes(&self) -> Modes {
         let screen = self.parser.screen();
         Modes {
@@ -279,6 +286,14 @@ mod tests {
         let styled = s.styled();
         assert_eq!(styled, "\n\n    \x1b[0;4munder\x1b[0m\n\n");
         assert_eq!(s.title(), Some("title"));
+    }
+
+    #[test]
+    fn cursor_counts_from_one() {
+        let mut s = Vt100Screen::new(20, 4);
+        assert_eq!(s.cursor(), (1, 1));
+        s.feed(b"ab\r\ncde");
+        assert_eq!(s.cursor(), (2, 4));
     }
 
     #[test]

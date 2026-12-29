@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::{watch, Notify};
 
-use crate::pty::{self, Command, Pty};
+use crate::pty::{self, Command, CursorRequests, Piece, Pty};
 use crate::ring::{self, Ring};
 use crate::screen::{Modes, Screen, Vt100Screen};
 use crate::stages::{self, Plan, Runner, Stop};
@@ -157,9 +157,22 @@ impl Session {
         let for_reader = session.clone();
         std::thread::spawn(move || {
             let mut buf = vec![0u8; 64 * 1024];
-            // Ends with an error (EIO on Linux) once every handle of the other side is closed.
+            let mut requests = CursorRequests::default();
+            // Ends with an error (EIO on Linux, a broken pipe on Windows) once every handle
+            // of the other side is closed.
             while let Ok(n @ 1..) = reader.read(&mut buf) {
-                for_reader.output(&buf[..n]);
+                if !cfg!(windows) {
+                    for_reader.output(&buf[..n]);
+                    continue;
+                }
+                // A pseudo-console waits for the answer to its cursor request: see
+                // `CursorRequests`.
+                for piece in requests.split(&buf[..n]) {
+                    match piece {
+                        Piece::Output(bytes) => for_reader.output(&bytes),
+                        Piece::CursorRequest => for_reader.answer_cursor(),
+                    }
+                }
             }
             let _ = drained.send(());
         });
@@ -208,6 +221,12 @@ impl Session {
             }
             c.tx.send(Out::Data(shared.clone())).is_ok()
         });
+    }
+
+    /// Tells the terminal where the cursor of the screen model is, as a terminal would.
+    fn answer_cursor(&self) {
+        let (row, col) = lock(&self.state).screen.cursor();
+        self.write(format!("\x1b[{row};{col}R").into_bytes());
     }
 
     /// Releases the terminal, ends what is left of the tree, lets the reader drain and tells
@@ -396,7 +415,11 @@ impl Runner for Driver<'_> {
             };
             match spawned {
                 Ok(child) => {
-                    let _ = tree.adopt(&*child);
+                    // The command runs either way; without the tree `kill` may leave some
+                    // of what it started behind.
+                    if let Err(e) = tree.adopt(&*child) {
+                        eprintln!("ghostdev-host: session {}: process {} is not tracked: {e}", s.name(), child.pid());
+                    }
                     child
                 }
                 Err(e) => {
@@ -687,5 +710,166 @@ mod tests {
             session.kill();
             std::fs::remove_dir_all(dir).unwrap();
         }
+    }
+}
+
+/// The same ground as the Unix tests, with what a Windows machine has: `cmd.exe`,
+/// `ping.exe` as the process that stays, PowerShell for a listening socket. These run a
+/// real pseudo-console and real Job Objects.
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+    use crate::pty::tests::cmd;
+    use std::time::Instant;
+
+    const LIMIT: Duration = Duration::from_secs(30);
+
+    fn start(work: Work) -> (Arc<Session>, mpsc::Receiver<i32>) {
+        let (tx, rx) = mpsc::channel();
+        let spec = Spec { name: "t".into(), pane: "%1".into(), cols: 120, rows: 30, work };
+        let session = Session::start(spec, move |_, code| tx.send(code).unwrap()).unwrap();
+        (session, rx)
+    }
+
+    fn until<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
+        let end = Instant::now() + LIMIT;
+        loop {
+            if let Some(value) = check() {
+                return value;
+            }
+            assert!(Instant::now() < end, "timed out waiting for {what}");
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+
+    fn screen_with(session: &Session, needle: &str) -> String {
+        let end = Instant::now() + LIMIT;
+        loop {
+            let screen = session.capture(false);
+            if screen.contains(needle) {
+                return screen;
+            }
+            assert!(Instant::now() < end, "{needle:?} never showed up:\n{screen}");
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+
+    fn pid_of(list: &[Proc], image: &str) -> Option<u32> {
+        list.iter().find(|p| p.image.eq_ignore_ascii_case(image)).map(|p| p.pid)
+    }
+
+    fn alive(pid: u32) -> bool {
+        tree::Snapshot::take().has(pid)
+    }
+
+    #[test]
+    fn a_command_runs_and_the_session_ends_with_it() {
+        let mut command = cmd("echo hello-%GD_TEST%& exit 4");
+        command.env.insert("GD_TEST".into(), "there".into());
+        let (session, ended) = start(Work::Command(command));
+        assert_eq!(ended.recv_timeout(LIMIT).unwrap(), 4);
+        assert!(session.capture(false).contains("hello-there"), "{:?}", session.capture(false));
+        until("the end of the session", || session.ended().then_some(()));
+        assert!(!session.write(b"x".to_vec()) && session.attach().is_none());
+    }
+
+    #[test]
+    fn a_command_that_cannot_start_is_an_error() {
+        let mut command = cmd("");
+        command.argv = vec!["C:\\nonexistent\\gd-nothing.exe".into()];
+        assert!(Session::start(Spec { name: "t".into(), pane: "%1".into(), cols: 80, rows: 24, work: Work::Command(command) }, |_, _| {})
+            .is_err());
+    }
+
+    #[test]
+    fn input_reaches_an_interactive_shell() {
+        let mut command = cmd("");
+        command.argv = vec!["cmd.exe".into(), "/d".into(), "/k".into(), "echo ready".into()];
+        let (session, ended) = start(Work::Command(command));
+        screen_with(&session, "ready");
+        let info = session.info();
+        assert!(info.cmd.eq_ignore_ascii_case("cmd.exe"), "{info:?}");
+        assert_eq!(info.panes[0].size, "120x30");
+        assert!(!session.attached());
+        // %OS% is expanded by the shell: the answer is not what was typed.
+        assert!(session.write(b"echo typed-%OS%\r".to_vec()));
+        screen_with(&session, "typed-Windows_NT");
+        session.resize(100, 40);
+        assert_eq!(session.info().panes[0].size, "100x40");
+        assert!(session.write(b"exit 7\r".to_vec()));
+        assert_eq!(ended.recv_timeout(LIMIT).unwrap(), 7);
+    }
+
+    #[test]
+    fn killing_a_session_kills_the_grandchild() {
+        // cmd.exe is the child; ping.exe, which it starts, is the grandchild.
+        let (session, ended) = start(Work::Command(cmd("echo up& ping -n 600 127.0.0.1 >nul")));
+        screen_with(&session, "up");
+        let ping = until("ping.exe in the job", || pid_of(&session.processes(), "ping.exe"));
+        let list = session.processes();
+        let shell = pid_of(&list, "cmd.exe").expect("cmd.exe in the job");
+        assert!(list.iter().any(|p| p.pid == ping && p.ppid == shell), "{list:?}");
+        assert_eq!(session.info().panes[0].pid, shell.to_string());
+        // cmd.exe waits for ping.exe: that is the program in front.
+        assert!(session.info().cmd.eq_ignore_ascii_case("ping.exe"), "{:?}", session.info());
+        assert!(session.ports().is_empty());
+        assert!(alive(ping) && alive(shell));
+
+        session.kill();
+        assert_eq!(ended.recv_timeout(LIMIT).unwrap(), -1);
+        assert!(session.processes().is_empty(), "{:?}", session.processes());
+        until("the processes to be gone", || (!alive(ping) && !alive(shell)).then_some(()));
+    }
+
+    #[test]
+    fn a_listening_port_is_found() {
+        let script = "$l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $l.Start(); \
+                      Write-Host ('port-' + $l.LocalEndpoint.Port + '-open'); Start-Sleep 600";
+        let mut command = cmd("");
+        command.argv = ["powershell.exe", "-NoLogo", "-NoProfile", "-Command", script].map(String::from).to_vec();
+        let (session, _ended) = start(Work::Command(command));
+        let screen = screen_with(&session, "-open");
+        let port: u16 =
+            screen.split("port-").nth(1).and_then(|rest| rest.split('-').next()).and_then(|n| n.parse().ok()).expect("the port");
+        let ports = until("the port in the table", || Some(session.ports()).filter(|ports| !ports.is_empty()));
+        let shell: u32 = session.info().panes[0].pid.parse().unwrap();
+        assert_eq!(ports, [Port { port, address: "127.0.0.1".into(), pid: shell }]);
+        session.kill();
+    }
+
+    #[test]
+    fn launch_runs_the_agent_then_the_shell_on_one_console() {
+        let dir = std::env::temp_dir().join(format!("gd-session-{}-win-stages", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let files = [
+            ("label", "Agent"),
+            ("env/GD_WHO", "world"),
+            ("argv/0", "cmd.exe"),
+            ("argv/1", "/d"),
+            ("argv/2", "/c"),
+            ("argv/3", "echo agent-%GD_WHO%& exit 3"),
+            ("shell/0", "cmd.exe"),
+            ("shell/1", "/d"),
+        ];
+        for (file, content) in files {
+            let path = dir.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, content).unwrap();
+        }
+        let plan = Plan::load(&dir, stages::base_env(), &std::env::temp_dir(), vec!["cmd.exe".into()]);
+        let (session, ended) = start(Work::Launch(Box::new(plan)));
+        let screen = screen_with(&session, "[ghostdev] Agent exited with status 3");
+        assert!(screen.contains("agent-world"), "{screen}");
+        let exit = until("the exit file", || std::fs::read_to_string(dir.join("exit")).ok());
+        assert_eq!(exit, "3\n");
+        // The shell left behind is a second command on the same pseudo-console.
+        until("the prompt of the shell", || {
+            session.capture(false).rsplit("status 3").next().filter(|after| after.contains('>')).map(|_| ())
+        });
+        assert!(session.write(b"echo back-%GD_WHO%\r".to_vec()));
+        screen_with(&session, "back-world");
+        assert!(session.write(b"exit 7\r".to_vec()));
+        assert_eq!(ended.recv_timeout(LIMIT).unwrap(), 7);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

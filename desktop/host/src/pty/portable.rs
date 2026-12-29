@@ -41,10 +41,11 @@ fn with_stdin(argv: Vec<String>, stdin: &std::path::Path) -> io::Result<Vec<OsSt
     Ok(out)
 }
 
-/// Windows needs its own `CreateProcessW` call for this (a file handle as standard input in
+/// Not on Windows: it takes an own `CreateProcessW` call (a file handle as standard input in
 /// `STARTUPINFOEX` next to the pseudo-console attribute), which `portable-pty` does not
-/// offer. Phase 5 (docs/desktop-plan.md, section 7) adds it; until then the launch fails
-/// with a clear message instead of silently reading from the terminal.
+/// offer. The launch fails with a clear message instead of silently reading from the
+/// terminal; the server has to deliver the prompt another way there (docs/desktop-plan.md,
+/// section 7).
 #[cfg(not(unix))]
 fn with_stdin(_argv: Vec<String>, _stdin: &std::path::Path) -> io::Result<Vec<OsString>> {
     Err(io::Error::new(io::ErrorKind::Unsupported, "standard input from a file is not implemented on this platform"))
@@ -55,9 +56,10 @@ impl Pty for PortablePty {
         if cmd.argv.is_empty() || cmd.argv[0].is_empty() {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty command"));
         }
-        // A verbatim command line needs the same own CreateProcessW call as `with_stdin`.
+        // A verbatim command line needs the same own CreateProcessW call as `with_stdin`:
+        // `portable-pty` quotes every argument, and cmd.exe does not read quotes that way.
         if cmd.verbatim && cfg!(windows) {
-            return Err(io::Error::new(io::ErrorKind::Unsupported, "verbatim command lines are not implemented yet"));
+            return Err(io::Error::new(io::ErrorKind::Unsupported, "verbatim command lines are not implemented on this platform"));
         }
         let argv = match &cmd.stdin {
             Some(file) => with_stdin(cmd.argv.clone(), file)?,
@@ -89,6 +91,8 @@ impl Pty for PortablePty {
     }
 }
 
+const STATUS_CONTROL_C_EXIT: u32 = 0xC000_013A;
+
 struct PortableChild {
     child: Box<dyn portable_pty::Child + Send + Sync>,
     pid: u32,
@@ -109,6 +113,8 @@ impl Child for PortableChild {
                 Some("Killed") => 137,
                 Some("Terminated") => 143,
                 Some(_) => 128,
+                // What Windows gives a console program ended by Ctrl+C: 130, as on Unix.
+                None if cfg!(windows) && status.exit_code() == STATUS_CONTROL_C_EXIT => 130,
                 None => status.exit_code() as i32,
             }
         }))
