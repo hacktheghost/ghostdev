@@ -57,12 +57,16 @@ function spawnPlan(file, args = [], { platform = process.platform, comspec = pro
 // End a child and everything it started. posix: the child must have been spawned `detached`
 // (its own process group); SIGKILL at once, or SIGTERM first when `grace` (ms) is given.
 // win32: taskkill /T /F, which has no polite form. Returns the timer of the pending SIGKILL, if any.
-function killTree(child, { grace = 0, platform = process.platform, spawn: start = spawn } = {}) {
+function killTree(child, { grace = 0, platform = process.platform, spawn: start = spawn, env = process.env } = {}) {
   if (!child || !child.pid) return null;
   if (platform === 'win32') {
+    // Full path avoids searching cwd or a stripped PATH; child.kill() still stops the direct child on failure.
+    const root = envGet(env, 'SystemRoot') || envGet(env, 'windir') || 'C:\\Windows';
+    const taskkill = P.win32.join(root, 'System32', 'taskkill.exe');
+    const fallback = () => { try { child.kill(); } catch (e) { /* already gone */ } };
     try {
-      start('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => {});
-    } catch (e) { /* nothing more to try */ }
+      start(taskkill, ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', fallback);
+    } catch (e) { fallback(); }
     return null;
   }
   const signal = (name) => {

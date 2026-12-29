@@ -109,14 +109,31 @@ test('killTree on win32 runs taskkill on the whole tree, with no grace period', 
   const calls = [];
   const spawn = (file, args, options) => { calls.push({ file, args, options }); return new EventEmitter(); };
   const child = fakeChild(4321);
-  assert.strictEqual(killTree(child, { platform: 'win32', spawn, grace: 3000 }), null);
-  assert.deepStrictEqual(calls, [{ file: 'taskkill', args: ['/pid', '4321', '/T', '/F'], options: { stdio: 'ignore', windowsHide: true } }]);
+  assert.strictEqual(killTree(child, { platform: 'win32', spawn, grace: 3000, env: {} }), null);
+  assert.deepStrictEqual(calls, [{ file: 'C:\\Windows\\System32\\taskkill.exe', args: ['/pid', '4321', '/T', '/F'], options: { stdio: 'ignore', windowsHide: true } }]);
   assert.deepStrictEqual(child.signals, [], 'no signal is sent as well');
 
-  killTree(fakeChild(undefined), { platform: 'win32', spawn }); // a child that never started
-  killTree(null, { platform: 'win32', spawn });
-  assert.strictEqual(calls.length, 1);
-  killTree(child, { platform: 'win32', spawn: () => { throw new Error('ENOENT'); } }); // taskkill missing: not our caller's problem
+  // Honors SystemRoot / windir (case-insensitively) instead of bare taskkill.
+  killTree(child, { platform: 'win32', spawn, env: { systemroot: 'D:\\Windows' } });
+  killTree(child, { platform: 'win32', spawn, env: { windir: 'E:\\WINNT' } });
+  assert.strictEqual(calls[1].file, 'D:\\Windows\\System32\\taskkill.exe');
+  assert.strictEqual(calls[2].file, 'E:\\WINNT\\System32\\taskkill.exe');
+
+  killTree(fakeChild(undefined), { platform: 'win32', spawn, env: {} }); // a child that never started
+  killTree(null, { platform: 'win32', spawn, env: {} });
+  assert.strictEqual(calls.length, 3);
+
+  // When taskkill cannot be started (sync throw or async error), fall back to child.kill().
+  const syncChild = fakeChild(100);
+  killTree(syncChild, { platform: 'win32', env: {}, spawn: () => { throw new Error('ENOENT'); } });
+  assert.strictEqual(syncChild.signals.length, 1);
+
+  const asyncChild = fakeChild(101);
+  const proc = new EventEmitter();
+  killTree(asyncChild, { platform: 'win32', env: {}, spawn: () => proc });
+  assert.strictEqual(asyncChild.signals.length, 0);
+  proc.emit('error', new Error('ENOENT'));
+  assert.strictEqual(asyncChild.signals.length, 1);
 });
 
 test('killTree on posix signals the group, politely first when asked', async () => {

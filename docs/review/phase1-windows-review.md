@@ -229,6 +229,7 @@
   try { start(taskkill, ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', fallback); }
   catch (e) { fallback(); }
   ```
+- **Status:** fixed in `F19: resolve taskkill.exe from SystemRoot and fall back to child.kill()`
 
 ### F20. [Medium / Correctness] `hook-settings.js` relies on `.cmd` shims that do not exist in `bin/`, and `statusLineOptions()` prefers `env.HOME` over `USERPROFILE`
 - **Location:** `server/lib/hook-settings.js:56, 104-125`
