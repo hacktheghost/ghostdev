@@ -149,6 +149,78 @@ check "a planted ~/.tmux.conf link is replaced, not followed" link_replaced
 no_root_writes() { ! grep -nE '^[^#]*(chown "\$GHOSTDEV_USER:"|: > "\$bashrc")' "$repo/install/install.sh"; }
 check "install.sh has no root chown or create left in the home" no_root_writes
 
+# SEC-19: the basic auth password is stored as SHA-512 crypt, not as apr1 (MD5).
+htpasswd="$root/etc/ghostdev/htpasswd"
+check "basic auth on" install_ --basic-auth 'ada:correct-horse'
+strong_hash() { # the line is user:$6$salt$hash, and that hash is the password's
+  local line salt
+  line="$(cat "$htpasswd")"
+  [[ $line =~ ^ada:\$6\$([^$]+)\$[./0-9A-Za-z]{86}$ ]] || return 1
+  salt="${BASH_REMATCH[1]}"
+  [ "ada:$(printf '%s' 'correct-horse' | openssl passwd -6 -salt "$salt" -stdin)" = "$line" ] \
+    && [ "ada:$(printf '%s' 'wrong' | openssl passwd -6 -salt "$salt" -stdin)" != "$line" ]
+}
+check "the password is hashed with SHA-512 crypt" strong_hash
+check "the site asks for it" grep -q 'auth_basic "ghostdev"; auth_basic_user_file /etc/ghostdev/htpasswd;' "$site"
+no_md5() { ! grep -nE '^[^#]*passwd -(apr1|1) ' "$repo/install/install.sh" "$repo/docker/entrypoint.sh" && grep -q 'openssl passwd -6 -stdin' "$repo/docker/entrypoint.sh"; }
+check "neither the installer nor the image hashes with MD5" no_md5
+check "--no-basic-auth" install_ --no-basic-auth
+check "the password file is gone" test ! -e "$htpasswd"
+
+# SEC-20: the password and the bot token can be given without an argument that shows them in
+# the process list: from a file, or from a variable of the installer's own environment.
+root2="$tmp/root2"
+install2() { "$repo/install/install.sh" --root "$root2" --user "$user" "$@" > "$tmp/out" 2>&1; }
+auth_is() { grep -qx "GHOSTDEV_BASIC_AUTH=\"$1\"" "$root2/etc/ghostdev.env" && grep -q "^${1%%:*}:\\\$6\\\$" "$root2/etc/ghostdev/htpasswd"; }
+printf 'eve:from-file\r\nsecond line\n' > "$tmp/auth"
+check "basic auth from a file" install2 --basic-auth-file "$tmp/auth"
+check "the first line of the file is the setting, and it is hashed" auth_is eve:from-file
+check "no warning about the process list" absent 'process list' "$tmp/out"
+from_env() { GHOSTDEV_INSTALL_BASIC_AUTH='bob:from-env' install2 && auth_is bob:from-env && absent 'process list' "$tmp/out"; }
+check "basic auth from the environment" from_env
+check "a run without either keeps it" install2
+check "kept" auth_is bob:from-env
+by_flag() { GHOSTDEV_INSTALL_BASIC_AUTH='bob:from-env' install2 --basic-auth 'cy:from-flag' && auth_is cy:from-flag && grep -q 'warning: --basic-auth shows the secret in the process list' "$tmp/out"; }
+check "the option wins over the variable, and says where it can be seen" by_flag
+: > "$tmp/empty"
+check "the option and its file together are refused" refused --basic-auth a:b --basic-auth-file "$tmp/auth"
+check "a file that is missing is refused" refused --basic-auth-file "$tmp/none"
+check "an empty file is refused" refused --basic-auth-file "$tmp/empty"
+bad_env() { ! GHOSTDEV_INSTALL_BASIC_AUTH='no-colon' "$repo/install/install.sh" --root "$root2" --user "$user"; }
+check "a value from the environment is validated like the option" bad_env
+printf '123456:file-token\n' > "$tmp/token"
+token_is() { grep -qx "GHOSTDEV_TELEGRAM_TOKEN=\"$1\"" "$root2/etc/ghostdev-telegram.env"; }
+check "the bot token from a file" install2 --telegram-token-file "$tmp/token" --telegram-chat 111
+check "token written" token_is 123456:file-token
+tg_env() { GHOSTDEV_INSTALL_TELEGRAM_TOKEN='123456:env-token' install2 && token_is 123456:env-token && absent 'process list' "$tmp/out"; }
+check "the bot token from the environment" tg_env
+check "the token option and its file together are refused" refused --telegram-token 1:x --telegram-token-file "$tmp/token"
+
+# SEC-18: the ttyd download is checked against digests kept in the repository, not against a
+# list fetched from the same release.
+# shellcheck disable=SC1090  # the block is cut out of install.sh
+REPO="$repo" source <(sed -n '/^# >>> ttyd digest/,/^# <<< ttyd digest/p' "$repo/install/install.sh")
+REPO="$repo"
+default_ttyd="$(sed -n 's/^TTYD_VERSION=.* \([0-9.]*\))"$/\1/p' "$repo/install/install.sh")"
+all_pinned() { for a in ttyd.x86_64 ttyd.aarch64 ttyd.armhf ttyd.arm; do [[ $(ttyd_pin "$default_ttyd" "$a") =~ ^[0-9a-f]{64}$ ]] || return 1; done; }
+check "every architecture of the default ttyd version has a pinned digest" all_pinned
+check "the Docker image builds the same ttyd version" grep -qx "ARG TTYD_VERSION=$default_ttyd" "$repo/Dockerfile"
+REPO="$tmp/pins"; mkdir -p "$REPO/config"
+echo genuine > "$tmp/ttyd.bin"; echo replaced > "$tmp/ttyd.bad"
+{ echo "# comment"; echo "9.9.9 ttyd.x86_64 $(sha256sum "$tmp/ttyd.bin" | cut -d' ' -f1)"; echo "9.9.8 ttyd.x86_64 short"; } > "$REPO/config/ttyd.sha256"
+check "a download equal to its pin is accepted" ttyd_matches_pin "$tmp/ttyd.bin" 9.9.9 ttyd.x86_64
+replaced_refused() { ! ttyd_matches_pin "$tmp/ttyd.bad" 9.9.9 ttyd.x86_64 && ! ttyd_matches_pin "$tmp/ttyd.bin" 9.9.8 ttyd.x86_64; }
+check "a replaced binary, or a pin that is no digest, is refused" replaced_refused
+unpinned() { [ -z "$(ttyd_pin 9.9.9 ttyd.aarch64)" ] && [ -z "$(ttyd_pin 1.0.0 ttyd.x86_64)" ] && ! ttyd_matches_pin "$tmp/ttyd.bin" 1.0.0 ttyd.x86_64; }
+check "another version or architecture has no pin" unpinned
+pin_decides() { # the pinned path of install.sh and of the Dockerfile never reads the release's list
+  sed -n '/ttyd_pin "\$TTYD_VERSION" "\$asset")" \]; then/,/^    else/p' "$repo/install/install.sh" | grep -q 'ttyd_matches_pin' \
+    && ! sed -n '/ttyd_pin "\$TTYD_VERSION" "\$asset")" \]; then/,/^    else/p' "$repo/install/install.sh" | grep -q SHA256SUMS \
+    && grep -qF 'echo "$pin  $asset" | sha256sum -c -' "$repo/Dockerfile" && grep -qx 'COPY config/ttyd.sha256 /tmp/ttyd.sha256' "$repo/Dockerfile"
+}
+check "a pinned version is checked against the pin alone, natively and in the image" pin_decides
+REPO="$repo"
+
 # The session check the installer runs around the service restart.
 export TMUX_TMPDIR="$tmp/tmux"
 unset TMUX TMUX_PANE

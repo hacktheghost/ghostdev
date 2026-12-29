@@ -1,0 +1,16 @@
+# SHA-256 of the ttyd release binaries ghostdev installs: <version> <asset> <digest>.
+# install/install.sh and the Dockerfile refuse a download that does not match its line here,
+# so an asset replaced in the release after it was pinned is not installed. A version without
+# lines here is only checked against the release's own SHA256SUMS, with a warning.
+#
+# To pin another version, download each asset from
+#   https://github.com/tsl0922/ttyd/releases/download/<version>/<asset>
+# run sha256sum on it, and compare with a second source (a machine that installed it earlier,
+# another project's pin) before adding the lines.
+#
+# 1.7.7, published 2024-03-30. Recorded 2026-12-29 from the release, where they equal its
+# SHA256SUMS; ttyd.x86_64 also equals a binary installed from it in June 2026.
+1.7.7 ttyd.x86_64  8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
+1.7.7 ttyd.aarch64 b38acadd89d1d396a0f5649aa52c539edbad07f4bc7348b27b4f4b7219dd4165
+1.7.7 ttyd.armhf   8240c8438b68d3b10b0e1a4e7c914d70fca6a7606b516f40bf40adfa1044d801
+1.7.7 ttyd.arm     05eac1223914f18c65898d72c8d14e76bbb5435f7762c6dc7f16f041994a8109

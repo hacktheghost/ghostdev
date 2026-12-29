@@ -85,11 +85,13 @@ exports.register = (app, options = {}) => {
     const to = against === 'current' ? null : await store.get(ws, against);
     const path = query.get('path');
     const work = await store.open(ws);
-    const tree = to ? to.tree : (await store.snapshot(work)).tree;
     const sides = { from: from.id, to: to ? to.id : 'current' };
-    if (path === null) return Object.assign(sides, await listFiles(work.git, from.tree, tree));
-    cleanPaths(fail, [path]);
-    return Object.assign(sides, await fileDiff(work.git, from.tree, tree, path, query.get('context')));
+    if (path !== null) cleanPaths(fail, [path]);
+    const compare = async ({ tree, git }) => Object.assign(sides, path === null
+      ? await listFiles(git, from.tree, tree)
+      : await fileDiff(git, from.tree, tree, path, query.get('context')));
+    // This is a GET, which must change nothing: the present state is not written to the repository.
+    return to ? compare({ tree: to.tree, git: work.git }) : store.peek(work, compare);
   }
 
   async function restore(body) {

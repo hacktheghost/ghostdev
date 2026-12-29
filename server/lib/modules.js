@@ -111,7 +111,11 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     terminal: { panePids: () => terminal.panePids() },
     // listeningPorts(pids, { exclude }): the TCP ports the processes below `pids` listen on,
     // [{ port, pid, command, address, host }]. Rejects with 501 where that cannot be told.
-    inspector: { listeningPorts: (pids, options) => inspector.listeningPorts(pids, options) },
+    inspector: {
+      listeningPorts: (pids, options) => inspector.listeningPorts(pids, options),
+      // sameListener(entry): does the process of a listeningPorts() entry still hold that socket?
+      sameListener: (entry) => inspector.sameListener(entry)
+    },
     // The login shell's PATH: services start with a minimal one.
     resolvePath,
     // Every Claude Code hook event and status line input of the sessions ghostdev started:

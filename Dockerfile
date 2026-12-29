@@ -16,7 +16,9 @@ RUN apt-get update \
          nginx tmux bash ca-certificates curl gettext-base openssl tini procps git less \
     && rm -rf /var/lib/apt/lists/*
 
-# ttyd static release binary, checked against the release's SHA256SUMS.
+# ttyd static release binary, checked against the digest pinned in config/ttyd.sha256. A
+# TTYD_VERSION without one is only checked against the release's own SHA256SUMS.
+COPY config/ttyd.sha256 /tmp/ttyd.sha256
 RUN set -eux; \
     case "$(dpkg --print-architecture)" in \
       amd64) asset=ttyd.x86_64 ;; \
@@ -26,10 +28,16 @@ RUN set -eux; \
     url="https://github.com/tsl0922/ttyd/releases/download/${TTYD_VERSION}"; \
     cd /tmp; \
     curl -fsSLO "$url/$asset"; \
-    curl -fsSLO "$url/SHA256SUMS"; \
-    grep " $asset\$" SHA256SUMS | sha256sum -c -; \
+    pin="$(awk -v v="${TTYD_VERSION}" -v a="$asset" '$1 == v && $2 == a {print $3}' ttyd.sha256 | head -n 1)"; \
+    if [ -n "$pin" ]; then \
+      echo "$pin  $asset" | sha256sum -c -; \
+    else \
+      echo "warning: ttyd ${TTYD_VERSION} has no digest in config/ttyd.sha256; using the release's SHA256SUMS" >&2; \
+      curl -fsSLO "$url/SHA256SUMS"; \
+      grep " $asset\$" SHA256SUMS | sha256sum -c -; \
+    fi; \
     install -m 0755 "$asset" /usr/local/bin/ttyd; \
-    rm "$asset" SHA256SUMS; \
+    rm -f "$asset" SHA256SUMS ttyd.sha256; \
     ttyd --version
 
 # Claude Code from Anthropic's signed apt repository: a system-wide binary that does not

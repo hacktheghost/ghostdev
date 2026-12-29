@@ -10,7 +10,7 @@ const { createProxy } = require('./preview/proxy');
 const { createAccess } = require('./preview/access');
 const { readConfig, listen } = require('./preview/listener');
 
-const CACHE_MS = 3000;       // how long a detected port stays allowed without looking again
+const CACHE_MS = 3000;       // how long a scan is reused; each use checks the listener is the same
 const FRESH_MS = 500;        // a port that is not in the list is looked for again after this
 const LIST_MS = 1000;
 const MAX_OPTIONS = 500;
@@ -71,8 +71,15 @@ exports.register = (app, options = {}) => {
     const ws = workspace(id);
     if (ws.status === 'archived') throw error(403, 'the workspace is archived', 'preview.archived');
     if (port < 1024 || reserved.includes(port)) throw error(403, 'this port cannot be previewed', 'preview.portForbidden', { port });
+    // A scan approves a listener, not a port number: an older scan counts only while the process
+    // it saw still holds the socket it saw. Anything else on that port is looked at afresh.
+    const scanned = cache.get(id);
     let found = (await detect(id, cacheMs)).find((p) => p.port === port);
-    if (!found) found = (await detect(id, FRESH_MS)).find((p) => p.port === port);
+    if (found && scanned === cache.get(id) && !(await app.inspector.sameListener(found).catch(() => false))) {
+      found = (await detect(id, 0)).find((p) => p.port === port);
+    } else if (!found) {
+      found = (await detect(id, FRESH_MS)).find((p) => p.port === port);
+    }
     if (!found) {
       throw error(403, 'no process of this workspace is listening on that port', 'preview.notListening', { port }, { notListening: true });
     }

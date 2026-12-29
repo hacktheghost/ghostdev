@@ -68,6 +68,29 @@ function createStore({ app, dir, tmpDir, keep = KEEP, maxAgeMs = DAYS * 86400000
     }
   }
 
+  // The present state as a tree that is only read (a diff asked for with GET): its objects go
+  // to a directory of their own, with the repository's as the alternate, and that directory is
+  // removed afterwards. The repository gains nothing. task({ tree, git }): `git` sees the tree.
+  async function peek(work, task) {
+    await fsp.mkdir(tmpDir, { recursive: true, mode: 0o700 });
+    const objects = await fsp.mkdtemp(P.join(tmpDir, 'objects-'));
+    const real = P.join(work.commonDir, 'objects');
+    const scratch = {
+      GIT_OBJECT_DIRECTORY: objects,
+      // A list separated by colons; git reads an entry in double quotes as a C string.
+      GIT_ALTERNATE_OBJECT_DIRECTORIES: /[:"\\\n]/.test(real) ? JSON.stringify(real) : real
+    };
+    const within = (run) => (args, opts = {}) => run(args, Object.assign({}, opts, { env: Object.assign({}, opts.env, scratch) }));
+    const git = within(work.git);
+    git.raw = within(work.git.raw);
+    try {
+      const { tree } = await snapshot(Object.assign({}, work, { git }));
+      return await task({ tree, git });
+    } finally {
+      await fsp.rm(objects, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
   const headOf = async (git) => {
     const result = await git.raw(['rev-parse', '-q', '--verify', 'HEAD^{commit}']);
     return result.code === 0 ? result.stdout.toString().trim() : null;
@@ -128,6 +151,7 @@ function createStore({ app, dir, tmpDir, keep = KEEP, maxAgeMs = DAYS * 86400000
     lock,
     open,
     snapshot,
+    peek,
     takeLocked,
     take: (ws, options) => lock(ws, () => takeLocked(ws, options)),
     async list(ws) {

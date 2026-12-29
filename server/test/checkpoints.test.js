@@ -87,6 +87,35 @@ test('a checkpoint holds tracked and untracked files and leaves branch, index an
   assert.ok(!log.some((c) => c.sha === cp.commit), 'the snapshot commit is not listed');
 });
 
+// SEC-23: the diff against the present state is a GET, and a GET writes nothing to the repository.
+test('a diff against the work tree leaves no object in the repository', async () => {
+  const { id: ws, dir } = await make('readonly');
+  await create(ws);
+  const common = P.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim());
+  const objects = () => fs.readdirSync(P.join(common, 'objects'), { recursive: true }).map(String).sort();
+  const everything = () => ({ objects: objects(), refs: git(dir, 'for-each-ref'), status: git(dir, 'status', '--porcelain=v2') });
+  write(dir, 'src/a.js', 'const a = 1;\nconst b = "never stored";\n');
+  write(dir, 'notes/new: file.txt', 'only in the work tree\n');
+  const blob = execFileSync('git', ['hash-object', P.join(dir, 'src/a.js')], { encoding: 'utf8' }).trim();
+  const before = everything();
+
+  const files = await app.get(`/checkpoints/diff?ws=${ws}&id=1`);
+  assert.deepStrictEqual(files.files.map((f) => [f.path, f.status]), [['notes/new: file.txt', 'A'], ['src/a.js', 'M']]);
+  const one = await app.get(`/checkpoints/diff?ws=${ws}&id=1&path=src%2Fa.js`);
+  assert.deepStrictEqual(one.hunks[0].lines.filter((l) => l.t === 'add').map((l) => l.text), ['const b = "never stored";']);
+  const added = await app.get(`/checkpoints/diff?ws=${ws}&id=1&path=${encodeURIComponent('notes/new: file.txt')}`);
+  assert.deepStrictEqual([added.status, added.hunks[0].lines.map((l) => l.text)], ['added', ['only in the work tree']]);
+
+  assert.deepStrictEqual(everything(), before, 'no object, ref or index change');
+  assert.throws(() => execFileSync('git', ['-C', dir, 'cat-file', '-e', blob], { stdio: 'pipe' }), 'the changed file was not stored');
+  const tmp = P.join(app.server.config.stateDir, 'tmp');
+  assert.deepStrictEqual(fs.readdirSync(tmp).filter((name) => /^(objects|index)-/.test(name)), [], 'nothing is left in the state directory');
+
+  // A checkpoint is asked for with POST, and does store it.
+  await create(ws);
+  execFileSync('git', ['-C', dir, 'cat-file', '-e', blob]);
+});
+
 test('diffs against the work tree and between checkpoints', async () => {
   const { id: ws, dir } = await make('diffs');
   write(dir, 'src/a.js', 'const a = 1;\nconst b = 3;\n');

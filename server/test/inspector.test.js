@@ -24,7 +24,7 @@ test('win32: Claude is told by the name of the pane program, and ports are not l
 test('the platform decides the implementation', async () => {
   for (const platform of ['linux', 'darwin', 'win32', undefined]) {
     const inspector = createInspector(platform ? { platform } : undefined);
-    assert.deepStrictEqual(Object.keys(inspector).sort(), ['hasClaude', 'listeningPorts', 'prune']);
+    assert.deepStrictEqual(Object.keys(inspector).sort(), ['hasClaude', 'listeningPorts', 'prune', 'sameListener']);
   }
   // Not the stub: a pid without /proc answers by the program name, as before.
   assert.strictEqual(await createInspector({ platform: 'linux' }).hasClaude({ pid: '999999999', cmd: 'node' }), true);
@@ -60,4 +60,13 @@ test('/proc: the ports the processes below a pid listen on', { skip: !linux }, a
   const found = (await inspector.listeningPorts([process.pid], { exclude: [], ownPid: 0 })).find((p) => p.port === port);
   assert.deepStrictEqual([found.pid, found.address, found.host], [process.pid, '127.0.0.1', '127.0.0.1']);
   assert.ok(!(await inspector.listeningPorts([process.pid], { exclude: [port], ownPid: 0 })).some((p) => p.port === port));
+
+  // The entry names one socket of one process, and stops matching when either is another.
+  assert.strictEqual(await inspector.sameListener(found), true);
+  assert.strictEqual(await inspector.sameListener(Object.assign({}, found, { start: '1' })), false, 'another process with that pid');
+  assert.strictEqual(await inspector.sameListener(Object.assign({}, found, { inode: '1' })), false, 'another socket');
+  assert.strictEqual(await inspector.sameListener({ port }), false);
+  await new Promise((resolve) => server.close(resolve));
+  assert.strictEqual(await inspector.sameListener(found), false, 'the socket is closed');
+  assert.strictEqual(await createInspector({ platform: 'win32' }).sameListener(found), false);
 });
