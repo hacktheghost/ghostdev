@@ -1,0 +1,64 @@
+#!/usr/bin/env node
+'use strict';
+// Command hook for Claude Code sessions started by ghostdev: posts the event read on stdin to
+// the ghostdev server. For the events that cannot be an http hook (SessionStart).
+// usage: ghostdev-hook SESSION        the session's file in the state directory
+//        ghostdev-hook --meta FILE    that file by path
+// Always exits 0 and prints nothing: a missing server must never fail or delay the agent.
+const fs = require('fs');
+const os = require('os');
+const P = require('path');
+const http = require('http');
+
+const MAX_INPUT = 1 << 20;
+const TIMEOUT_MS = 3000;
+const SESSION = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$/; // SESS_RE of the server
+
+function metaFile(args) {
+  if (args[0] === '--meta') return args[1] || null;
+  if (!SESSION.test(args[0] || '')) return null;
+  const state = process.env.GHOSTDEV_STATE_DIR || P.join(os.homedir(), '.ghostdev');
+  return P.join(state, 'hooks', `${args[0]}.hook.json`);
+}
+
+function readStdin() {
+  return new Promise((resolve) => {
+    const chunks = [];
+    let size = 0;
+    process.stdin.on('data', (c) => { if ((size += c.length) <= MAX_INPUT) chunks.push(c); });
+    process.stdin.on('end', () => resolve(size <= MAX_INPUT ? Buffer.concat(chunks) : null));
+    process.stdin.on('error', () => resolve(null));
+  });
+}
+
+function post(meta, body) {
+  return new Promise((resolve) => {
+    try {
+      // http.request ignores proxy variables: the server is on this machine.
+      const req = http.request(meta.url, {
+        method: 'POST', timeout: TIMEOUT_MS,
+        headers: { 'Content-Type': 'application/json', 'Content-Length': body.length, 'X-Ghostdev-Hook': meta.token }
+      }, (res) => { res.resume(); res.on('end', resolve); res.on('error', resolve); });
+      req.on('timeout', () => req.destroy());
+      req.on('error', resolve);
+      req.on('close', resolve);
+      req.end(body);
+    } catch (e) { resolve(); }
+  });
+}
+
+async function main() {
+  const file = metaFile(process.argv.slice(2));
+  const body = await readStdin();
+  if (!file || !body) return;
+  let meta;
+  try { meta = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return; }
+  if (!meta || typeof meta.url !== 'string' || !/^http:\/\//.test(meta.url) || typeof meta.token !== 'string') return;
+  // The whole run is bounded, also when the server accepts the connection and then stalls.
+  const limit = setTimeout(() => process.exit(0), TIMEOUT_MS + 500);
+  await post(meta, body);
+  clearTimeout(limit);
+}
+
+process.stdout.on('error', () => {});
+main().catch(() => {}).then(() => { process.exitCode = 0; });

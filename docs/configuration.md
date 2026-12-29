@@ -26,8 +26,11 @@ Docker reads `.env` next to `docker-compose.yml`. The native install reads `/etc
 | `GHOSTDEV_STATE_DIR` | `~/.ghostdev` | State: workspaces, events, tasks, hook files, history |
 | `GHOSTDEV_WORKTREES_DIR` | `worktrees/` in the state directory, or `.ghostdev-worktrees` in the files root when the state directory is outside it | Where worktrees are created; must be inside `GHOSTDEV_FILES_ROOT` |
 | `GHOSTDEV_LOGIN_PATH` | `true` | Also look for agents and tools on the login shell's `PATH` |
+| `GHOSTDEV_DEFAULT_SHELL` | `auto` | Shell of new terminals, and on Windows of check commands: `auto`, one of `bash`, `zsh`, `pwsh`, `powershell`, `cmd`, `gitbash`, or the absolute path of a shell. `auto` is `$SHELL` when it is bash or zsh, else bash; on Windows PowerShell 7 when installed, else Windows PowerShell. A shell that is not installed falls back to `auto`. Until the desktop app's terminal backend exists, this only changes what `GET /shells` reports: terminals are still started by tmux |
+| `GHOSTDEV_SHELL_INIT` | on | `off` starts PowerShell and cmd terminals without the prompt hook that reports the current folder (Windows only) |
 | `GHOSTDEV_CLI_BIN` | the installed `ghostdev` | The command given to agents |
 | `GHOSTDEV_SKILL_DIR` | the installed skill | Claude Code skill given to agents; `off` leaves it out |
+| `GHOSTDEV_HOOK_BIN` | the installed `ghostdev-hook` | Command hook that reports the start of a Claude Code session |
 | `GHOSTDEV_STATUSLINE_BIN` | the installed `ghostdev-statusline` | Status line wrapper that reports context and usage |
 | `GHOSTDEV_GIT_TIMEOUT_MS` | `120000` | Longest a fetch, pull or push may take |
 | `GHOSTDEV_AI_CMD` | `claude -p`, small model, no tools | Writes commit messages: prompt on stdin, message on stdout; split on spaces |

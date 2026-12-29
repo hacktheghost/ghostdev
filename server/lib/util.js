@@ -1,7 +1,9 @@
 'use strict';
 // Small helpers shared by the server modules.
 const crypto = require('crypto');
-const fsp = require('fs').promises;
+const fs = require('fs');
+
+const fsp = fs.promises;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -70,6 +72,32 @@ async function exists(path) {
   try { await fsp.lstat(path); return true; } catch (e) { return false; }
 }
 
+// On Windows a rename fails while another process (an antivirus, an indexer, a reader) has the
+// file open, and works a moment later: up to ten more tries over about a second. One attempt
+// elsewhere, where these errors mean what they say.
+const RENAME_BUSY = ['EPERM', 'EBUSY', 'EACCES'];
+const RENAME_WAITS = [10, 20, 40, 80, 100, 150, 150, 150, 150, 150];
+async function renameRetry(from, to, { platform = process.platform, rename = fsp.rename, wait = sleep } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await rename(from, to); }
+    catch (e) {
+      if (platform !== 'win32' || !RENAME_BUSY.includes(e.code) || attempt >= RENAME_WAITS.length) throw e;
+      await wait(RENAME_WAITS[attempt]);
+    }
+  }
+}
+// For the one writer that cannot wait (the last save of a stopping server): it blocks.
+function renameRetrySync(from, to, { platform = process.platform, rename = fs.renameSync } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    try { return rename(from, to); }
+    catch (e) {
+      if (platform !== 'win32' || !RENAME_BUSY.includes(e.code) || attempt >= RENAME_WAITS.length) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RENAME_WAITS[attempt]);
+    }
+  }
+}
+
 module.exports = {
+  renameRetry, renameRetrySync,
   sleep, cached, logLimited, withTimeout, createMutex, newId, truncate, firstLine, lastLine, readText, exists
 };

@@ -1,0 +1,6 @@
+# Scripts run by a Unix shell or through a "#!" line break when checked out with CRLF.
+bin/* text eol=lf
+*.sh text eol=lf
+desktop/host/win/launchers/* text eol=lf
+# cmd.exe wants CRLF in batch files.
+*.cmd text eol=crlf

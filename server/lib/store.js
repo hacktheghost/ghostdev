@@ -3,6 +3,7 @@
 const fs = require('fs');
 const P = require('path');
 const crypto = require('crypto');
+const { renameRetry, renameRetrySync } = require('./util');
 
 const fsp = fs.promises;
 const SCHEMA = 1;
@@ -16,7 +17,7 @@ async function writeAtomic(file, text) {
   try {
     const handle = await fsp.open(tmp, 'wx', 0o600);
     try { await handle.writeFile(text); await handle.sync(); } finally { await handle.close(); }
-    await fsp.rename(tmp, file);
+    await renameRetry(tmp, file);
   } catch (e) {
     await fsp.rm(tmp, { force: true }).catch(() => {});
     throw e;
@@ -106,7 +107,7 @@ function createStore(dir, { schema = SCHEMA, migrations = MIGRATIONS, delay = 15
       if (!dirty) return;
       const tmp = tmpName(file);
       fs.writeFileSync(tmp, serialize(), { mode: 0o600 });
-      fs.renameSync(tmp, file);
+      renameRetrySync(tmp, file);
       dirty = false;
     }
   };

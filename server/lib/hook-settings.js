@@ -6,12 +6,11 @@ const P = require('path');
 const { logLimited } = require('./util');
 const { READ_COMMANDS, EXACT_READ_COMMANDS, CREW_COMMANDS } = require('./agent-access');
 
-// SessionStart does not support http hooks, so it posts through curl.
+// SessionStart does not support http hooks, so it posts through bin/ghostdev-hook.
 const HTTP_EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest',
   'PermissionDenied', 'Notification', 'Stop', 'StopFailure', 'Interrupt', 'SubagentStart', 'SubagentStop', 'SessionEnd'];
 
 const shellQuote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
-const curlQuote = (s) => `"${String(s).replace(/[\\"]/g, '\\$&')}"`;
 
 // Where a process on this machine reaches the server.
 function loopbackBase(bind, port) {
@@ -19,8 +18,9 @@ function loopbackBase(bind, port) {
   return `http://${host}:${port}`;
 }
 
-async function findStatusline(env) {
-  const candidates = [env.GHOSTDEV_STATUSLINE_BIN, P.join(__dirname, '..', '..', 'bin', 'ghostdev-statusline'), '/usr/local/bin/ghostdev-statusline'];
+// A script of bin/: the one named by its variable, the one next to this server, the installed one.
+async function findBin(name, override) {
+  const candidates = [override, P.join(__dirname, '..', '..', 'bin', name), `/usr/local/bin/${name}`];
   for (const file of candidates.filter(Boolean)) {
     try { if ((await fsp.stat(file)).isFile()) return P.resolve(file); } catch (e) { /* next */ }
   }
@@ -69,10 +69,13 @@ async function statusLineOptions(env, projectFiles) {
   return {};
 }
 
-function createHookSettings({ cfg, baseUrl }) {
+function createHookSettings({ cfg, baseUrl, platform = process.platform }) {
   const dir = P.join(cfg.stateDir, 'hooks');
   const files = (session) => ({
     settings: P.join(dir, `${session}.json`),
+    hook: P.join(dir, `${session}.hook.json`),
+    // No longer written. A session started before the SessionStart hook was bin/ghostdev-hook
+    // still runs `curl -K` on this file, so it stays until that session is removed.
     curl: P.join(dir, `${session}.curl`),
     statusline: P.join(dir, `${session}.statusline.json`)
   });
@@ -95,22 +98,29 @@ function createHookSettings({ cfg, baseUrl }) {
     await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
     const put = (file, text) => fsp.writeFile(file, text, { mode: 0o600 });
 
-    await put(f.curl, `url = ${curlQuote(url)}\nheader = ${curlQuote('X-Ghostdev-Hook: ' + token)}\n` +
-      'header = "Content-Type: application/json"\nnoproxy = "*"\n');
-    const hooks = {
-      SessionStart: [{ hooks: [{ type: 'command', command: `curl -sS -m 3 -K ${shellQuote(f.curl)} --data-binary @- >/dev/null 2>&1 || true`, timeout: 5 }] }]
-    };
+    // POSIX: absolute paths, quoted for the shell that runs the hook. Windows: the bare command,
+    // found on PATH, which reads the state directory from GHOSTDEV_STATE_DIR; a session name
+    // needs no quoting in any shell.
+    const win = platform === 'win32';
+    const command = (bin, name, file) => (win ? `${name} ${session}`
+      : `${shellQuote(process.execPath)} ${shellQuote(bin)} ${name === 'ghostdev-hook' ? '--meta ' : ''}${shellQuote(file)}`);
+    const hooks = {};
+    const hookBin = win ? 'ghostdev-hook' : await findBin('ghostdev-hook', cfg.env.GHOSTDEV_HOOK_BIN);
+    if (hookBin) {
+      await put(f.hook, JSON.stringify({ url, token }));
+      hooks.SessionStart = [{ hooks: [{ type: 'command', command: command(hookBin, 'ghostdev-hook', f.hook), timeout: 5 }] }];
+    } else logLimited('hook', 'bin/ghostdev-hook not found: the start of a session will not be reported');
     for (const event of HTTP_EVENTS) hooks[event] = [{ hooks: [{ type: 'http', url, headers, timeout: 5 }] }];
     const allow = [...new Set(rules(READ_COMMANDS)
       .concat(EXACT_READ_COMMANDS.map((c) => `Bash(ghostdev ${c})`), inCrew(workspaceId) ? rules(CREW_COMMANDS) : []))];
     const settings = { hooks, permissions: { allow } };
 
-    const bin = await findStatusline(cfg.env);
+    const bin = win ? 'ghostdev-statusline' : await findBin('ghostdev-statusline', cfg.env.GHOSTDEV_STATUSLINE_BIN);
     if (bin) {
       const projectSettings = cwd ? await projectSettingsFiles(cwd) : [];
       await put(f.statusline, JSON.stringify({ url: `${base}/hooks/statusline?s=${encodeURIComponent(session)}`, token, projectSettings }));
       settings.statusLine = Object.assign(await statusLineOptions(cfg.env, projectSettings), {
-        type: 'command', command: [process.execPath, bin, f.statusline].map(shellQuote).join(' ')
+        type: 'command', command: command(bin, 'ghostdev-statusline', f.statusline)
       });
     } else logLimited('statusline', 'bin/ghostdev-statusline not found: context and usage will not be reported');
 

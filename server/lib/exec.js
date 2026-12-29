@@ -26,22 +26,70 @@ function cleanEnv(env) {
   return out;
 }
 
+const pathOf = (platform) => (platform === 'win32' ? P.win32 : P.posix);
+
+// Characters no quoting protects on a cmd.exe command line: "%" expands inside quotes, a quote
+// ends them, and a line break ends the command.
+const CMD_UNSAFE = /[%"\x00-\x1f\x7f]/;
+// What the batch file's own program reads back: a backslash before the closing quote would escape it.
+const cmdQuote = (s) => `"${String(s).replace(/\\+$/, '$&$&')}"`;
+
+// How to spawn `file` with `args`: { file, args, options }. Only a batch file on Windows needs
+// more than the two as given: it runs through cmd.exe, which takes one command line.
+// Throws an Error with code 'EARGUNSAFE' when an argument cannot be passed to it safely.
+function spawnPlan(file, args = [], { platform = process.platform, comspec = process.env.ComSpec } = {}) {
+  if (platform !== 'win32' || !/\.(cmd|bat)$/i.test(file)) return { file, args, options: {} };
+  for (const value of [file, ...args]) {
+    if (CMD_UNSAFE.test(String(value))) {
+      throw Object.assign(new Error(`${P.win32.basename(file)}: an argument has a character that cmd.exe cannot take (%, ", a line break or a control character)`), { code: 'EARGUNSAFE' });
+    }
+  }
+  // "/s" makes cmd drop exactly the outer pair of quotes; "/d" skips the AutoRun commands.
+  const line = `"${[file, ...args].map(cmdQuote).join(' ')}"`;
+  return { file: comspec || 'cmd.exe', args: ['/d', '/s', '/c', line], options: { windowsVerbatimArguments: true } };
+}
+
+// End a child and everything it started. posix: the child must have been spawned `detached`
+// (its own process group); SIGKILL at once, or SIGTERM first when `grace` (ms) is given.
+// win32: taskkill /T /F, which has no polite form. Returns the timer of the pending SIGKILL, if any.
+function killTree(child, { grace = 0, platform = process.platform, spawn: start = spawn } = {}) {
+  if (!child || !child.pid) return null;
+  if (platform === 'win32') {
+    try {
+      start('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => {});
+    } catch (e) { /* nothing more to try */ }
+    return null;
+  }
+  const signal = (name) => {
+    try { process.kill(-child.pid, name); }
+    catch (e) { try { child.kill(name); } catch (e2) { /* already gone */ } }
+  };
+  if (!(grace > 0)) { signal('SIGKILL'); return null; }
+  signal('SIGTERM');
+  const timer = setTimeout(() => signal('SIGKILL'), grace);
+  timer.unref();
+  return timer;
+}
+
 // Run `cmd args` and resolve { stdout, stderr, code }. Rejects only when the process cannot be
 // started, times out or prints more than maxBuffer; a non-zero exit resolves normally.
 // `env` is merged over the server environment. encoding 'buffer' returns Buffers.
 function run(cmd, args = [], options = {}) {
-  const { cwd, timeout = 60000, maxBuffer = 8 << 20, input, env, baseEnv = process.env, encoding = 'utf8' } = options;
+  const { cwd, timeout = 60000, maxBuffer = 8 << 20, input, env, baseEnv = process.env, encoding = 'utf8', platform = process.platform } = options;
   return new Promise((resolve, reject) => {
     let child;
     try {
-      // Own process group, so a timeout also stops helpers such as ssh or git hooks.
-      child = spawn(cmd, args, { cwd, env: cleanEnv(Object.assign({}, baseEnv, env)), detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      const plan = spawnPlan(cmd, args, { platform });
+      // Own process group, so a timeout also stops helpers such as ssh or git hooks. On Windows
+      // `detached` would open a console window, and killTree() needs no group there.
+      child = spawn(plan.file, plan.args, Object.assign({ cwd, env: cleanEnv(Object.assign({}, baseEnv, env)), stdio: ['pipe', 'pipe', 'pipe'] },
+        platform === 'win32' ? { windowsHide: true } : { detached: true }, plan.options));
     } catch (e) { return reject(e); }
     const out = [], err = [];
     let size = 0, failure = null;
     const stop = (error) => {
       failure = failure || error;
-      try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { child.kill('SIGKILL'); }
+      killTree(child, { platform });
     };
     const timer = timeout > 0 ? setTimeout(() => stop(Object.assign(new Error(`${cmd} timed out`), { code: 'ETIMEDOUT' })), timeout) : null;
     const collect = (list) => (chunk) => {
@@ -70,21 +118,74 @@ async function isExecutable(file) {
     return true;
   } catch (e) { return false; }
 }
+function isExecutableSync(file) {
+  try {
+    if (!fs.statSync(file).isFile()) return false;
+    fs.accessSync(file, fs.constants.X_OK);
+    return true;
+  } catch (e) { return false; }
+}
 
-// Absolute path of a command: a bare name looked up in `pathVar`, or an absolute path.
-async function which(command, pathVar) {
-  if (!command) return null;
-  if (command.includes('/')) return P.isAbsolute(command) && await isExecutable(command) ? command : null;
-  for (const dir of String(pathVar || '').split(':')) {
-    if (P.isAbsolute(dir) && await isExecutable(P.join(dir, command))) return P.join(dir, command);
+const DEFAULT_PATHEXT = '.COM;.EXE;.BAT;.CMD';
+
+// Every file that could be `command`, best first. posix: one per PATH directory. win32: a name
+// is tried as written when it already ends in one of PATHEXT, then with each of them added;
+// the comparison ignores case, as the file system does.
+function whichCandidates(command, pathVar, { platform = process.platform, pathExt = process.env.PATHEXT } = {}) {
+  if (!command) return [];
+  const path = pathOf(platform);
+  const win = platform === 'win32';
+  let names = [command];
+  if (win) {
+    const exts = String(pathExt || DEFAULT_PATHEXT).split(';').map((e) => e.trim().toLowerCase()).filter((e) => /^\.[^.\\/]+$/.test(e));
+    const has = exts.includes(path.extname(command).toLowerCase());
+    names = (has ? [command] : []).concat(exts.map((ext) => command + ext));
   }
+  if (command.includes('/') || (win && command.includes('\\'))) return path.isAbsolute(command) ? names : [];
+  const out = [];
+  for (const dir of String(pathVar || '').split(path.delimiter)) {
+    if (path.isAbsolute(dir)) for (const name of names) out.push(path.join(dir, name)); // never "." or relative entries
+  }
+  return out;
+}
+
+// Absolute path of a command or null: a bare name looked up in `pathVar`, or an absolute path.
+async function which(command, pathVar, { platform = process.platform, pathExt = process.env.PATHEXT, isFile = isExecutable } = {}) {
+  for (const file of whichCandidates(command, pathVar, { platform, pathExt })) if (await isFile(file)) return file;
+  return null;
+}
+// The same for callers that cannot wait.
+function whichSync(command, pathVar, { platform = process.platform, pathExt = process.env.PATHEXT, isFile = isExecutableSync } = {}) {
+  for (const file of whichCandidates(command, pathVar, { platform, pathExt })) if (isFile(file)) return file;
   return null;
 }
 
+// Windows has no login shell to ask: PATH as the server got it, then the folders where the
+// agents' installers put their commands, when they exist.
+async function windowsPath(env, isDir) {
+  const W = P.win32;
+  const home = env.USERPROFILE || os.homedir();
+  const extra = [
+    W.join(home, '.local', 'bin'),
+    env.APPDATA && W.join(env.APPDATA, 'npm'),
+    env.LOCALAPPDATA && W.join(env.LOCALAPPDATA, 'Programs', 'claude')
+  ];
+  const dirs = String(env.PATH || env.Path || '').split(W.delimiter).filter((d) => W.isAbsolute(d));
+  for (const dir of extra) if (dir && W.isAbsolute(dir) && await isDir(dir)) dirs.push(dir);
+  const seen = new Set();
+  return dirs.filter((d) => { // the same folder is often listed twice, in another case or with a trailing "\"
+    const key = d.replace(/[\\/]+$/, '').toLowerCase();
+    return !seen.has(key) && !!seen.add(key);
+  }).join(W.delimiter);
+}
+
+const isDirectory = (dir) => fsp.stat(dir).then((s) => s.isDirectory(), () => false);
+
 // The PATH of the user's login shell: services start with a minimal one, so tools installed
 // under the home directory (nvm, bun, ~/.local/bin ...) would be missed.
-function pathResolver(cfg) {
+function pathResolver(cfg, { platform = process.platform, isDir = isDirectory } = {}) {
   return cached(10 * 60 * 1000, async () => {
+    if (platform === 'win32') return windowsPath(cfg.env, isDir);
     let login = [];
     if (cfg.loginPath) {
       const shell = /(^|\/)(bash|zsh)$/.test(cfg.env.SHELL || '') ? cfg.env.SHELL : 'bash';
@@ -92,14 +193,14 @@ function pathResolver(cfg) {
         const env = { GHOSTDEV_ENV_PROBE: '1', HISTFILE: '/dev/null' };
         const r = await run(shell, ['-lic', 'printf "\\n__gd__%s\\n" "$PATH"'], { baseEnv: cfg.env, env, cwd: os.homedir(), timeout: 8000 });
         const found = r.stdout.match(/\n__gd__(.*)\n/);
-        if (found) login = found[1].split(':');
+        if (found) login = found[1].split(P.delimiter);
       } catch (e) { logLimited('login-path', e); }
     }
     const home = cfg.env.HOME || os.homedir();
     const defaults = [P.join(home, '.local/bin'), P.join(home, '.claude/local'), '/usr/local/bin', '/usr/bin', '/bin'];
-    const dirs = login.concat(String(cfg.env.PATH || '').split(':'), defaults);
-    return [...new Set(dirs.filter((d) => P.isAbsolute(d)))].join(':'); // never "." or relative entries
+    const dirs = login.concat(String(cfg.env.PATH || '').split(P.delimiter), defaults);
+    return [...new Set(dirs.filter((d) => P.isAbsolute(d)))].join(P.delimiter); // never "." or relative entries
   });
 }
 
-module.exports = { run, which, pathResolver, cleanEnv, SECRET_ENV };
+module.exports = { run, which, whichSync, killTree, spawnPlan, pathResolver, windowsPath, cleanEnv, SECRET_ENV };

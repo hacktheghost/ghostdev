@@ -39,13 +39,15 @@ async function findAgentFiles(env) {
 
 // Environment of a new session. The token must only travel through the private launch
 // directory: never through the tmux command line.
-function agentEnv({ url, workspaceId, token, path, files }) {
+function agentEnv({ url, workspaceId, token, path, files, stateDir }) {
   const env = { PATH: path, GHOSTDEV_URL: url, GHOSTDEV_WS: workspaceId, GHOSTDEV_TOKEN: token };
+  // Where `ghostdev-hook <session>` and `ghostdev-statusline <session>` find the session's files.
+  if (stateDir) env.GHOSTDEV_STATE_DIR = stateDir;
   if (files.cli) {
     // Only when it is not found anyway: moving a system directory to the front would change
     // which of the user's tools win.
     const dir = P.dirname(files.cli);
-    if (!path.split(':').includes(dir)) env.PATH = `${dir}:${path}`;
+    if (!path.split(P.delimiter).includes(dir)) env.PATH = `${dir}${P.delimiter}${path}`;
     env.GHOSTDEV_CLI = files.cli;
     env.GHOSTDEV_AGENT_HINT = 'You are running in a ghostdev workspace. The `ghostdev` command shows your tasks, messages and ' +
       'peer agents (`ghostdev --help`).' + (files.skillDir ? ` Instructions: ${P.join(files.skillDir, 'SKILL.md')}` : '');

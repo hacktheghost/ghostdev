@@ -3,7 +3,7 @@
 // Status line wrapper for Claude Code sessions started by ghostdev. It sends the status JSON
 // (context, cost, usage limits) to the ghostdev server and then prints the status line the
 // session would otherwise have: the project's, or else the user's from ~/.claude/settings.json.
-// usage: ghostdev-statusline META.json
+// usage: ghostdev-statusline META.json | SESSION   (a session's file is in the state directory)
 const fs = require('fs');
 const os = require('os');
 const P = require('path');
@@ -12,6 +12,13 @@ const { spawn } = require('child_process');
 
 const MAX_INPUT = 1 << 20;
 const USER_TIMEOUT_MS = 10000;
+const SESSION = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$/; // SESS_RE of the server
+
+// The bare form is for Windows, where a path in a hook command would need quoting rules of its own.
+function metaFile(arg) {
+  if (!arg || !SESSION.test(arg) || fs.existsSync(arg)) return arg;
+  return P.join(process.env.GHOSTDEV_STATE_DIR || P.join(os.homedir(), '.ghostdev'), 'hooks', `${arg}.statusline.json`);
+}
 
 function readStdin() {
   return new Promise((resolve) => {
@@ -60,11 +67,19 @@ function runUser(command, input) {
   return new Promise((resolve) => {
     // Never call ourselves again, should those settings point here.
     if (!command || process.env.GHOSTDEV_STATUSLINE_CHAIN) return resolve(0);
-    const child = spawn('/bin/sh', ['-c', command], {
-      stdio: ['pipe', 'inherit', 'inherit'], detached: true,
-      env: Object.assign({}, process.env, { GHOSTDEV_STATUSLINE_CHAIN: '1' })
-    });
-    const kill = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { /* gone */ } };
+    // The two rules of server/lib/exec.js, copied: this file must run on its own.
+    const win = process.platform === 'win32';
+    const env = Object.assign({}, process.env, { GHOSTDEV_STATUSLINE_CHAIN: '1' });
+    const child = win
+      ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${command}"`],
+        { stdio: ['pipe', 'inherit', 'inherit'], windowsVerbatimArguments: true, windowsHide: true, env })
+      : spawn('/bin/sh', ['-c', command], { stdio: ['pipe', 'inherit', 'inherit'], detached: true, env });
+    const kill = () => {
+      try {
+        if (win) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => {});
+        else process.kill(-child.pid, 'SIGKILL');
+      } catch (e) { /* gone */ }
+    };
     const timer = setTimeout(kill, USER_TIMEOUT_MS);
     // Claude cancels a status line that is still running when a newer update arrives.
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => { kill(); process.exit(130); });
@@ -77,7 +92,7 @@ function runUser(command, input) {
 
 async function main() {
   const input = await readStdin();
-  const meta = readJson(process.argv[2]) || {};
+  const meta = readJson(metaFile(process.argv[2])) || {};
   const command = userCommand(Array.isArray(meta.projectSettings) ? meta.projectSettings : []);
   const [, code] = await Promise.all([report(meta, input), runUser(command, input)]);
   process.exitCode = code;

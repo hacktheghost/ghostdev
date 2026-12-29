@@ -4,13 +4,19 @@ const { HttpError, readJson } = require('./http');
 const fsapi = require('./fsapi');
 const { resolveDir } = require('./paths');
 const { fetchToDir } = require('./fetchurl');
+const { createShellRegistry } = require('./shells');
 
 const SAVE_BODY = 8 * 1024 * 1024;
 
-function registerCore(route, { version, stats, sessions, events, notices, usage, watching }) {
+function registerCore(route, { version, stats, sessions, events, notices, usage, watching, shells = createShellRegistry() }) {
   route('GET', '/healthz', () => ({ ok: true, version }));
   route('GET', '/stats', () => stats());
   route('GET', '/usage', () => usage.get());
+  // Paths stay on the server: a page only needs to name a shell.
+  route('GET', '/shells', async () => {
+    const found = await shells();
+    return { shells: found.shells.map(({ id, name }) => ({ id, name })), default: found.default.id };
+  });
   route('GET', '/notices', (req, res, query) => notices.since(query.get('since'), query.get('limit')));
   route('GET', '/events', async (req, res) => {
     const initial = [['sessions', await sessions.list()], ['usage', usage.get()]];
