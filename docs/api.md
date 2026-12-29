@@ -15,6 +15,7 @@ Browser routes have **no authentication of their own**; see [SECURITY.md](SECURI
 | Status | Meaning |
 |---|---|
 | 400 | Invalid input, or a failed URL fetch |
+| 401 | A remote or `gh` needs a sign-in (`auth: true`) |
 | 403 | Missing header, cross-site, explorer disabled or read-only, path outside the root, broken symlink, permission denied |
 | 404 | Unknown route, path or session |
 | 405 | Wrong method (see the `Allow` header) |
@@ -24,6 +25,9 @@ Browser routes have **no authentication of their own**; see [SECURITY.md](SECURI
 | 429 | Sending too fast |
 | 500 | Internal error, or tmux unavailable |
 | 501 | Not available in this setup |
+| 502 | A remote or the forge could not be reached, or answered with something unexpected |
+| 503 | A program the route needs (`git`, `gh`, the AI command) is not installed |
+| 504 | An external command timed out |
 | 507 | No space left |
 
 ```bash
@@ -213,6 +217,92 @@ All take `ws=ID` (query for `GET`, field for `POST`); `fresh=1` skips caches.
 | `/git/fetch` | |
 | `/git/pr/create` | `{ title, body?, base?, draft? }`; needs `gh` |
 | `/git/ai/commit-message` | Returns `{ message, truncated }` from the staged diff |
+
+### Pull requests and issues
+
+Served by the repository's forge provider; GitHub through `gh` is the only one today. See [pull-requests-and-issues.md](pull-requests-and-issues.md) for what each part does and its limits. These routes take `ws=ID` or, where no workspace exists yet, `project=ID` (the project's own checkout); `fresh=1` skips the cache (pull requests 15 s, lists and issues 30 s, job logs 5 min). `/git/pr` and `/git/pr/create` above are unchanged.
+
+| `GET` | Query | Returns |
+|---|---|---|
+| `/git/forge` | `session=1` also asks the CLI whether it is signed in | `{ provider, name, cli, available, capabilities, mergeMethods, issueStates, pullRequestStates, signedIn? }`. `provider` is `null` when no remote is on a supported host; `available` is false when the CLI is not installed; `signedIn` is `true`, `false` or `null` (unknown). Never fails for those reasons |
+| `/git/pr/status` | `number` (default: the pull request of the checked out branch) | `{ provider, pr, threads, partial }`. `pr` is `null` when the branch has none, and `provider` too when there is no forge. `partial` lists the parts that failed, `[{ part: "threads", error, code }]`, with `threads: null` |
+| `/git/prs` | `state` (`open`, `closed`, `merged`, `all`), `q` (the forge's search syntax, 256 characters), `limit` (30, max 100) | `{ provider, items, more }`; items are pull requests without `body`, `checks` and `reviews` |
+| `/git/pr/prompt/checks` | `number`, `logs=0` (no job logs) | `{ provider, pr: { number, title, url, head, headSha }, count, pending, text, truncated, checks: [{ name, workflow, conclusion, url, log }] }`. `text` is the prompt, empty when `count` is 0 |
+| `/git/pr/prompt/comments` | `number` | `{ provider, pr, count, text, truncated }`: unresolved review threads and reviews that request changes |
+| `/git/pr/workspace` | `number` (required) | `{ provider, source, create, promptTruncated, checkout }` |
+| `/git/issues` | `state` (`open`, `closed`, `all`), `q`, `limit` | `{ provider, items, more }`; items are issues without `body` and `comments` |
+| `/git/issue` | `id` (`42` or `#42`) | `{ provider, issue }` |
+| `/git/issue/workspace` | `id` | `{ provider, source, create, promptTruncated }` |
+
+| `POST` | Body | Returns |
+|---|---|---|
+| `/git/pr/merge` | `{ method, auto?, sha?, number? }`: `method` is `merge`, `squash` or `rebase`; `auto: true` merges when the requirements are met; `sha` is the head commit the user looked at (7 to 64 hex digits) | `{ provider, merged, auto, queued, already, method, pr }`. `already: true` when it had been merged before (a retry) |
+| `/git/pr/auto-merge/disable` | `{ number? }` | `{ provider, auto: false, pr }`; also when it was not on |
+
+```
+pr: {
+  "number": 12, "title": "…", "state": "open",          // open, closed, merged
+  "draft": false, "url": "https://github.com/acme/widgets/pull/12", "author": "ana",
+  "head": "topic", "headSha": "c888c79…", "base": "main",
+  "crossRepository": false, "headOwner": "acme",        // a fork when crossRepository
+  "mergeable": "mergeable",                             // mergeable, conflicting, unknown (still being computed)
+  "mergeState": "blocked",                              // clean, blocked, behind, dirty, unstable, draft, has_hooks, unknown
+  "conflicts": false,
+  "review": "changes_requested",                        // approved, changes_requested, review_required, null
+  "autoMerge": null,                                    // or { method, by, at }
+  "updatedAt": "2026-01-02T00:00:00Z",
+  "repo": { "host": "github.com", "owner": "acme", "name": "widgets" },
+  "body": "…", "bodyTruncated": false,                  // 64 KB at most
+  "checks": {
+    "passing": 2, "failing": 2, "pending": 1, "total": 5, "truncated": false,
+    "items": [{                                         // failing first, then pending; 200 at most; a rerun replaces the earlier run
+      "name": "build", "workflow": "CI",                // workflow is null for commit statuses
+      "kind": "run",                                    // run (check run) or status (commit status)
+      "state": "failing",                               // passing, failing, pending
+      "status": "completed", "conclusion": "failure",   // the forge's own words, lower case; status is null for kind status
+      "url": "https://github.com/acme/widgets/actions/runs/900/job/901",
+      "startedAt": "…", "completedAt": "…",
+      "job": { "run": "900", "id": "901" }              // null when the forge has no log for it
+    }]
+  },
+  "reviews": [{ "author": "bea", "state": "changes_requested", "body": "…", "truncated": false, "at": "…" }]  // the latest of each reviewer, 30 at most
+}
+threads: {
+  "total": 3, "unresolved": 2, "truncated": false,      // the first 100 threads, 20 comments each
+  "items": [{
+    "id": "PRRT_…", "path": "src/a.js", "line": 42, "startLine": null, "side": "right",
+    "resolved": false, "outdated": false, "url": "https://github.com/…#discussion_r1", "truncated": false,
+    "comments": [{ "author": "bea", "body": "…", "truncated": false, "url": "…", "at": "…" }]  // 8000 characters each
+  }]
+}
+issue: {
+  "id": "42", "number": 42, "key": "#42",               // pass id back; key is for display
+  "title": "…", "state": "open", "stateReason": null, "url": "…", "author": "dora",
+  "labels": [{ "name": "bug", "color": "d73a4a" }], "assignees": ["ana"], "updatedAt": "…",
+  "body": "…", "bodyTruncated": false, "createdAt": "…",       // these four only from /git/issue
+  "commentsTotal": 35, "comments": [{ "author", "body", "truncated", "url", "at" }]  // the newest 30
+}
+```
+
+`/git/issue/workspace` and `/git/pr/workspace` create nothing. `create` holds `{ name, branch, base, prompt }` for `POST /workspaces/create` (add `projectId` and `agent`); `branch` or `base` may be `null`, then leave them out. `source` is `{ type: "issue" | "pr", id, key, title, url, state }`. For a pull request, `checkout` says where its commits are: `{ head, headSha, base, crossRepository, headOwner, remote, ref, trackingRef, headPresent, branchExists, branchAtHead, branchCheckedOut }`. `/workspaces/create` cannot yet start a branch at a pull request's head; see [the guide](pull-requests-and-issues.md#a-workspace-from-a-pull-request).
+
+Errors carry a `code`, and `params` where there is something to show:
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `pr.badNumber`, `pr.badMethod`, `pr.badAuto`, `pr.badSha`, `issue.badId`, `forge.badState`, `forge.badLimit`, `forge.badSearch`, `forge.badTarget` | Invalid input; nothing was run |
+| 401 | `forge.auth` | `gh` is not signed in (`auth: true`): run `gh auth login` |
+| 403 | `forge.forbidden` | The account may not do this |
+| 404 | `pr.none` | The branch has no pull request (prompts, merge; `/git/pr/status` answers `pr: null` instead) |
+| 404 | `pr.notFound`, `issue.notFound`, `forge.noProject` | No such pull request, issue or project |
+| 409 | `forge.none` | No remote on a supported host (`/git/pr/status` and `/git/forge` answer `provider: null` instead) |
+| 409 | `pr.closed`, `pr.draft`, `pr.conflicts`, `pr.blocked`, `pr.headChanged`, `pr.methodNotAllowed`, `pr.autoMergeUnavailable`, `pr.autoMergeNotNeeded` | The merge was refused; `params: { number }`. `pr.blocked`: required checks or reviews are missing. `pr.headChanged`: commits arrived after `sha`. `pr.autoMergeNotNeeded`: it can be merged now, without `auto` |
+| 409 | `issues.disabled` | The repository has no issues |
+| 429 | `forge.rateLimited` | The forge is rate limiting |
+| 501 | `forge.unsupported` | The provider lacks the capability, `params: { provider, capability }` |
+| 502 | `forge.network`, `forge.failed`, `forge.badOutput`, `forge.tooLarge` | The forge could not be reached, the command failed for another reason (`output` has its text), or its answer could not be used |
+| 503 | `forge.cliMissing` | The provider's CLI is not installed, `params: { cli }` |
+| 504 | `forge.timeout` | The command took too long (20 s for reads, 30 s for a job log, 60 s for a merge) |
 
 ## Preview
 

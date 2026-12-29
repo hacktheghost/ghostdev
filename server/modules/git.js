@@ -9,6 +9,7 @@ const { log, commitDetail, branches } = require('./git/history');
 const { push, pull, fetch } = require('./git/remote');
 const { pullRequest, createPullRequest } = require('./git/github');
 const { commitMessage } = require('./git/ai');
+const forge = require('./git/forge/routes');
 
 const SMALL_BODY = 64 * 1024;
 const PATHS_BODY = 1024 * 1024; // thousands of paths, or of selected lines
@@ -53,4 +54,6 @@ exports.register = (app) => {
   network('/git/fetch', fetch);
   network('/git/pr/create', createPullRequest, TEXT_BODY);
   post('/git/ai/commit-message', commitMessage);
+  // Pull request status, merge and issues, through the repository's provider.
+  forge.register(app, ctx);
 };

@@ -91,6 +91,7 @@ async function createPullRequest(repo, body) {
     ...(base ? [`--base=${base}`] : []), ...(body.draft === true ? ['--draft'] : [])];
   const result = await gh(repo, args, { input: description, timeout: CREATE_MS });
   repo.ctx.prCache.delete(repo.id);
+  if (repo.ctx.forgeCache) repo.ctx.forgeCache.drop(repo); // /git/pr/status must see the new pull request
   if (result.code !== 0) throw createFailure(repo, result);
   const url = /https?:\/\/\S+\/pull\/(\d+)/.exec(String(result.stdout));
   if (!url) throw repo.fail(500, 'gh did not report the new pull request', { output: tidy(result.output) });
