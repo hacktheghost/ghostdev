@@ -20,6 +20,7 @@ const { createGitStats } = require('./gitstat');
 const { createUsage } = require('./usage');
 const { createHooks } = require('./hooks');
 const { createSessions } = require('./sessions');
+const { createRestore } = require('./restore');
 const { createMonitor } = require('./monitor');
 const { registerCore, registerFiles } = require('./routes');
 const { registerWork } = require('./routes-work');
@@ -40,11 +41,13 @@ function createApp(cfg, version, options = {}) {
   // report goes to another agent.
   const watching = createWatching();
   const quietTurns = createFlags();
+  const keepStopped = createFlags();
   const quietFinish = (name, workspaceId) => watching.has(name) || quietTurns.of(workspaceId);
   const git = createGit(cfg);
   const tmux = createTmux(cfg);
   const hookSettings = createHookSettings({ cfg, baseUrl: () => baseUrl });
   const launches = createLaunches({ cfg, store, hookSettings });
+  launches.hold(); // until start() has seen which sessions a reboot took
   const launcher = createLauncher({
     cfg, tmux, launches, hookSettings, resolvePath, baseUrl: () => baseUrl,
     started: () => { sessions.refresh(); poke(); }
@@ -88,25 +91,32 @@ function createApp(cfg, version, options = {}) {
   monitor = createMonitor({ sessions, events, observers: [workspaces.observe] });
   events.on('git', ({ ws } = {}) => { if (ws) gitStats.invalidate(ws); });
 
+  const restore = createRestore({ cfg, store, events, launches, tmux, workspaces, agents, notices, keepStopped: keepStopped.of });
   const stats = createStats(cfg, { version, resolvePath });
-  registerCore(router.route, { version, stats, sessions, events, notices, usage, watching });
+  registerCore(router.route, { version, stats, sessions, events, notices, usage, watching, restore });
   registerFiles(router.route, cfg, { isBlockedAddress: options.isBlockedAddress || isBlockedAddress });
   registerWork(router.route, { agents, projects, workspaces, gitStats });
   hooks.register(router.route);
   const modules = loadModules(options.modulesDir || P.join(__dirname, '..', 'modules'),
     { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, gitStats, notices, hooks, hookSettings,
-      quietFinish: quietTurns, agentAuth: createAgentAuth({ launches, workspaces }) });
+      quietFinish: quietTurns, keepStopped, agentAuth: createAgentAuth({ launches, workspaces }) });
 
   let stopping = null;
   return {
     dispatch: router.dispatch,
     modules,
     // Parts used by the tests.
-    parts: { store, events, workspaces, projects, sessions, launches, tracker, hooks, monitor, tmux },
+    parts: { store, events, workspaces, projects, sessions, launches, tracker, hooks, monitor, tmux, restore },
     async start(port) {
       baseUrl = options.hookBase || loopbackBase(cfg.bind, port);
-      await workspaces.recover().catch((e) => console.error(`[recover] ${e.stack || e}`));
-      if (!stopping) monitor.start();
+      // Both look at what the previous run left, so both begin before any request is served.
+      const recovered = workspaces.recover().catch((e) => console.error(`[recover] ${e.stack || e}`));
+      await restore.scan().catch((e) => console.error(`[restore] ${e.stack || e}`));
+      launches.release();
+      await recovered;
+      if (stopping) return;
+      monitor.start();
+      if (cfg.restoreSessions === 'auto') restore.run({}).catch((e) => console.error(`[restore] ${e.stack || e}`));
     },
     stop() {
       if (!stopping) {

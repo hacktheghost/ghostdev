@@ -1,6 +1,13 @@
 // The frame of the app: top bar, tabs and panes, sessions, palette, inbox, settings.
 // key -> [en, es, pt, fr]
 export default {
+  // ---- sessions lost in a reboot ----
+  restoreLostOne: ['An agent session ended when this machine restarted', 'Una sesión de agente terminó al reiniciarse esta máquina', 'Uma sessão de agente terminou quando esta máquina reiniciou', 'Une session d’agent s’est arrêtée au redémarrage de cette machine'],
+  restoreLostMany: ['{n} agent sessions ended when this machine restarted', '{n} sesiones de agente terminaron al reiniciarse esta máquina', '{n} sessões de agente terminaram quando esta máquina reiniciou', '{n} sessions d’agent se sont arrêtées au redémarrage de cette machine'],
+  restoreLostMore: ['{names} and {n} more', '{names} y {n} más', '{names} e mais {n}', '{names} et {n} de plus'],
+  restoreSessions: ['Restore', 'Restaurar', 'Restaurar', 'Restaurer'],
+  restoreDone: ['Sessions restored: {n}', 'Sesiones restauradas: {n}', 'Sessões restauradas: {n}', 'Sessions restaurées : {n}'],
+  restoreFailed: ['Sessions that could not be restored: {n} (see the inbox)', 'Sesiones que no se pudieron restaurar: {n} (mira la bandeja)', 'Sessões que não puderam ser restauradas: {n} (veja a caixa de entrada)', 'Sessions impossibles à restaurer : {n} (voir la boîte de réception)'],
   // ---- top bar, node stats, usage ----
   nodeStatus: ['Node status', 'Estado del nodo', 'Status do nó', 'État du nœud'],
   thisNode: ['This node', 'Este nodo', 'Este nó', 'Ce nœud'],

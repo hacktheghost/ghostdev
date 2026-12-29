@@ -21,6 +21,7 @@ export default {
   or_c_session_badKey: ['That key cannot be sent.', 'Esa tecla no se puede enviar.', 'Essa tecla não pode ser enviada.', 'Cette touche ne peut pas être envoyée.'],
   or_c_session_renameFailed: ['The session could not be renamed.', 'No se pudo renombrar la sesión.', 'Não foi possível renomear a sessão.', 'Impossible de renommer la session.'],
   or_c_session_workspaceRename: ['A workspace’s session keeps its name.', 'La sesión de un espacio de trabajo conserva su nombre.', 'A sessão de um espaço mantém o nome.', 'La session d’un espace garde son nom.'],
+  or_c_session_restoreFailed: ['The {agent} session could not be restored: {message}', 'No se pudo restaurar la sesión de {agent}: {message}', 'Não foi possível restaurar a sessão de {agent}: {message}', 'Impossible de restaurer la session {agent} : {message}'],
   or_c_session_startFailed: ['The session could not start: {detail}', 'La sesión no pudo iniciar: {detail}', 'A sessão não pôde iniciar: {detail}', 'La session n’a pas démarré : {detail}'],
   or_c_agent_command: ['The agent’s command is not valid.', 'El comando del agente no es válido.', 'O comando do agente não é válido.', 'La commande de l’agent n’est pas valide.'],
   or_c_agent_promptArg: ['The prompt argument is not valid.', 'El argumento del prompt no es válido.', 'O argumento do prompt não é válido.', 'L’argument d’invite n’est pas valide.'],

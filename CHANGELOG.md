@@ -8,6 +8,7 @@ ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-t
 
 ### Added
 
+- Sessions that survive a reboot: agent sessions that died with the machine are offered for restore in the web UI, or started again at startup, resuming the agent's conversation (`GHOSTDEV_RESTORE_SESSIONS=off|ask|auto`, `GET`/`POST /sessions/restore`).
 - Projects and workspaces: one git worktree and branch per task, with archive, restore and delete, a setup command and `.worktreeinclude`.
 - Agents: Claude Code, Codex, Gemini CLI, opencode, shell and user-defined command lines. Claude Code sessions report their state, context, cost and usage limits through hooks and a status line wrapper.
 - New interface: sidebar, command palette, inbox, split tiles and floating windows, installable as a PWA, optional backgrounds.

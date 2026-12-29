@@ -120,6 +120,7 @@ const RULES = {
   'session.renameFailed': none,
   'session.workspaceRename': none,
   'session.startFailed': pick('detail'),
+  'session.restoreFailed': pick('agent', 'message'),
   'agent.command': none,
   'agent.promptArg': none,
   'agent.modelArg': none,
@@ -293,8 +294,9 @@ export function noticeText(n, x) {
     const phrase = x.t('or_n_' + n.code.replace('.', '_'));
     return say(undefined, p.detail ? `${phrase}: ${p.detail}` : phrase);
   }
-  if (n.code === 'workspace.createFailed') {
-    const body = codeText(p.reason, p.reasonParams, x) || codeText(n.code, p, x);
+  if (n.code === 'workspace.createFailed' || n.code === 'session.restoreFailed') {
+    const reason = codeText(p.reason, p.reasonParams, x);
+    const body = n.code === 'session.restoreFailed' ? codeText(n.code, reason ? { ...p, message: reason } : p, x) : reason || codeText(n.code, p, x);
     return body ? say(undefined, body) : null;
   }
   if (n.code === 'workspace.interrupted' || n.code === 'check.failed') {

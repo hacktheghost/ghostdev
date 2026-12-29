@@ -112,6 +112,18 @@ All fields except `s` are optional. They are sent in that order: text, keys, Ent
 - If the pane is in tmux copy mode, it leaves it first.
 - `paste: true` puts `text` in as a paste (bracketed when the program asked for that), even a single line.
 
+### Sessions lost in a reboot
+
+Agent sessions whose tmux session disappeared while the server was down (see [configuration.md](configuration.md#sessions-after-a-reboot)).
+
+| Endpoint | Body | Returns |
+|---|---|---|
+| `GET /sessions/restore` | | `{ mode, pending }`. `mode` is `off`, `ask` or `auto`; each pending entry is `{ session, workspaceId, workspace, agent, agentName, resume, lostAt }`: the lost session name, the workspace name, and whether the agent will resume its conversation |
+| `POST /sessions/restore` | `{ sessions? }` | Starts the pending sessions again (all, or the lost session names given). `{ restored: [{ was, session, workspaceId, agent, resumed }], failed: [{ session, workspaceId, agent, error, code }], pending }`. A failure also raises a `session.restoreFailed` notice and is not offered again |
+| `POST /sessions/restore/dismiss` | `{ sessions? }` | Forgets them without starting anything. `{ ok, pending }` |
+
+A `restore` event with the same payload as the `GET` follows every change.
+
 ## Files
 
 Paths are relative to `GHOSTDEV_FILES_ROOT`; an empty path is the root. All of these return 403 when the explorer is disabled, and all but `list` and `read` return 403 in read-only mode.
@@ -161,7 +173,7 @@ Images pasted or dropped on a terminal. Refused for agent tokens (403 `pastes.ag
 
 ## Events and notices
 
-`GET /events` is a server-sent event stream (at most 64 clients, a ping every 20 s). Event names: `sessions`, `usage`, `workspace`, `workspace-removed`, `project`, `project-removed`, `notice`, `git`, `task`, `task-removed`, `message`, `fanout`, `fanout-removed`, `automation`, `automation-removed`, `automation-run`, `crew`, `crew-removed`, `mission`, `mission-removed`, `mission-activity`, `check-run`, `checks`, `checkpoint`, `timeline`, `harness`.
+`GET /events` is a server-sent event stream (at most 64 clients, a ping every 20 s). Event names: `sessions`, `usage`, `workspace`, `workspace-removed`, `project`, `project-removed`, `notice`, `git`, `task`, `task-removed`, `message`, `fanout`, `fanout-removed`, `automation`, `automation-removed`, `automation-run`, `crew`, `crew-removed`, `mission`, `mission-removed`, `mission-activity`, `check-run`, `checks`, `checkpoint`, `timeline`, `harness`, `restore`.
 
 | Path | Notes |
 |---|---|

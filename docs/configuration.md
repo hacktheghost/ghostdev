@@ -26,6 +26,7 @@ Docker reads `.env` next to `docker-compose.yml`. The native install reads `/etc
 | `GHOSTDEV_STATE_DIR` | `~/.ghostdev` | State: workspaces, events, tasks, hook files, history |
 | `GHOSTDEV_WORKTREES_DIR` | `worktrees/` in the state directory, or `.ghostdev-worktrees` in the files root when the state directory is outside it | Where worktrees are created; must be inside `GHOSTDEV_FILES_ROOT` |
 | `GHOSTDEV_LOGIN_PATH` | `true` | Also look for agents and tools on the login shell's `PATH` |
+| `GHOSTDEV_RESTORE_SESSIONS` | `ask` | Agent sessions that died in a reboot: `ask` (the web UI offers to restore them), `auto` (started again when the server starts) or `off`. See below |
 | `GHOSTDEV_CLI_BIN` | the installed `ghostdev` | The command given to agents |
 | `GHOSTDEV_SKILL_DIR` | the installed skill | Claude Code skill given to agents; `off` leaves it out |
 | `GHOSTDEV_STATUSLINE_BIN` | the installed `ghostdev-statusline` | Status line wrapper that reports context and usage |
@@ -137,3 +138,20 @@ Do not configure these. Workspace sessions get `GHOSTDEV_URL`, `GHOSTDEV_WS`, `G
 | `--force` | Replace a foreign `ttyd.service` or an edited nginx site (both backed up) |
 | `--root DIR` | Stage files under a directory; no packages, downloads or services |
 | `-h`, `--help` | Help |
+
+## Sessions after a reboot
+
+tmux sessions do not survive a reboot, so the agents of every workspace are gone when the machine comes back. When the server starts it compares the sessions it had started with what tmux still has. An agent session counts as lost when its tmux session is gone and the agent had not ended by itself: no exit status was recorded, or only that of a shutdown signal (129, 137, 143).
+
+With `GHOSTDEV_RESTORE_SESSIONS=ask` (the default) the web UI shows a notice with a **Restore** button; the offer is kept until it is answered, across server restarts. With `auto` the sessions are started again as soon as the server is up. With `off` nothing is recorded.
+
+A restored session is a new tmux session in the same workspace folder, with the same agent, permission mode and model. The agent is started with its resume arguments when it has them (`resumeArgs`: `claude --continue`, `codex resume --last`, `gemini --resume latest`, `opencode --continue`, or what a custom agent declares), otherwise with its normal command and no prompt. Claude Code is given the conversation of the lost session (`--resume <id>`) when ghostdev knows it.
+
+Never restored:
+
+- sessions closed from ghostdev, sessions whose agent had exited, and plain shells;
+- workspaces that are archived, deleted, still being created or failed, and those where the same agent was started again meanwhile;
+- workspaces whose crew missions are all finished, failed or stopped;
+- more than one session per workspace and agent when they would resume the same conversation (the latest one comes back).
+
+A tmux session killed by hand while the server was down looks the same as one lost in a reboot; dismiss the offer in that case.

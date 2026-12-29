@@ -36,6 +36,8 @@ function loadConfig(env) {
     stateDir,
     worktreesDir: worktreesDir(env, filesRoot, stateDir),
     fakeAgent: env.GHOSTDEV_FAKE_AGENT === '1',
+    // What to do at startup with agent sessions that died with the machine.
+    restoreSessions: ['off', 'ask', 'auto'].includes(env.GHOSTDEV_RESTORE_SESSIONS) ? env.GHOSTDEV_RESTORE_SESSIONS : 'ask',
     loginPath: (env.GHOSTDEV_LOGIN_PATH || 'true') !== 'false',
     hostModule: env.GHOSTDEV_HOST_STATS_MODULE || '',
     pve: {

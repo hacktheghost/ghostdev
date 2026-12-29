@@ -10,10 +10,13 @@ const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/[\]@-]{0,100}$/;
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const FLAG_RE = /^flag:--?[A-Za-z0-9][A-Za-z0-9-]{0,39}$/;
 const PERMISSIONS = ['manual', 'auto', 'yolo'];
+const CONVERSATION_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 
 const BUILTINS = [
   {
     id: 'claude', name: 'Claude Code', command: 'claude', args: [], promptArg: 'positional', resumeArgs: ['--continue'],
+    // Used instead of resumeArgs when the conversation of the lost session is known.
+    resumeSessionArgs: ['--resume', '{id}'],
     permissionModes: { manual: ['--permission-mode', 'manual'], auto: ['--permission-mode', 'auto'], yolo: ['--dangerously-skip-permissions'] },
     modelArg: 'flag:--model', detect: 'claude-hooks'
   },
@@ -90,7 +93,7 @@ const flagName = (spec) => spec.slice('flag:'.length);
 // "--flag=value" keeps a value that starts with "-" from being read as another option.
 const withFlag = (flag, value) => (value.startsWith('-') && flag.startsWith('--') ? [`${flag}=${value}`] : [flag, value]);
 
-function checkOptions(def, { prompt, permission, model, resume }) {
+function checkOptions(def, { prompt, permission, model, resume, conversation }) {
   if (prompt != null && typeof prompt !== 'string') throw new HttpError(400, 'prompt must be a string', { code: 'agent.promptType', params: {} });
   const text = prompt && prompt.trim() ? prompt : null;
   if (text && (Buffer.byteLength(text) > MAX_PROMPT || text.includes('\0'))) throw new HttpError(400, 'prompt is too long (64 KB at most)', { code: 'agent.promptTooLong', params: { maxKb: 64 } });
@@ -104,15 +107,18 @@ function checkOptions(def, { prompt, permission, model, resume }) {
   if (model != null && model !== '' && (typeof model !== 'string' || !MODEL_RE.test(model))) throw new HttpError(400, 'invalid model name', { code: 'agent.model', params: {} });
   if (model && !def.modelArg) throw new HttpError(400, `${def.name} does not take a model`, { code: 'agent.noModel', params: { agent: def.name } });
   if (resume && !def.resumeArgs) throw new HttpError(400, `${def.name} cannot resume a conversation`, { code: 'agent.noResume', params: { agent: def.name } });
-  return { prompt: text, permission: permission || null, model: model || null, resume: !!resume };
+  // A conversation id that cannot be used is left out: the agent resumes its latest one.
+  const known = resume && def.resumeSessionArgs && typeof conversation === 'string' && CONVERSATION_RE.test(conversation);
+  return { prompt: text, permission: permission || null, model: model || null, resume: !!resume, conversation: known ? conversation : null };
 }
 
 // The argv (and stdin) that starts `def`. `options` come from checkOptions().
 function buildCommand(def, options, settingsFile, { pluginDir } = {}) {
   if (def.id === 'shell') return { argv: [], stdin: null };
-  const { prompt, permission, model, resume } = options;
+  const { prompt, permission, model, resume, conversation } = options;
+  const resumeArgs = !resume ? [] : conversation ? def.resumeSessionArgs.map((a) => a.replace('{id}', conversation)) : def.resumeArgs;
   // def.args may name a script or package ("npx x"), so everything else follows them.
-  const argv = [def.path, ...def.args, ...(resume ? def.resumeArgs : [])];
+  const argv = [def.path, ...def.args, ...resumeArgs];
   if (permission) argv.push(...def.permissionModes[permission]);
   if (model) argv.push(...withFlag(flagName(def.modelArg), model));
   if (settingsFile) argv.push('--settings', settingsFile);

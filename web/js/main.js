@@ -21,6 +21,7 @@ import { openNewWorkspace, setAddProject } from './workspaces/new-dialog.js';
 import { openAddProject } from './workspaces/projects.js';
 import * as shell from './app/shell.js';
 import * as attention from './app/attention.js';
+import * as restore from './app/restore.js';
 import * as commands from './app/commands.js';
 import * as settingsPop from './settings/popover.js';
 import { onShortcut } from './app/keys.js';
@@ -82,6 +83,7 @@ panels.init({ onChange: () => topbar.renderChrome() });
 topbar.init();
 settingsPop.init({ shortcutList: commands.shortcutList, onFontSize: () => wb.applyFontSize() });
 attention.init();
+restore.init();
 
 document.addEventListener('keydown', onShortcut, true);
 // A file dropped outside the file panel must not navigate away from the terminals.
@@ -118,6 +120,7 @@ onLang(() => {
   topbar.relabel();
   panels.relabel();
   inbox.renderBadge();
+  restore.relabel();
   settingsPop.syncSettings();
 });
 
