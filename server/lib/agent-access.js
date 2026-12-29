@@ -45,7 +45,7 @@ function agentEnv({ url, workspaceId, token, path, files }) {
     // Only when it is not found anyway: moving a system directory to the front would change
     // which of the user's tools win.
     const dir = P.dirname(files.cli);
-    if (!path.split(':').includes(dir)) env.PATH = `${dir}:${path}`;
+    if (!path.split(P.delimiter).includes(dir)) env.PATH = `${dir}${P.delimiter}${path}`;
     env.GHOSTDEV_CLI = files.cli;
     env.GHOSTDEV_AGENT_HINT = 'You are running in a ghostdev workspace. The `ghostdev` command shows your tasks, messages and ' +
       'peer agents (`ghostdev --help`).' + (files.skillDir ? ` Instructions: ${P.join(files.skillDir, 'SKILL.md')}` : '');

@@ -60,11 +60,19 @@ function runUser(command, input) {
   return new Promise((resolve) => {
     // Never call ourselves again, should those settings point here.
     if (!command || process.env.GHOSTDEV_STATUSLINE_CHAIN) return resolve(0);
-    const child = spawn('/bin/sh', ['-c', command], {
-      stdio: ['pipe', 'inherit', 'inherit'], detached: true,
-      env: Object.assign({}, process.env, { GHOSTDEV_STATUSLINE_CHAIN: '1' })
-    });
-    const kill = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { /* gone */ } };
+    // The two rules of server/lib/exec.js, copied: this file must run on its own.
+    const win = process.platform === 'win32';
+    const env = Object.assign({}, process.env, { GHOSTDEV_STATUSLINE_CHAIN: '1' });
+    const child = win
+      ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${command}"`],
+        { stdio: ['pipe', 'inherit', 'inherit'], windowsVerbatimArguments: true, windowsHide: true, env })
+      : spawn('/bin/sh', ['-c', command], { stdio: ['pipe', 'inherit', 'inherit'], detached: true, env });
+    const kill = () => {
+      try {
+        if (win) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => {});
+        else process.kill(-child.pid, 'SIGKILL');
+      } catch (e) { /* gone */ }
+    };
     const timer = setTimeout(kill, USER_TIMEOUT_MS);
     // Claude cancels a status line that is still running when a newer update arrives.
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => { kill(); process.exit(130); });

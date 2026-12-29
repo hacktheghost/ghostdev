@@ -3,7 +3,7 @@
 // folder, each in a process group of its own: one at a time per workspace, a few in all.
 const { spawn } = require('child_process');
 const crypto = require('crypto');
-const { cleanEnv } = require('../../lib/exec');
+const { cleanEnv, killTree } = require('../../lib/exec');
 
 const KILL_GRACE_MS = 3000;
 const PIPE_GRACE_MS = 1000;
@@ -62,10 +62,8 @@ function createRunner({ save, prepare, seal, done, outputBytes, parallel }) {
         if (reason) return;
         reason = why;
         if (!child) return;
-        const signal = (name) => { try { process.kill(-child.pid, name); } catch (e) { /* gone */ } };
-        if (why === 'shutdown') return signal('SIGKILL'); // there is no time to be polite
-        signal('SIGTERM');
-        setTimeout(() => signal('SIGKILL'), KILL_GRACE_MS).unref();
+        if (why === 'shutdown') return void killTree(child); // there is no time to be polite
+        killTree(child, { grace: KILL_GRACE_MS });
       }
     };
     active.set(run.ws, job);
@@ -93,7 +91,7 @@ function createRunner({ save, prepare, seal, done, outputBytes, parallel }) {
           child.on('exit', () => setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); }, PIPE_GRACE_MS).unref());
           child.on('close', (exit, signal) => resolve(exit !== null ? exit : signal));
         });
-        try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { /* nothing left behind */ }
+        killTree(child); // nothing is left behind
         run.exitCode = typeof code === 'number' ? code : null;
         run.signal = typeof code === 'number' ? null : code;
         if (!stopped) await seal(run);
