@@ -1,0 +1,145 @@
+'use strict';
+/*
+ * The terminal page of the gateway: one xterm.js attached to a session of the terminal host.
+ * It keeps the contract the interface has with ttyd's page (web/js/terminal/frames.js):
+ * the URL tty/?arg=<session>&fontSize=<n>; `window.term` is the xterm instance, with fit();
+ * the socket is made with `window.WebSocket`, looked up at each connect, on a URL carrying
+ * `arg`; a binary message whose first byte is "2" carries preferences.
+ *
+ * Messages (the subset of ttyd's): the server sends "0" output, "1" window title, "2"
+ * preferences as JSON; the page sends its size as JSON first, then "0" input and "1" a new
+ * size as JSON. Design: docs/adr/0001-desktop-app.md, sections 5.4 and 6.
+ */
+(function () {
+  var OUTPUT = 0x30, TITLE = 0x31, PREFERENCES = 0x32;
+  var ENDED = 4000, NOT_RUNNING = 4004;
+  var RETRY_MIN = 1000, RETRY_MAX = 15000, ENDED_WAIT = 5000;
+
+  var query = new URLSearchParams(location.search);
+  var session = query.get('arg') || '';
+  var fontSize = parseInt(query.get('fontSize'), 10);
+  var shell = query.get('shell') || '';
+  var encoder = new TextEncoder(), decoder = new TextDecoder();
+
+  var options = { cursorBlink: true, allowProposedApi: true, scrollback: 10000,
+    fontFamily: 'ui-monospace, "Cascadia Mono", Consolas, Menlo, "DejaVu Sans Mono", monospace',
+    theme: { background: '#0b0c0f' } };
+  if (fontSize >= 6 && fontSize <= 72) options.fontSize = fontSize;
+  var term = new window.Terminal(options);
+  var fitAddon = new window.FitAddon.FitAddon();
+  term.loadAddon(fitAddon);
+  term.open(document.getElementById('terminal'));
+  term.fit = function () { try { fitAddon.fit(); } catch (e) { /* not laid out yet */ } };
+  term.fit();
+  // Before anything is connected: the interface waits for this to appear.
+  window.term = term;
+
+  var socket = null, wait = RETRY_MIN, timer = null, connected = false, seen = false;
+
+  function send(type, text) {
+    if (!socket || socket.readyState !== 1) return;
+    var body = encoder.encode(text);
+    var message = new Uint8Array(body.length + 1);
+    message[0] = type;
+    message.set(body, 1);
+    socket.send(message);
+  }
+  var size = function () { return JSON.stringify({ columns: term.cols, rows: term.rows }); };
+  // Where the page stands, for whoever looks at it from outside: connecting, attached, ended,
+  // not-running, no-host, denied, no-session.
+  var state = function (name) { document.documentElement.dataset.state = name; };
+  var say = function (text, name) {
+    if (name) state(name);
+    term.write('\r\n\x1b[2m[' + text + ']\x1b[0m\r\n');
+  };
+
+  term.onData(function (data) { send(OUTPUT, data); });
+  term.onBinary(function (data) {
+    if (!socket || socket.readyState !== 1) return;
+    var message = new Uint8Array(data.length + 1);
+    message[0] = OUTPUT;
+    for (var i = 0; i < data.length; i++) message[i + 1] = data.charCodeAt(i) & 255;
+    socket.send(message);
+  });
+  term.onResize(function () { send(TITLE, size()); }); // "1" from the page is a resize
+  new ResizeObserver(function () { term.fit(); }).observe(document.getElementById('terminal'));
+
+  function preferences(text) {
+    var prefs;
+    try { prefs = JSON.parse(text); } catch (e) { return; }
+    if (!prefs || typeof prefs !== 'object') return;
+    Object.keys(prefs).forEach(function (key) {
+      if (key === 'fontSize' && options.fontSize) return; // the URL wins
+      try { term.options[key] = prefs[key]; } catch (e) { /* not an option of this xterm */ }
+    });
+    term.fit();
+  }
+
+  function receive(event) {
+    var data = event.data;
+    var bytes = typeof data === 'string' ? encoder.encode(data) : new Uint8Array(data);
+    if (!bytes.length) return;
+    var rest = bytes.subarray(1);
+    if (bytes[0] === OUTPUT) term.write(rest);
+    else if (bytes[0] === TITLE) document.title = decoder.decode(rest);
+    else if (bytes[0] === PREFERENCES) preferences(decoder.decode(rest));
+  }
+
+  function later(ms) {
+    clearTimeout(timer);
+    timer = setTimeout(connect, ms);
+  }
+  function retry() {
+    later(wait);
+    wait = Math.min(wait * 2, RETRY_MAX);
+  }
+
+  function closed(event) {
+    socket = null;
+    if (event.code === NOT_RUNNING) return say('workspace session is not running', 'not-running');
+    if (event.code === ENDED) {
+      say('session ended', 'ended');
+      // A workspace session is started by the server, never by attaching to its name.
+      if (session.indexOf('gw-') !== 0) later(ENDED_WAIT);
+      return undefined;
+    }
+    if (connected) say('disconnected', 'connecting');
+    connected = false;
+    return retry();
+  }
+
+  function attach(url, ticket) {
+    var address = url + (url.indexOf('?') < 0 ? '?' : '&') + 'arg=' + encodeURIComponent(session) + '&t=' + encodeURIComponent(ticket) +
+      (shell ? '&shell=' + encodeURIComponent(shell) : '');
+    // The interface replaces the constructor to follow renamed sessions: look it up each time.
+    var ws = new window.WebSocket(address);
+    ws.binaryType = 'arraybuffer';
+    socket = ws;
+    ws.addEventListener('open', function () {
+      // The host redraws the screen after an attach. A reset written like output, so that it
+      // comes after what is still waiting to be written.
+      if (seen) term.write('\x1bc');
+      seen = true;
+      connected = true;
+      state('attached');
+      wait = RETRY_MIN;
+      ws.send(size());
+      term.focus();
+    });
+    ws.addEventListener('message', receive);
+    ws.addEventListener('close', closed);
+  }
+
+  function connect() {
+    fetch('../api/tty/ticket', { method: 'POST', headers: { 'X-Ghostdev': '1' }, credentials: 'same-origin' }).then(function (response) {
+      if (response.status === 501) return say('this server has no terminal host', 'no-host');
+      if (response.status === 401 || response.status === 403) return say('not allowed: open ghostdev from its own window', 'denied');
+      if (!response.ok) return retry();
+      return response.json().then(function (body) { attach(body.url, body.ticket); });
+    }).catch(retry);
+  }
+
+  state('connecting');
+  if (session) connect();
+  else say('no session given', 'no-session');
+})();

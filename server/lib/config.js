@@ -23,6 +23,9 @@ function loadConfig(env) {
     env,
     port: parseInt(env.GHOSTDEV_STATS_PORT || '9090', 10),
     bind: env.GHOSTDEV_STATS_BIND || '127.0.0.1',
+    // The gateway (gateway.js): serve the interface from this folder, without nginx. Off when empty.
+    webRoot: env.GHOSTDEV_WEB_ROOT ? P.resolve(env.GHOSTDEV_WEB_ROOT) : '',
+    enterKey: env.GHOSTDEV_ENTER_KEY || '',
     label: env.GHOSTDEV_NODE_LABEL || os.hostname(),
     showPublicIp: (env.GHOSTDEV_SHOW_PUBLIC_IP || 'true') !== 'false',
     tmuxUser,

@@ -17,6 +17,8 @@ Docker reads `.env` next to `docker-compose.yml`. The native install reads `/etc
 | `GHOSTDEV_STATS_PORT` | `9090` | Port of the ghostdev server |
 | `GHOSTDEV_STATS_BIND` | `127.0.0.1` | Its listen address. The units and the container force `127.0.0.1` |
 | `GHOSTDEV_TTYD_PORT` | `7681` | Port of ttyd |
+| `GHOSTDEV_WEB_ROOT` | none | Folder of the interface (`web/`). When set, the server is its own gateway: it serves the interface, the API under `/api` and the terminal page under `/tty/` on `GHOSTDEV_STATS_PORT`, without nginx or ttyd. It then refuses to start on an address that is not loopback. For the desktop app; a server install leaves it unset. See [SECURITY.md](SECURITY.md#the-gateway) |
+| `GHOSTDEV_ENTER_KEY` | none | With the gateway: a one-time key. `GET /api/local/enter?k=<key>` trades it for the access cookie that everything but `/api/healthz`, `/agent/…` and `/hooks/…` then requires. Whoever starts the server makes it up (32 random bytes) and opens that address first. Without it the gateway asks for no cookie, which is for development only. Removed from the environment agents inherit |
 | `GHOSTDEV_TMUX_USER` | none | A server running as root reads this user's tmux. Workspaces cannot be started in that setup |
 
 ## Agent workspaces

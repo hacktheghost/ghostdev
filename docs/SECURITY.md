@@ -54,6 +54,20 @@ To receive webhooks from the internet:
 
 If you do not need events pushed to you, use forge triggers instead: they poll with `gh` and expose nothing.
 
+## The gateway
+
+With `GHOSTDEV_WEB_ROOT` set (the desktop app), the server answers the browser itself: there is no nginx in front and so no login. It is off by default, and a server install does not use it. What stands in for the proxy:
+
+- **Loopback only.** The server refuses to start with the gateway on any other address. It is not a way to expose ghostdev: for that, use the proxy and a login.
+- **Host.** A request whose `Host` is not `127.0.0.1`, `localhost` or `[::1]` with the server's port gets 421. A page of another site that points a name at 127.0.0.1 (DNS rebinding) is stopped here.
+- **Origin.** A request that carries an `Origin` other than the server's own gets 403, before any route. The router's own guards (`Sec-Fetch-Site`, `X-Ghostdev: 1` on writes) apply after that, as they do behind nginx.
+- **Access cookie.** Other programs of the same machine can reach a loopback port. With `GHOSTDEV_ENTER_KEY`, the interface, `/api` and the terminal page require a cookie (`gd_local`, `HttpOnly`, `SameSite=Strict`) whose value is made at start and kept in memory. The key buys it once, at `GET /api/local/enter?k=<key>`; the second use is refused, so a key read later from a process list is worth nothing. The key is removed from the environment handed to agents. `/api/healthz` stays open; `/agent/…` and `/hooks/…` keep their per-session tokens. Without a key no cookie is asked for: any local process can then call the API, as it can on the bare server port of a server install.
+- **Headers.** The same `Content-Security-Policy`, `X-Frame-Options`, `nosniff` and `Referrer-Policy` as `install/nginx-ghostdev.conf.tmpl`. The terminal page has its own policy: scripts from the server only, connections to the server and to the terminal host's websocket on 127.0.0.1.
+- **Files.** Only regular files inside the web root, symbolic links resolved first; no dot files, no `..`, no backslashes. Under `/tty/` only the page's own files and `vendor/`.
+- **Terminal.** The websocket belongs to the terminal host, not to this server. The page asks `POST /api/tty/ticket` (cookie and `X-Ghostdev: 1` required) for a ticket, and the host checks ticket, `Origin` and session name. The page's third-party code (xterm.js) is in the repository at a pinned version with its hashes, in `web/term/vendor/VERSION`; nothing is fetched from elsewhere.
+
+Not covered: another program running as the same user can read the server's memory or files anyway, and the cookie does not change that.
+
 ## Agents running without asking
 
 - Every Claude Code session that ghostdev starts gets allow rules for `ghostdev status`, `peers`, `inbox`, `task list`, `task show`, `checks` and `crew` (read only). Reading the inbox marks messages as read.
