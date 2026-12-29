@@ -11,7 +11,10 @@ const SAVE_BODY = 8 * 1024 * 1024;
 function registerCore(route, { version, stats, sessions, events, notices, usage, watching, shells = createShellRegistry() }) {
   route('GET', '/healthz', () => ({ ok: true, version }));
   route('GET', '/stats', () => stats());
-  route('GET', '/usage', () => usage.get());
+  route('GET', '/usage', () => {
+    if (usage.watch) usage.watch();
+    return usage.get();
+  });
   // Paths stay on the server: a page only needs to name a shell.
   route('GET', '/shells', async () => {
     const found = await shells();
@@ -19,6 +22,7 @@ function registerCore(route, { version, stats, sessions, events, notices, usage,
   });
   route('GET', '/notices', (req, res, query) => notices.since(query.get('since'), query.get('limit')));
   route('GET', '/events', async (req, res) => {
+    if (usage.watch) usage.watch();
     const initial = [['sessions', await sessions.list()], ['usage', usage.get()]];
     events.attach(req, res, initial);
   });

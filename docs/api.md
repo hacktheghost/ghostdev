@@ -179,7 +179,7 @@ Images pasted or dropped on a terminal. Refused for agent tokens (403 `pastes.ag
 |---|---|
 | `GET /notices?since&limit` | Notice history. `level`: `attention` (something needs you), `error`, or `info` (finished turns, `session.finished`) |
 | `POST /sessions/watching` `{client, sessions}` | A page says which sessions it has on screen (`[]` when hidden); lasts 45 s (`ttlMs`). A turn that finishes in one of them raises no notice |
-| `GET /usage` | Context, cost and usage limits reported by Claude Code |
+| `GET /usage` | Usage limits: `{ fiveHour, sevenDay, antigravity }`. Claude Code's five-hour and seven-day windows (`{ pct, resetsAt }` or `null`, `pct` used 0–100, `resetsAt` in epoch seconds), plus `antigravity`: `null` or `{ gemini: { fiveHour, sevenDay }, other: { fiveHour, sevenDay } }` from `agy usage` (same shape, `resetsAt` may be `null`). Also sent on the `usage` event |
 
 ## Agents, projects, workspaces
 

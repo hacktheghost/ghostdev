@@ -254,9 +254,24 @@ export function agentName(id) {
 
 // ---- usage, stats, notices, connection ----
 const pick = (o) => (o && typeof o.pct === 'number' ? { pct: Math.round(o.pct), resetsAt: toMs(o.resetsAt) } : null);
+const pickGroup = (g) => {
+  if (!g) return null;
+  const fiveHour = pick(g.fiveHour);
+  const sevenDay = pick(g.sevenDay);
+  return fiveHour || sevenDay ? { fiveHour, sevenDay } : null;
+};
+const pickAntigravity = (a) => {
+  if (!a) return null;
+  const gemini = pickGroup(a.gemini);
+  const other = pickGroup(a.other);
+  return gemini || other ? { gemini, other } : null;
+};
 export function setUsage(raw) {
   const source = raw?.usage || raw;
-  const next = source && (source.fiveHour || source.sevenDay) ? { fiveHour: pick(source.fiveHour), sevenDay: pick(source.sevenDay) } : null;
+  const fiveHour = pick(source?.fiveHour);
+  const sevenDay = pick(source?.sevenDay);
+  const antigravity = pickAntigravity(source?.antigravity);
+  const next = fiveHour || sevenDay || antigravity ? { fiveHour, sevenDay, antigravity } : null;
   if (same(data.usage, next)) return;
   data.usage = next;
   emit('usage');

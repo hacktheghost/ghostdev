@@ -19,12 +19,16 @@ function sessionUsage(data) {
   };
 }
 
-function createUsage({ store, events, launches, onSession = () => {} }) {
+function createUsage({ store, events, launches, onSession = () => {}, antigravity = null }) {
   let limits = store.get('usage') || { fiveHour: null, sevenDay: null };
 
   // A window that already reset says nothing about the current one.
   const current = (w) => (w && w.resetsAt && w.resetsAt * 1000 < Date.now() ? null : w);
-  const get = () => ({ fiveHour: current(limits.fiveHour), sevenDay: current(limits.sevenDay) });
+  const get = () => ({
+    fiveHour: current(limits.fiveHour),
+    sevenDay: current(limits.sevenDay),
+    antigravity: antigravity ? antigravity.get() : null
+  });
 
   function record(launch, data) {
     const usage = sessionUsage(data);
@@ -41,7 +45,12 @@ function createUsage({ store, events, launches, onSession = () => {} }) {
     events.emit('usage', get());
   }
 
-  return { record, get };
+  return {
+    record,
+    get,
+    watch: () => { if (antigravity) antigravity.touch(); },
+    stop: () => { if (antigravity) antigravity.stop(); }
+  };
 }
 
 module.exports = { createUsage };
