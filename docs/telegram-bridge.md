@@ -27,10 +27,12 @@ This is remote command execution by design. Whoever can make the bot run a promp
 
 ```bash
 sudo ./install/install.sh --user youruser \
-  --telegram-token '123456789:your-token' --telegram-chat '111111111'
+  --telegram-token-file /root/telegram-token --telegram-chat '111111111'
 ```
 
-This installs `/opt/ghostdev-telegram/`, writes `/etc/ghostdev-telegram.env` (mode 0600) and enables `ghostdev-telegram.service`. Arguments on a command line end up in shell history; clear it, or edit the env file afterwards. Put other settings in that file and run the installer again, or `sudo systemctl restart ghostdev-telegram`.
+The file holds the token on its first line; delete it afterwards. The installer also reads the token from the variable `GHOSTDEV_INSTALL_TELEGRAM_TOKEN` (`sudo --preserve-env=GHOSTDEV_INSTALL_TELEGRAM_TOKEN ./install/install.sh ...`). `--telegram-token '123456789:your-token'` still works, but while the installer runs any user of the machine can read it in the process list, and it stays in the shell history and the sudo log.
+
+This installs `/opt/ghostdev-telegram/`, writes `/etc/ghostdev-telegram.env` (mode 0600) and enables `ghostdev-telegram.service`. Put other settings in that file and run the installer again, or `sudo systemctl restart ghostdev-telegram`.
 
 All settings are listed in [`.env.example`](../.env.example).
 

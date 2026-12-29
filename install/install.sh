@@ -17,10 +17,12 @@
 #   --no-preview          turn previews off
 #   --public-origin URL   address browsers use to reach the app (GHOSTDEV_PUBLIC_ORIGIN)
 #   --basic-auth U:P      password-protect the whole app (prefer SSO in a reverse proxy)
+#   --basic-auth-file F   the same, with user:password read from the first line of file F
 #   --no-basic-auth       remove that protection
 #   --ttyd-version VER    ttyd release to download              (default: 1.7.7, the one whose
 #                         digests are pinned in config/ttyd.sha256)
 #   --telegram-token T    optional Telegram bridge: bot token   (docs/telegram-bridge.md)
+#   --telegram-token-file F  the same, with the token read from the first line of file F
 #   --telegram-chat IDS   allowlisted chat id(s), comma-separated (required with a new token)
 #   --dry-run             show what would change; writes nothing
 #   --uninstall           remove services and app files; keeps settings and your dotfiles
@@ -30,6 +32,10 @@
 #   -h, --help            this text
 #
 # Options given once are remembered, so an upgrade is just: sudo ./install/install.sh
+# Secrets:    a value given as an argument can be read from the process list while the installer
+#             runs, and stays in the shell history and the sudo log. Use the -file options, or
+#             the variables GHOSTDEV_INSTALL_BASIC_AUTH and GHOSTDEV_INSTALL_TELEGRAM_TOKEN
+#             (through sudo: sudo --preserve-env=GHOSTDEV_INSTALL_BASIC_AUTH ./install/install.sh).
 # Settings:   /etc/ghostdev.env, /etc/ghostdev-telegram.env (never overwritten)
 # Backups:    /var/backups/ghostdev/<timestamp>/
 # State:      GHOSTDEV_STATE_DIR (default ~/.ghostdev of the terminal user)
@@ -56,11 +62,13 @@ trap 'echo "error: install.sh stopped at line $LINENO: $BASH_COMMAND" >&2' ERR
 # ── Arguments ────────────────────────────────────────────────────────────────
 opt_user=""; opt_port=""; opt_bind=""; opt_label=""; opt_auth=""; opt_ttyd=""; opt_allow=""; no_allow=0
 opt_preview_port=""; opt_preview_origin=""; opt_public_origin=""; no_preview=0
+opt_auth_file=""; opt_token_file=""
 opt_token=""; opt_chat=""; no_auth=0; dry=0; uninstall=0; force=0; ROOT=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --user|--port|--bind|--allow|--label|--basic-auth|--ttyd-version|--telegram-token|--telegram-chat|--root|\
+    --basic-auth-file|--telegram-token-file|\
     --preview-port|--preview-origin|--public-origin)
       if [ $# -lt 2 ] || [ -z "$2" ]; then die "$1 needs a value"; fi ;;
   esac
@@ -76,9 +84,11 @@ while [ $# -gt 0 ]; do
     --public-origin)  opt_public_origin="$2"; shift 2 ;;
     --label)          opt_label="$2"; shift 2 ;;
     --basic-auth)     opt_auth="$2"; shift 2 ;;
+    --basic-auth-file) opt_auth_file="$2"; shift 2 ;;
     --no-basic-auth)  no_auth=1; shift ;;
     --ttyd-version)   opt_ttyd="$2"; shift 2 ;;
     --telegram-token) opt_token="$2"; shift 2 ;;
+    --telegram-token-file) opt_token_file="$2"; shift 2 ;;
     --telegram-chat)  opt_chat="$2"; shift 2 ;;
     --root)           ROOT="${2%/}"; shift 2 ;;
     --dry-run)        dry=1; shift ;;
@@ -88,6 +98,26 @@ while [ $# -gt 0 ]; do
     *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
 done
+
+# A secret comes from its option, else from its file, else from its variable; the last two keep
+# it out of the process list. secret_from OPTION VALUE FILE VARIABLE sets $secret.
+secret_from() {
+  secret="$2"
+  [ -z "$2" ] || [ -z "$3" ] || die "$1 and $1-file are exclusive"
+  if [ -n "$2" ]; then
+    warn "$1 shows the secret in the process list and the shell history; $1-file or \$$4 do not"
+  elif [ -n "$3" ]; then
+    [ -r "$3" ] && [ ! -d "$3" ] || die "$1-file: cannot read $3"
+    IFS= read -r secret < "$3" || [ -n "$secret" ] || die "$1-file: $3 is empty"
+    secret="${secret%$'\r'}"
+    [ -n "$secret" ] || die "$1-file: the first line of $3 is empty"
+  else
+    secret="${!4:-}"
+  fi
+}
+secret_from --basic-auth "$opt_auth" "$opt_auth_file" GHOSTDEV_INSTALL_BASIC_AUTH; opt_auth="$secret"
+secret_from --telegram-token "$opt_token" "$opt_token_file" GHOSTDEV_INSTALL_TELEGRAM_TOKEN; opt_token="$secret"
+unset secret GHOSTDEV_INSTALL_BASIC_AUTH GHOSTDEV_INSTALL_TELEGRAM_TOKEN
 
 [ "$dry" -eq 1 ] || [ -n "$ROOT" ] || [ "$(id -u)" -eq 0 ] || die "run as root (sudo), or use --dry-run"
 

@@ -167,6 +167,35 @@ check "neither the installer nor the image hashes with MD5" no_md5
 check "--no-basic-auth" install_ --no-basic-auth
 check "the password file is gone" test ! -e "$htpasswd"
 
+# SEC-20: the password and the bot token can be given without an argument that shows them in
+# the process list: from a file, or from a variable of the installer's own environment.
+root2="$tmp/root2"
+install2() { "$repo/install/install.sh" --root "$root2" --user "$user" "$@" > "$tmp/out" 2>&1; }
+auth_is() { grep -qx "GHOSTDEV_BASIC_AUTH=\"$1\"" "$root2/etc/ghostdev.env" && grep -q "^${1%%:*}:\\\$6\\\$" "$root2/etc/ghostdev/htpasswd"; }
+printf 'eve:from-file\r\nsecond line\n' > "$tmp/auth"
+check "basic auth from a file" install2 --basic-auth-file "$tmp/auth"
+check "the first line of the file is the setting, and it is hashed" auth_is eve:from-file
+check "no warning about the process list" absent 'process list' "$tmp/out"
+from_env() { GHOSTDEV_INSTALL_BASIC_AUTH='bob:from-env' install2 && auth_is bob:from-env && absent 'process list' "$tmp/out"; }
+check "basic auth from the environment" from_env
+check "a run without either keeps it" install2
+check "kept" auth_is bob:from-env
+by_flag() { GHOSTDEV_INSTALL_BASIC_AUTH='bob:from-env' install2 --basic-auth 'cy:from-flag' && auth_is cy:from-flag && grep -q 'warning: --basic-auth shows the secret in the process list' "$tmp/out"; }
+check "the option wins over the variable, and says where it can be seen" by_flag
+: > "$tmp/empty"
+check "the option and its file together are refused" refused --basic-auth a:b --basic-auth-file "$tmp/auth"
+check "a file that is missing is refused" refused --basic-auth-file "$tmp/none"
+check "an empty file is refused" refused --basic-auth-file "$tmp/empty"
+bad_env() { ! GHOSTDEV_INSTALL_BASIC_AUTH='no-colon' "$repo/install/install.sh" --root "$root2" --user "$user"; }
+check "a value from the environment is validated like the option" bad_env
+printf '123456:file-token\n' > "$tmp/token"
+token_is() { grep -qx "GHOSTDEV_TELEGRAM_TOKEN=\"$1\"" "$root2/etc/ghostdev-telegram.env"; }
+check "the bot token from a file" install2 --telegram-token-file "$tmp/token" --telegram-chat 111
+check "token written" token_is 123456:file-token
+tg_env() { GHOSTDEV_INSTALL_TELEGRAM_TOKEN='123456:env-token' install2 && token_is 123456:env-token && absent 'process list' "$tmp/out"; }
+check "the bot token from the environment" tg_env
+check "the token option and its file together are refused" refused --telegram-token 1:x --telegram-token-file "$tmp/token"
+
 # SEC-18: the ttyd download is checked against digests kept in the repository, not against a
 # list fetched from the same release.
 # shellcheck disable=SC1090  # the block is cut out of install.sh

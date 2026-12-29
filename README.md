@@ -96,7 +96,7 @@ cd ghostdev
 sudo ./install/install.sh --user youruser --label devbox
 ```
 
-Add `--dry-run` to see what it would change. `./install/install.sh --help` lists all options. Settings are in `/etc/ghostdev.env`; run the installer again after editing it.
+Add `--dry-run` to see what it would change. `./install/install.sh --help` lists all options. Settings are in `/etc/ghostdev.env`; run the installer again after editing it. Give secrets from a file (`--basic-auth-file`, `--telegram-token-file`) or from the installer's environment (`GHOSTDEV_INSTALL_BASIC_AUTH`, `GHOSTDEV_INSTALL_TELEGRAM_TOKEN`) rather than as arguments, which other users of the machine can read in the process list.
 
 Upgrade: `git pull`, then `sudo ./install/install.sh`. Options you passed before are remembered.
 
