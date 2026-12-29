@@ -21,7 +21,7 @@ ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-t
 - Preview proxy for dev servers on a separate origin (off by default).
 - Activity timeline, checks as a definition of done, checkpoints and rewind, harness manager for Claude Code configuration.
 - Server-sent events at `/events`.
-- Installer: `--allow`, `--no-allow`, `--preview-port`, `--preview-origin`, `--no-preview`, `--public-origin`.
+- Installer: `--allow`, `--no-allow`, `--preview-port`, `--preview-origin`, `--no-preview`, `--public-origin`, `--basic-auth-file`, `--telegram-token-file` (and `GHOSTDEV_INSTALL_BASIC_AUTH`, `GHOSTDEV_INSTALL_TELEGRAM_TOKEN`), so that secrets need not be arguments. The basic auth password is stored as SHA-512 crypt, and the ttyd download is checked against digests pinned in `config/ttyd.sha256`.
 
 ### Changed
 
