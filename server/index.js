@@ -64,7 +64,7 @@ function main() {
   server.listen(cfg.port, cfg.bind, () => console.log(`ghostdev-server ${VERSION} on ${cfg.bind}:${cfg.port} ` +
     `(label=${cfg.label}, host=${cfg.hostModule ? 'module' : cfg.pve.enabled ? 'proxmox' : 'off'}, ` +
     `files=${cfg.filesEnabled ? (cfg.filesRw ? 'rw' : 'ro') + '@' + cfg.filesRoot : 'off'}, state=${cfg.stateDir}` +
-    `${cfg.webRoot ? `, gateway=${cfg.webRoot}` : ''})`));
+    `${cfg.tmuxSocketName ? `, tmux=${cfg.tmuxSocketName}` : ''}${cfg.webRoot ? `, gateway=${cfg.webRoot}` : ''})`));
   process.on('exit', () => server.app.flushSync());
   let stopping = false;
   const stop = () => {

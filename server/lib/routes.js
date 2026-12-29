@@ -8,8 +8,8 @@ const { createShellRegistry } = require('./shells');
 
 const SAVE_BODY = 8 * 1024 * 1024;
 
-function registerCore(route, { version, stats, sessions, events, notices, usage, watching, shells = createShellRegistry() }) {
-  route('GET', '/healthz', () => ({ ok: true, version }));
+function registerCore(route, { version, tmuxSocket = null, stats, sessions, events, notices, usage, watching, shells = createShellRegistry() }) {
+  route('GET', '/healthz', () => ({ ok: true, version, tmuxSocket }));
   route('GET', '/stats', () => stats());
   route('GET', '/usage', () => {
     if (usage.watch) usage.watch();

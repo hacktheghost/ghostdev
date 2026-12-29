@@ -101,8 +101,9 @@ function createApp(cfg, version, options = {}) {
   monitor = createMonitor({ sessions, events, observers: [workspaces.observe] });
   events.on('git', ({ ws } = {}) => { if (ws) gitStats.invalidate(ws); });
 
-  const stats = createStats(cfg, { version, resolvePath });
-  registerCore(router.route, { version, stats, sessions, events, notices, usage, watching });
+  const tmuxSocket = tmux.kind === 'tmux' ? (tmux.socketName || cfg.tmuxSocketName || 'default') : null;
+  const stats = createStats(cfg, { version, resolvePath, tmuxSocket });
+  registerCore(router.route, { version, tmuxSocket, stats, sessions, events, notices, usage, watching });
   registerFiles(router.route, cfg, { isBlockedAddress: options.isBlockedAddress || isBlockedAddress });
   registerWork(router.route, { agents, projects, workspaces, gitStats });
   hooks.register(router.route);
