@@ -5,7 +5,6 @@
  * set, a second server proxies /<ws>/<port>/... to them on an origin of its own, and
  * POST /preview/ticket gives the address that lets a browser in.
  */
-const { listPorts } = require('./preview/ports');
 const { createProxy } = require('./preview/proxy');
 const { createAccess } = require('./preview/access');
 const { readConfig, listen } = require('./preview/listener');
@@ -38,7 +37,7 @@ exports.register = (app, options = {}) => {
     const hit = cache.get(id);
     if (hit && Date.now() - hit.at < maxAge) return hit.ports;
     for (const [key, entry] of cache) if (Date.now() - entry.at > cacheMs) cache.delete(key);
-    const entry = { at: Date.now(), ports: panePids(id).then((pids) => listPorts(pids, { exclude: reserved })) };
+    const entry = { at: Date.now(), ports: panePids(id).then((pids) => app.inspector.listeningPorts(pids, { exclude: reserved })) };
     cache.set(id, entry);
     entry.ports.catch(() => { if (cache.get(id) === entry) cache.delete(id); });
     return entry.ports;

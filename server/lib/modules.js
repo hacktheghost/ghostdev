@@ -47,7 +47,7 @@ function createGuards() {
 }
 
 function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, gitStats, notices, hooks, agentAuth,
-  hookSettings, terminal, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags() }) {
+  hookSettings, terminal, inspector, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags() }) {
   const key = (k) => `mod:${name}:${k}`;
   return {
     route: (method, path, handler) => router.route(method, path, handler),
@@ -105,6 +105,9 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
       run(cmd, args, { cwd, timeout, maxBuffer, input, env, baseEnv: cfg.env }),
     // The terminal backend: panePids() -> Map of session name -> pids of its panes.
     terminal: { panePids: () => terminal.panePids() },
+    // listeningPorts(pids, { exclude }): the TCP ports the processes below `pids` listen on,
+    // [{ port, pid, command, address, host }]. Rejects with 501 where that cannot be told.
+    inspector: { listeningPorts: (pids, options) => inspector.listeningPorts(pids, options) },
     // The login shell's PATH: services start with a minimal one.
     resolvePath,
     // Every Claude Code hook event and status line input of the sessions ghostdev started:
