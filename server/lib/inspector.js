@@ -96,6 +96,20 @@ async function socketInodes(pid) {
   return links.filter((l) => l.startsWith('socket:[')).map((l) => l.slice(8, -1));
 }
 
+// When a process started, in clock ticks since boot: with the pid, it names one process.
+async function startTime(pid) {
+  const stat = await readOr(`/proc/${pid}/stat`);
+  return stat ? stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] || '' : '';
+}
+
+// Is the socket of a listPorts() entry still held by the process that held it? A socket cannot
+// change its port once it listens, so true means the port is still that listener's.
+async function sameListener({ pid, start, inode } = {}) {
+  if (!pid || !start || !inode) return false;
+  if (await startTime(pid) !== start) return false;
+  return (await socketInodes(pid)).includes(inode);
+}
+
 // The loopback address that reaches a socket listening on `address`, or null.
 function loopbackFor(address) {
   if (address === '0.0.0.0') return '127.0.0.1';
@@ -105,8 +119,9 @@ function loopbackFor(address) {
   return null;
 }
 
-// [{ port, pid, command, address, host }] for ports reachable over loopback, one per port.
-// `host` is where to connect. `ownPid`'s own ports and those in `exclude` are never listed.
+// [{ port, pid, command, address, host, inode, start }] for ports reachable over loopback, one
+// per port. `host` is where to connect; `inode` and `start` identify the socket and its process
+// for sameListener(). `ownPid`'s own ports and those in `exclude` are never listed.
 async function listPorts(roots, { exclude = [], ownPid = process.pid, minPort = 1024 } = {}) {
   if (!roots.length) return [];
   const sockets = await listeningSockets();
@@ -124,7 +139,9 @@ async function listPorts(roots, { exclude = [], ownPid = process.pid, minPort = 
       const known = found.get(socket.port);
       if (known && (known.host.includes('.') || !host.includes('.'))) continue; // prefer IPv4
       const argv = (await readOr(`/proc/${pid}/cmdline`)).split('\0').filter(Boolean);
-      found.set(socket.port, { port: socket.port, pid, command: argv.join(' ').slice(0, 200), address: socket.address, host });
+      found.set(socket.port, {
+        port: socket.port, pid, command: argv.join(' ').slice(0, 200), address: socket.address, host, inode, start: await startTime(pid)
+      });
     }
   }
   return [...found.values()].sort((a, b) => a.port - b.port);
@@ -147,7 +164,8 @@ function procInspector() {
     prune(pids) {
       for (const pid of cache.keys()) if (!pids.has(pid)) cache.delete(pid);
     },
-    listeningPorts: (pids, options) => listPorts(pids, options)
+    listeningPorts: (pids, options) => listPorts(pids, options),
+    sameListener
   };
 }
 
@@ -158,13 +176,14 @@ function win32Inspector() {
     prune() {},
     listeningPorts: async () => {
       throw new HttpError(501, 'listing ports is not supported on this platform', { code: 'preview.unsupported', params: {} });
-    }
+    },
+    sameListener: async () => false
   };
 }
 
-// -> { hasClaude(pane), prune(pids), listeningPorts(pids, { exclude }) }
+// -> { hasClaude(pane), prune(pids), listeningPorts(pids, { exclude }), sameListener(entry) }
 function createInspector({ platform = process.platform } = {}) {
   return platform === 'win32' ? win32Inspector() : procInspector();
 }
 
-module.exports = { createInspector, listPorts, listeningSockets, descendants, parseAddress, loopbackFor };
+module.exports = { createInspector, listPorts, sameListener, listeningSockets, descendants, parseAddress, loopbackFor };

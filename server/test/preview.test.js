@@ -272,6 +272,37 @@ test('a port that opens is usable at once, one that closes is refused despite th
   stop(late.child);
 });
 
+// SEC-12: a scan is reused for cacheMs, but it approves a listener, not a port number.
+test('a port taken over by a process outside the workspace is refused within the cache window', async () => {
+  const app = await boot({ options: { cacheMs: 60000 } });
+  const port = await freePort(19390);
+  const mine = await devServer('mine', { from: port });
+  assert.strictEqual(mine.port, port);
+  panes.set('gw-eeeeeeee-2', mine.pid);
+  const cookie = await app.enter('eeeeeeee', port);
+  assert.strictEqual((await app.browse(`/eeeeeeee/${port}/`, cookie)).text, 'mine /');
+
+  const gone = new Promise((r) => mine.child.once('exit', r));
+  stop(mine.child);
+  await gone;
+  const intruder = await devServer('intruder', { from: port }); // in no session of the workspace
+  assert.strictEqual(intruder.port, port, 'the port was free again');
+  const reply = await app.browse(`/eeeeeeee/${port}/`, cookie);
+  assert.deepStrictEqual([reply.status, reply.text.includes('intruder')], [403, false]);
+  stop(intruder.child);
+  await new Promise((r) => intruder.child.once('exit', r));
+
+  // The workspace's own program restarted on its port is another listener: found by the next
+  // scan, which a port that was missing gets after half a second.
+  const again = await devServer('again', { from: port });
+  assert.strictEqual(again.port, port);
+  panes.set('gw-eeeeeeee-2', again.pid);
+  await new Promise((r) => setTimeout(r, 600));
+  assert.strictEqual((await app.browse(`/eeeeeeee/${port}/`, cookie)).text, 'again /');
+  panes.delete('gw-eeeeeeee-2');
+  stop(again.child);
+});
+
 test('options: keepPrefix is validated, persisted and dropped with the workspace', async () => {
   const app = await boot({ state: 'options' });
   const set = (body, headers) => app.call('POST', '/preview/options', body, headers);
