@@ -1,7 +1,7 @@
 /* Images pasted or dropped on a terminal (js/terminal/paste-image.js). */
 .paste-cards { position: fixed; z-index: 20; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; overflow-y: auto; }
 .paste-card { flex: none; display: flex; gap: 10px; align-items: flex-start; padding: 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); }
-.paste-card[data-state="done"] { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong)); }
+.paste-card[data-state="done"] { border-color: color-mix(in srgb, var(--ok) 55%, var(--line-strong)); }
 .paste-card[data-state="warn"] { border-color: var(--warn); }
 .paste-card[data-state="error"] { border-color: var(--danger); }
 .paste-thumb { flex: none; width: 48px; height: 48px; border-radius: var(--radius); background: var(--surface-2); object-fit: contain; }
