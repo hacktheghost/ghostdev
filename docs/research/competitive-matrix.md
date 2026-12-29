@@ -7,7 +7,9 @@ Research date: 2026-12-28. Every competitor page cited here was fetched and read
 ## Short answer
 
 - **Orca** is confirmed as the open-source (MIT) desktop "agent IDE" from Stably, repository `stablyai/orca`. Confidence: high.
-- **Deska** is identified as the product at <https://deska.dev>, a proprietary desktop "agentic development environment on an infinite canvas". It was the only product of that name found, and it matches the brief (desktop app, coding agents, worktrees). Confidence: medium-high. This is an assumption until the user confirms it.
+- **Deska** is the product at <https://deska.dev> (Spanish site at <https://deska.dev/es>), a proprietary desktop "agentic development environment on an infinite canvas". The product owner confirmed this identification on 2026-12-28.
+- **No public source repository of Deska was found.** Its public GitHub repositories hold release binaries (no license) and example panels (MIT). The application itself is proprietary under its terms, so ghostdev can study its documented behaviour but has no licensed source to build on. See [Public repositories of Deska](#public-repositories-of-deska).
+- **On Windows both are native desktop apps with a native terminal backend (ConPTY for Orca; a "native pseudo-terminal" for Deska), an `.exe` installer and an update feed on GitHub Releases.** Neither needs WSL. See [Desktop on Windows](#desktop-on-windows-how-each-one-does-it).
 - Both competitors are far broader than ghostdev in **distribution** (signed desktop installers, auto-update, mobile apps), **agent coverage**, **structured chat UI**, **issue-tracker and pull-request integration**, **embedded browser** and **remote/multi-machine** operation.
 - ghostdev is ahead, or at least distinct, in **web-first self-hosting with no account**, **fan-out with compare and pick**, **crews with a role catalogue and limits**, **checks as a gate on "done"**, **hunk and line staging**, and the **harness manager**.
 
@@ -28,7 +30,7 @@ Research date: 2026-12-28. Every competitor page cited here was fetched and read
 | Accounts | "local-first and sign-in is optional"; Slack, GitHub, Linear and webhook connectors for bots go through "Orca Cloud" and need sign-in | [O-MDM], [O-BOTS], [O-BOTSEC] |
 | Framework | Electron (the install page calls it "Electron-based") | [O-INSTALL] |
 
-### Deska (assumed to be deska.dev)
+### Deska (deska.dev, confirmed by the product owner)
 
 | Fact | Value | Source |
 |---|---|---|
@@ -42,11 +44,58 @@ Research date: 2026-12-28. Every competitor page cited here was fetched and read
 | Updates | Checks on its own, never installs without a click on Download; a finished download installs on the next quit. Unsupported versions force the download | [D-UPD] |
 | Mobile and web | Web app at `app.deska.dev`, Android APK; opening a computer remotely and push need a paid plan | [D-DL], [D-MOBILE] |
 | Accounts | "Account sign-in is required to finish setup" | [D-START] |
-| Version seen | Desktop 2.12.0 in the release notes | [D-NEW] |
+| Version seen | Desktop 2.12.0 in the release notes; the newest public release on GitHub is v2.11.0 (2026-12-22) | [D-NEW], [D-REL] |
 
 Conflict between Deska's own pages: the download and mobile pages say iOS is "Soon" ([D-DL], [D-MOBILE]); the docs index says the mobile app is "available, as an iOS beta on TestFlight and an Android APK" ([D-LLMS]).
 
 Other candidates for "Deska" that a search returned and were rejected: "Desk" (a macOS-only MIT workspace listed at <https://www.everydev.ai/tools/desk>, a different name and no Windows build) and Anthropic's Claude Code desktop app (a different name). Neither page was opened beyond the search result.
+
+## Desktop on Windows: how each one does it
+
+The owner decided that ghostdev's Windows app will have a native backend, without WSL. This is what the two competitors do. Descriptions are in the author's words; no code was copied.
+
+| Aspect | Orca | Deska |
+|---|---|---|
+| Shell framework | Electron 45 with React 19, built with electron-vite; the editor is Monaco and the terminal view is xterm.js [O-PKG] | Not stated. The release files follow the electron-builder layout (`latest.yml`, `.blockmap`, `Deska-Setup-<version>.exe`), which points to Electron; this is an inference [D-REL]. The editor is Monaco [D-EDITOR] |
+| Terminal backend on Windows | A small native program written in Rust (`orca-terminal-host`) opens Windows pseudo-consoles (ConPTY) directly, starts each child suspended inside a Job Object that kills the process tree when closed, and reports output and exit. `node-pty` is the fallback when the native host cannot start [O-PTY], [O-ARCH] | "A native pseudo-terminal runs the shell you use". The library is not stated [D-TERM] |
+| Who owns the terminals | A detached terminal daemon holds sessions, scrollback and screen state, so terminals survive an app restart; the Rust host keeps the ConPTY handles alive even while the daemon itself is upgraded. Processes talk over named pipes on Windows (Unix sockets elsewhere), restricted to the owner and with a token [O-ARCH], [O-PTY] | Background work continues with every window closed, from a tray icon; quitting stops it. Deska records every process a task starts and ends leftovers after a crash before the task continues [D-AUTO], [D-CODING] |
+| Shells offered | PowerShell or CMD, and WSL when available [O-INSTALL], [O-SET] | PowerShell or CMD [D-TERM], [D-TERMS-DOC] |
+| WSL | Optional: a WSL 2 distro can be added as a host, with a small Orca server inside it. Not needed for normal use [O-WSL] | Optional: WSL is one of the "computer kinds". Not needed for normal use [D-COMP] |
+| Agent conversations after a restart | Running agents keep running across an app quit (the daemon owns them); chat sessions are restored [O-RESTORE], [O-CHAT] | On Windows, Claude Code, Codex and Antigravity resume their own conversation; Cursor, OpenCode and Pi resume the most recent one in the folder; Gemini CLI shows saved scrollback [D-TERMS-DOC] |
+| Installer | NSIS installer built with electron-builder, assisted (not one-click): it asks for the folder, supports a silent install with a target folder, and always creates a desktop shortcut. Separate x64 and ARM64 installers [O-BUILD], [O-INSTALL], [O-DL] | `Deska-Setup-<version>.exe` for x64, also offered inside a ZIP on the download page. No ARM64 build is listed [D-REL], [D-START] |
+| Code signing | Installers and the bundled executables are signed through SignPath in CI; the updater checks the publisher name of an update before applying it (dev channels turn the check off) [O-BUILD], [O-README] | Not stated. SmartScreen "may not yet recognize a new version" [D-START], [D-UPD] |
+| Command line on Windows | A native `orca.exe` launcher is bundled, so it "runs without the Visual C++ Redistributable"; Orca keeps it first on the PATH of its terminals [O-BUILD], [O-INSTALL], [O-CLI] | unknown |
+| Agent state hooks on Windows | A small signed native executable is installed as the agent hook [O-BUILD] | unknown |
+| Update feed | electron-updater reading `latest.yml` (x64) and `latest-arm64.yml` from GitHub Releases of `stablyai/orca`; stable and RC channels [O-PKG], [O-BUILD], [O-API] | `latest.yml` on GitHub Releases of `0xPasho/deska-releases`, plus an `update-policy.json` per release giving, per operating system, a minimum OS version, a rollout percentage and a fallback version [D-REL] |
+| Update behaviour | Three modes: Check (default), Install (download, install, relaunch) and Off; an optional delay of 1 to 30 days after a release; it waits while installing would kill a live terminal; a team policy can require updates [O-INSTALL], [O-SET] | Checks by itself, downloads only on a click, installs on the next quit or on "Restart now", and says how many working agents a restart stops. A version the online services no longer support forces the download [D-UPD] |
+| Things the installer leaves in the user profile | Settings, update downloads and a copy of the terminal host (so the host survives an update of the app folder) [O-INSTALL] | A data folder for workspaces; its location was not read [D-LLMS] |
+| Installing the agents | Not read | Installs Claude Code, Codex, OpenCode, Pi and Kimi Code through npm in the background, installing Node.js first with its Windows installer when missing [D-TROUBLE], [D-CODING] |
+| Known Windows problems they document | A "WSL move" blocks updates while active [O-INSTALL] | Agents closing with error `0xC0000409` when Windows runs out of memory; an OpenCode install that cannot start when npm skips its setup step [D-TROUBLE] |
+
+What this suggests for ghostdev's native Windows backend (the author's inference, not a competitor fact):
+
+1. **tmux has no native Windows build**, and ghostdev's sessions are tmux sessions. Both competitors replace that role with their own long-lived process that owns pseudo-consoles (ConPTY) and keeps scrollback. ghostdev needs the same: a session host for Windows that survives closing the window.
+2. **Tie child processes to a Job Object** (or equivalent), as Orca does, so that stopping a session stops the whole process tree. Deska documents the same concern from the other side: it tracks every process a task starts.
+3. **Keep the session host outside the folder the updater replaces**, and make updates wait for, or warn about, running agents. Both competitors do one of the two.
+4. **Sign the installer and every bundled executable.** Deska's documentation spends several paragraphs on SmartScreen warnings; Orca's has none.
+5. **electron-builder with NSIS and a `latest.yml` feed on GitHub Releases** is the path both appear to use, and it works with a free public releases repository.
+
+## Public repositories of Deska
+
+Searched: the links on deska.dev pages, the GitHub account those pages link to, a GitHub repository search for "deska", and the GitHub accounts `deska`, `deskadev`, `deska-dev`, `deska-app` and `getdeska`.
+
+| Repository | Content | License | Linked from deska.dev? |
+|---|---|---|---|
+| <https://github.com/0xPasho/deska-panels-examples> | "Open source example community panels for Deska, each teaching a different part of the panel SDK" | MIT (as reported by GitHub; the LICENSE file was not opened) | yes, from the release notes page [D-NEW] |
+| <https://github.com/0xPasho/deska-releases> | Release binaries only. The repository holds one file, a README of one line saying it contains the distributable binaries of the app. Releases v2.10.0 and v2.11.0 carry the installers and update manifests | none (GitHub reports no license) | not found in the pages read; attributed to Deska because it is in the same account and its files are named Deska [D-REL] |
+| Source code of the Deska application | **not found** | The terms say the application remains "owned by us or our licensors" [D-TERMS] | no |
+
+- The account `0xPasho` ("pasho(brandon)", site pasho.dev) matches the company name "Pasho" in Deska's terms [D-TERMS], [D-GH]. Its 38 public repositories were listed; none other is named after Deska.
+- The GitHub accounts `Deska` and `deskadev` exist, have no public repositories and show no relation to the product. `deska-dev`, `deska-app` and `getdeska` do not exist.
+- The Discord server linked from every page (<https://discord.gg/jV8WchQMb8>) was not opened; a repository could be shared there.
+- GitLab and other hosts were not searched beyond the links on the site.
+
+Consequence: what ghostdev can reuse from Deska is the MIT example panels and what its documentation describes. If the owner has access to a private Deska repository, its license terms need to be checked before anything is taken from it.
 
 ## Feature matrix
 
@@ -197,10 +246,13 @@ Each is a fact from this repository; "ahead" is relative to what the competitors
 
 ## Not verified
 
-- **That "Deska" means deska.dev.** Only the name and the product category match; the user has not confirmed it.
+- **A source repository of Deska.** Not found in public; see the section above. The Discord server and hosts other than GitHub were not checked.
+- **That `0xPasho/deska-releases` is Deska's official update feed.** It is not linked from the pages read; the attribution rests on the account and the file names. The download buttons on deska.dev did not expose their target addresses in the page source.
+- **Deska's terminal library on Windows** and whether it uses ConPTY. Its site only says "native pseudo-terminal".
 - **Every Deska claim rests on Deska's own site.** No independent review, user report or binary was examined. Orca claims rest on its README, its docs and the GitHub API; the app was not installed or run.
 - **Deska Windows code signing.** The SmartScreen warning suggests an unsigned or low-reputation installer, but the site does not say. Check by downloading the ZIP and inspecting the signature of `Deska-Setup.exe`.
-- **Deska's desktop framework** (Electron, Tauri or other) and **Orca's updater library**. Orca's release has `latest.yml` and `.blockmap` files, which is how electron-updater publishes; this is an inference.
+- **Deska's desktop framework.** Electron is inferred from the release file layout; no installer was downloaded or unpacked. Unpacking `Deska-Setup-2.11.0.exe` (230 MB) would settle it and would also show the signature.
+- **Orca's Windows behaviour was read from its repository and docs, not observed.** The version in `package.json` on `main` (1.4.214) differs from the latest release tag (v1.4.326); the build configuration read is the one on `main`.
 - **Orca paid plans.** No pricing page exists and the README says free; whether Orca Cloud (used by the connectors) has paid tiers or limits was not found.
 - **Orca pages listed in its docs menu but not read:** multi-repo projects, secrets and environment, agent session history, MCP servers, attribution, Linear and Jira drawers (only the README line was read), plugins (build and catalogs), SSH worktrees, skills registry, Design Mode page (README only), Monaco and markdown editors.
 - **Deska pages not read in full:** the release notes (750 KB), coding agents, agent threads, remote access, privacy, plans and billing, artifacts, publishing, Dex, hands-free, notes, command palette, and all the panel SDK pages. The FAQ answers are collapsed on the page and were not read.
@@ -251,6 +303,10 @@ Orca:
 - [O-MDM] <https://orca.dev/docs/managed-configuration>
 - [O-TEL] <https://orca.dev/docs/telemetry>
 - [O-PLUG] <https://orca.dev/plugins>
+- [O-PKG] <https://github.com/stablyai/orca/blob/main/package.json>
+- [O-BUILD] <https://github.com/stablyai/orca/blob/main/config/electron-builder.config.cjs>
+- [O-ARCH] <https://github.com/stablyai/orca/blob/main/docs/ARCHITECTURE.md>
+- [O-PTY] <https://github.com/stablyai/orca/blob/main/native/orca-terminal-host/README.md>
 
 Deska:
 
@@ -283,5 +339,10 @@ Deska:
 - [D-THREADS] <https://deska.dev/docs/agent-threads>
 - [D-LOCAL] <https://deska.dev/local-first>
 - [D-PRIV] <https://deska.dev/docs/privacy>
+- [D-TERMS-DOC] <https://deska.dev/docs/terminals>
+- [D-TROUBLE] <https://deska.dev/docs/troubleshooting>
+- [D-CODING] <https://deska.dev/docs/coding-agents>
+- [D-REL] <https://github.com/0xPasho/deska-releases> (repository contents, releases v2.10.0 and v2.11.0, and the files `latest.yml`, `latest-linux.yml` and `update-policy.json` of v2.11.0)
+- [D-GH] <https://github.com/0xPasho> (account and repository list through the GitHub API)
 
 ghostdev: `README.md`, `CHANGELOG.md`, `docs/workspaces.md`, `docs/crews.md`, `docs/checks-and-history.md`, `docs/harness.md`, `docs/agent-cli.md`, `server/lib/agents.js`, and the file lists of `web/js/` and `server/modules/`.
