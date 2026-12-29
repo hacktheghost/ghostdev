@@ -416,6 +416,7 @@ export default {
   or_pickFailed: ['The picker did not start in this page. It works on HTML pages that the program sends uncompressed and whose own policy lets the script run.', 'El selector no arrancó en esta página. Funciona en páginas HTML que el programa envía sin comprimir y cuya propia política deja ejecutar el script.', 'O seletor não iniciou nesta página. Funciona em páginas HTML que o programa envia sem compressão e cuja própria política deixa o script rodar.', 'Le sélecteur n’a pas démarré dans cette page. Il fonctionne sur les pages HTML que le programme envoie sans compression et dont la politique laisse le script s’exécuter.'],
   or_pickTitle: ['Picked element', 'Elemento señalado', 'Elemento apontado', 'Élément désigné'],
   or_pickReview: ['This came from the previewed page. Check it before sending: the agent will read it.', 'Esto viene de la página en vista previa. Revísalo antes de enviarlo: el agente lo leerá.', 'Isto veio da página em pré-visualização. Confira antes de enviar: o agente vai ler.', 'Ceci vient de la page en aperçu. Vérifiez avant d’envoyer : l’agent le lira.'],
+  or_pickPage: ['Page', 'Página', 'Página', 'Page'],
   or_pickSelector: ['Selector', 'Selector', 'Seletor', 'Sélecteur'],
   or_pickText: ['Text', 'Texto', 'Texto', 'Texte'],
   or_pickHtml: ['HTML excerpt', 'Extracto del HTML', 'Trecho do HTML', 'Extrait du HTML'],

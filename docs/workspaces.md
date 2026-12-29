@@ -105,7 +105,7 @@ To tell the agent about something on the page without describing where it is:
 
 1. Press **Pick element**. The page is loaded again, this time with a small script that ghostdev's proxy adds to it, and the bar says "Click an element in the page".
 2. Move over the page: the element under the pointer is outlined. Click it (on a touch screen, tap it). The click picks; it does not press the button or follow the link under it. `Esc`, **Cancel** or the button again leaves the mode.
-3. The panel shows what was picked: a CSS selector that finds the element again, its text (up to 600 characters) and an excerpt of its HTML (up to 4000). Add what the agent should do with it, or nothing.
+3. The panel shows what was picked: the address of the page, a CSS selector that finds the element again, its text (up to 600 characters) and an excerpt of its HTML (up to 4000). Add what the agent should do with it, or nothing.
 4. **Send to agent** types that as one message into the workspace's agent, the one in the terminal you last used. **Copy message** puts the same text on the clipboard instead.
 
 The message reads:

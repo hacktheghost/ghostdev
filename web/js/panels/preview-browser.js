@@ -12,7 +12,7 @@ import { toast } from '../ui/toast.js';
 import { copyWithToast } from '../ui/clipboard.js';
 import { sendToAgent } from '../sessions/send.js';
 import { sessionLabel } from '../sessions/labels.js';
-import { pickPrompt, readPick } from '../orch/preview-pick.js';
+import { pickFacts, pickPrompt, readPick } from '../orch/preview-pick.js';
 import { button, isShown, stateBlock } from '../orch/ui.js';
 import { errorText, failText } from '../orch/text.js';
 import { WIDTHS, addressText, commandLabel, createHistory, parseAddress } from '../orch/preview-address.js';
@@ -220,6 +220,7 @@ function mount(container, wsId, first) {
   // is sent before the button is pressed.
   function reviewPick() {
     const { found, port } = pick;
+    const facts = pickFacts(found, { port });
     const noteBox = h('textarea', { class: 'or-pick-note', rows: '2', 'aria-label': t('or_pickNote'), placeholder: t('or_pickNote') });
     const message = () => pickPrompt(found, { port, note: noteBox.value });
     const send = button(t('or_pickSend'), async () => {
@@ -239,9 +240,10 @@ function mount(container, wsId, first) {
     return [
       h('div', { class: 'or-pick-head' }, h('h3', { text: t('or_pickTitle') }), h('span', { class: 'or-pick-warn', text: t('or_pickReview') })),
       h('dl', { class: 'or-pick-facts' },
-        h('dt', { text: t('or_pickSelector') }), h('dd', {}, h('code', { text: found.selector })),
-        h('dt', { text: t('or_pickText') }), h('dd', { class: found.text ? null : 'muted', text: found.text || t('or_pickNoText') }),
-        found.html ? [h('dt', { text: t('or_pickHtml') }), h('dd', {}, h('pre', { class: 'or-pick-html', tabindex: '0', text: found.html }))] : null),
+        h('dt', { text: t('or_pickPage') }), h('dd', {}, h('code', { text: facts.page })),
+        h('dt', { text: t('or_pickSelector') }), h('dd', {}, h('code', { text: facts.selector })),
+        h('dt', { text: t('or_pickText') }), h('dd', { class: facts.text ? null : 'muted', text: facts.text || t('or_pickNoText') }),
+        facts.html ? [h('dt', { text: t('or_pickHtml') }), h('dd', {}, h('pre', { class: 'or-pick-html', tabindex: '0', text: facts.html }))] : null),
       noteBox,
       h('div', { class: 'or-pick-actions' },
         button(t('cancel'), () => dropPick()),
