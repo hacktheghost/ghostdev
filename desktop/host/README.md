@@ -2,7 +2,7 @@
 
 The session host of the desktop app ([ADR 0001](../../docs/adr/0001-desktop-app.md), section 5; [plan](../../docs/desktop-plan.md), phase 3). One process that owns the terminals: for each session a pseudo-terminal, the processes started in it, a screen model with 1 000 lines of history and a ring with the last 4 MiB of raw output. It outlives the window and the Node server; both reconnect to it.
 
-Status: phase 3, tasks T3.1 to T3.5. Built and tested on Linux. For Windows the code type-checks (`cargo check --target x86_64-pc-windows-gnu`) but nothing was run there, and three parts are stubs: see [Windows](#windows).
+Status: phase 3, tasks T3.1 to T3.5, built and tested on Linux, and the Windows side of phase 5: the named pipe, the Job Objects and what else the host needs to start and run a session there. The Windows code type-checks (`cargo clippy --target x86_64-pc-windows-gnu`) and its tests are written, but **none of it has been linked or run yet**: see [Windows](#windows).
 
 ```
 cd desktop
@@ -12,25 +12,28 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 
 target/debug/ghostdev-host --state-dir /tmp/gd [--idle-exit 600]
-node host/examples/client.js /tmp/gd          # a short client in Node, no dependencies
+node host/examples/client.js /tmp/gd          # a short client in Node, no dependencies (Unix commands)
+node host/examples/smoke.js /tmp/gd           # hello, one session, kill, shutdown: exit 0 when all worked; any platform
 ```
 
 | Flag | Meaning |
 |---|---|
-| `--state-dir <dir>` | Where `host.sock` and `host.json` live. Also `GHOSTDEV_STATE_DIR`. Created 0700 when missing |
+| `--state-dir <dir>` | Where `host.json` lives, and on Unix `host.sock`. Also `GHOSTDEV_STATE_DIR`. Created when missing (0700 on Unix) |
 | `--idle-exit <seconds>` | Exit after this long with no session, no control connection and no terminal client. `0`: never. Default 600 |
 | `--version` | `ghostdev-host <version> protocol <n>` |
 
-Exit status: 0 after `shutdown`, idle exit or SIGTERM/SIGINT (sessions are killed, `host.sock` and `host.json` removed); 2 for bad arguments; **3 when another host already answers on the socket** (the socket is the single-instance lock; a socket nobody answers on is replaced); 1 for anything else.
+Exit status: 0 after `shutdown`, idle exit or SIGTERM/SIGINT (on Windows: Ctrl+C, Ctrl+Break, the console closing, logoff, system shutdown); sessions are killed, `host.sock` and `host.json` removed. 2 for bad arguments; **3 when another host already has the control channel of this state directory** (it is the single-instance lock: on Unix a socket somebody answers on, and one nobody answers on is replaced; on Windows a pipe name that exists); 1 for anything else.
 
 ## Files in the state directory
 
 | File | Mode | Content |
 |---|---|---|
-| `host.sock` | 0600 | The control socket (Unix) |
-| `host.json` | 0600 | `{ "pid": 1234, "endpoint": "/tmp/gd/host.sock", "token": "<64 hex>", "protocol": 1, "version": "0.1.0" }`, written through a temporary file and a rename once the socket is bound |
+| `host.sock` | 0600 | The control socket (Unix only) |
+| `host.json` | 0600 | `{ "pid": 1234, "endpoint": "/tmp/gd/host.sock", "token": "<64 hex>", "protocol": 1, "version": "0.1.0" }`, written through a temporary file and a rename once the control channel is bound |
 
 A client reads `host.json`, connects to `endpoint` and says `hello` with `token`. The token changes at every start of the host.
+
+On Windows `endpoint` is the name of a pipe, `\\.\pipe\ghostdev-host-<16 hex digits>`, and nothing but `host.json` is in the directory. The digits are a hash (FNV-1a, 64 bits) of the full path of the state directory in lower case: pipe names are one namespace for the whole machine, so two hosts on the same directory meet on the same name and two directories never do. Node's `net.connect(endpoint)` opens it like a socket path; a client that opens it as a file must try again on `ERROR_PIPE_BUSY` (231), which is what it gets in the moment between two clients. Files have no mode there; what protects each part is in [Windows](#windows).
 
 ## Control protocol
 
@@ -130,14 +133,14 @@ The host's own environment, minus `GHOSTDEV_BASIC_AUTH`, `GHOSTDEV_TELEGRAM_TOKE
 | `cwd` | Working directory. Falls back to `cwd` of the request, then to the home directory |
 | `label` | The agent's name, for the message when it fails |
 | `setup-argv/<i>` | Optional setup command, already wrapped in the user's shell by the server (`commandShell`) |
-| `setup` | Today's setup text; run as `bash -c <text>` when `setup-argv/` is absent (Unix only) |
+| `setup` | Today's setup text, used when `setup-argv/` is absent. Unix: `bash -c <text>`. Windows: PowerShell (`pwsh.exe`, else `powershell.exe`) with the text as `-EncodedCommand`, wrapped as `commandShell` of `server/lib/shells.js` wraps it |
 | `argv/<i>` | The agent. None: a plain shell |
-| `stdin` | Optional file that becomes the agent's standard input |
-| `verbatim` | Marker for a cmd.exe command line in `argv/1` (Windows; ignored on Unix) |
-| `shell/<i>` | The interactive shell left behind. Default: `shellArgv` of `setDefaults`, else `$SHELL -l` |
+| `stdin` | Optional file that becomes the agent's standard input. **Unix only**: on Windows the agent is not started and the reason is printed (status 127) |
+| `verbatim` | Marker for a cmd.exe command line in `argv/1`. Ignored on Unix; **refused on Windows** the same way as `stdin` |
+| `shell/<i>` | The interactive shell left behind. Default: `shellArgv` of `setDefaults`, else `$SHELL -l` (Windows: PowerShell 7, else Windows PowerShell, else `%ComSpec%`) |
 | `shell-env/<NAME>` | Added to the environment of that shell only |
 
-Written back, as `<number>\n` through a temporary file and a rename: `setup-exit`, `exit`. Printed in the terminal, with the text of run-agent.sh: `[ghostdev] running the project setup command` (dim), `[ghostdev] setup failed with status N` (then the shell, without the agent), `[ghostdev] <label> exited with status N`. A command that cannot be started counts as status 127 and its reason is printed. With `http_proxy` or `HTTP_PROXY` set, `127.0.0.1,localhost` is appended to `NO_PROXY` and `no_proxy`.
+Written back, as `<number>\n` through a temporary file and a rename: `setup-exit`, `exit`. Printed in the terminal, with the text of run-agent.sh: `[ghostdev] running the project setup command` (dim), `[ghostdev] setup failed with status N` (then the shell, without the agent), `[ghostdev] <label> exited with status N`. A command that cannot be started counts as status 127 and its reason is printed. With `http_proxy` or `HTTP_PROXY` set, `127.0.0.1,localhost` is appended to `NO_PROXY` and `no_proxy` (one variable on Windows, where the case of a name does not count).
 
 Ctrl+C reaches the agent, not the host: the agent ends (status 130) and the shell follows. An agent stopped with Ctrl+Z is continued within a quarter of a second, since no shell is above it to run `fg`.
 
@@ -145,7 +148,7 @@ Ctrl+C reaches the agent, not the host: the agent ends (status 130) and the shel
 
 `GET ws://127.0.0.1:<wsPort>/attach?arg=<session>&t=<ticket>[&shell=<id>]`, on a second loopback port (ADR 5.4). The handshake is refused with HTTP 400 when the path, the session name or the ticket parameter is malformed, and with 403 when the ticket is unknown, expired (60 s), already used, or the request's `Origin` is not one of the `origins` it was issued for. **A ticket is spent by any attempt**, successful or not.
 
-A name that starts with `gw-` only attaches: when no such session exists the socket is closed with 4004. Any other name is created on attach, with `shells[<shell>]` of `setDefaults` when `shell` names one, else `shellArgv` and `shellEnv`, else `$SHELL -l`, in `cwd` of `setDefaults` or the home directory.
+A name that starts with `gw-` only attaches: when no such session exists the socket is closed with 4004. Any other name is created on attach, with `shells[<shell>]` of `setDefaults` when `shell` names one, else `shellArgv` and `shellEnv`, else `$SHELL -l` (Windows: `pwsh.exe -NoLogo` when PowerShell 7 is in `PATH`, else `powershell.exe -NoLogo`, else `%ComSpec%`), in `cwd` of `setDefaults` or the home directory.
 
 Every message is binary and starts with one type character (ttyd's framing, the subset the UI uses):
 
@@ -189,19 +192,49 @@ Close codes: **4000** the session ended; **4004** a `gw-` session that is not ru
 - A session that ends kills what is left of its process tree, also when it ends on its own. tmux leaves background jobs alive; a Job Object with kill-on-close does not, and the host behaves the same on both platforms.
 - `--idle-exit` also counts terminal clients, and an existing state directory with looser permissions is used with a warning rather than refused.
 - Not done: `stty sane` after the agent (the shell that follows sets its own modes); the title is sent once per attach, not on every change.
-- Dependencies beyond the plan's list: `futures-util` (the websocket's sink and stream), `getrandom` (token and tickets), `rustix` on Unix (signals and umask without `unsafe`). The crate has no `unsafe`.
+- Dependencies beyond the plan's list: `futures-util` (the websocket's sink and stream), `getrandom` (token and tickets), `rustix` on Unix (signals and umask without `unsafe`), `windows-sys` on Windows. The Unix build has no `unsafe`; the Windows build has it in two places, `ipc.rs` (module `pipe`) and `tree/windows.rs`, one system call per block, each with a `// SAFETY:` comment.
+- The pipe is named after the state directory, not after the user's SID as the plan's outline says: the single-instance rule is per state directory on Unix, and the tests run several hosts at once.
+- The host answers the cursor position request (`ESC [ 6 n`) itself on Windows, from its screen model, and takes it out of the output. `portable-pty` creates the pseudo-console with `PSEUDOCONSOLE_INHERIT_CURSOR`, which makes the console ask where the cursor is and wait for the answer before the first command runs; a session starts with no terminal attached, so nobody else would answer.
 
 ## Windows
 
-Type-checked for `x86_64-pc-windows-gnu`, never built to a binary or run. Phase 5 has to supply:
+**State: written and type-checked, never linked, never run.** This was done on a Linux machine with no Windows, no wine and no linker for Windows. `cargo clippy --all-targets --target x86_64-pc-windows-gnu -- -D warnings` is clean, which says that every call exists with those types and nothing more; CI builds for `x86_64-pc-windows-msvc`. The first run of `.github/workflows/desktop.yml` after this change is the first time any line below executes. Expect to correct it.
 
-| Part | File | State |
+| Part | File | What it does |
 |---|---|---|
-| Named pipe listener with an owner-only ACL | `src/ipc.rs`, `Listener` under `cfg(windows)` | `todo!()`, with the design in its comment |
-| Job Object per session | `src/tree/windows.rs` | `todo!()`, with the design in its comment |
-| `stdin` from a file and `verbatim` command lines | `src/pty/portable.rs` | return `Unsupported`; need an own `CreateProcessW` call, which `portable-pty` does not offer |
-| ConPTY itself | `portable-pty` | compiled in, untested: spawning a second command on the same pseudo-console, the end of the reader when the console closes, and `conpty.dll` next to the binary all need the phase 0 spike |
-| Default shell, home directory | `src/stages.rs` | `ComSpec` and `USERPROFILE`; untested |
-| Ctrl+C | `src/main.rs` | `tokio::signal::ctrl_c`; untested |
+| Control channel | `src/ipc.rs`, `Listener` and module `pipe` | A named pipe per state directory. Created with the security descriptor `D:P(A;;GA;;;<SID of the host's user>)`: a protected access list with one entry, all access for that user and nobody else (not even administrators or SYSTEM by name). `PIPE_REJECT_REMOTE_CLIENTS`. The first instance has `FILE_FLAG_FIRST_PIPE_INSTANCE`: a name in use makes the host exit with status 3, and a pipe somebody else made under the name is never served. Each accepted client gets its own instance and a new one takes its place, so the server and the supervisor can both be connected |
+| Token | `src/auth.rs` | Unchanged: `hello` must carry the token of `host.json`. The file has no mode on Windows; it has the access list of the state directory, which under `%USERPROFILE%` is the user's, SYSTEM's and the administrators'. A state directory somewhere others can read gives the token away, and then the pipe's access list is the only protection |
+| Process tree | `src/tree/windows.rs`, `src/tree/table.rs` | A Job Object per session with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. `adopt`: `AssignProcessToJobObject`. `tree`: `JobObjectBasicProcessIdList`, with parent and image name from one Toolhelp snapshot for all sessions. `kill`: `TerminateJobObject`, then up to 2 s for the processes to be gone. `ports`: `GetExtendedTcpTable(TCP_TABLE_OWNER_PID_LISTENER)` for IPv4 and IPv6, filtered by the job's pids. When the host dies, however it dies, the system closes the jobs and every session's processes die with it |
+| Process in front (`cmd` of a session) | `src/tree/table.rs`, `front` | A console has no foreground process group. From the command of the current stage: while the process is a shell (`cmd`, `powershell`, `pwsh`, `bash`, `sh`, `zsh`, `fish`, `nu`) that has started something, the newest thing it started; a program that is not a shell is in front itself, whatever helpers it runs. So `pwsh` running `claude.exe` lists as `claude.exe`, also while Claude runs `git.exe` |
+| Working directory of a session | `src/screen.rs` | Not readable from outside a process: the shells report it with OSC 9;9, otherwise it is the directory the session started in |
+| Cursor request of the pseudo-console | `src/pty/mod.rs` (`CursorRequests`), `src/session.rs` | Answered by the host, see "Where this differs from the plan" |
+| Default shell | `src/stages.rs` | `pwsh.exe` from `PATH`, else `powershell.exe` from `PATH` or `%SystemRoot%\System32\WindowsPowerShell\v1.0`, else `%ComSpec%`. Only when the server named none with `setDefaults` |
+| Environment | `src/stages.rs` | Names are matched without regard to case when a request's or a launch directory's variable replaces an inherited one (`Path` and `PATH` are one variable) |
+| Signals | `src/main.rs` | `tokio::signal::windows`: Ctrl+C, Ctrl+Break, console close, logoff, shutdown, all handled as SIGTERM is |
+| Exit status | `src/pty/portable.rs` | The process's own; `0xC000013A` (ended by Ctrl+C) is reported as 130, as on Unix. A killed session's processes exit with 1 |
+| `host.json` and the status files | `src/auth.rs` (`replace`) | The rename over the old file is tried again for a moment: Windows refuses it while a reader has the file open |
+
+Not implemented on Windows, and not stubs either (each fails with a message, none panics):
+
+- **`stdin` from a file and `verbatim` command lines** (`src/pty/portable.rs`): the command is not started and the terminal says why. Both need an own `CreateProcessW` call next to the pseudo-console, which `portable-pty` does not offer; that would be a second `Pty` implementation, and it was not written blind. Today `server/lib/launch.js` writes `stdin` only for an agent whose definition takes its prompt on standard input (`promptArg: stdin`) and never writes `verbatim`: on Windows **such an agent, launched with a prompt, will not start** until the server delivers the prompt another way (the plan's phase 5 has that as a server task) or the host gets its own spawn. Agents that take the prompt as an argument are not affected.
+- **The gap between spawn and job**: a command is assigned to its job right after it starts, not before. A child it creates in that instant is outside the job and survives `kill`. Closing it takes a process created suspended, which is the same own spawn.
+- **No hang-up before the kill**: Unix sends SIGHUP and waits 0.4 s; `TerminateJobObject` gives the processes no chance to save anything.
+
+Written for Windows and waiting for their first run:
+
+| Tests | Where |
+|---|---|
+| Second listener on a name refused; three clients connected at once | `src/ipc.rs`, `tests::windows` |
+| A command runs and ends the session with its status; a missing program is an error; typed input reaches `cmd.exe`; killing a session kills the grandchild (`cmd.exe` → `ping.exe`); a listening port is found (PowerShell `TcpListener`); a launch runs agent then shell on one pseudo-console | `src/session.rs`, `windows_tests` |
+| Wrong token and wrong protocol are refused and the connection closed; a second host exits with 3; two control connections at once; a session ends with its command; shutdown and idle exit; kill takes the tree | `tests/host.rs`, the tests without `cfg` |
+| A host that is killed takes its sessions' processes with it; `send`, keys, `type` and the environment in `cmd.exe`; a launch with `setup` (PowerShell), agent and shell; attach creates a PowerShell session | `tests/host.rs`, `windows_*` |
+
+Open questions that only a run answers:
+
+- ConPTY through `portable-pty` at all: a second and third command on the same pseudo-console after the first exits; the reader ending when the console closes; whether `conpty.dll` next to the binary is needed.
+- Whether the answer to the cursor request is all the console waits for. Newer consoles also ask for device attributes (`ESC [ c`) at start; nothing answers that while no terminal is attached.
+- Closing the pseudo-console at the end of a session while a leftover process is still attached to it: the console is closed before the job is terminated, as on Unix, and how long that close takes is not known.
+- Whether a pipe name stays taken for a moment after a host dies while a client still holds its end. The supervisor waits 0.5 s before it starts the next host, which should be enough.
+- The response to a wrong `hello` is written and the pipe closed right after; the tests assert that the client still receives it.
 
 The process tree on Unix reads `/proc`, so it is Linux in practice: on macOS the lists would be empty.

@@ -329,7 +329,7 @@ Check: `cargo test` with the fake agent (`server/test/fake-agent.js`) through `n
 
 ### T3.5 `ipc`, `auth`, `ws`, `ticket`, `main`
 
-- Listener: Unix socket `<state dir>/host.sock` (0600 in a 0700 directory). Windows named pipe in phase 5; the module boundary is `Listener::bind(endpoint) -> impl Stream<Item = Connection>`.
+- Listener: Unix socket `<state dir>/host.sock` (0600 in a 0700 directory). Windows named pipe in phase 5 (written, see section 7); the module boundary is `Listener::bind(endpoint) -> impl Stream<Item = Connection>`.
 - First frame must be `hello` with the token of `<state dir>/host.json` (`{ pid, endpoint, token, protocol, version }`, written 0600 at start). A wrong token or an incompatible protocol closes the connection.
 - Websocket on `127.0.0.1:0`; the port is in the `hello` result. `GET /attach?arg=&t=[&shell=]`: ticket valid (single use, 60 s), `Origin` in the ticket's list, `arg` matches the session-name rule; `gw-` attaches only (4004 when missing); other names are created with the shell argv the server stored for defaults (`setDefaults` at connect).
 - On attach: type `2` preferences, then one type `0` with terminal reset + ring replay + `redraw()`, then live output.
@@ -376,6 +376,17 @@ Needs a machine with Tauri's prerequisites. `desktop/app`, crate `ghostdev-deskt
 Check: the list for phase 4 in the ADR, on Linux with the Unix-socket host.
 
 ## 7. Phase 5: Windows (outline)
+
+**Status.** The host's side of this phase is written: the first three items below, plus the default shell, signals and the environment in the host. It was written on Linux and type-checked for `x86_64-pc-windows-gnu`; **it has not been linked or run**, and phase 0 (the spike) was never done, so its questions are answered by nothing but this code's first run in CI (`.github/workflows/desktop.yml`: a smoke start of `ghostdev-host.exe`, then `cargo test`). What exists, what is refused and what is still open is in [`desktop/host/README.md`](../desktop/host/README.md), section Windows, and [`desktop/README.md`](../desktop/README.md), "State on Windows". Everything from "Host start" down is not started.
+
+How the first three items came out, where that differs from the outline:
+
+- The pipe is `\\.\pipe\ghostdev-host-<hash of the state directory>`, not `-<SID>`: one host per state directory, as on Unix. Its security descriptor is `D:P(A;;GA;;;<SID of the user>)`.
+- `portable-pty` creates the pseudo-console with `PSEUDOCONSOLE_INHERIT_CURSOR`, so the console asks for the cursor position at start and waits. The host answers from its screen model (`CursorRequests` in `pty/mod.rs`); this was not in the outline and nothing would have started without it.
+- A command is assigned to its Job Object after it starts, not before: `portable-pty` cannot create a process suspended. `stdin` from a file and `verbatim` command lines are refused on Windows for the same reason. All three need the host's own `CreateProcessW` call next to the pseudo-console, a second `Pty` implementation, which is left for after a first run on a real machine.
+- `setup` text without `setup-argv` runs in PowerShell with `-EncodedCommand` in the host, since `launch.js` does not write `setup-argv` yet.
+
+The outline:
 
 - `ipc`: named pipe `\\.\pipe\ghostdev-host-<SID>` with an owner-only security descriptor, `first_pipe_instance`, remote clients rejected.
 - `tree/windows.rs`: a Job Object per session with kill-on-close; `list()` from the job's process ids and their image names; `ports` from the system's TCP table.
