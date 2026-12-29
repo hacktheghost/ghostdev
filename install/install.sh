@@ -769,7 +769,10 @@ if [ -n "$BASIC_AUTH" ]; then
   [[ $BASIC_AUTH == ?*:?* ]] || die "GHOSTDEV_BASIC_AUTH must be user:password"
   AUTH_DIRECTIVES="auth_basic \"ghostdev\"; auth_basic_user_file /etc/ghostdev/htpasswd;"
   if [ "$dry" -eq 0 ]; then
-    hash="$(printf '%s' "${BASIC_AUTH#*:}" | openssl passwd -apr1 -stdin)"
+    # SHA-512 crypt ($6$): nginx hands it to the system's crypt(), as checked against nginx
+    # 1.26 on Debian 13. Not apr1, which is 1000 rounds of MD5.
+    hash="$(printf '%s' "${BASIC_AUTH#*:}" | openssl passwd -6 -stdin)"
+    [[ $hash == '$6$'* ]] || die "openssl could not hash the basic auth password (openssl passwd -6)"
     printf '%s:%s\n' "${BASIC_AUTH%%:*}" "$hash" > "$STAGE/htpasswd"
     write "$STAGE/htpasswd" "$CONF_DIR/htpasswd" 0640
     if [ -z "$ROOT" ]; then

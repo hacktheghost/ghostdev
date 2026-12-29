@@ -149,6 +149,24 @@ check "a planted ~/.tmux.conf link is replaced, not followed" link_replaced
 no_root_writes() { ! grep -nE '^[^#]*(chown "\$GHOSTDEV_USER:"|: > "\$bashrc")' "$repo/install/install.sh"; }
 check "install.sh has no root chown or create left in the home" no_root_writes
 
+# SEC-19: the basic auth password is stored as SHA-512 crypt, not as apr1 (MD5).
+htpasswd="$root/etc/ghostdev/htpasswd"
+check "basic auth on" install_ --basic-auth 'ada:correct-horse'
+strong_hash() { # the line is user:$6$salt$hash, and that hash is the password's
+  local line salt
+  line="$(cat "$htpasswd")"
+  [[ $line =~ ^ada:\$6\$([^$]+)\$[./0-9A-Za-z]{86}$ ]] || return 1
+  salt="${BASH_REMATCH[1]}"
+  [ "ada:$(printf '%s' 'correct-horse' | openssl passwd -6 -salt "$salt" -stdin)" = "$line" ] \
+    && [ "ada:$(printf '%s' 'wrong' | openssl passwd -6 -salt "$salt" -stdin)" != "$line" ]
+}
+check "the password is hashed with SHA-512 crypt" strong_hash
+check "the site asks for it" grep -q 'auth_basic "ghostdev"; auth_basic_user_file /etc/ghostdev/htpasswd;' "$site"
+no_md5() { ! grep -nE '^[^#]*passwd -(apr1|1) ' "$repo/install/install.sh" "$repo/docker/entrypoint.sh" && grep -q 'openssl passwd -6 -stdin' "$repo/docker/entrypoint.sh"; }
+check "neither the installer nor the image hashes with MD5" no_md5
+check "--no-basic-auth" install_ --no-basic-auth
+check "the password file is gone" test ! -e "$htpasswd"
+
 # SEC-18: the ttyd download is checked against digests kept in the repository, not against a
 # list fetched from the same release.
 # shellcheck disable=SC1090  # the block is cut out of install.sh

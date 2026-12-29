@@ -20,7 +20,9 @@ mkdir -p "$RUN_DIR"/{body,proxy,fastcgi,uwsgi,scgi}
 AUTH_DIRECTIVES=""
 if [ -n "${GHOSTDEV_BASIC_AUTH:-}" ]; then
   [[ $GHOSTDEV_BASIC_AUTH == ?*:?* ]] || { echo "GHOSTDEV_BASIC_AUTH must be user:password" >&2; exit 1; }
-  hash="$(printf '%s' "${GHOSTDEV_BASIC_AUTH#*:}" | openssl passwd -apr1 -stdin)"
+  # SHA-512 crypt ($6$), which nginx checks with the system's crypt(); not apr1 (MD5).
+  hash="$(printf '%s' "${GHOSTDEV_BASIC_AUTH#*:}" | openssl passwd -6 -stdin)"
+  [[ $hash == '$6$'* ]] || { echo "openssl could not hash GHOSTDEV_BASIC_AUTH (openssl passwd -6)" >&2; exit 1; }
   (umask 077; printf '%s:%s\n' "${GHOSTDEV_BASIC_AUTH%%:*}" "$hash" > "$RUN_DIR/htpasswd")
   AUTH_DIRECTIVES="auth_basic \"ghostdev\"; auth_basic_user_file $RUN_DIR/htpasswd;"
 fi

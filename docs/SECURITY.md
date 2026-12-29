@@ -15,7 +15,7 @@ It must sit behind a reverse proxy that authenticates users and serves HTTPS, or
 
 1. VPN or overlay network (WireGuard, Tailscale and similar). Nothing is public.
 2. A reverse proxy with TLS and a login (SSO, forward auth or basic auth). See [reverse-proxy.md](reverse-proxy.md).
-3. Built-in basic auth: `GHOSTDEV_BASIC_AUTH=user:password`. It covers the UI, the API and the terminal, and the preview port; only `/api/healthz` is open. Without TLS the password is sent in clear text. There is no rate limiting or lockout, so use a long random password. After changing it, run the installer again or recreate the container (`docker compose up -d`).
+3. Built-in basic auth: `GHOSTDEV_BASIC_AUTH=user:password`. It covers the UI, the API and the terminal, and the preview port; only `/api/healthz` is open. Without TLS the password is sent in clear text. The password is stored for nginx as a SHA-512 crypt hash (`$6$`, 5000 rounds), which nginx computes on every request. There is no rate limiting or lockout, so use a long random password: nginx applies `limit_req` before it checks the password, so it can only slow every request of an address, logged in or not, and a preview loads hundreds of files at once. To lock out an address that keeps failing, run fail2ban with its `nginx-http-auth` jail on nginx's error log, or use a proxy with a login of its own. After changing it, run the installer again or recreate the container (`docker compose up -d`).
 
 When the proxy is on another machine and nginx therefore listens on the network, `--allow ADDR[,ADDR]` makes the native install answer only those client addresses (and localhost). It limits who can connect; it does not identify anyone.
 
