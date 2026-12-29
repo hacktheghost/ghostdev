@@ -242,6 +242,7 @@
 - **What happens:** `cleanRel()` and `safeName()` accept `< > " | ? *` and ASCII control characters `\x01-\x1f` (confirmed in Node). On Windows, `fsp.lstat('C:\\root\\dir\\foo*bar')` in `resolveIn()` (line 43) fails with `EINVAL` (not `ENOENT`), so line 45 (`if (e.code !== 'ENOENT' ...) throw e;`) rethrows a raw `EINVAL` error — returning HTTP 500 instead of 400 `fs.badPath` / `fs.badName`.
 - **What should happen:** Reject Windows-illegal filename characters `< > " | ? *` and `\x01-\x1f` in `cleanRel()` and `safeName()` on `win32` with 400 `fs.badPath` / `fs.badName`.
 - **Suggested fix:** Reject `/[<>:"|?*\x00-\x1f]/` on `win32` in both `cleanRel()` (after splitting or directly on `rel` alongside `\\`) and `safeName()`.
+- **Status:** fixed in `F21: reject Windows-illegal filename characters in cleanRel and safeName`
 
 ---
 

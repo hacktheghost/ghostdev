@@ -11,15 +11,17 @@ const badPath = () => new HttpError(400, 'bad path', { code: 'fs.badPath', param
 // Names Windows gives a meaning of its own, whatever folder they are in: a device (also with
 // spaces before an extension, or superscript COM/LPT digits), or a name with trailing dots/spaces.
 const WIN_DEVICE = /^(con|prn|aux|nul|com[1-9\u00b2\u00b3\u00b9]|lpt[1-9\u00b2\u00b3\u00b9]|conin\$|conout\$) *(\.|$)/i;
+// Characters Win32 refuses in any file or folder name (lstat would fail with EINVAL).
+const WIN_ILLEGAL = /[<>:"|?*\x00-\x1f]/;
 const winReserved = (segment) => WIN_DEVICE.test(segment) || /[. ]$/.test(segment);
 
 // A path relative to a root, with "/" between segments and no way up. On Windows "\" is a
-// separator too and ":" names a drive or an alternate data stream: neither is accepted.
+// separator too, ":" names a drive or stream, and WIN_ILLEGAL characters are refused by the OS.
 function cleanRel(rel, { platform = process.platform } = {}) {
   rel = String(rel == null ? '' : rel);
   if (rel.includes('\0')) throw badPath();
   const win = platform === 'win32';
-  if (win && /[\\:]/.test(rel)) throw badPath();
+  if (win && (rel.includes('\\') || WIN_ILLEGAL.test(rel))) throw badPath();
   const clean = P.posix.normalize('/' + rel).replace(/^\/+|\/+$/g, '');
   if (win && clean && clean.split('/').some(winReserved)) throw badPath();
   return clean;
@@ -111,7 +113,7 @@ async function lstatOrNull(p) {
 function safeName(n, { platform = process.platform } = {}) {
   n = typeof n === 'string' ? n.trim() : '';
   const bad = !n || n === '.' || n === '..' || /[/\\\0]/.test(n) || Buffer.byteLength(n) > 255 ||
-    (platform === 'win32' && (n.includes(':') || winReserved(n)));
+    (platform === 'win32' && (WIN_ILLEGAL.test(n) || winReserved(n)));
   if (bad) throw new HttpError(400, 'invalid name', { code: 'fs.badName', params: {} });
   return n;
 }
