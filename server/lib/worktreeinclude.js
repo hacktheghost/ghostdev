@@ -32,7 +32,11 @@ async function copyOne(source, target, rel, budget, { symlink, copyFile }) {
   if (await lstatOrNull(to)) return 'skipped';
   if (stat.isSymbolicLink()) {
     try {
-      await symlink(await fsp.readlink(from), to);
+      // Pass explicit type for Windows: target may not exist in the new worktree yet, which makes
+      // Node default to 'file' and create a broken file symlink for a directory link.
+      const targetStat = await fsp.stat(from).catch(() => null);
+      const type = targetStat && targetStat.isDirectory() ? 'dir' : 'file';
+      await symlink(await fsp.readlink(from), to, type);
       return 'copied';
     } catch (e) {
       if (e.code === 'EEXIST') return 'skipped'; // already part of the branch

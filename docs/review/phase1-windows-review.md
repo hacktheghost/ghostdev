@@ -202,6 +202,7 @@
   const type = targetStat && targetStat.isDirectory() ? 'dir' : 'file';
   await symlink(await fsp.readlink(from), to, type);
   ```
+- **Status:** fixed in `F17: pass explicit dir/file symlink type from source target in worktreeinclude`
 
 ### F18. [Medium / Correctness] `PS_INIT` clobbers `$?`, emits non-FileSystem provider paths, and uses different OSC 9;9 quoting than `CMD_INIT`
 - **Location:** `server/lib/shells.js:17-28`

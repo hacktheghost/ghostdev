@@ -193,3 +193,19 @@ test('.worktreeinclude omits existing target files from unlinked and records fal
   const t2 = await copyIncluded(err.git, err.source, err.target, { symlink: eperm, copyFile });
   assert.deepStrictEqual(t2.unlinked.find((u) => u.path === 'local/to-file'), { path: 'local/to-file', action: 'skipped' });
 });
+
+test('.worktreeinclude passes dir/file symlink type based on the source target', async () => {
+  const { source, target, git } = includeFixture('link-types');
+  const calls = [];
+  const symlink = async (linkTarget, dest, type) => {
+    calls.push({ linkTarget, dest: P.relative(target, dest), type });
+    return fs.promises.symlink(linkTarget, dest, type);
+  };
+  await copyIncluded(git, source, target, { symlink });
+  calls.sort((a, b) => a.dest.localeCompare(b.dest));
+  assert.deepStrictEqual(calls, [
+    { linkTarget: 'cache', dest: 'local/to-dir', type: 'dir' },
+    { linkTarget: 'real.txt', dest: 'local/to-file', type: 'file' },
+    { linkTarget: 'nowhere', dest: 'local/to-nothing', type: 'file' }
+  ]);
+});
