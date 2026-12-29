@@ -31,7 +31,9 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
     const { launch, setupSession, ...rest } = ws;
     return Object.assign(rest, { sessions: launches.ofWorkspace(ws.id).map((r) => r.session), git: stats.get(ws.id) });
   };
-  const emit = (ws) => events.emit('workspace', view(ws));
+  // A workspace with a role is ghostdev's own (the assistant's home): it is never listed or
+  // announced to the interface, and no route can give a workspace a role.
+  const emit = (ws) => { if (!ws.role) events.emit('workspace', view(ws)); };
   const patch = (id, fields) => {
     const ws = items.get(id);
     if (!ws) return null;
@@ -41,6 +43,7 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
     return ws;
   };
   const provisioner = createProvisioner({ git, worktrees, projects, agents, launcher, launches, tmux, lock, patch });
+  if (launcher && launcher.setHomeCheck) launcher.setHomeCheck((id, cwd) => api.isHome(id, cwd));
   if (launcher && launcher.setWorktreeCheck) {
     launcher.setWorktreeCheck((id, cwd) => {
       const ws = items.get(id);
@@ -191,6 +194,30 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
     return view(ws);
   }
 
+  // A folder of ghostdev's own, below the state directory, as the one workspace with `role`:
+  // made on first use, found again afterwards. For modules only (lib/modules.js).
+  async function home({ role, name, path, agent = null }) {
+    assertCanLaunch(cfg);
+    if (typeof role !== 'string' || !/^[a-z]{1,20}$/.test(role)) throw new Error('home: role must be a short word');
+    const dir = P.resolve(String(path));
+    if (!inside(cfg.stateDir, dir) || dir === P.resolve(cfg.stateDir)) throw new Error('home: the folder must be inside the state directory');
+    await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
+    let ws = [...items.values()].find((w) => w.role === role);
+    if (ws) {
+      Object.assign(ws, { name: cleanName(name, role), path: dir, agent: agent || ws.agent, error: null });
+      if (ws.status !== 'ready') ws.status = 'ready';
+    } else {
+      const id = newId();
+      ws = {
+        id, projectId: null, name: cleanName(name, role), kind: 'dir', path: dir, branch: null, base: null, parentId: null, groupId: null,
+        agent, status: 'ready', step: null, error: null, created: Date.now(), lastActive: Date.now(), unread: false, note: '', role
+      };
+      items.set(id, ws);
+    }
+    persist();
+    return view(ws);
+  }
+
   // ---- other operations ----------------------------------------------------
 
   async function retry({ id }) {
@@ -317,12 +344,18 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
     }
   }
 
-  return {
-    create, retry, update, setGroup, terminal, archive, restore, remove, recover, forgetProject, has,
+  const api = {
+    create, retry, update, setGroup, terminal, archive, restore, remove, recover, forgetProject, has, home,
     attachStats: (s) => { stats = s; },
-    list: () => [...items.values()].sort((a, b) => b.created - a.created).map(view),
+    // What the user's workspaces are; `all` adds ghostdev's own (those with a role).
+    list: ({ all = false } = {}) => [...items.values()].filter((w) => all || !w.role).sort((a, b) => b.created - a.created).map(view),
+    // Is `cwd` the folder of one of ghostdev's own workspaces (lib/launch.js: it is trusted)?
+    isHome(id, cwd) {
+      const ws = items.get(id);
+      return !!ws && !!ws.role && ws.path === cwd && inside(cfg.stateDir, cwd);
+    },
     get: (id) => (has(id) ? view(items.get(id)) : null),
-    ids: () => [...items.values()].filter((w) => w.status !== 'archived' && w.status !== 'creating').map((w) => w.id),
+    ids: () => [...items.values()].filter((w) => w.status !== 'archived' && w.status !== 'creating' && !w.role).map((w) => w.id),
     countOfProject: (projectId) => [...items.values()].filter((w) => w.projectId === projectId).length,
     // Where git counters come from.
     gitTarget(id) {
@@ -365,6 +398,7 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
       for (const job of jobs.values()) job.cancelled = true;
     }
   };
+  return api;
 }
 
 module.exports = { createWorkspaces };

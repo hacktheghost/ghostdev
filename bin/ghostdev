@@ -47,6 +47,22 @@ const HELP = `usage: ghostdev <command> [options]
   checks [NAME]                   the project's checks and their last result, or one's output
   check [NAME] [--timeout S]      run a check (or all) and wait for the result
 
+  for Ghost, the assistant, only (any other session is refused):
+  assistant overview              every project, workspace and session with its state, what
+                                  waits for the user, the newest notices
+  assistant inbox [--unread]      what agents wrote to the user, in every project
+  assistant peek <workspace|session> [--lines N]
+                                  the last lines an agent's terminal shows
+  assistant open <project> [PROMPT] [--name N] [--agent A] [--model M]
+                                  a new workspace in a project, with an agent on the prompt
+  assistant start <workspace> [PROMPT] [--agent A] [--model M]
+                                  one more agent session in a workspace
+  assistant kill <session|workspace> [--reason TEXT] [--timeout S]
+  assistant archive <workspace> [--reason TEXT] [--timeout S]
+                                  ask the user to allow it, and wait for the answer: nothing
+                                  is ended or archived unless the user says yes
+  (msg send <workspace> reaches any workspace of any project from there)
+
   for whoever runs the server, not for agents (needs the server's files on this machine):
   auth set-password [--user NAME] [--file PATH] [--state-dir DIR]
                                   set or change the password of the built-in sign-in
@@ -66,12 +82,13 @@ exit status: 0 ok, 1 server error, 2 usage, 3 not authorised or not in a workspa
 
 const EXIT = { SERVER: 1, USAGE: 2, AUTH: 3, MISSING: 4, CONFLICT: 5, RATE: 6, UNREACHABLE: 7 };
 const BOOLEANS = new Set(['json', 'help', 'unread', 'peek', 'mine', 'gate', 'from-base', 'uncommitted', 'force']);
-const VALUES = new Set(['body', 'depends', 'status', 'title', 'agent', 'model', 'task', 'timeout']);
+const VALUES = new Set(['body', 'depends', 'status', 'title', 'agent', 'model', 'task', 'timeout', 'name', 'lines', 'reason']);
 const MULTI = new Set(['file']);
-const COMMANDS = ['status', 'peers', 'task', 'msg', 'inbox', 'notify', 'crew', 'delegate', 'spawn', 'report', 'check', 'checks'];
+const COMMANDS = ['status', 'peers', 'task', 'msg', 'inbox', 'notify', 'crew', 'delegate', 'spawn', 'report', 'check', 'checks', 'assistant'];
 const STDIN_CAP = 64 * 1024;
 const SLOW_MS = 120000;       // starting an agent, or finishing a task that has checks
 const CHECK_WAIT_S = 540;     // under the ten minutes an agent's shell tool allows
+const CONFIRM_WAIT_S = 240;    // waiting for the user to answer a request of the assistant
 const NOTIFY_WAIT_S = 30;     // waiting for ghostdev-telegram to deliver an outbox entry
 
 class Failure extends Error {
@@ -380,8 +397,102 @@ async function notify(api, words, flags) {
     Object.assign({}, result, { timeout: true }));
 }
 
+// ---- the assistant's own commands ------------------------------------------
+
+const stateWord = (s) => (s.attention === 'needs-you' ? (s.asked ? 'has a question' : 'needs approval') : s.attention === 'error' ? 'error'
+  : s.attention === 'finished' ? 'finished' : { busy: 'working', input: 'idle', shell: 'no agent running', perms: 'needs approval', done: 'finished' }[s.state] || s.state);
+
+function printOverview(o) {
+  out(`${o.projects.length} project(s), ${o.workspaces.length} workspace(s), ${o.needsYou.length} waiting for the user`);
+  if (o.needsYou.length) {
+    out('waiting for the user:');
+    for (const w of o.needsYou) out(`  ${w.kind.padEnd(8)} ${line(w.workspace || w.session)}  (${w.session})${w.detail ? `: ${line(w.detail)}` : ''}`);
+  }
+  for (const p of o.projects) {
+    out(`project ${p.id}  ${line(p.name)}  ${line(p.path)}`);
+    const own = o.workspaces.filter((w) => w.projectId === p.id);
+    if (!own.length) out('  no workspaces');
+    for (const w of own) printWorkspace(w);
+  }
+  const loose = o.workspaces.filter((w) => !w.projectId);
+  if (loose.length) { out('without a project:'); loose.forEach(printWorkspace); }
+  if (o.pendingConfirmations.length) out(`your requests waiting for the user: ${o.pendingConfirmations.map((c) => `${c.action} ${line(c.target.name)}`).join(', ')}`);
+  if (o.notices.length) {
+    out('newest notices:');
+    for (const n of o.notices.slice(-8)) out(`  ${new Date(n.ts).toISOString().slice(11, 16)}Z ${n.level.padEnd(9)} ${line(n.title)}: ${line(n.body)}`);
+  }
+  out(`agents installed: ${o.agents.map((a) => a.id).join(', ') || 'none'}`);
+}
+function printWorkspace(w) {
+  out(`  ${w.id}  ${line(w.name)}${w.branch ? `  (branch ${line(w.branch)})` : ''}${w.agent ? `  ${w.agent}` : ''}${w.status !== 'ready' ? `  [${w.status}]` : ''}${w.unread ? '  (unread)' : ''}`);
+  for (const s of w.sessions) out(`      ${s.name}  ${s.agent || 'shell'}: ${stateWord(s)}${s.detail ? ` — ${line(s.detail)}` : ''}`);
+}
+
+const DECIDED = {
+  approved: (c) => `the user approved: ${c.action === 'kill' ? 'the session was ended' : 'the workspace was archived'}`,
+  denied: () => 'the user said no: nothing was done',
+  expired: () => 'the user did not answer in time: nothing was done',
+  failed: (c) => `the user approved, but it failed: ${line(c.result)}`,
+  pending: () => 'still waiting for the user: nothing was done yet. Tell the user it is in the Ghost panel; do not ask again'
+};
+
+async function assistant(api, [action, ...words], flags) {
+  const prompted = async (path, body) => {
+    const result = await api.post(`/agent/assistant/${path}`, body, SLOW_MS);
+    return result;
+  };
+  switch (action) {
+    case 'overview': {
+      only(words, 0);
+      const o = await api.get('/agent/assistant/overview');
+      return [o, () => printOverview(o)];
+    }
+    case 'inbox': {
+      only(words, 0);
+      const messages = await api.get(`/agent/assistant/messages${flags.unread ? '?unread=1' : ''}`);
+      return [messages, () => printInbox(messages.map((m) => Object.assign({}, m, { fromName: m.fromWorkspace || m.fromName })), flags.unread)];
+    }
+    case 'peek': {
+      const target = need(words.join(' '), 'the workspace or session');
+      const seen = await api.get(`/agent/assistant/peek?target=${encodeURIComponent(target)}${flags.lines ? `&lines=${encodeURIComponent(flags.lines)}` : ''}`);
+      return [seen, () => { out(`${seen.session}  ${stateWord(seen)}`); out(safe(seen.text)); }];
+    }
+    case 'open': {
+      const project = need(words[0], 'the project (an id or a name)');
+      const rest = words.slice(1);
+      const prompt = rest.length ? (await textFrom(rest)).trim() : '';
+      const made = await prompted('open', { project, prompt, name: flags.name, agent: flags.agent, model: flags.model });
+      return [made, () => out(`workspace ${made.id} "${line(made.name)}" is being created in ${line(made.project)}${made.branch ? ` (branch ${line(made.branch)})` : ''}${made.agent ? `, agent ${made.agent}` : ''}`)];
+    }
+    case 'start': {
+      const workspace = need(words[0], 'the workspace (an id or a name)');
+      const rest = words.slice(1);
+      const prompt = rest.length ? (await textFrom(rest)).trim() : '';
+      const started = await prompted('start', { workspace, prompt, agent: flags.agent, model: flags.model });
+      return [started, () => out(`session ${started.session} started in "${line(started.workspace.name)}"`)];
+    }
+    case 'kill':
+    case 'archive': {
+      const target = need(words.join(' '), action === 'kill' ? 'the session or workspace' : 'the workspace');
+      const seconds = flags.timeout === undefined ? CONFIRM_WAIT_S : Number(flags.timeout);
+      if (!Number.isFinite(seconds) || seconds < 0) throw usage('--timeout takes seconds');
+      let c = await api.post(`/agent/assistant/${action}`, action === 'kill' ? { session: target, reason: flags.reason } : { workspace: target, reason: flags.reason });
+      const deadline = Date.now() + seconds * 1000;
+      while (c.state === 'pending' && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        c = await api.get(`/agent/assistant/confirm?id=${encodeURIComponent(c.id)}`);
+      }
+      return [c, () => out(`${action} "${line(c.target.name)}": ${(DECIDED[c.state] || (() => c.state))(c)}`), c.state === 'approved' ? 0 : EXIT.CONFLICT];
+    }
+    default:
+      throw usage(action ? `unknown assistant command "${action}"` : 'which assistant command?');
+  }
+}
+
 async function run(api, [command, ...words], flags) {
   switch (command) {
+    case 'assistant':
+      return assistant(api, words, flags);
     case 'crew': {
       if (words[0] === 'say') {
         const rest = words.slice(1);

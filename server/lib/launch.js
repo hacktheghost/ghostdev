@@ -59,6 +59,7 @@ async function writeLaunchDir(dir, { cwd, label, env, argv, stdin, setup }) {
 function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUrl, started = () => {}, platform = process.platform }) {
   const trust = createAgentTrust({ cfg });
   let isWorktree = () => true;
+  let isHome = () => false;
 
   // agent: { id, name, detect }; command(settingsFile, { pluginDir, trustedDir }) -> { argv, stdin }
   // options: { permission, model } the agent was started with, kept to start it again alike.
@@ -67,7 +68,8 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
     const taken = (await tmux.list()).map((s) => s.name);
     const path = await resolvePath();
     const files = await findAgentFiles(cfg.env);
-    const trustedDir = isWorktree(workspaceId, cwd) ? await trust.resolveWorktree(cwd) : null;
+    // A worktree ghostdev made, or a folder of its own that holds only what it wrote there.
+    const trustedDir = isHome(workspaceId, cwd) ? (trust.enabled ? cwd : null) : isWorktree(workspaceId, cwd) ? await trust.resolveWorktree(cwd) : null;
 
     for (let attempt = 0; ; attempt++) {
       const session = launches.reserve(workspaceId, taken);
@@ -106,7 +108,7 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
     }
   }
 
-  return { start, setWorktreeCheck: (fn) => { isWorktree = fn; } };
+  return { start, setWorktreeCheck: (fn) => { isWorktree = fn; }, setHomeCheck: (fn) => { isHome = fn; } };
 }
 
 module.exports = { createLauncher, assertCanLaunch, assertWindowsLaunch };
