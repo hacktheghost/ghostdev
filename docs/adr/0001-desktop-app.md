@@ -115,7 +115,8 @@ interface TerminalBackend {
 
   // New.
   panePids(): Promise<Map<string, number[]>>;   // session name -> process ids; replaces the tmux call in modules/preview.js
-  attach?(name: string, opts: AttachOptions): Promise<Attachment>;   // pty only; on Linux ttyd attaches
+  // pty only (on Linux ttyd attaches): take over an authenticated websocket upgrade for a session.
+  upgrade?(req, socket, head, target: { name: string; shell?: string }): void;
 }
 
 type Session = {
@@ -123,13 +124,6 @@ type Session = {
   created: number; activity: number;             // epoch seconds
   cwd: string; cmd: string;
   panes: { id: string; pid: string; cmd: string; outputAt: number; size: string }[];  // active pane first
-};
-type AttachOptions = { cols: number; rows: number; create?: { shell?: string } };  // create: loose sessions only
-type Attachment = {
-  replay: string;                                // escape sequences that redraw scrollback and screen
-  onData(fn: (chunk: string) => void): void;
-  onExit(fn: (code: number) => void): void;
-  write(data: string): void; resize(cols: number, rows: number): void; detach(): void;
 };
 ```
 
@@ -184,7 +178,7 @@ When the session's process ends the session disappears, as in tmux. A loose name
 
 | Event | Sessions |
 |---|---|
-| Window closed, app in the tray | Keep running. On reopen each terminal attaches and receives `replay`, then live output |
+| Window closed, app in the tray | Keep running. On reopen each terminal attaches and receives a replay of its screen, then live output |
 | Window reloaded, renderer crashed | Same |
 | "Quit" from the tray | End, after a dialog that names the agents still working |
 | App update | End: Windows cannot replace `node.exe` and the native module while the host holds them. The update waits for "Quit" or for the user's confirmation |
@@ -218,7 +212,7 @@ Agents and hooks call the same listener with the URLs they use today. `bin/ghost
 - **Page:** `web/term/index.html` and `web/term/term.js`, ghostdev's own, served under `/tty/`. xterm.js and its fit add-on come from `desktop/` dependencies and are mapped under `/tty/vendor/`; `web/` gains no third-party file.
 - **Compatibility with the existing UI** is the page's contract, so `web/js/terminal/*` does not fork: it accepts `?arg=<session>&fontSize=<n>`, exposes `window.term` (with `fit()`, `options`, `input`, `paste`, `parser`, `modes`, `element`), and opens its socket with `window.WebSocket` on a URL carrying `arg`, each time it connects.
 - **Protocol:** the subset of ttyd's framing the UI already depends on (`frames.js` looks for message type `0x32`). Server to client: `0` output, `1` title, `2` preferences (theme and font from one shared definition). Client to server: first a JSON `{columns, rows}`, then `0` input, `1` resize.
-- **Server side:** the gateway authenticates the upgrade and hands the socket to `terminal.attach`. The websocket library is a dependency of `desktop/`.
+- **Server side:** the gateway authenticates the upgrade and hands the socket to `terminal.upgrade`. A client that attaches receives a replay of scrollback and screen first, then live output. The websocket library is a dependency of `desktop/`.
 - `config/tmux.conf` has no equivalent to ship: scrollback length is an option of the headless terminal, the rest concerns tmux itself.
 
 **Rejected:** serving ttyd's own page and reimplementing its protocol in full. It would leave `web/` untouched, but ties the Windows product to an HTML bundle built for another program. **Also rejected for now:** moving Linux to this page and backend and dropping ttyd. It would remove a dependency, but tmux gives Linux persistence across server restarts that the pty backend does not have (D11).

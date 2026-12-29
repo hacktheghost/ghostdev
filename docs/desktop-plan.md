@@ -64,7 +64,7 @@ Stop and go back to the ADR if 1 or 2 is "no".
 ### T1.1 `terminal.js` and backend injection
 
 - Create `server/lib/terminal.js` exporting `SESS_RE`, `checkName(s)`, `SEND_KEYS` (the `Set`), `PASTE_UNSAFE`, `stripAnsi`. Move them out of `tmux.js`; `tmux.js` imports them and keeps exporting `checkName` and `SESS_RE` so `sessions.js` and the tests do not change yet.
-- Document the contract there as JSDoc typedefs: `TerminalBackend`, `Session`, `Pane`, `AttachOptions`, `Attachment`, exactly as in ADR section 4.1.
+- Document the contract there as JSDoc typedefs: `TerminalBackend`, `Session`, `Pane`, exactly as in ADR section 4.1.
 - `server/lib/tmux.js`: add `kind: 'tmux'` and
 
   ```js
