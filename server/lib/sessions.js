@@ -4,7 +4,6 @@ const P = require('path');
 const { HttpError } = require('./http');
 const { cached } = require('./util');
 const { QUIET_MS, analyzePane, createScreens, createActivity } = require('./detect');
-const { createClaudeDetector } = require('./procs');
 const { checkName } = require('./tmux');
 const { SESSION_RE } = require('./launches');
 const { typingHazard } = require('./typing-guard');
@@ -42,11 +41,11 @@ function exitState(record) {
   return { state: 'error', source: 'activity', detail: `exit status ${record.exitCode}` };
 }
 
+// `inspector` (inspector.js) finds Claude in the panes of sessions that were not started here.
 // `changed()` is called after an action that alters the list, so that clients hear soon.
-function createSessions({ tmux, launches, hooks, tracker, workspaces, fileChanges, changed, quietFinish = () => false }) {
+function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed, quietFinish = () => false }) {
   const screens = createScreens(tmux.captureMany);
   const activity = createActivity();
-  const procs = createClaudeDetector();
 
   // Which pane speaks for a session, and whether its screen has to be read.
   async function plan(session, now) {
@@ -62,7 +61,7 @@ function createSessions({ tmux, launches, hooks, tracker, workspaces, fileChange
       if (!hook || hook.state === 'perms' || now - hook.at > HOOK_STALE_MS) item.wanted = agentPane;
     } else {
       for (const pane of session.panes) {
-        if (await procs.has(pane)) { item.claudePane = item.wanted = pane; break; }
+        if (await inspector.hasClaude(pane)) { item.claudePane = item.wanted = pane; break; }
       }
     }
     return item;
@@ -138,7 +137,7 @@ function createSessions({ tmux, launches, hooks, tracker, workspaces, fileChange
     const paneIds = new Set(raw.flatMap((s) => s.panes.map((p) => p.id)));
     tracker.prune(names);
     hooks.prune(names);
-    procs.prune(new Set(raw.flatMap((s) => s.panes.map((p) => p.pid))));
+    inspector.prune(new Set(raw.flatMap((s) => s.panes.map((p) => p.pid))));
     screens.prune(paneIds);
     activity.prune(paneIds);
     for (const item of items) if (item.record && item.record.exitCode !== null) hooks.drop(item.session.name);

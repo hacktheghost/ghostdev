@@ -5,7 +5,6 @@
  * set, a second server proxies /<ws>/<port>/... to them on an origin of its own, and
  * POST /preview/ticket gives the address that lets a browser in.
  */
-const { listPorts } = require('./preview/ports');
 const { createProxy } = require('./preview/proxy');
 const { createAccess } = require('./preview/access');
 const { readConfig, listen } = require('./preview/listener');
@@ -29,17 +28,16 @@ exports.register = (app, options = {}) => {
   // The pids of the panes of the workspace's sessions.
   async function panePids(id) {
     if (!app.cfg.canLaunch) return [];
-    const { stdout, code } = await app.exec('tmux', ['-u', 'list-panes', '-a', '-F', '#{session_name}|#{pane_pid}'], { timeout: 5000 });
-    if (code !== 0) return []; // no tmux server: nothing runs
     const own = new RegExp(`^gw-${id}-[0-9]+$`);
-    return stdout.split('\n').map((line) => line.split('|')).filter(([name]) => own.test(name)).map(([, pid]) => Number(pid));
+    const sessions = await app.terminal.panePids().catch(() => new Map()); // no answer: nothing runs
+    return [...sessions].filter(([name]) => own.test(name)).flatMap(([, pids]) => pids);
   }
 
   function detect(id, maxAge) {
     const hit = cache.get(id);
     if (hit && Date.now() - hit.at < maxAge) return hit.ports;
     for (const [key, entry] of cache) if (Date.now() - entry.at > cacheMs) cache.delete(key);
-    const entry = { at: Date.now(), ports: panePids(id).then((pids) => listPorts(pids, { exclude: reserved })) };
+    const entry = { at: Date.now(), ports: panePids(id).then((pids) => app.inspector.listeningPorts(pids, { exclude: reserved })) };
     cache.set(id, entry);
     entry.ports.catch(() => { if (cache.get(id) === entry) cache.delete(id); });
     return entry.ports;

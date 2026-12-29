@@ -1,11 +1,12 @@
 'use strict';
-// tmux access: one runner (as this user, or through runuser) plus the session commands.
+// The tmux terminal backend (the contract is in terminal.js): one runner (as this user, or through runuser) plus the session commands.
 const crypto = require('crypto');
 const P = require('path');
 const { execFile } = require('child_process');
 const { HttpError } = require('./http');
 const { cached, logLimited, sleep } = require('./util');
 const { cleanEnv } = require('./exec');
+const { SESS_RE, SEND_KEYS, PASTE_UNSAFE, stripAnsi, checkName } = require('./terminal');
 
 const SEP = '|~|';
 // pane_current_path goes last: a path may contain the separator.
@@ -13,25 +14,10 @@ const PANE_FORMAT = ['session_name', 'session_windows', 'session_attached', 'ses
   'window_active', 'pane_active', 'pane_pid', 'pane_id', 'pane_current_command', 'window_activity',
   'pane_width', 'pane_height', 'pane_current_path'].map((f) => `#{${f}}`).join(SEP);
 
-const SESS_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$/;
-const SEND_KEYS = new Set(('Enter Escape Tab BTab Space BSpace Up Down Left Right Home End PPage NPage DC ' +
-  'C-c C-d C-z C-l C-a C-e C-r C-u C-w C-b').split(' '));
-
-// Control characters other than tab and newline. Inside a paste an escape sequence could end
-// the bracket early, and what followed would be typed, newlines and all.
-const PASTE_UNSAFE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
-
 const noServer = (e) => /no server running|error connecting to .*\((?:No such file|Connection refused)|no sessions/i.test(e.stderr || '');
 const noTarget = (e) => noServer(e) || /can't find|session not found|no such session/i.test(e.stderr || '');
 // tmux reads a trailing ";" in an argument as a command separator unless it is escaped.
 const escapeArg = (a) => (a.endsWith(';') ? a.slice(0, -1) + '\\;' : a);
-const stripAnsi = (text) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
-
-function checkName(s) {
-  if (typeof s !== 'string' || !SESS_RE.test(s)) throw new HttpError(400, 'invalid session name', { code: 'session.badName', params: {} });
-  return s;
-}
-
 function createTmux(cfg) {
   const asUser = !cfg.canLaunch;
   // A server started from here hands this environment to every session.
@@ -172,8 +158,25 @@ function createTmux(cfg) {
     return true;
   }
 
+  // Session name -> pids of its panes.
+  async function panePids() {
+    const pids = new Map();
+    let out = '';
+    try { out = await run(['list-panes', '-a', '-F', '#{session_name}|#{pane_pid}']); }
+    catch (e) { if (!noServer(e)) { logLimited('tmux', e.stderr || e); throw new HttpError(500, 'tmux unavailable', { code: 'session.tmuxUnavailable', params: {} }); } }
+    for (const line of out.split('\n')) {
+      const [name, pid] = line.split('|');
+      if (!pid) continue;
+      if (!pids.has(name)) pids.set(name, []);
+      pids.get(name).push(Number(pid));
+    }
+    return pids;
+  }
+
   return {
+    kind: 'tmux',
     list,
+    panePids,
     capture,
     captureStyled,
     typeInto,

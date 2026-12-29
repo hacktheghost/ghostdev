@@ -1,0 +1,70 @@
+'use strict';
+// What every terminal backend shares: session names, the keys that may be sent, the paste
+// filter, and the contract itself (docs/adr/0001-desktop-app.md, section 4.1).
+// server/test/terminal-contract.js checks a backend against it.
+const { HttpError } = require('./http');
+
+const SESS_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$/;
+const SEND_KEYS = new Set(('Enter Escape Tab BTab Space BSpace Up Down Left Right Home End PPage NPage DC ' +
+  'C-c C-d C-z C-l C-a C-e C-r C-u C-w C-b').split(' '));
+
+// Control characters other than tab and newline. Inside a paste an escape sequence could end
+// the bracket early, and what followed would be typed, newlines and all.
+const PASTE_UNSAFE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+
+const stripAnsi = (text) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+
+function checkName(s) {
+  if (typeof s !== 'string' || !SESS_RE.test(s)) throw new HttpError(400, 'invalid session name', { code: 'session.badName', params: {} });
+  return s;
+}
+
+/**
+ * @typedef {object} Pane
+ * @property {string} id       opaque pane id, as newSession returned it
+ * @property {string} pid      process id of the pane's first process, in digits
+ * @property {string} cmd      name of the program in the foreground
+ * @property {number} outputAt epoch seconds of the last output
+ * @property {string} size     "<columns>x<rows>"
+ */
+
+/**
+ * @typedef {object} Session
+ * @property {string} name
+ * @property {number} windows
+ * @property {boolean} attached
+ * @property {number} created   epoch seconds
+ * @property {number} activity  epoch seconds
+ * @property {string} cwd       of the active pane
+ * @property {string} cmd       of the active pane
+ * @property {Pane[]} panes     the active pane first
+ */
+
+/**
+ * The object createTmux returns, and what a second backend has to be. Semantics as in
+ * server/lib/tmux.js.
+ *
+ * Errors are HttpError: 404 session.notFound, 409 session.exists, 400 session.badName,
+ * session.badText and session.badKey, 500 session.tmuxUnavailable.
+ *
+ * @typedef {object} TerminalBackend
+ * @property {"tmux"|"pty"} kind
+ * @property {(() => Promise<Session[]>) & { invalidate(): void }} list  cached for one second
+ * @property {(name: string) => Promise<boolean>} has
+ * @property {(name: string, argv: string[], opts: { cwd: string, env?: Record<string, string> }) => Promise<string>} newSession
+ *   starts `argv` (two or more elements) detached and returns its pane id
+ * @property {(paneId: string) => Promise<string>} capture  the visible screen as plain text
+ * @property {(paneIds: string[]) => Promise<Map<string, string>>} captureMany  missing panes are left out
+ * @property {(paneId: string) => Promise<string>} captureStyled  with SGR sequences (typing-guard.js)
+ * @property {(paneId: string, text: string) => Promise<boolean>} typeInto
+ *   types one line and presses Enter; false when the pane is gone or the user is scrolling it
+ * @property {(name: string, lines: number) => Promise<{ name: string, text: string }>} peek
+ * @property {(name: string) => Promise<{ ok: true }>} kill
+ * @property {(name: string, to: string) => Promise<{ ok: true, name: string }>} rename
+ * @property {(m: { s: string, text?: string, keys?: string[], enter?: boolean, paste?: boolean }) => Promise<{ ok: true }>} send
+ * @property {() => Promise<Map<string, number[]>>} panePids  session name -> process ids of its panes
+ * @property {(req: object, socket: object, head: Buffer, target: { name: string, shell?: string }) => void} [upgrade]
+ *   pty only (on Linux ttyd attaches): takes over an authenticated websocket upgrade for a session
+ */
+
+module.exports = { SESS_RE, SEND_KEYS, PASTE_UNSAFE, stripAnsi, checkName };

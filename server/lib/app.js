@@ -6,6 +6,7 @@ const { createStore, createEventLog } = require('./store');
 const { createEvents } = require('./events');
 const { pathResolver } = require('./exec');
 const { createTmux } = require('./tmux');
+const { createInspector } = require('./inspector');
 const { createGit } = require('./git');
 const { createStats } = require('./stats');
 const { createNotices, createTracker, createWatching } = require('./notices');
@@ -28,6 +29,8 @@ const { createAgentAuth } = require('./agent-access');
 const { isBlockedAddress } = require('./fetchurl');
 
 // options: isBlockedAddress (SSRF policy), modulesDir, hookBase, events (limits): for tests.
+// options.terminal(cfg): the terminal backend (terminal.js) to use instead of tmux.
+// options.inspector: the process inspector (inspector.js) to use instead of this platform's.
 function createApp(cfg, version, options = {}) {
   let baseUrl = options.hookBase || null; // known once the server listens
   const store = createStore(cfg.stateDir);
@@ -42,7 +45,8 @@ function createApp(cfg, version, options = {}) {
   const quietTurns = createFlags();
   const quietFinish = (name, workspaceId) => watching.has(name) || quietTurns.of(workspaceId);
   const git = createGit(cfg);
-  const tmux = createTmux(cfg);
+  const tmux = options.terminal ? options.terminal(cfg) : createTmux(cfg);
+  const inspector = options.inspector || createInspector();
   const hookSettings = createHookSettings({ cfg, baseUrl: () => baseUrl });
   const launches = createLaunches({ cfg, store, hookSettings });
   const launcher = createLauncher({
@@ -84,7 +88,7 @@ function createApp(cfg, version, options = {}) {
       poke();
     }
   });
-  const sessions = createSessions({ tmux, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish });
+  const sessions = createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish });
   monitor = createMonitor({ sessions, events, observers: [workspaces.observe] });
   events.on('git', ({ ws } = {}) => { if (ws) gitStats.invalidate(ws); });
 
@@ -94,7 +98,7 @@ function createApp(cfg, version, options = {}) {
   registerWork(router.route, { agents, projects, workspaces, gitStats });
   hooks.register(router.route);
   const modules = loadModules(options.modulesDir || P.join(__dirname, '..', 'modules'),
-    { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, gitStats, notices, hooks, hookSettings,
+    { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, gitStats, notices, hooks, hookSettings, terminal: tmux, inspector,
       quietFinish: quietTurns, agentAuth: createAgentAuth({ launches, workspaces }) });
 
   let stopping = null;

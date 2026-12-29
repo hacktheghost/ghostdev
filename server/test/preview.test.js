@@ -16,6 +16,7 @@ const { createEvents } = require('../lib/events');
 const { moduleApi } = require('../lib/modules');
 const preview = require('../modules/preview');
 const { listPorts, parseAddress, loopbackFor } = require('../modules/preview/ports');
+const { createInspector } = require('../lib/inspector');
 
 const tmp = fs.mkdtempSync(P.join(os.tmpdir(), 'gdprev-'));
 const children = [];
@@ -86,13 +87,16 @@ async function boot({ env, cfg = {}, state = 'state', options = {} } = {}) {
     const previewPort = env ? Number(env.GHOSTDEV_PREVIEW_PORT) : await freePort();
     const origin = `http://127.0.0.1:${previewPort}`;
     const api = moduleApi('preview', {
-      router, store, events, resolvePath: async () => '', projects: {}, sessions: {},
+      router, store, events, resolvePath: async () => '', projects: {}, sessions: {}, inspector: createInspector(),
       cfg: Object.assign({ env: env || { GHOSTDEV_PREVIEW_PORT: String(previewPort), GHOSTDEV_PREVIEW_ORIGIN: origin }, port: 9090, canLaunch: true }, cfg),
       workspaces: { get: (id) => workspaces.get(id) || null, list: () => [...workspaces.values()] }
     });
-    api.exec = async (cmd, args) => {
-      assert.deepStrictEqual([cmd, args[1]], ['tmux', 'list-panes']);
-      return { code: 0, stderr: '', stdout: [...panes].map(([name, pid]) => `${name}|${pid}\n`).join('') };
+    api.terminal = {
+      async panePids() {
+        const pids = new Map();
+        for (const [name, pid] of panes) pids.set(name, (pids.get(name) || []).concat(pid));
+        return pids;
+      }
     };
     const error = console.error;
     console.error = (...args) => logged.push(args.join(' '));
