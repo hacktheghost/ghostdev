@@ -83,6 +83,7 @@ Not covered: another program running as the same user can read the server's memo
 - Rules are written when a session starts. Changing the setting or ending the mission does not change sessions that are already running.
 - Automations start agents on a schedule with the permission mode you gave them. `yolo` means no permission prompts at all.
 - A project's setup command runs in every new worktree, checks with `onStop` run after a turn, and both run as the ghostdev user. `.worktreeinclude` copies the ignored files it lists, often secrets, into new worktrees.
+- Sessions of Antigravity CLI (`agy`) and Gemini CLI (`gemini`) that ghostdev starts in a git worktree it created from an added project receive session-only folder-trust flags (`--settings '{"trustedWorkspaces":[...]}'` and `--skip-trust`), so crew members and workspace agents do not hang at `"Do you trust ...?"`. Trade-off: trusting a worktree lets those CLIs load project-level rules, hooks, skills, custom commands, `.env` files and MCP servers committed to that repository without first asking in the terminal. Only ghostdev's own worktrees under `GHOSTDEV_WORKTREES_DIR` get these flags—never a project checkout or a folder opened directly, and nothing is written to `~/.gemini`—and `GHOSTDEV_TRUST_WORKTREES=off` turns it off.
 
 ## Preview proxy
 

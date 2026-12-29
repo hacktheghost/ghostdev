@@ -41,6 +41,12 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
     return ws;
   };
   const provisioner = createProvisioner({ git, worktrees, projects, agents, launcher, launches, tmux, lock, patch });
+  if (launcher && launcher.setWorktreeCheck) {
+    launcher.setWorktreeCheck((id, cwd) => {
+      const ws = items.get(id);
+      return !!ws && ws.kind === 'worktree' && ws.path === cwd && !!(projects && projects.get(ws.projectId));
+    });
+  }
 
   function fail(id, error) {
     const ws = items.get(id);

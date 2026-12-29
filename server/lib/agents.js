@@ -4,6 +4,7 @@ const P = require('path');
 const { HttpError } = require('./http');
 const { which } = require('./exec');
 const { cached, newId } = require('./util');
+const { trustArgs } = require('./agent-trust');
 
 const MAX_PROMPT = 64 * 1024;
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/[\]@-]{0,100}$/;
@@ -132,13 +133,14 @@ function checkOptions(def, { prompt, permission, model, resume }) {
 }
 
 // The argv (and stdin) that starts `def`. `options` come from checkOptions().
-function buildCommand(def, options, settingsFile, { pluginDir } = {}) {
+function buildCommand(def, options, settingsFile, { pluginDir, trustedDir } = {}) {
   if (def.id === 'shell') return { argv: [], stdin: null };
   const { prompt, permission, model, resume } = options;
   // def.args may name a script or package ("npx x"), so everything else follows them.
   const argv = [def.path, ...def.args, ...(resume ? def.resumeArgs : [])];
   if (permission) argv.push(...def.permissionModes[permission]);
   if (model) argv.push(...withFlag(flagName(def.modelArg), model));
+  if (trustedDir && !settingsFile) argv.push(...trustArgs(def, trustedDir));
   if (settingsFile) argv.push('--settings', settingsFile);
   // The ghostdev skill, for this session only: nothing is written to ~/.claude or the repository.
   if (settingsFile && pluginDir) argv.push('--plugin-dir', pluginDir);

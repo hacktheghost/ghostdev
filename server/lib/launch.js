@@ -5,6 +5,7 @@ const P = require('path');
 const crypto = require('crypto');
 const { HttpError } = require('./http');
 const { findAgentFiles, agentEnv } = require('./agent-access');
+const { createAgentTrust } = require('./agent-trust');
 
 const WRAPPER = P.join(__dirname, 'run-agent.sh');
 
@@ -33,12 +34,16 @@ async function writeLaunchDir(dir, { cwd, label, env, argv, stdin, setup }) {
 
 // started() is called once a new session exists, so that the next listing includes it.
 function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUrl, started = () => {} }) {
-  // agent: { id, name, detect }; command(settingsFile, { pluginDir }) -> { argv, stdin }
+  const trust = createAgentTrust({ cfg });
+  let isWorktree = () => true;
+
+  // agent: { id, name, detect }; command(settingsFile, { pluginDir, trustedDir }) -> { argv, stdin }
   async function start({ workspaceId, agent, cwd, command, setup, prompted = false }) {
     assertCanLaunch(cfg);
     const taken = (await tmux.list()).map((s) => s.name);
     const path = await resolvePath();
     const files = await findAgentFiles(cfg.env);
+    const trustedDir = isWorktree(workspaceId, cwd) ? await trust.resolveWorktree(cwd) : null;
 
     for (let attempt = 0; ; attempt++) {
       const session = launches.reserve(workspaceId, taken);
@@ -48,7 +53,7 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
       };
       try {
         const settingsFile = agent.detect === 'claude-hooks' ? await hookSettings.write(record, cwd) : null;
-        const { argv, stdin } = await command(settingsFile, { pluginDir: files.skillDir });
+        const { argv, stdin } = await command(settingsFile, { pluginDir: files.skillDir, trustedDir });
         const shared = { GHOSTDEV_SESSION: session, GHOSTDEV_WORKSPACE: workspaceId, GHOSTDEV_API: baseUrl() };
         const dir = launches.runDir(session);
         await writeLaunchDir(dir, {
@@ -75,7 +80,7 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
     }
   }
 
-  return { start };
+  return { start, setWorktreeCheck: (fn) => { isWorktree = fn; } };
 }
 
 module.exports = { createLauncher, assertCanLaunch };
