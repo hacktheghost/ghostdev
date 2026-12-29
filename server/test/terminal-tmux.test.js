@@ -14,7 +14,7 @@ function make() {
   // Its own HOME keeps the user's tmux.conf out; no history file, which bash would write there
   // while the directory is being removed.
   const env = Object.assign({}, process.env, { TMUX_TMPDIR: tmp, HOME: tmp, PS1: '$ ', HISTFILE: '/dev/null' });
-  for (const name of ['TMUX', 'TMUX_PANE', 'ENV', 'BASH_ENV', 'PROMPT_COMMAND']) delete env[name];
+  for (const name of ['TMUX', 'TMUX_PANE', 'GHOSTDEV_TMUX_SOCKET', 'ENV', 'BASH_ENV', 'PROMPT_COMMAND']) delete env[name];
   const backend = createTmux({ canLaunch: true, env });
   const tmux = (...args) => execFileSync('tmux', args, { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   return {

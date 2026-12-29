@@ -29,6 +29,7 @@ mkdir -m 0700 -p "$STATE_DIR"
 
 HOST_PID=""
 SERVER_PID=""
+TMUX_SOCKET=""
 CLEANED=0
 
 cleanup() {
@@ -62,6 +63,10 @@ cleanup() {
   [[ -n "$SERVER_PID" ]] && wait "$SERVER_PID" 2>/dev/null || true
   [[ -n "$HOST_PID" ]] && wait "$HOST_PID" 2>/dev/null || true
 
+  if [[ -n "$TMUX_SOCKET" && "$TMUX_SOCKET" != "default" ]] && command -v tmux >/dev/null 2>&1; then
+    tmux -L "$TMUX_SOCKET" kill-server 2>/dev/null || true
+  fi
+
   if [[ "${KEEP_TEMP:-0}" != "1" ]]; then
     rm -rf "$WORK"
   fi
@@ -79,6 +84,9 @@ unset TMUX TMUX_PANE GHOSTDEV_TMUX_SOCKET GHOSTDEV_TMUX_USER \
   GHOSTDEV_TERMINAL GHOSTDEV_URL GHOSTDEV_WS GHOSTDEV_TOKEN GHOSTDEV_SESSION \
   GHOSTDEV_WORKSPACE GHOSTDEV_API GHOSTDEV_CLI GHOSTDEV_SKILL GHOSTDEV_AGENT_HINT \
   GHOSTDEV_HOST_STATS_MODULE GHOSTDEV_NODE_LABEL
+
+TMUX_SOCKET="$(node -e 'console.log(require(process.argv[1]).loadConfig({ HOME: process.argv[2], GHOSTDEV_STATE_DIR: process.argv[3] }).tmuxSocket)' \
+  "$ROOT/server/lib/config.js" "$TMP_HOME" "$STATE_DIR")"
 
 PORT="${DEV_PORT:-$(node -e '
 const net = require("net");

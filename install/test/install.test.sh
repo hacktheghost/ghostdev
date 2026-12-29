@@ -65,6 +65,17 @@ check "allowlist kept" grep -q 'allow 192.0.2.10; deny all;' "$site"
 check "--no-allow" install_ --no-allow
 check "allowlist gone" absent 'deny all' "$site"
 check "an allow list with directives is refused" refused --allow '192.0.2.1;return'
+check "default state dir writes no GHOSTDEV_TMUX_SOCKET" absent 'GHOSTDEV_TMUX_SOCKET=' "$envf"
+
+# Existing installs with a non-default GHOSTDEV_STATE_DIR keep the default tmux server on upgrade.
+echo 'GHOSTDEV_STATE_DIR="/var/lib/ghostdev-custom"' >> "$envf"
+check "upgrade with custom GHOSTDEV_STATE_DIR succeeds" install_
+check "custom GHOSTDEV_STATE_DIR pins GHOSTDEV_TMUX_SOCKET=default" grep -qx 'GHOSTDEV_TMUX_SOCKET="default"' "$envf"
+check "re-run with custom GHOSTDEV_STATE_DIR changes nothing" unchanged
+sed -i 's/^GHOSTDEV_TMUX_SOCKET=.*/GHOSTDEV_TMUX_SOCKET="my-sock"/' "$envf"
+check "explicit GHOSTDEV_TMUX_SOCKET is preserved" unchanged
+check "explicit GHOSTDEV_TMUX_SOCKET value kept" grep -qx 'GHOSTDEV_TMUX_SOCKET="my-sock"' "$envf"
+sed -i '/^GHOSTDEV_STATE_DIR=/d; /^GHOSTDEV_TMUX_SOCKET=/d' "$envf"
 
 # SEC-01: what the terminal user plants in their home is never run with root's rights. `id`
 # and `runuser` are replaced to play root without being root.

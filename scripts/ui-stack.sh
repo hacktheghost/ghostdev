@@ -42,7 +42,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/ghostdev-ui-stack.XXXXXX")"
 TMP_HOME="$WORK/home" STATE_DIR="$WORK/state" FILES_ROOT="$WORK/files" TMUX_DIR="$WORK/tmux" BIN_DIR="$WORK/bin"
 mkdir -p "$TMP_HOME" "$FILES_ROOT" "$BIN_DIR"
 mkdir -m 0700 -p "$STATE_DIR" "$TMUX_DIR"
-TMUX_SOCK="$TMUX_DIR/tmux-$(id -u)/default"
+TMUX_SOCKET=""
 
 SERVER_PID=""
 CLEANED=0
@@ -57,20 +57,25 @@ cleanup() {
     kill -KILL "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
   fi
-  # Only this stack's tmux server: the socket is inside the temporary folder.
-  [[ -S "$TMUX_SOCK" ]] && tmux -S "$TMUX_SOCK" kill-server 2>/dev/null || true
+  # Only this stack's private tmux server (derived from STATE_DIR, inside TMUX_DIR).
+  if [[ -n "$TMUX_SOCKET" && "$TMUX_SOCKET" != "default" ]]; then
+    TMUX_TMPDIR="$TMUX_DIR" tmux -L "$TMUX_SOCKET" kill-server 2>/dev/null || true
+  fi
   [[ "$KEEP" -eq 1 ]] || rm -rf "$WORK"
   exit "$rc"
 }
 trap cleanup EXIT INT TERM
 
 # Nothing of an outer ghostdev or tmux may leak in.
-unset TMUX TMUX_PANE GHOSTDEV_TMUX_USER GHOSTDEV_HOST_ENDPOINT GHOSTDEV_HOST_TOKEN \
+unset TMUX TMUX_PANE GHOSTDEV_TMUX_SOCKET GHOSTDEV_TMUX_USER GHOSTDEV_HOST_ENDPOINT GHOSTDEV_HOST_TOKEN \
   GHOSTDEV_HOST_TOKEN_FILE GHOSTDEV_BASIC_AUTH GHOSTDEV_PREVIEW_ORIGIN GHOSTDEV_PREVIEW_PORT \
   GHOSTDEV_TELEGRAM_TOKEN TELEGRAM_BOT_TOKEN GHOSTDEV_PROXMOX_ENABLED GHOSTDEV_WORKTREES_DIR \
   GHOSTDEV_TERMINAL GHOSTDEV_URL GHOSTDEV_WS GHOSTDEV_TOKEN GHOSTDEV_SESSION \
   GHOSTDEV_WORKSPACE GHOSTDEV_API GHOSTDEV_CLI GHOSTDEV_SKILL GHOSTDEV_AGENT_HINT \
   GHOSTDEV_HOST_STATS_MODULE GHOSTDEV_FAKE_AGENT
+
+TMUX_SOCKET="$(node -e 'console.log(require(process.argv[1]).loadConfig({ HOME: process.argv[2], GHOSTDEV_STATE_DIR: process.argv[3] }).tmuxSocket)' \
+  "$ROOT/server/lib/config.js" "$TMP_HOME" "$STATE_DIR")"
 
 if [[ "$FAKE_USAGE" -eq 1 ]]; then
   # The lines `agy usage` prints, as server/lib/usage-antigravity.js reads them:
@@ -115,7 +120,7 @@ PORT="$(node -e 'const s = require("net").createServer(); s.listen(0, "127.0.0.1
 ENTER_KEY=""
 [[ "$OPEN" -eq 1 ]] || ENTER_KEY="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64url"))')"
 
-env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" GHOSTDEV_TMUX_SOCKET="$TMUX_SOCK" \
+env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" \
   GHOSTDEV_STATE_DIR="$STATE_DIR" GHOSTDEV_FILES_ROOT="$FILES_ROOT" \
   GHOSTDEV_WEB_ROOT="$ROOT/web" GHOSTDEV_STATS_BIND=127.0.0.1 GHOSTDEV_STATS_PORT="$PORT" \
   GHOSTDEV_ENTER_KEY="$ENTER_KEY" GHOSTDEV_NODE_LABEL=ui-stack GHOSTDEV_SHOW_PUBLIC_IP=false \

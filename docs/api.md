@@ -42,7 +42,7 @@ curl -X PUT -H 'X-Ghostdev: 1' --data-binary @notes.txt \
 
 ### GET /healthz
 
-`{ "ok": true, "version": "3.0.0" }`. Not covered by basic auth.
+`{ "ok": true, "version": "3.0.0", "tmuxSocket": "default" }`. `tmuxSocket` is the socket name only (`"default"`, `"gd-<hash>"`, or the basename of a socket path; `null` when `GHOSTDEV_TERMINAL=host`). Not covered by basic auth.
 
 ### GET /stats
 
@@ -53,6 +53,7 @@ curl -X PUT -H 'X-Ghostdev: 1' --data-binary @notes.txt \
   "files": true,              // explorer enabled
   "filesRw": true,            // explorer enabled and writable
   "fetchUrl": true,           // "From URL" downloads enabled (GHOSTDEV_FETCH_URL)
+  "tmuxSocket": "default",    // tmux socket name in use, or null when GHOSTDEV_TERMINAL=host
   "ct": {                     // the machine ghostdev runs on
     "cpu": 12,                // percent
     "mem":  { "used": 0, "total": 0 },   // bytes

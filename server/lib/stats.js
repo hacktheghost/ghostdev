@@ -169,7 +169,7 @@ function cliVersion(cfg, resolvePath, name) {
   };
 }
 
-function createStats(cfg, { version, resolvePath }) {
+function createStats(cfg, { version, resolvePath, tmuxSocket = cfg.tmuxSocketName ?? null }) {
   const hostSource = hostStatsSource(cfg);
   const cpu = cpuSampler();
   const disk = cached(30000, () => localDisk());
@@ -186,6 +186,7 @@ function createStats(cfg, { version, resolvePath }) {
     const [c, mem, d, lu, host] = await Promise.all([cpu(), localMem(), disk(), loadAndUptime(), hostSource && hostSource()]);
     const out = {
       label: cfg.label, version, files: cfg.filesEnabled, filesRw: cfg.filesEnabled && cfg.filesRw, fetchUrl: cfg.fetchUrl,
+      tmuxSocket,
       ct: Object.assign({ cpu: c, mem, disk: d }, lu), ips, claudeVersion: claude(), antigravityVersion: antigravity(), ts: Date.now()
     };
     if (host) {

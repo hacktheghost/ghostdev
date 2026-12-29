@@ -9,6 +9,7 @@ const P = require('path');
 const http = require('http');
 const { execFileSync } = require('child_process');
 const { createServer, classifyPane, isClaudeArgv, isBlockedAddress, VERSION } = require('../index.js');
+const { tmuxSocketArgs } = require('../lib/config');
 
 const tmp = fs.mkdtempSync(P.join(os.tmpdir(), 'gdtest-'));
 const root = P.join(tmp, 'root');
@@ -22,6 +23,7 @@ const env = Object.assign({}, process.env, {
   GHOSTDEV_NODE_LABEL: 'testnode', TMUX_TMPDIR: tmuxDir, GHOSTDEV_LOGIN_PATH: 'false'
 });
 delete env.TMUX;
+delete env.GHOSTDEV_TMUX_SOCKET;
 delete env.GHOSTDEV_TMUX_USER;
 delete env.GHOSTDEV_HOST_STATS_MODULE;
 delete env.GHOSTDEV_PROXMOX_ENABLED;
@@ -64,16 +66,25 @@ const parts = () => fs.readdirSync(root).filter((n) => n.includes('ghostdev-part
 
 test.before(async () => { port = await boot(); });
 test.after(() => {
-  for (const s of servers) { s.close(); s.closeAllConnections(); }
+  for (const s of servers) {
+    s.close();
+    s.closeAllConnections();
+    if (s.config && s.config.tmuxSocket) {
+      try { execFileSync('tmux', [...tmuxSocketArgs(s.config.tmuxSocket), 'kill-server'], { env, stdio: 'ignore' }); } catch (e) { /* none */ }
+    }
+  }
   try { execFileSync('tmux', ['kill-server'], { env, stdio: 'ignore' }); } catch (e) { /* none */ }
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 test('healthz and stats', async () => {
-  assert.deepStrictEqual((await api('GET', '/healthz')).json, { ok: true, version: VERSION });
+  const expectedSocket = servers[0].config.tmuxSocketName;
+  assert.match(expectedSocket, /^gd-[0-9a-f]{12}$/);
+  assert.deepStrictEqual((await api('GET', '/healthz')).json, { ok: true, version: VERSION, tmuxSocket: expectedSocket });
   const s = (await api('GET', '/stats')).json;
   assert.strictEqual(s.label, 'testnode');
   assert.strictEqual(s.version, VERSION);
+  assert.strictEqual(s.tmuxSocket, expectedSocket);
   assert.strictEqual(s.filesRw, true);
   assert.strictEqual(s.ct.load.length, 3);
   assert.ok(s.ct.uptime > 0 && s.ct.disk.total > 0 && s.ct.mem.total > 0);
@@ -336,7 +347,8 @@ let hasTmux = true;
 try { execFileSync('tmux', ['-V'], { stdio: 'ignore' }); } catch (e) { hasTmux = false; }
 
 test('tmux sessions: list, peek, send, rename, kill', { skip: !hasTmux && 'tmux not available' }, async (t) => {
-  const tm = (...args) => execFileSync('tmux', args, { env, encoding: 'utf8' });
+  const sockArgs = tmuxSocketArgs(servers[0].config.tmuxSocket);
+  const tm = (...args) => execFileSync('tmux', [...sockArgs, ...args], { env, encoding: 'utf8' });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const list = async () => { await sleep(1100); return (await api('GET', '/sessions')).json; }; // 1s cache
   const find = async (name) => (await list()).find((s) => s.name === name);
