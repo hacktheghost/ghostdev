@@ -95,6 +95,50 @@ Checked on 2026-12-29 in isolated temporary `HOME` directories without sending p
   - **Where trust is stored**: `~/.gemini/trustedFolders.json` (overridable via `GEMINI_CLI_TRUSTED_FOLDERS_PATH`), as a JSON object mapping real paths to `"TRUST_FOLDER"`, `"TRUST_PARENT"` or `"DO_NOT_TRUST"`. Although the bundled `trusted-folders.md` still says folder trust is off by default, `isFolderTrustEnabled` in `trustedFolders.ts` defaults `security.folderTrust.enabled` to `true`, so new directories stop at `"Do you trust the files in this folder?"`.
   - **Flags and environment variables**: both `--skip-trust` (*"Trust the current workspace for this session"*) and `GEMINI_CLI_TRUST_WORKSPACE=true` are documented in `gemini --help` and `docs/cli/trusted-folders.md`; `--skip-trust` sets `GEMINI_CLI_TRUST_WORKSPACE=true` inside the `gemini` process only (so it does not leak into an interactive wrapper shell after `gemini` exits) and leaves `~/.gemini/trustedFolders.json` untouched.
 
+## Conversations and transcripts on disk (run and seen)
+
+Checked across 25 saved conversations on this machine and five small probe runs (`342b19cd-c70f-4485-9a43-7aa7be528392`) in a throwaway folder (`/tmp/gd-agy-throwaway`, removed afterwards).
+
+### Where conversations live
+
+- `~/.config/antigravity/` holds `credential-user-scope` only. `~/.antigravity` does not exist, and `~/.local/share/` has no Antigravity directory.
+- Every conversation and CLI state file lives under `~/.gemini/antigravity-cli/` (overridable through `ANTIGRAVITY_APP_DATA_DIR`):
+  - `conversations/<id>.db` (with `-wal` and `-shm`): per-conversation SQLite database holding the internal binary trajectory.
+  - `conversation_summaries.db`: SQLite index and FTS5 table over all conversations (`workspace_uris`, `title`, `step_count`, `status`, `parent_conversation_id`).
+  - `brain/<id>/.system_generated/logs/transcript.jsonl` and `transcript_full.jsonl`: plain UTF-8 NDJSON logs of the conversation, with 100 KB chunks under `chunks/transcript/` and `chunks/transcript_full/`, and truncated command outputs saved in `brain/<id>/.system_generated/steps/<step_index>/output.txt`.
+  - `annotations/<id>.pbtxt`: text protobuf carrying `title:"…"` and `last_user_view_time` once a conversation has an auto-generated or user-edited title.
+- `agy conversations` offers `list` (`--limit`, `--sort size|age`, human-readable table only, no JSON output), `clean` and `compact`.
+- `transcript.jsonl` shortens long `content` strings (`"truncated_fields": ["content"]`) and stringifies some tool argument values. `transcript_full.jsonl` has the exact same line count and order, keeps full `content` and structured JSON `args`, and adds `response_id` on model turns.
+- **Live appending**: verified both during an active interactive session and across headless `--continue` runs. Each step is appended as one newline-terminated JSON object to `transcript_full.jsonl` as soon as the step completes (or moves to background `RUNNING`), and earlier lines are never rewritten in place.
+
+### How a conversation is tied to a working directory
+
+Transcript lines carry no `cwd` field; Antigravity ties working directories to conversation UUIDs in three plain files under `~/.gemini/antigravity-cli/`:
+
+1. `cache/last_conversations.json`: `{ "<abs-cwd>": "<conversation-id>" }`, updated immediately whenever a conversation starts or continues in that directory (both interactive sessions and `-p` headless runs).
+2. `history.jsonl`: `{ "display", "timestamp", "workspace", "conversationId" }`, appended when prompts are typed interactively in the TUI.
+3. `cache/conversation_metadata.json`: `{ "conversations": { "<id>": { "summary": { "ID", "Title", "WorkspaceURIs": ["file:///…"], … }, "is_internal": false, "last_modified_time": "…" } } }`, cached when conversation summaries are loaded; subagent conversations are marked `"is_internal": true`.
+
+### Transcript line format (`transcript_full.jsonl`)
+
+Every line is a JSON object with `step_index` (`0, 1, 2, …`, strictly increasing), `source` (`"USER_EXPLICIT"`, `"MODEL"`, `"SYSTEM"`), `type`, `status` (`"DONE"`, `"RUNNING"`, `"ERROR"`, `"CANCELED"`) and `created_at` (RFC 3339 UTC):
+
+- **`USER_INPUT`**: a user turn (`source: "USER_EXPLICIT"`). `content` wraps what was typed in `<USER_REQUEST>\n…\n</USER_REQUEST>`, followed by `<ADDITIONAL_METADATA>…</ADDITIONAL_METADATA>` and optional `<USER_SETTINGS_CHANGE>…</USER_SETTINGS_CHANGE>`.
+- **`PLANNER_RESPONSE`**: one model response (`source: "MODEL"`), with `model`, `response_id`, `input_tokens`, `output_tokens` and `cache_read_tokens` (no dollar cost and no `cache_write_tokens`). Carries any combination of `thinking` (plain text reasoning, without a thinking duration), `content` (assistant markdown reply) and `tool_calls: [{ "name", "args" }]`. Tool calls have no UUID of their own: `K` calls on step `N` are followed in order by `K` `GENERIC` lines at `step_index` `N + 1 … N + K` (verified with zero mismatches across all 25 transcripts on disk).
+- **`GENERIC`**: a tool execution result (`source: "MODEL"`). `content` begins with `Created At: <RFC3339>\nCompleted At: <RFC3339>\n` followed by the tool's output.
+  - Commands (`run_command`, `args: { CommandLine, toolSummary, WaitMsBeforeAsync }`) set integer `exit_code`. When a command exits non-zero, `status` is still `"DONE"` while `exit_code` is non-zero. Commands exceeding `WaitMsBeforeAsync` write `status: "RUNNING"` (`Tool is running as a background task with task id: <id>/task-<step_index>`) and report completion later in a `SYSTEM_MESSAGE`.
+  - Tool execution failures (such as a missing file or unmatched `edit_file` target) set `status: "ERROR"` and `error: "<reason>"`.
+  - Refused or canceled calls set `status: "CANCELED"` (`Step was canceled`).
+  - Image tools attach `media: [{ "mime_type", "uri" }]`.
+- **File writes and edits**: `write_file` carries `{ Path, Content, Overwrite, Append }` and writes `Created file.` (or `Updated file.` / `Appended to file.`). `edit_file` carries `{ Path, Target, Replacement }` or `{ Path, Edits: [{ Target, Replacement }] }` and writes `Made N replacement(s) in <path> starting at line L (+A/-R lines).` Structured patch hunks are not stored separately, so a diff view has to be built from `Target`/`Replacement` (or `Content` on new files).
+- **Questions (`ask_question`)**: recorded as a `tool_calls` entry `{ "name": "ask_question", "args": { "questions": [{ "question", "options": ["…"], "is_multi_select" }] } }`. Its `GENERIC` line holds `A1: <answer>` (empty `A1: ` when unanswered in headless mode).
+- **`SYSTEM_MESSAGE`**: `source: "SYSTEM"`, wrapping `<SYSTEM_MESSAGE>\n[Message] timestamp=… sender=<sender> priority=… content=…\n</SYSTEM_MESSAGE>`. `sender` is `<id>/task-<step_index>` when a background task finishes, another conversation UUID when a subagent or peer sends a message, or `system` for runtime notices.
+
+### Other output and hook channels checked
+
+- **`--output-format stream-json`**: available in `-p` / `--print` mode only (not interactive sessions). Emits `init` (`conversation_id`, `model`, `cwd`, `tools`, `permission_mode`), `step_update` (`ACTIVE`/`DONE` events per step with `usage` and `duration_seconds`, but omitting `thinking` text and `write_file`/`edit_file` bodies) and `result`.
+- **Lifecycle hooks (`.agents/hooks.json`)**: documented in the bundled `agy-customizations` skill (`docs/hooks.md`). Supports synchronous command hooks on `SessionStart`, `PreToolUse`, `PostToolUse`, `PreInvocation`, `PostInvocation` and `Stop` (with `conversationId`, `transcriptPath` and `cwd` on stdin), but has no `PermissionRequest` event and no per-session `--settings` hook flag (hooks are discovered from `.agents/hooks.json` in the workspace or `~/.gemini/config/`).
+
 ## What the model says it has
 
 Asked in a headless session to list only what it had available, without calling anything. This is its answer, unedited. Not verified item by item; web search was not exercised by this check.
@@ -190,7 +234,7 @@ These are proposals, not built.
 
 1. **A second quota.** Reviews and research can run on the Google plan instead of the Claude one. The first crew member on Antigravity is an independent reviewer; a different model reading the code is the point.
 2. **Images.** The `image-generator` subagent can make icons and illustrations. In headless mode it needs the command permission, so it must run with an allow rule or with `--dangerously-skip-permissions` inside a throwaway directory.
-3. **State and chat view for Antigravity sessions.** Three sources to choose from: `--output-format stream-json`, the Agent Client Protocol server (`agy acp`), and the conversation logs (`transcript.jsonl`, by the model's account). An adapter in `server/modules/chat/` would give Antigravity sessions the structured view Claude Code sessions have. Which events its hooks offer is unknown.
+3. **State and chat view for Antigravity sessions.** `transcript_full.jsonl` under `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/` is appended live for both interactive and headless runs, and `cache/last_conversations.json` maps the workspace directory to `<id>`, so `server/modules/chat/antigravity.js` can serve the chat view without a wrapper or workspace files. Permission prompts are not written before a decision (no `PermissionRequest` hook exists), so live permission cards remain Claude-only.
 4. **Usage meter.** `agy usage` is tab-separated and cheap: the top bar could show it next to Claude Code's.
 5. **Trusted folders.** ghostdev should answer or pre-approve the trust question for a worktree it created itself, or the first session of every workspace stops there.
 6. **Reads more than text.** By its account it reads PDF, office documents, spreadsheets, audio and video. Useful for tasks that start from a recording or a document.

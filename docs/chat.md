@@ -4,18 +4,20 @@
 
 The chat view shows what an agent did in a session as a list of steps (prompts, replies, reasoning, tool calls with their results, file edits, questions, permission requests) instead of the raw terminal. The server reads the agent's own record of the conversation; it stores no copy of it.
 
-Today this works for **Claude Code sessions that ghostdev starts**. Other agents have no adapter yet: see [Agents](#agents).
+Today this works for **Claude Code** and **Antigravity CLI** (`agy`) sessions that ghostdev starts. Other agents have no adapter yet: see [Agents](#agents).
 
 ## Where the steps come from
 
 Claude Code writes each session to a transcript, one JSON object per line, under `~/.claude/projects/<project>/<session id>.jsonl` (or under `CLAUDE_CONFIG_DIR`). Every hook event carries its path as `transcript_path`. ghostdev remembers the last one each session reported and reads that file.
+
+Antigravity CLI writes each conversation to `<app data dir>/brain/<conversation id>/.system_generated/logs/transcript_full.jsonl` (under `~/.gemini/antigravity-cli/`, or `ANTIGRAVITY_APP_DATA_DIR`), and ties the workspace directory to `<conversation id>` in `cache/last_conversations.json` (with `history.jsonl` and `cache/conversation_metadata.json` as fallbacks). Sessions whose agent is `antigravity` or whose command is `agy` resolve their transcript from the session's workspace directory without hooks.
 
 - The file is read **incrementally**: each request reads only the bytes appended since the previous one. A line still being written (no newline yet) waits for the next read.
 - At most the newest **5000 steps** per session are kept in memory, for at most 12 sessions; a session nobody asked about for 15 minutes is dropped and read again on the next request. Its cursors stay valid: the same file gives the same steps the same versions.
 - After `/clear` or `--resume` Claude Code continues in another file. The session then shows the new conversation, and cursors of the old one are answered with `reset: true`.
 - Subagents write their own transcripts (`<session id>/subagents/agent-*.jsonl`). They are not read: a subagent appears as the `Agent` tool call that started it, with its token and tool counts when it ends.
 
-Claude Code's documentation calls the transcript format internal and says it changes between versions. What is read here was checked against transcripts written by Claude Code **2.1.358**. Lines of a kind that is not known are kept as `unknown` steps instead of being guessed at, and a broken line never stops the reading.
+Claude Code's and Antigravity's transcript formats are internal and change between versions. What is read here was checked against Claude Code **2.1.358** and Antigravity CLI **1.6.5**. Lines of a kind that is not known are kept as `unknown` steps instead of being guessed at, and a broken line never stops the reading.
 
 ## Steps
 
@@ -255,12 +257,12 @@ Sent on `GET /events` when a session has new or changed steps, or its `pending` 
 
 At most one per session every 400 ms, however many steps arrived. For a session somebody asked for in the last 15 minutes, `cursor` is the current one and `changed` the number of steps new or changed since the previous event (all of them in the first). For the others the transcript is not parsed just to announce it: `cursor` is `null` and `changed` 0, meaning only "the file grew".
 
-The trigger is the session's hook events. Claude Code writes the transcript a moment after the hook, so the server looks again three more times, over about 3 s, after the last change. The event carries no step: fetch them with `after`.
+The trigger is the session's hook events for Claude Code (Claude Code writes the transcript a moment after the hook, so the server looks again three more times, over about 3 s, after the last change), and a 1 s file watch plus session state updates while an Antigravity session is open. The event carries no step: fetch them with `after`.
 
 ## Security
 
-- **The client never names a file.** A request names a session; the path comes from what that session's hooks reported, kept on the server. Hook requests are accepted from this machine only and carry the session's token.
-- **Reads are confined** to the agent's transcript directory (`<Claude Code config dir>/projects`). A hook is run by the agent, which could report any path: one outside that directory, or not ending in `.jsonl`, is not remembered; before opening, links are resolved and the result must still be inside; the file is opened without following a link and must be a regular file.
+- **The client never names a file.** A request names a session; the path comes from what that session's hooks reported (Claude Code) or from the conversation mapped to that workspace's own folder (Antigravity), kept on the server. Hook requests are accepted from this machine only and carry the session's token.
+- **Reads are confined** to the agent's transcript directory (`<Claude Code config dir>/projects` or `<Antigravity app data dir>/brain`). A path outside that directory, or not ending in `.jsonl`, is not remembered; before opening, links are resolved and the result must still be inside; the file is opened without following a link and must be a regular file. Paths mentioned inside transcript lines are never followed.
 - **Step ids** are looked up in memory, never used to build a path.
 - **Secrets**: every text that leaves the server (prompts, replies, tool inputs and outputs, diffs, raw lines) passes through the same redaction as the timeline (`server/modules/shared/redact.js`), in pieces for long texts, and values under a key that names a secret (`token`, `password`, `api_key`…) are replaced. It works by patterns and will miss some: see [SECURITY.md](SECURITY.md). Control and bidirectional characters are removed.
 - **This shows more than the timeline.** The timeline deliberately keeps no file contents or command output; the chat view serves them, to whoever can reach the API. Like the terminal and the file panel, it relies on the access control in front of ghostdev.
@@ -273,11 +275,18 @@ An adapter (`server/modules/chat/adapters.js`) says where an agent's record is, 
 | Agent | Source | State |
 |---|---|---|
 | Claude Code | `<config dir>/projects/<project>/<session id>.jsonl`, named by `transcript_path` in hook events. Format internal and undocumented; checked against 2.1.358 | Adapter `claude` |
+| Antigravity CLI (`antigravity`, or custom `agy`) | `<app data dir>/brain/<conversation id>/.system_generated/logs/transcript_full.jsonl`, mapped from the workspace folder via `cache/last_conversations.json` (fallbacks: `history.jsonl`, `cache/conversation_metadata.json`). Checked against 1.6.5; see [antigravity-cli.md](research/antigravity-cli.md) | Adapter `antigravity` |
 | Codex CLI | Its documentation names `~/.codex/history.jsonl` (under `CODEX_HOME`), which holds prompts only. Where and how full sessions are stored is not documented | unknown |
 | Gemini CLI | Its documentation says sessions are saved under `~/.gemini/tmp/<project_hash>/chats/`. The file format is not stated | unknown |
 | opencode | Its documentation names a database at `~/.local/share/opencode/opencode.db`. Neither its engine nor its schema is documented, and the server has no database driver | unknown |
 
-Sessions of these agents answer 404 `chat.noTranscript`.
+Sessions of agents without an adapter answer 404 `chat.noTranscript`.
+
+### What works and what does not for Antigravity
+
+- **Works**: prompts (unwrapped from `<USER_REQUEST>` without the appended clock/settings metadata), `thinking` text, assistant replies, tool calls (`run_command`, `read_file`, `write_file`, `edit_file`, `invoke_subagent`, `update_steps`, `generate_image`, …) with their start/end timestamps, durations and outputs, backgrounded commands completed later by task `SYSTEM_MESSAGE` notifications, peer/subagent messages, `write_file`/`edit_file` line counts and diffs synthesized from `Content` or `Target`/`Replacement`, `ask_question` steps (including `pending` while unanswered), image counts on `media`, model name, conversation title (from `annotations/<id>.pbtxt` or `cache/conversation_metadata.json`), input/output/cache-read token counts, incremental reading and live `chat` SSE events while the chat is open.
+- **Absent in Antigravity transcripts (left `null` or omitted, never invented)**: dollar cost (`usage.costUsd` is `null`; the header shows output tokens instead), `cacheWriteTokens`, `meta.permissionMode`, `thinking.durationMs`, separate `stderr` on shell commands (stdout and stderr share one output stream), `permission` decision/source fields, and subagent token/tool-count rollups (`step.agent`).
+- **Live permission prompts**: Antigravity has no `PermissionRequest` hook and writes no transcript entry while waiting on a permission prompt, so `pending` carries `ask_question` waits only, not permission dialogs; a refused or canceled tool call shows as `denied` once `GENERIC` (`status: "CANCELED"`) is written. Keystrokes in `web/js/chat/keys.js` follow Claude Code's dialogs, so use **Open terminal** on a card to answer in `agy`'s TUI.
 
 ## Limits
 
@@ -293,7 +302,7 @@ Sessions of these agents answer 404 `chat.noTranscript`.
 
 ## Interface
 
-The chat is the other face of a session's tab: `Alt`+`C`, the **Chat** button over the terminal, the tab's menu or the command palette switch between the two. The terminal stays connected behind the chat, so going back is instant. The choice is remembered per session in the browser. Only agents that report hooks have a chat (Claude Code, and a custom agent with `detect: claude-hooks`); for any other agent `Alt`+`C` says so and the terminal stays.
+The chat is the other face of a session's tab: `Alt`+`C`, the **Chat** button over the terminal, the tab's menu or the command palette switch between the two. The terminal stays connected behind the chat, so going back is instant. The choice is remembered per session in the browser. Only agents with a chat adapter have a chat (Claude Code, custom agents with `detect: claude-hooks`, Antigravity CLI, and custom agents whose command is `agy`); for any other agent `Alt`+`C` says so and the terminal stays.
 
 The code is `web/js/chat/` (styles in `web/css/chat.css`), loaded on its own like the other optional modules: without it the app works as before. Its rules (merging pages by cursor, turns, runs of steps, which requests can delete work, the markdown subset) have no DOM and are tested with `node --test` in `web/js/chat/test/`.
 

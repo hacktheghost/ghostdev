@@ -115,10 +115,19 @@ test('a first load that fails is waiting, no record, gone or an error', () => {
   assert.equal(loadFailure({ status: 502 }), 'error');
 });
 
-test('the composer follows the session, and only hook-reporting agents have a chat', () => {
+test('the composer follows the session, and agents with an adapter have a chat', () => {
   assert.deepEqual(['input', 'done', 'busy', 'perms', 'shell', 'unknown'].map((s) => composerState(s)), ['idle', 'idle', 'working', 'waiting', 'stopped', 'unknown']);
   assert.equal(composerState('busy', 1), 'waiting');
-  assert.deepEqual([{ id: 'claude' }, { id: 'mine', detect: 'claude-hooks' }, { id: 'codex', detect: 'activity' }, null].map(hasChat), [true, true, false, false]);
+  assert.deepEqual([
+    { id: 'claude' },
+    { id: 'mine', detect: 'claude-hooks' },
+    { id: 'antigravity', detect: 'activity' },
+    { id: 'custom-agy', command: 'agy', detect: 'activity' },
+    { id: 'path-agy', command: '/home/user/.local/bin/agy', detect: 'activity' },
+    { id: 'win-agy', command: 'C:\\Users\\dev\\bin\\agy.exe', detect: 'activity' },
+    { id: 'codex', command: 'codex', detect: 'activity' },
+    null,
+  ].map(hasChat), [true, true, true, true, true, true, false, false]);
 });
 
 test('cards answer with the keys of the agent’s own dialogs', () => {

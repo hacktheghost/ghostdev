@@ -209,5 +209,10 @@ export function composerState(status, pending = 0) {
   return 'unknown';
 }
 
-/** Whether an agent has a chat view: Claude Code, or a custom agent that reports its hooks. */
-export const hasChat = (agent) => !!agent && (agent.id === 'claude' || agent.detect === 'claude-hooks');
+const commandName = (cmd) => String(cmd || '').trim().split(/[\\/]/).pop().toLowerCase();
+
+/** Whether an agent has a chat view: Claude Code (or hook-reporting), and Antigravity (`agy`). */
+export const hasChat = (agent) => !!agent && (
+  agent.id === 'claude' || agent.detect === 'claude-hooks' ||
+  agent.id === 'antigravity' || /^agy(?:\.exe|\.cmd|\.bat)?$/.test(commandName(agent.command))
+);
