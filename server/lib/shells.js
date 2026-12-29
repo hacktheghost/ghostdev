@@ -27,8 +27,12 @@ const PS_INIT = [
 // ($E is ESC, $P the current folder, $G is ">").
 const CMD_INIT = 'chcp 65001>nul & prompt $E]9;9;$P$E\\$P$G';
 
-// Git Bash: report the folder with OSC 7 before each prompt.
-const BASH_PROMPT_COMMAND = 'printf \'\\033]7;file://%s%s\\033\\\\\' "$HOSTNAME" "$PWD"';
+// Git Bash: report the folder with OSC 7 before each prompt, percent-encoding $PWD in pure bash
+// (no subprocess per prompt; LC_ALL=C iterates bytes so spaces, #, %, ? and UTF-8 encode cleanly).
+const BASH_PROMPT_COMMAND =
+  '__gd_osc7() { local LC_ALL=C p=$PWD o="" i c; for ((i=0;i<${#p};i++)); do c=${p:i:1}; ' +
+  'case $c in [A-Za-z0-9._~/-]) o+=$c;; *) printf -v c "%%%02X" "\'$c"; o+=$c;; esac; done; ' +
+  'printf \'\\033]7;file://%s%s\\033\\\\\' "$HOSTNAME" "$o"; }; __gd_osc7';
 
 // PowerShell takes a script as base64 of its UTF-16LE text: no quoting rule of any caller applies.
 const base64utf16le = (text) => Buffer.from(String(text), 'utf16le').toString('base64');
@@ -109,9 +113,9 @@ function interactiveArgv(sh, { init = initEnabled() } = {}) {
 }
 
 // Extra environment variables of an interactive session.
-function shellEnv(sh) {
+function shellEnv(sh, { init = initEnabled() } = {}) {
   // CHERE_INVOKING keeps the login shell in the folder it was started in.
-  if (family(sh) === 'gitbash') return { CHERE_INVOKING: '1', PROMPT_COMMAND: BASH_PROMPT_COMMAND };
+  if (family(sh) === 'gitbash') return init ? { CHERE_INVOKING: '1', PROMPT_COMMAND: BASH_PROMPT_COMMAND } : { CHERE_INVOKING: '1' };
   return {};
 }
 

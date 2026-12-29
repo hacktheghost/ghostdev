@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const P = require('path');
+const { execFileSync } = require('child_process');
 const {
   detectShells, defaultShell, interactiveArgv, shellEnv, commandShell, commandSpawn, launcherArgv, createShellRegistry,
   initEnabled, base64utf16le, PS_INIT, CMD_INIT
@@ -116,11 +117,29 @@ test('the init texts report the folder as OSC 9;9', () => {
   assert.strictEqual(decode(base64utf16le('ñ → 💡 "x"')), 'ñ → 💡 "x"');
 });
 
-test('shellEnv: only Git Bash needs variables', () => {
-  const env = shellEnv({ id: 'gitbash', file: GITBASH });
+test('shellEnv: only Git Bash needs variables, and respects init=false', () => {
+  const env = shellEnv({ id: 'gitbash', file: GITBASH }, { init: true });
   assert.strictEqual(env.CHERE_INVOKING, '1');
   assert.match(env.PROMPT_COMMAND, /\]7;file:\/\//);
+  assert.deepStrictEqual(shellEnv({ id: 'gitbash', file: GITBASH }, { init: false }), { CHERE_INVOKING: '1' });
+  const before = process.env.GHOSTDEV_SHELL_INIT;
+  process.env.GHOSTDEV_SHELL_INIT = 'off';
+  try { assert.deepStrictEqual(shellEnv({ id: 'gitbash', file: GITBASH }), { CHERE_INVOKING: '1' }); }
+  finally { if (before === undefined) delete process.env.GHOSTDEV_SHELL_INIT; else process.env.GHOSTDEV_SHELL_INIT = before; }
   for (const id of ['bash', 'zsh', 'pwsh', 'powershell', 'cmd']) assert.deepStrictEqual(shellEnv({ id, file: id }), {});
+
+  // Executing PROMPT_COMMAND in real bash percent-encodes spaces, #, %, ? and UTF-8 into a valid file:// URL.
+  const pwd = '/c/Users/John Doe/my#repo%1?q=2/ñ';
+  const out = execFileSync('bash', ['-c', 'PWD=$1; eval "$PROMPT_COMMAND"', 'test', pwd], {
+    env: { PATH: process.env.PATH, HOSTNAME: 'myhost', PROMPT_COMMAND: env.PROMPT_COMMAND }, encoding: 'utf8'
+  });
+  const m = out.match(/^\x1b\]7;(file:\/\/[^\x1b]+)\x1b\\$/);
+  assert.ok(m, `unexpected OSC 7: ${JSON.stringify(out)}`);
+  const u = new URL(m[1]);
+  assert.strictEqual(u.hostname, 'myhost');
+  assert.strictEqual(u.hash, '');
+  assert.strictEqual(u.search, '');
+  assert.strictEqual(decodeURIComponent(u.pathname), pwd);
 });
 
 test('commandShell runs user text and keeps its exit status', () => {

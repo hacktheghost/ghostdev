@@ -135,6 +135,7 @@
   2. `initEnabled()` returns `false`, yet `shellEnv()` still returns `{ CHERE_INVOKING: '1', PROMPT_COMMAND: "printf '\\033]7;file://%s%s\\033\\\\' \"$HOSTNAME\" \"$PWD\"" }`. Furthermore, setting `PROMPT_COMMAND` directly clobbers any `PROMPT_COMMAND` configured by the user's environment.
 - **What should happen:** Percent-encode `$PWD` (at minimum `%`, space, `#`, `?`, and non-ASCII bytes) before emitting OSC 7, and omit `PROMPT_COMMAND` from `shellEnv()` when `init` is `false` (respecting `GHOSTDEV_SHELL_INIT=off`).
 - **Suggested fix:** Accept `{ init = initEnabled() } = {}` in `shellEnv(sh, opts)` and only include `PROMPT_COMMAND` when `init` is true (keeping `CHERE_INVOKING: '1'`). In `BASH_PROMPT_COMMAND`, percent-encode `$PWD` in pure bash (iterating characters or substituting `%`, ` `, `#`, `?`, etc.) before printing `OSC 7`.
+- **Status:** fixed in `F11: percent-encode OSC 7 PWD in Git Bash and honor shell init setting`
 
 ### F12. [Low / Correctness] `defaultShell()` matches shell paths case-sensitively and slash-sensitively on `win32`, duplicating shells in the registry
 - **Location:** `server/lib/shells.js:86-88, 155-156`
