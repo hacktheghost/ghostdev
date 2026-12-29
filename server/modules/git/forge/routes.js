@@ -7,6 +7,7 @@ const { checksPrompt, commentsPrompt } = require('./prompts');
 const { issueSeed, pullRequestSeed } = require('./seed');
 
 const SMALL_BODY = 64 * 1024;
+const PROMPT_BODY = 512 * 1024; // a 64 KB prompt, however escaped
 const PR_MS = 15 * 1000;
 const LIST_MS = 30 * 1000;
 const LOG_MS = 5 * 60 * 1000; // the log of a finished job does not change
@@ -97,6 +98,23 @@ function register(app, ctx) {
     // Queued with pushes and fetches of the repository; the UI is told to refresh afterwards.
     return ctx.network(repo, () => handler(repo, body));
   });
+
+  // Not queued: creating a workspace is the core's business and has its own locks.
+  const create = (path, handler) => app.route('POST', path, async (req) => {
+    const body = await app.readJson(req, PROMPT_BODY);
+    return handler(await open(body.ws, body.project), body);
+  });
+
+  // Creates the workspace a seed describes. The caller chooses the agent and may replace the
+  // name and the prompt; everything about the branch comes from the seed.
+  async function createFrom(repo, seed, body) {
+    if (!repo.ws.projectId) throw repo.fail(409, 'this workspace does not belong to a project', { code: 'forge.noProject', params: {} });
+    const request = { projectId: repo.ws.projectId };
+    for (const [key, value] of Object.entries(seed.create)) if (value !== null && value !== undefined) request[key] = value;
+    for (const key of ['name', 'prompt', 'agent', 'permission', 'model', 'parentId']) if (body[key] !== undefined && body[key] !== null) request[key] = body[key];
+    const workspace = await app.workspaces.create(request);
+    return { provider: seed.provider, source: seed.source, workspace };
+  }
 
   // The pull request `number`, or the one of the checked out branch; null when there is none.
   async function loadPr(repo, provider, number) {
@@ -189,6 +207,16 @@ function register(app, ctx) {
     return pullRequestSeed(repo, provider, remotes, await needPr(repo, provider, number));
   });
 
+  // POST /git/pr/workspace { number, agent?, permission?, model?, name?, prompt?, parentId? }
+  create('/git/pr/workspace', async (repo, body) => {
+    const number = numberOf(repo, body.number, true);
+    const { provider, remotes } = await requireForge(repo, 'pullRequests');
+    const pr = await provider.pullRequest(repo, number); // not from the cache: the head may have moved
+    const seed = await pullRequestSeed(repo, provider, remotes, pr);
+    if (seed.blocked) throw repo.fail(409, seed.blocked.message, { code: seed.blocked.code, params: seed.blocked.params });
+    return createFrom(repo, seed, body);
+  });
+
   // POST /git/pr/merge { method, auto?, sha?, number? }
   post('/git/pr/merge', async (repo, body) => {
     const number = numberOf(repo, body.number);
@@ -268,6 +296,14 @@ function register(app, ctx) {
   get('/git/issue/workspace', async (repo, query) => {
     const { provider, issue } = await issueOf(repo, query);
     return issueSeed(repo, provider, issue);
+  });
+
+  // POST /git/issue/workspace { id, agent?, permission?, model?, name?, prompt?, parentId? }
+  create('/git/issue/workspace', async (repo, body) => {
+    const { provider } = await requireForge(repo, 'issues');
+    const id = provider.issueId(body.id);
+    if (!id) throw bad(repo, 'id is not an issue of this repository', 'issue.badId');
+    return createFrom(repo, await issueSeed(repo, provider, await provider.issue(repo, id)), body);
   });
 }
 

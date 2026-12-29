@@ -1,6 +1,7 @@
 'use strict';
 // git worktree operations. Everything that changes a repository runs under its project lock.
 const fsp = require('fs').promises;
+const crypto = require('crypto');
 const { HttpError } = require('./http');
 const { exists } = require('./util');
 
@@ -8,11 +9,54 @@ async function emptyDir(path) {
   try { return (await fsp.readdir(path)).length === 0; } catch (e) { return false; }
 }
 
+// What may be fetched for a workspace: a branch, or the head a forge keeps for a pull request
+// (GitHub, GitLab, Bitbucket). Never a pattern, a refspec or an option.
+const FETCH_REF = /^refs\/(?:heads\/[^\0-\x20:*?[\\^~+]+|pull\/\d+\/head|merge-requests\/\d+\/head|pull-requests\/\d+\/from)$/;
+const FETCH_MS = 2 * 60000;
+
 function createWorktrees({ git, lock }) {
   const locked = (project, task) => lock(project.id, task);
 
+  const remotes = async (project) => (await git.text(project.path, ['remote'])).split('\n').filter(Boolean);
+  // { remote, ref } that is safe to hand to `git fetch`, or null.
+  async function fetchSource(project, source) {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) return null;
+    const { remote, ref } = source;
+    if (typeof remote !== 'string' || typeof ref !== 'string' || ref.length > 250 || !FETCH_REF.test(ref)) return null;
+    if (remote.startsWith('-') || !(await remotes(project)).includes(remote)) return null;
+    if ((await git.raw(project.path, ['check-ref-format', ref])).code !== 0) return null;
+    return { remote, ref };
+  }
+  // "origin/topic" when origin is a remote and topic a branch name, or null.
+  async function upstreamRef(project, value) {
+    if (typeof value !== 'string') return null;
+    const remote = (await remotes(project)).find((name) => value.startsWith(`${name}/`));
+    return remote && !remote.startsWith('-') && await git.isBranchName(project.path, value.slice(remote.length + 1)) ? value : null;
+  }
+
+  // The commit `fetch` names, brought into the repository. The ref it arrives in is temporary:
+  // the new branch will hold the commit. Offline, a `fallback` that is already here will do.
+  async function fetchedCommit(project, fetch, fallback) {
+    const source = await fetchSource(project, fetch); // stored a while ago: the remote may be gone
+    const tmp = `refs/ghostdev/fetch/${crypto.randomBytes(8).toString('hex')}`;
+    let detail = 'the remote is not configured any more';
+    if (source) {
+      const result = await git.raw(project.path, ['fetch', '--quiet', '--no-tags', '--', source.remote, `+${source.ref}:${tmp}`], { timeout: FETCH_MS });
+      try {
+        const sha = result.code === 0 ? await git.query(project.path, ['rev-parse', '--verify', '--quiet', `${tmp}^{commit}`]) : null;
+        if (sha) return sha;
+      } finally { await git.raw(project.path, ['update-ref', '-d', tmp]); }
+      detail = result.stderr.trim().split('\n')[0].replace(/^(fatal|error): /, '').slice(0, 200);
+    }
+    if (fallback && await git.isCommit(project.path, fallback)) return fallback;
+    throw new HttpError(502, `could not fetch ${fetch.ref} from ${fetch.remote}: ${detail}`,
+      { code: 'workspace.fetchFailed', params: { remote: fetch.remote, ref: fetch.ref, detail } });
+  }
+
   // Idempotent: a retry finds nothing, a finished worktree or a half-made one.
-  const add = (project, { path, branch, base }) => locked(project, async () => {
+  // A new branch starts at `start` when there is one (after `fetch`, when given), else at
+  // `base`; a branch that exists is used as it is.
+  const add = (project, { path, branch, base, start, fetch, upstream }) => locked(project, async () => {
     const registered = (await git.worktrees(project.path)).find((w) => w.path === path);
     if (registered && registered.branch === branch && await exists(path) &&
       await git.query(path, ['rev-parse', '--verify', '--quiet', 'HEAD'])) return;
@@ -20,9 +64,19 @@ function createWorktrees({ git, lock }) {
     if (await exists(path) && !await emptyDir(path)) throw new HttpError(409, `the folder ${path} already exists`, { code: 'workspace.folderExists', params: { path } });
     await git.raw(project.path, ['worktree', 'prune']);
     const reuse = await git.hasRef(project.path, `refs/heads/${branch}`);
-    if (!reuse && !await git.isCommit(project.path, base)) throw new HttpError(400, `the base "${base}" no longer exists`, { code: 'workspace.baseGone', params: { base } });
-    const args = reuse ? [path, branch] : ['--no-track', '-b', branch, path, base];
+    let from = base;
+    if (!reuse && fetch) from = await fetchedCommit(project, fetch, start);
+    else if (!reuse && start) from = start;
+    if (!reuse && !await git.isCommit(project.path, from)) {
+      if (from !== base) throw new HttpError(400, `the start point "${from}" no longer exists`, { code: 'workspace.startGone', params: { start: from } });
+      throw new HttpError(400, `the base "${base}" no longer exists`, { code: 'workspace.baseGone', params: { base } });
+    }
+    const args = reuse ? [path, branch] : ['--no-track', '-b', branch, path, from];
     await git.text(project.path, ['worktree', 'add', ...args], { timeout: 10 * 60000 });
+    // So that pull and push know the pull request's branch. Only a remote branch that is here.
+    if (!reuse && upstream && await upstreamRef(project, upstream) && await git.hasRef(project.path, `refs/remotes/${upstream}`)) {
+      await git.raw(project.path, ['branch', `--set-upstream-to=${upstream}`, branch]);
+    }
   });
 
   // A workspace can end up on main after a checkout; deleting it must not delete main.
@@ -102,7 +156,7 @@ function createWorktrees({ git, lock }) {
     return !!await git.query(project.path, ['for-each-ref', '--count=1', `refs/heads/${name}/`]);
   }
 
-  return { add, remove, restore, checkRemovable, unmergedCommits, isDirty, branchConflict };
+  return { add, remove, restore, checkRemovable, unmergedCommits, isDirty, branchConflict, fetchSource, upstreamRef };
 }
 
 module.exports = { createWorktrees };
