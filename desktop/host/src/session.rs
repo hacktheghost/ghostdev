@@ -168,10 +168,8 @@ impl Session {
         std::thread::spawn(move || {
             let mut driver = Driver { session: &for_driver, started: Some(started) };
             let code = match spec.work {
-                Work::Command(cmd) => match driver.run(&cmd, false) {
-                    Ok(code) => code,
-                    Err(_) => -1, // the failure went to `started`, or the session was killed
-                },
+                // On failure the reason went to `started`, or the session was killed.
+                Work::Command(cmd) => driver.run(&cmd, false).unwrap_or(-1),
                 Work::Launch(plan) => {
                     driver.report(Ok(()));
                     stages::run(&plan, &mut driver).unwrap_or(-1)
@@ -234,6 +232,7 @@ impl Session {
         *lock(&self.name) = name.to_string();
     }
 
+    #[cfg(test)]
     pub fn ended(&self) -> bool {
         *self.ended.borrow()
     }
@@ -290,6 +289,7 @@ impl Session {
         lock(&self.state).screen.title().map(str::to_string)
     }
 
+    #[cfg(test)]
     pub fn attached(&self) -> bool {
         !lock(&self.state).clients.is_empty()
     }
