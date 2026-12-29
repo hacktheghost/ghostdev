@@ -104,6 +104,7 @@ function createApp(cfg, version, options = {}) {
   let stopping = null;
   return {
     dispatch: router.dispatch,
+    terminal: tmux,
     modules,
     // Parts used by the tests.
     parts: { store, events, workspaces, projects, sessions, launches, tracker, hooks, monitor, tmux },

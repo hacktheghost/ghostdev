@@ -15,18 +15,31 @@ const { createApp } = require('./lib/app');
 const { classifyPane } = require('./lib/detect');
 const { isClaudeArgv } = require('./lib/procs');
 const { isBlockedAddress } = require('./lib/fetchurl');
+const { createGateway, isLoopback } = require('./lib/gateway');
 
 let VERSION = '3.0.0'; // fallback when installed without package.json next to this file
 try { VERSION = require('./package.json').version || VERSION; } catch (e) { /* keep fallback */ }
 
-// options.env: environment to configure from; the rest is passed to createApp (tests).
+// options.env: environment to configure from; options.webRoot turns the gateway on as
+// GHOSTDEV_WEB_ROOT does; the rest is passed to createApp (tests).
 function createServer(options = {}) {
-  const cfg = loadConfig(options.env || process.env);
+  const env = options.env || process.env;
+  const cfg = loadConfig(options.webRoot ? Object.assign({}, env, { GHOSTDEV_WEB_ROOT: options.webRoot }) : env);
+  // The key is for the window that starts the server, not for the agents started later.
+  if (cfg.enterKey) { delete env.GHOSTDEV_ENTER_KEY; delete cfg.env.GHOSTDEV_ENTER_KEY; }
+  // The gateway replaces the proxy, and with it the login: it never listens beyond this machine.
+  if (cfg.webRoot && !isLoopback(cfg.bind)) throw new Error(`with GHOSTDEV_WEB_ROOT the server listens on loopback only, not on ${cfg.bind}`);
   const app = createApp(cfg, VERSION, options);
+  let gateway = null;
   const server = http.createServer((req, res) => {
     res.on('error', () => {});
-    app.dispatch(req, res).catch((e) => sendError(req, res, e));
+    if (gateway) gateway.handle(req, res);
+    else app.dispatch(req, res).catch((e) => sendError(req, res, e));
   });
+  if (cfg.webRoot) {
+    gateway = createGateway({ cfg, dispatch: app.dispatch, terminal: app.terminal, webRoot: cfg.webRoot, enterKey: cfg.enterKey, port: () => server.address().port });
+    server.gateway = gateway;
+  }
   server.headersTimeout = 30 * 1000;
   server.requestTimeout = 60 * 60 * 1000; // big uploads over slow links
   server.keepAliveTimeout = 65 * 1000;
@@ -50,7 +63,8 @@ function main() {
   server.on('error', (e) => { console.error(`[listen] ${e.message}`); process.exit(1); });
   server.listen(cfg.port, cfg.bind, () => console.log(`ghostdev-server ${VERSION} on ${cfg.bind}:${cfg.port} ` +
     `(label=${cfg.label}, host=${cfg.hostModule ? 'module' : cfg.pve.enabled ? 'proxmox' : 'off'}, ` +
-    `files=${cfg.filesEnabled ? (cfg.filesRw ? 'rw' : 'ro') + '@' + cfg.filesRoot : 'off'}, state=${cfg.stateDir})`));
+    `files=${cfg.filesEnabled ? (cfg.filesRw ? 'rw' : 'ro') + '@' + cfg.filesRoot : 'off'}, state=${cfg.stateDir}` +
+    `${cfg.webRoot ? `, gateway=${cfg.webRoot}` : ''})`));
   process.on('exit', () => server.app.flushSync());
   let stopping = false;
   const stop = () => {
