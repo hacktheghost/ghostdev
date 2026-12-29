@@ -6,6 +6,7 @@ const { createStore, createEventLog } = require('./store');
 const { createEvents } = require('./events');
 const { pathResolver } = require('./exec');
 const { createTmux } = require('./tmux');
+const { createHostDriver } = require('./host-driver');
 const { createInspector } = require('./inspector');
 const { createGit } = require('./git');
 const { createStats } = require('./stats');
@@ -45,7 +46,7 @@ function createApp(cfg, version, options = {}) {
   const quietTurns = createFlags();
   const quietFinish = (name, workspaceId) => watching.has(name) || quietTurns.of(workspaceId);
   const git = createGit(cfg);
-  const tmux = options.terminal ? options.terminal(cfg) : createTmux(cfg);
+  const tmux = options.terminal ? options.terminal(cfg) : (cfg.env.GHOSTDEV_TERMINAL === 'host' ? createHostDriver(cfg) : createTmux(cfg));
   const inspector = options.inspector || createInspector();
   const hookSettings = createHookSettings({ cfg, baseUrl: () => baseUrl });
   const launches = createLaunches({ cfg, store, hookSettings });
@@ -120,6 +121,7 @@ function createApp(cfg, version, options = {}) {
         workspaces.stop();
         fileChanges.stop();
         events.close();
+        if (tmux.close) tmux.close();
         stopping = Promise.all([monitor.stop(), store.flush(), log.flush(), ...flushing]).catch((e) => console.error(`[stop] ${e.message}`));
       }
       return stopping;
