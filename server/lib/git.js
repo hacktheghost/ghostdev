@@ -1,5 +1,6 @@
 'use strict';
 // git for projects and workspaces: argv only, predictable output, never a prompt.
+const P = require('path');
 const { run } = require('./exec');
 const { HttpError } = require('./http');
 const { firstLine } = require('./util');
@@ -13,6 +14,9 @@ function gitEnv(base) {
   for (const name of REPO_VARS) delete env[name];
   return Object.assign(env, { LC_ALL: 'C.UTF-8', GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', SSH_ASKPASS_REQUIRE: 'never' });
 }
+
+// git prints paths with "/" on Windows too; everything here compares them with path.join() results.
+const nativePath = (path, platform = process.platform) => (platform === 'win32' ? P.win32.normalize(path) : path);
 
 function createGit(cfg) {
   const baseEnv = gitEnv(cfg.env);
@@ -64,7 +68,7 @@ function createGit(cfg) {
       const out = await this.text(cwd, ['worktree', 'list', '--porcelain']); // -z needs git 2.36
       const list = [];
       for (const field of out.split('\n')) {
-        if (field.startsWith('worktree ')) list.push({ path: field.slice(9), branch: null, locked: false });
+        if (field.startsWith('worktree ')) list.push({ path: nativePath(field.slice(9)), branch: null, locked: false });
         else if (list.length && field.startsWith('branch ')) list[list.length - 1].branch = field.slice(7).replace(/^refs\/heads\//, '');
         else if (list.length && field.startsWith('locked')) list[list.length - 1].locked = true;
       }
@@ -73,4 +77,4 @@ function createGit(cfg) {
   };
 }
 
-module.exports = { createGit, gitEnv };
+module.exports = { createGit, gitEnv, nativePath };

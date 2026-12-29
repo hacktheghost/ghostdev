@@ -6,6 +6,11 @@ const { HttpError } = require('./http');
 
 const fsp = fs.promises;
 
+// fs.realpathSync as fs.promises.realpath answers. On Windows the two differ: only the system's
+// own lookup turns an 8.3 short name (C:\Users\RUNNER~1) into the long one, and a root resolved
+// one way would never contain a path resolved the other way.
+const realpathSync = (path, { platform = process.platform } = {}) => (platform === 'win32' ? fs.realpathSync.native(path) : fs.realpathSync(path));
+
 const badPath = () => new HttpError(400, 'bad path', { code: 'fs.badPath', params: {} });
 
 // Names Windows gives a meaning of its own, whatever folder they are in: a device (also with
@@ -101,7 +106,7 @@ function realpathSoft(path) {
     missing.unshift(P.basename(cur));
     cur = P.dirname(cur);
   }
-  try { cur = fs.realpathSync(cur); } catch (e) { /* keep the unresolved path */ }
+  try { cur = realpathSync(cur); } catch (e) { /* keep the unresolved path */ }
   return P.join(cur, ...missing);
 }
 
@@ -118,4 +123,4 @@ function safeName(n, { platform = process.platform } = {}) {
   return n;
 }
 
-module.exports = { cleanRel, inside, resolveIn, resolveEntry, resolveDir, confineDir, realpathSoft, lstatOrNull, safeName, WIN_DEVICE };
+module.exports = { cleanRel, inside, resolveIn, resolveEntry, resolveDir, confineDir, realpathSoft, realpathSync, lstatOrNull, safeName, WIN_DEVICE };

@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const P = require('path');
 const { execFileSync } = require('child_process');
-const { inside, realpathSoft } = require('./paths');
+const { inside, realpathSoft, realpathSync } = require('./paths');
 const { authConfig } = require('./auth');
 
 function realUserHome({ userHome } = {}) {
@@ -83,7 +83,7 @@ function loadConfig(env, options = {}) {
   const home = env.HOME || os.homedir();
   const root = env.GHOSTDEV_FILES_ROOT || home;
   let filesRoot;
-  try { filesRoot = fs.realpathSync(root); } catch (e) { filesRoot = P.resolve(root); }
+  try { filesRoot = realpathSync(root); } catch (e) { filesRoot = P.resolve(root); }
   const maxUp = Number(env.GHOSTDEV_MAX_UPLOAD_MB);
   const stateDir = P.resolve(env.GHOSTDEV_STATE_DIR || P.join(home, '.ghostdev'));
   const tmuxUser = env.GHOSTDEV_TMUX_USER || '';

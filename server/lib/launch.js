@@ -17,6 +17,29 @@ function assertCanLaunch(cfg) {
     '(GHOSTDEV_TMUX_USER names another one)', { code: 'workspace.tmuxUser', params: {} });
 }
 
+// Windows, where the session host starts the agent itself (desktop/host/README.md, Windows):
+// two things it cannot do yet are refused here, with a reason, instead of a session that
+// starts and prints an error nobody reads.
+// - standard input from a file (an agent whose prompt goes in on stdin);
+// - a batch file (an npm-installed CLI is `name.cmd`) with an argument cmd.exe would read as
+//   more than text. The host quotes an argument only when it has a space, a tab or a quote,
+//   and cmd.exe splits the line again by rules of its own: "%" and "!" expand even inside
+//   quotes, a quote ends them, and outside quotes & | < > ^ are commands. A prompt is where
+//   such characters come from.
+const BATCH_FILE = /\.(cmd|bat)[. ]*$/i;
+const batchUnsafe = (value) => /[%!"\x00-\x1f\x7f]/.test(value) || (!value.includes(' ') && /[&|<>^]/.test(value));
+
+function assertWindowsLaunch(agent, argv, stdin) {
+  if (typeof stdin === 'string') {
+    throw new HttpError(501, `${agent.name} takes its prompt on standard input, which does not work on Windows yet: start it without a prompt`,
+      { code: 'agent.stdinUnsupported', params: { agent: agent.name } });
+  }
+  if (argv.length && BATCH_FILE.test(argv[0]) && argv.some(batchUnsafe)) {
+    throw new HttpError(400, `${agent.name} is a batch file (${P.win32.basename(argv[0])}), and the prompt or an option has a character that cmd.exe cannot take (%, !, ", &, |, <, >, ^ or a line break): start it without a prompt and type it in the session`,
+      { code: 'agent.batchArgument', params: { agent: agent.name, command: P.win32.basename(argv[0]) } });
+  }
+}
+
 async function writeLaunchDir(dir, { cwd, label, env, argv, stdin, setup }) {
   await fsp.rm(dir, { recursive: true, force: true });
   await fsp.mkdir(P.join(dir, 'env'), { recursive: true, mode: 0o700 });
@@ -33,7 +56,7 @@ async function writeLaunchDir(dir, { cwd, label, env, argv, stdin, setup }) {
 }
 
 // started() is called once a new session exists, so that the next listing includes it.
-function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUrl, started = () => {} }) {
+function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUrl, started = () => {}, platform = process.platform }) {
   const trust = createAgentTrust({ cfg });
   let isWorktree = () => true;
 
@@ -56,6 +79,7 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
       try {
         const settingsFile = agent.detect === 'claude-hooks' ? await hookSettings.write(record, cwd) : null;
         const { argv, stdin } = await command(settingsFile, { pluginDir: files.skillDir, trustedDir });
+        if (platform === 'win32') assertWindowsLaunch(agent, argv, stdin);
         const shared = { GHOSTDEV_SESSION: session, GHOSTDEV_WORKSPACE: workspaceId, GHOSTDEV_API: baseUrl() };
         const dir = launches.runDir(session);
         await writeLaunchDir(dir, {
@@ -85,4 +109,4 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
   return { start, setWorktreeCheck: (fn) => { isWorktree = fn; } };
 }
 
-module.exports = { createLauncher, assertCanLaunch };
+module.exports = { createLauncher, assertCanLaunch, assertWindowsLaunch };

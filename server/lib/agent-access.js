@@ -28,26 +28,36 @@ async function firstOf(candidates, test) {
 }
 
 // { cli: path of bin/ghostdev or null, skillDir: the Claude Code plugin holding SKILL.md or null }
-async function findAgentFiles(env) {
+// Windows: the command is the launcher bin/win/ghostdev.cmd. Its folder goes on the PATH of
+// every session (agentEnv), and it also holds the launchers of the hook and the status line,
+// each as a batch file (cmd.exe, PowerShell) and as a shell script (Git Bash): bin/ghostdev
+// itself is a script for "#!", which Windows cannot start.
+async function findAgentFiles(env, { platform = process.platform } = {}) {
   const off = env.GHOSTDEV_SKILL_DIR === 'off';
-  const cli = await firstOf([env.GHOSTDEV_CLI_BIN, P.join(ROOT, 'bin', 'ghostdev'), '/usr/local/bin/ghostdev'], (s) => s.isFile());
+  const cli = await firstOf(platform === 'win32'
+    ? [env.GHOSTDEV_CLI_BIN, P.join(ROOT, 'bin', 'win', 'ghostdev.cmd')]
+    : [env.GHOSTDEV_CLI_BIN, P.join(ROOT, 'bin', 'ghostdev'), '/usr/local/bin/ghostdev'], (s) => s.isFile());
   const skill = off ? null : await firstOf(
-    [env.GHOSTDEV_SKILL_DIR, P.join(ROOT, 'agent-skill', 'ghostdev'), '/usr/local/share/ghostdev/skill']
+    [env.GHOSTDEV_SKILL_DIR, P.join(ROOT, 'agent-skill', 'ghostdev')].concat(platform === 'win32' ? [] : ['/usr/local/share/ghostdev/skill'])
       .map((dir) => dir && P.join(dir, 'SKILL.md')), (s) => s.isFile());
   return { cli, skillDir: skill && P.dirname(skill) };
 }
 
 // Environment of a new session. The token must only travel through the private launch
 // directory: never through the tmux command line.
-function agentEnv({ url, workspaceId, token, path, files, stateDir }) {
+function agentEnv({ url, workspaceId, token, path, files, stateDir, platform = process.platform, node = process.execPath }) {
   const env = { PATH: path, GHOSTDEV_URL: url, GHOSTDEV_WS: workspaceId, GHOSTDEV_TOKEN: token };
+  // What the launchers of bin/win run the scripts with: the desktop app brings its own Node,
+  // and the user's machine may have none on PATH.
+  if (platform === 'win32') env.GHOSTDEV_NODE = node;
   // Where `ghostdev-hook <session>` and `ghostdev-statusline <session>` find the session's files.
   if (stateDir) env.GHOSTDEV_STATE_DIR = stateDir;
   if (files.cli) {
     // Only when it is not found anyway: moving a system directory to the front would change
     // which of the user's tools win.
     const dir = P.dirname(files.cli);
-    if (!path.split(P.delimiter).includes(dir)) env.PATH = `${dir}${P.delimiter}${path}`;
+    const same = (a, b) => (platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+    if (!path.split(P.delimiter).some((entry) => same(entry, dir))) env.PATH = `${dir}${P.delimiter}${path}`;
     env.GHOSTDEV_CLI = files.cli;
     env.GHOSTDEV_AGENT_HINT = 'You are running in a ghostdev workspace. The `ghostdev` command shows your tasks, messages and ' +
       'peer agents (`ghostdev --help`).' + (files.skillDir ? ` Instructions: ${P.join(files.skillDir, 'SKILL.md')}` : '');

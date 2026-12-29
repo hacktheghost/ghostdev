@@ -11,6 +11,7 @@ const fs = require('fs');
 const P = require('path');
 const crypto = require('crypto');
 const { HttpError, sendError } = require('./http');
+const { realpathSync } = require('./paths');
 const { readConfig: previewConfig } = require('../modules/preview/listener');
 
 const fsp = fs.promises;
@@ -72,7 +73,7 @@ function segments(urlPath) {
  * auth: the built-in sign-in (auth.js), asked here for what the router never sees.
  */
 function createGateway({ cfg, dispatch, terminal = {}, webRoot, enterKey = '', port, auth = null }) {
-  const root = fs.realpathSync(webRoot);
+  const root = realpathSync(webRoot);
   const termRoot = P.join(root, 'term');
   const secret = crypto.randomBytes(32).toString('base64url');
   let keyLeft = enterKey; // spent by the first good request

@@ -6,7 +6,7 @@ const os = require('os');
 const P = require('path');
 const { execFile } = require('child_process');
 const { cached, logLimited, withTimeout, readText } = require('./util');
-const { cleanEnv, which } = require('./exec');
+const { run, which } = require('./exec');
 
 function localIp() {
   for (const list of Object.values(os.networkInterfaces())) {
@@ -156,9 +156,10 @@ function cliVersion(cfg, resolvePath, name) {
     const path = await resolvePath();
     const bin = await which(name, path);
     if (!bin) { version = null; return; }
-    execFile(bin, ['--version'], { timeout: 10000, env: cleanEnv(Object.assign({}, cfg.env, { PATH: path })) }, (err, out) => {
-      version = err ? null : (String(out).match(/\d+\.\d+\.\d+\S*/) || [null])[0];
-    });
+    // run(), not execFile(): on Windows an npm-installed CLI is a batch file (claude.cmd).
+    run(bin, ['--version'], { timeout: 10000, baseEnv: cfg.env, env: { PATH: path } }).then(
+      (r) => { version = r.code === 0 ? (r.stdout.match(/\d+\.\d+\.\d+\S*/) || [null])[0] : null; },
+      () => { version = null; });
   };
   return () => {
     if (!at || Date.now() - at >= 3600 * 1000) {

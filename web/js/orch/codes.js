@@ -158,6 +158,8 @@ const RULES = {
   'agent.name': pick('max'),
   'agent.promptTooLong': pick('maxKb'),
   'agent.noPrompt': pick('agent'),
+  'agent.stdinUnsupported': pick('agent'),
+  'agent.batchArgument': pick('agent', 'command'),
   'agent.noModel': pick('agent'),
   'agent.noResume': pick('agent'),
   'agent.noPermissionMode': pick('agent', 'permission'),
