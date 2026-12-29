@@ -168,7 +168,7 @@ Status: **yes**, **partial**, **no**, **unknown** (no source found; not the same
 | Pick a page element and send it to the agent | no | yes (Design Mode) [O-README] | yes [D-BROWSER] |
 | Agents drive a browser or desktop apps | no | yes (browser automation, computer use in beta, mobile emulator) [O-CLI], [O-CU], [O-README] | yes (browser panel with imported sign-ins) [D-BROWSER] |
 | Preview of a dev server | yes (proxy, off by default; framed in the preview browser or in a new tab) | yes (embedded browser) [O-BROWSER] | yes (browser panel; a tunnel from the phone) [D-TERM], [D-MOBILE] |
-| Voice dictation | no | yes [O-README] | yes (metered: 10 or 500 minutes a month) [D-PRICING] |
+| Voice dictation | yes (the browser's Web Speech API, not metered; `docs/dictation.md`) | yes [O-README] | yes (metered: 10 or 500 minutes a month) [D-PRICING] |
 | Plugins or marketplace | no | yes (1,728 plugins listed) [O-PLUG] | yes (skills, MCP servers, community panels, themes) [D-STORE] |
 | Database panel | no | unknown | yes (PostgreSQL, MySQL, SQLite) [D-CANVAS] |
 | Shared pages made by agents (artifacts) | no | partial (the CLI can "share HTML/Markdown artifacts") [O-CLI] | yes (versions, comments, publish by link) [D-LLMS] |

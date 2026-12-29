@@ -111,6 +111,10 @@ Off by default. A previewed program runs whatever scripts it likes, so it is ser
 - "Download from URL" refuses loopback, link-local, unspecified, multicast and NAT64 addresses, the cloud metadata addresses outside the link-local range (`fd00:ec2::254`, `100.100.100.200`, `192.0.0.192`) and the machine's own addresses, on each redirect. Private LAN addresses are **allowed**, so it can reach services on your network. Set `GHOSTDEV_FETCH_URL=false` to turn it off.
 - nginx sends a same-origin Content Security Policy for the UI, `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy: no-referrer`. API responses get a policy that runs no script and loads nothing (`default-src 'none'`, `sandbox`); only ttyd's own page under `/tty` is left with the framing rule alone.
 
+## Voice dictation
+
+The microphone button uses the browser's speech recognizer (Web Speech API). ghostdev does not capture, store or transmit audio, and its server has no route that accepts any; it receives the recognized text only when the user confirms it and then sends it, as typed text. The browser itself may send the audio to its vendor's speech service (Chrome and Edge do): that is outside ghostdev's control, so do not dictate what must not leave the machine. See [dictation.md](dictation.md).
+
 ## Secrets
 
 - The Telegram token, basic auth password and Proxmox token are removed from the environment of terminal sessions, agents, checks and Claude runs started by the bot, but processes of the same user can still read them from `/proc/<pid>/environ`. ttyd also receives the basic auth credential on its command line.

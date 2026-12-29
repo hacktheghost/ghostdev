@@ -3,6 +3,7 @@ import { $, h } from '../core/dom.js';
 import { settings } from '../core/settings.js';
 import { t } from '../i18n/index.js';
 import { askDialog } from '../ui/dialog.js';
+import { micKey, openDictation } from '../dictation/index.js';
 
 export const narrow = window.matchMedia('(max-width: 799px)');
 export const coarsePointer = window.matchMedia('(pointer: coarse)');
@@ -10,6 +11,7 @@ export const keybarVisible = () => (settings.keybar === null ? narrow.matches ||
 
 const arrow = (final, key) => ({ label: { A: '↑', B: '↓', C: '→', D: '←' }[final], name: key, cursorKey: final, api: { keys: [key] } });
 const KEYS = [
+  { mic: true }, // first, where a thumb finds it without scrolling the bar
   { label: 'Esc', data: '\x1b', api: { keys: ['Escape'] } },
   { label: 'Tab', data: '\t', api: { keys: ['Tab'] } },
   { label: '⇧Tab', name: 'Shift Tab', data: '\x1b[Z', api: { keys: ['BTab'] } },
@@ -58,10 +60,23 @@ async function paste(active) {
   else active.send({ text });
 }
 
+// Dictated text is reviewed in a box first, then typed like a paste: no Enter is sent, so the
+// line still waits for the user in the terminal.
+function dictate(active) {
+  openDictation({
+    okLabel: t('dict_type'),
+    onConfirm: (text) => {
+      if (active.term?.paste) active.term.paste(text);
+      else active.send(text.includes('\n') ? { text, paste: true } : { text });
+    },
+  });
+}
+
 function press(key) {
   const active = target();
   if (!active) return;
   if (key.paste) { setCtrl(false); paste(active); return; }
+  if (key.mic) { setCtrl(false); dictate(active); return; }
   if (key.sticky) { setCtrl(!ctrlArmed); return; }
   const { term } = active;
   let data = key.data;
@@ -105,6 +120,12 @@ export function initKeybar(getTarget) {
   target = getTarget;
   const bar = $('keybar');
   for (const key of KEYS) {
+    if (key.mic) {
+      // Only in a browser that can recognise speech.
+      const mic = micKey(() => press(key));
+      if (mic) bar.append(mic);
+      continue;
+    }
     const button = h('button', {
       type: 'button', class: 'key', text: key.i18n ? t(key.i18n) : key.label,
       'aria-label': key.i18n ? null : key.name || key.label,

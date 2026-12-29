@@ -112,6 +112,12 @@ Search and replace, the three-way conflict view and the image diff: a workspace 
 scripts/ui-stack.sh --open --demo -- node scripts/ui-editor-check.mjs --out /tmp/ghostdev-editor
 ```
 
+Voice dictation in the chat view and on the key bar, with a stand-in for the browser's speech recognizer (headless Chromium has no microphone):
+
+```sh
+scripts/ui-stack.sh --fake-clis --open --demo -- node scripts/ui-dictation-check.mjs --out /tmp/ghostdev-dictation
+```
+
 Against a ghostdev that is already running, give its address instead: `node scripts/ui-shot.mjs http://127.0.0.1:7680/ --width 390 --out /tmp/shot`.
 
 ## Reviews done with it
@@ -121,3 +127,4 @@ Against a ghostdev that is already running, give its address instead: `node scri
 - [`host-stack-e2e.md`](host-stack-e2e.md): the session host stack end to end.
 - [`editor-tools.md`](editor-tools.md): search and replace, the three-way conflict view and the image diff, at 1440 and 390 px.
 - [`preview-browser.md`](preview-browser.md): the preview browser against a dev server, at 1440 and 390 px.
+- [`dictation.md`](dictation.md): voice dictation with a stand-in recognizer, at 1440 and 390 px.
