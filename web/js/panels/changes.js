@@ -313,12 +313,13 @@ function createPanelView(root, ctx) {
       upstream.append(h('span', { class: 'chip', text: t('git_noUpstream') }));
       upstream.title = '';
     }
-    const busy = store.state.busy === 'fetch';
-    fetched.textContent = busy ? t('git_fetching') : store.state.fetchedAt ? relativeTime(store.state.fetchedAt, lang()) : '';
+    const prViewActive = store.state.view === 'pr';
+    const busy = store.state.busy === 'fetch' || (prViewActive && store.state.prLoading);
+    fetched.textContent = store.state.busy === 'fetch' ? t('git_fetching') : store.state.fetchedAt ? relativeTime(store.state.fetchedAt, lang()) : '';
     fetched.title = store.state.fetchedAt ? t('git_fetched', { time: new Date(store.state.fetchedAt).toLocaleString(lang()) }) : t('git_neverFetched');
-    fetchButton.disabled = !!store.state.busy;
+    fetchButton.disabled = !!store.state.busy || (prViewActive && store.state.prLoading);
     fetchButton.classList.toggle('ch-spin', busy);
-    setLabel(fetchButton, t('git_fetch') + (store.state.fetchedAt ? ' · ' + t('git_fetched', { time: relativeTime(store.state.fetchedAt, lang()) }) : ''));
+    setLabel(fetchButton, prViewActive ? t('git_refresh') : t('git_fetch') + (store.state.fetchedAt ? ' · ' + t('git_fetched', { time: relativeTime(store.state.fetchedAt, lang()) }) : ''));
 
     const n = s?.files?.length || 0;
     const base = store.baseRef();
@@ -617,6 +618,10 @@ function createPanelView(root, ctx) {
   }
 
   async function fetchNow() {
+    if (store.state.view === 'pr') {
+      await Promise.all([store.loadForge({ fresh: true }), store.loadPr({ fresh: true })]);
+      return;
+    }
     await store.actions.fetch();
   }
 

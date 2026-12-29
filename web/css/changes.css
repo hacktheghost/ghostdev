@@ -446,10 +446,14 @@
 .ch-pr-warn-note { color: var(--warn); }
 
 @media (pointer: coarse), (max-width: 520px) {
-  .ch-pr-action { width: 100%; height: 44px; }
-  .ch-pr-check-row { min-height: 44px; padding: 6px; }
-  .ch-pr-check-btn { flex-wrap: wrap; min-height: 36px; }
-  .ch-pr-check-sub { flex-basis: 100%; padding-left: 22px; }
+  .ch .ch-pr-action { width: 100%; height: 44px; }
+  .ch-pr-check-row { min-height: 44px; padding: 6px; align-items: flex-start; }
+  .ch-pr-check-row.is-static { flex-wrap: wrap; }
+  .ch-pr-check-btn { flex-wrap: wrap; min-height: 36px; row-gap: 2px; }
+  .ch-pr-check-name { flex: 1 1 0; }
+  .ch-pr-twisty { order: 2; }
+  .ch-pr-row-ext { order: 2; }
+  .ch-pr-check-sub { order: 3; flex-basis: 100%; padding-left: 22px; }
   .ch-pr-merge .ch-primary { height: auto; min-height: 44px; padding: 8px 10px; white-space: normal; line-height: 1.3; }
   .ch-pr-merge .ch-caret { height: auto; min-height: 44px; width: 44px; }
 }

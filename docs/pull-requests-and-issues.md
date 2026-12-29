@@ -1,8 +1,6 @@
 # Pull requests and issues
 
-**Status: the server side is complete; the interface is not built yet.** Use the [API](api.md#pull-requests-and-issues) until then.
-
-ghostdev reads a workspace's pull request (checks, reviews, review comments), turns failing checks and unresolved comments into a prompt for the agent, merges, and lists the repository's issues so that a workspace can start from one. All of it goes through a *forge provider*. GitHub is the only provider today, through the [GitHub CLI](https://cli.github.com) (`gh`).
+ghostdev reads a workspace's pull request (checks, reviews, review comments), turns failing checks and unresolved comments into a prompt for the agent, merges, and lists the repository's issues and pull requests so that a workspace can start from one. All of it goes through a *forge provider*. GitHub is the only provider today, through the [GitHub CLI](https://cli.github.com) (`gh`).
 
 ## Requirements
 
@@ -73,6 +71,19 @@ The caller chooses `agent`, `permission` and `model`, and may send its own `name
 The `GET` form returns the same plan without creating anything: `create` (the body for `/workspaces/create`), `blocked` and `checkout`.
 
 Behind it, `/workspaces/create` takes four optional fields, usable on their own: `start`, `fetch`, `upstream` and `reuseBranch` (see [api.md](api.md#agents-projects-workspaces)). The remote must be one of the project's remotes and the ref a branch or a forge's pull request ref; anything else is refused before git runs. Without `reuseBranch`, an existing branch name is refused as before.
+
+## User interface
+
+The interface has two surfaces, built from plain ES modules without a build step:
+
+- **Pull request view** (`web/js/diff/prview.js`, `prsend.js`, `prmerge.js`, `pr.js`): a fourth tab (`#N` with a status mark, or *Pull request*) inside the **Changes** right panel, also reachable from the footer summary line, the command palette, or `Alt+Shift+P`. It shows:
+  - Header (title, state chip, `head → base`, author, relative update time, external link) and a computed single-line **next step** banner.
+  - **Checks** ordered with failures first, durations, expandable failed GitHub Actions job logs loaded on demand, folded passing checks, and automatic 20 s refresh while checks are pending and the view is visible.
+  - **Review** decision, reviewer cards, and unresolved/resolved review threads with **Show in diff** for non-outdated threads.
+  - **Send to agent** editable modal for failing checks and unresolved review comments: previews the quoted text, lets the user pick a running agent session (or start a new agent with the text), warns about external logs/comments and fork PRs, and sends only on explicit confirmation.
+  - Sticky **Merge** split button (method menu remembered per project, auto-merge checkbox when blocked or checks are running, confirmation dialog showing method, branches and 8-character head commit, optional workspace archive, and inline recovery actions for merge error codes).
+  - Clear empty and error states without error toasts: missing `gh` CLI (with install link), signed-out CLI (with copy `gh auth login`), no pull request yet (with *Create pull request*), rate limiting, partial thread load failures, and offline state.
+- **Issues and pull requests browser** (`web/js/forge/`): a center view opened from the **Issues** sidebar tool, the command palette, `Alt+Shift+I`, or *Start from an issue or pull request…* in the new-workspace dialog. It provides a project selector, *Issues | Pull requests* toggle, search box with 350 ms debounce and *Assigned to me* / *Mine* presets, state filter, keyboard-navigable list with labels and existing workspace links, safe markdown reading pane (via `web/js/chat/markdown.js`), and **Start workspace** which prefills the new-workspace dialog (or opens an existing workspace / explains why a PR branch is blocked).
 
 ## Limits
 
