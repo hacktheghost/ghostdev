@@ -63,7 +63,8 @@ function readJson(req, cap = SMALL_BODY) {
 
 const METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE', 'PATCH']);
 
-function createRouter() {
+// options.gate(req, res, path, match): asked before every route; throws to refuse (lib/auth.js).
+function createRouter({ gate = null } = {}) {
   const table = new Map(); // path -> Map(method -> { handler, options })
 
   // options.hook: machine-to-machine endpoint, exempt from the X-Ghostdev header.
@@ -89,6 +90,7 @@ function createRouter() {
     const match = entry && entry.get(reading ? 'GET' : req.method);
 
     if (req.headers['sec-fetch-site'] === 'cross-site') throw new HttpError(403, 'cross-site request refused', { code: 'request.crossSite', params: {} });
+    if (gate) gate(req, res, path, match);
     if (!reading && !(match && (match.options.hook || match.options.agent)) && req.headers['x-ghostdev'] !== '1') {
       throw new HttpError(403, 'missing X-Ghostdev header', { code: 'request.header', params: {} });
     }
@@ -102,7 +104,11 @@ function createRouter() {
     if (result !== undefined && !res.headersSent && !res.writableEnded) sendJson(res, 200, result);
   }
 
-  return { route, dispatch };
+  // Every route with what recognises its caller: 'agent', 'hook' or 'browser'.
+  const routes = () => [...table].flatMap(([path, entry]) => [...entry].map(([method, { options }]) => (
+    { method, path, kind: options.agent ? 'agent' : options.hook ? 'hook' : 'browser' })));
+
+  return { route, dispatch, routes };
 }
 
 module.exports = { HttpError, sendJson, sendError, readJson, createRouter, SMALL_BODY };

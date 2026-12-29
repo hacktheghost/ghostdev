@@ -69,8 +69,9 @@ function segments(urlPath) {
  * ticket(origin) -> { url, ticket } opens the terminal websocket, and wsPort names its port.
  * enterKey: the one-time key that buys the access cookie; without one no cookie is asked for.
  * port(): the port the server listens on.
+ * auth: the built-in sign-in (auth.js), asked here for what the router never sees.
  */
-function createGateway({ cfg, dispatch, terminal = {}, webRoot, enterKey = '', port }) {
+function createGateway({ cfg, dispatch, terminal = {}, webRoot, enterKey = '', port, auth = null }) {
   const root = fs.realpathSync(webRoot);
   const termRoot = P.join(root, 'term');
   const secret = crypto.randomBytes(32).toString('base64url');
@@ -170,6 +171,7 @@ function createGateway({ cfg, dispatch, terminal = {}, webRoot, enterKey = '', p
     // 6. The terminal websocket belongs to the backend; a ticket lets the page open it.
     if (path === '/api/tty/ticket') {
       if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); throw refuse(405, 'method not allowed', 'request.method'); }
+      if (auth) auth.gate(req, res, '/tty/ticket', null); // no session, no terminal
       if (req.headers['x-ghostdev'] !== '1') throw refuse(403, 'missing X-Ghostdev header', 'request.header');
       req.resume();
       if (typeof terminal.ticket !== 'function') throw refuse(501, 'this terminal backend has no websocket of its own', 'gateway.noTerminal');

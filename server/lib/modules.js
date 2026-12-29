@@ -46,7 +46,7 @@ function createGuards() {
   };
 }
 
-function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, gitStats, notices, hooks, agentAuth,
+function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, gitStats, notices, hooks, agentAuth, auth = null,
   hookSettings, terminal, inspector, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags() }) {
   const key = (k) => `mod:${name}:${k}`;
   return {
@@ -122,6 +122,14 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     // fn({ session, workspaceId, agent }, data). A promise returned for an event holds the
     // answer back (a few seconds at most), so work can happen before the agent goes on.
     hooks: { on: (fn) => hooks.watch(fn), onStatusline: (fn) => hooks.watchStatusline(fn) },
+    // Built-in sign-in (lib/auth.js), for what a module lets in by a ticket or cookie of its
+    // own: sessionOf(req) is the signed-in session of a request ('' when sign-in is off) and
+    // isAlive(session) says whether it still is.
+    auth: {
+      enabled: !!(auth && auth.enabled),
+      sessionOf: (req) => (auth ? auth.sessionOf(req) : ''),
+      isAlive: (session) => !!auth && auth.isAlive(session)
+    },
     // What has to hold before a task counts as done: add(fn({ task, workspaceId })), which
     // throws the refusal; whoever completes tasks calls run({ task, workspaceId }).
     beforeComplete,

@@ -190,7 +190,7 @@ function createProxy({ resolve, access, origin, frameAncestors = () => [], picks
   function admit(req, res, at) {
     const headers = { Location: `/${at.ws}/${at.port}${at.path || '/'}${at.query}`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
     const kind = access.redeem(at.ws, at.port, at.ticket);
-    if (kind) headers['Set-Cookie'] = access.cookie(at.ws, at.port, { frame: kind === 'frame' });
+    if (kind) headers['Set-Cookie'] = access.cookie(at.ws, at.port, { frame: kind === 'frame', session: access.sessionOf ? access.sessionOf(at.ticket) : '' });
     else if (!access.allows(req.headers.cookie, at.ws, at.port)) return locked(res);
     // A ticket the app asked for with `pick`: the document this frame loads next gets the picker.
     if (kind === 'frame' && picks) picks.redeemed(at.ticket);
