@@ -490,9 +490,10 @@ function defaultUser() {
 
 function readHidden(prompt, input, output) {
   return new Promise((resolve, reject) => {
-    output.write(prompt);
+    // Echo goes off before the prompt appears: whoever types at the prompt is never echoed.
     input.setRawMode(true);
     input.resume();
+    output.write(prompt);
     input.setEncoding('utf8');
     let text = '';
     const done = (fn, value) => {
