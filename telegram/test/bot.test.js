@@ -296,6 +296,31 @@ test('photos are saved in the working directory and passed as a path', async () 
   assert.strictEqual(h.calls.find((c) => c.method === 'getFile').body.file_id, 'big');
 });
 
+test('an inbox that is a link is refused, and pruning removes only old attachments (SEC-05)', async () => {
+  const h = harness();
+  const old = new Date(Date.now() - 3 * 24 * 3600 * 1000);
+  const elsewhere = fs.mkdtempSync(P.join(os.tmpdir(), 'gd-tg-else-'));
+  fs.writeFileSync(P.join(elsewhere, 'id_ed25519'), 'key');
+  fs.utimesSync(P.join(elsewhere, 'id_ed25519'), old, old);
+  fs.symlinkSync(elsewhere, P.join(h.dir, '.ghostdev-inbox'));
+  await h.feed(h.message(undefined, { photo: [{ file_id: 'big' }], caption: 'look' }));
+  assert.strictEqual(h.runs().length, 0, 'nothing was passed to Claude');
+  assert.deepStrictEqual(fs.readdirSync(elsewhere), ['id_ed25519'], 'nothing deleted or written through the link');
+  assert.ok(h.sent().some((text) => text.includes('is a link')));
+
+  // A real inbox: old attachments go, anything else in it stays, links are not followed.
+  fs.unlinkSync(P.join(h.dir, '.ghostdev-inbox'));
+  const inbox = P.join(h.dir, '.ghostdev-inbox');
+  fs.mkdirSync(inbox);
+  for (const name of ['100-old.jpg', 'notes.txt']) { fs.writeFileSync(P.join(inbox, name), 'x'); fs.utimesSync(P.join(inbox, name), old, old); }
+  fs.symlinkSync(P.join(elsewhere, 'id_ed25519'), P.join(inbox, '200-link'));
+  await h.feed(h.message(undefined, { photo: [{ file_id: 'big' }] }));
+  assert.strictEqual(h.runs().length, 1);
+  const left = fs.readdirSync(inbox).filter((name) => !/^\d{10,}-/.test(name)).sort();
+  assert.deepStrictEqual(left, ['.gitignore', '200-link', 'notes.txt']);
+  assert.deepStrictEqual(fs.readdirSync(elsewhere), ['id_ed25519']);
+});
+
 test('rejected markup falls back to plain text and 429 is retried', async () => {
   let limited = true;
   const h = harness({ reply: (method, body) => {
