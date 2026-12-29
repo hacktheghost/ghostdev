@@ -25,7 +25,7 @@ const DROP_REQUEST = new RegExp('^(cookie|authorization|expect|referer|host|forw
 // the user's cookie, or stop the preview from being framed.
 const DROP_RESPONSE = new Set(['set-cookie', 'clear-site-data', 'service-worker-allowed', 'strict-transport-security',
   'public-key-pins', 'public-key-pins-report-only', 'alt-svc', 'www-authenticate', 'x-frame-options',
-  'access-control-allow-credentials']);
+  'access-control-allow-credentials', 'nel', 'report-to', 'reporting-endpoints']);
 
 const HEADER_TIMEOUT = 60 * 1000;
 const IDLE_TIMEOUT = 15 * 60 * 1000; // quiet event streams and long polls
