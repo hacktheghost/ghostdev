@@ -258,17 +258,37 @@ dialog:focus { outline: none; }
 .restore-actions { display: flex; gap: 6px; margin-left: auto; }
 
 /* ---- on-screen keys ---- */
+/* Two rows of eight on a phone held upright, so no key is ever scrolled out of reach; one row
+   where there is the width for it (a phone on its side, a tablet, a desktop). */
 .keybar {
   flex: none;
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-auto-flow: row dense;
   gap: 4px;
-  overflow-x: auto;
   padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   background: var(--chrome-bg);
-  scrollbar-width: none;
+  touch-action: manipulation;
 }
-.keybar::-webkit-scrollbar { display: none; }
+.keybar .key { min-width: 0; height: 44px; padding: 0 2px; overflow: hidden; }
+.keybar .key .icon { width: 18px; height: 18px; }
+.keybar .key[data-key="up"] { grid-area: 1 / 7; }
+.keybar .key[data-key="enter"] { grid-area: 1 / 8; }
+.keybar .key[data-key="left"] { grid-area: 2 / 6; }
+.keybar .key[data-key="down"] { grid-area: 2 / 7; }
+.keybar .key[data-key="right"] { grid-area: 2 / 8; }
+@media (min-width: 640px) {
+  .keybar { grid-template-columns: repeat(16, minmax(0, 1fr)); }
+  .keybar .key { height: 40px; }
+  .keybar .key[data-key] { grid-area: auto; }
+  .keybar .key[data-key="left"] { order: 1; }
+  .keybar .key[data-key="down"] { order: 2; }
+  .keybar .key[data-key="up"] { order: 3; }
+  .keybar .key[data-key="right"] { order: 4; }
+  .keybar .key[data-key="enter"] { order: 5; }
+}
+@media (min-width: 640px) and (pointer: fine) { .keybar .key { height: 32px; } }
 .key { flex: 1 0 auto; min-width: 40px; height: 36px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); font: 13px var(--mono); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .key:active { background: var(--surface-2); }
 .key[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }

@@ -12,6 +12,9 @@ import { joinDictated } from '../dictation/model.js';
 
 const SETTLE_MS = 350;
 const STEER_WAIT_MS = 5000;
+// A phone's keyboard has no Shift+Enter: there Enter starts a new line and the Send button
+// sends, as in every messaging app. With a keyboard attached, Ctrl+Enter still sends.
+const touchTyping = window.matchMedia('(pointer: coarse)');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Requests typed one after another; one marked `settle` waits for the dialog to redraw first. */
@@ -35,7 +38,7 @@ export async function sendAll(session, sends) {
 export function createComposer(ctx) {
   const { session, store } = ctx;
   const draftKey = 'ghost.dev.chat.draft.' + session;
-  const input = h('textarea', { class: 'cv-input', rows: '1', spellcheck: 'true', autocomplete: 'off', enterkeyhint: 'send' });
+  const input = h('textarea', { class: 'cv-input', rows: '1', spellcheck: 'true', autocomplete: 'off', enterkeyhint: touchTyping.matches ? 'enter' : 'send' });
   const hint = h('span', { class: 'cv-hint', role: 'status' });
   const mode = h('span', { class: 'cv-mode muted' });
   const sendButton = h('button', { type: 'button', class: 'btn primary cv-send' });
@@ -104,6 +107,7 @@ export function createComposer(ctx) {
     if (e.isComposing) return;
     const mod = e.ctrlKey || e.metaKey;
     if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
+      if (touchTyping.matches && !mod) return;
       e.preventDefault();
       send({ now: mod });
       return;

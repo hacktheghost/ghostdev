@@ -1,5 +1,5 @@
 // On-screen keys for touch devices: they type into the focused terminal.
-import { $, h } from '../core/dom.js';
+import { $, h, icon } from '../core/dom.js';
 import { settings } from '../core/settings.js';
 import { t } from '../i18n/index.js';
 import { askDialog } from '../ui/dialog.js';
@@ -9,21 +9,27 @@ export const narrow = window.matchMedia('(max-width: 799px)');
 export const coarsePointer = window.matchMedia('(pointer: coarse)');
 export const keybarVisible = () => (settings.keybar === null ? narrow.matches || coarsePointer.matches : settings.keybar);
 
-const arrow = (final, key) => ({ label: { A: '↑', B: '↓', C: '→', D: '←' }[final], name: key, cursorKey: final, api: { keys: [key] } });
+// Held down, an arrow repeats like a key of a keyboard.
+const arrow = (final, key) => ({ label: { A: '↑', B: '↓', C: '→', D: '←' }[final], name: key, id: key.toLowerCase(), cursorKey: final, repeat: true, api: { keys: [key] } });
+// In the order of the two rows a phone shows (css: .keybar): what an agent's prompt asks for
+// most on top, with Enter in the corner; the arrows are placed by name, up over down.
 const KEYS = [
-  { mic: true }, // first, where a thumb finds it without scrolling the bar
   { label: 'Esc', data: '\x1b', api: { keys: ['Escape'] } },
   { label: 'Tab', data: '\t', api: { keys: ['Tab'] } },
   { label: '⇧Tab', name: 'Shift Tab', data: '\x1b[Z', api: { keys: ['BTab'] } },
   { label: 'Ctrl', sticky: true },
-  arrow('D', 'Left'), arrow('B', 'Down'), arrow('A', 'Up'), arrow('C', 'Right'),
   { label: '^C', name: 'Ctrl C', data: '\x03', api: { keys: ['C-c'] } },
-  { i18n: 'paste', paste: true },
   { label: '/', data: '/', api: { text: '/' } },
+  arrow('A', 'Up'),
+  { label: '⏎', name: 'Enter', id: 'enter', data: '\r', api: { keys: ['Enter'] } },
+  { mic: true },
+  { i18n: 'keyboardToggle', icon: 'keyboard', keyboard: true },
+  { i18n: 'paste', icon: 'paste', paste: true },
   { label: '-', data: '-', api: { text: '-' } },
   { label: '|', data: '|', api: { text: '|' } },
-  { label: '⏎', name: 'Enter', data: '\r', api: { keys: ['Enter'] } },
+  arrow('D', 'Left'), arrow('B', 'Down'), arrow('C', 'Right'),
 ];
+const REPEAT_AFTER = 420, REPEAT_EVERY = 70;
 
 let ctrlArmed = false;
 let ctrlButton = null;
@@ -72,9 +78,19 @@ function dictate(active) {
   });
 }
 
+// Opens the phone's keyboard on the terminal, or puts it away: a tap on the terminal also
+// opens it, but nothing on an iPhone closes it.
+function toggleKeyboard(term) {
+  const box = term?.textarea;
+  if (!box) return;
+  if (box.ownerDocument.activeElement === box) box.blur();
+  else term.focus();
+}
+
 function press(key) {
   const active = target();
   if (!active) return;
+  if (key.keyboard) { toggleKeyboard(active.term); return; }
   if (key.paste) { setCtrl(false); paste(active); return; }
   if (key.mic) { setCtrl(false); dictate(active); return; }
   if (key.sticky) { setCtrl(!ctrlArmed); return; }
@@ -126,15 +142,27 @@ export function initKeybar(getTarget) {
       if (mic) bar.append(mic);
       continue;
     }
+    let timer = null, repeated = false;
+    const release = () => { clearTimeout(timer); clearInterval(timer); timer = null; };
     const button = h('button', {
-      type: 'button', class: 'key', text: key.i18n ? t(key.i18n) : key.label,
-      'aria-label': key.i18n ? null : key.name || key.label,
-      dataset: key.i18n ? { i18n: key.i18n } : null,
+      type: 'button', class: 'key' + (key.icon ? ' key-icon' : ''), text: key.icon ? null : key.label,
+      'aria-label': key.i18n ? t(key.i18n) : key.name || key.label,
+      title: key.i18n ? t(key.i18n) : null,
+      dataset: { ...(key.i18n ? { i18nLabel: key.i18n } : {}), ...(key.id ? { key: key.id } : {}) },
       'aria-pressed': key.sticky ? 'false' : null,
-      // Keeps focus (and the soft keyboard) in the terminal.
-      onpointerdown: (e) => e.preventDefault(),
-      onclick: () => press(key),
-    });
+      onpointerdown: (e) => {
+        // Keeps focus (and the soft keyboard) in the terminal.
+        e.preventDefault();
+        if (!key.repeat) return;
+        release();
+        repeated = false;
+        timer = setTimeout(() => { repeated = true; press(key); timer = setInterval(() => press(key), REPEAT_EVERY); }, REPEAT_AFTER);
+      },
+      onpointerup: release, onpointercancel: release, onpointerleave: release,
+      // The key was already typed while it was held.
+      onclick: () => { release(); if (repeated) repeated = false; else press(key); },
+      oncontextmenu: (e) => e.preventDefault(),
+    }, key.icon ? icon(key.icon) : null);
     if (key.sticky) ctrlButton = button;
     bar.append(button);
   }

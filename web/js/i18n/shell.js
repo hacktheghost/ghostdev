@@ -247,6 +247,8 @@ export default {
   // ---- terminals ----
   copyOffer: ['The terminal copied some text. Press Copy to put it on your clipboard.', 'La terminal copió un texto. Pulsa Copiar para ponerlo en el portapapeles.', 'O terminal copiou um texto. Toque em Copiar para colocá-lo na área de transferência.', 'Le terminal a copié du texte. Appuyez sur Copier pour le placer dans le presse-papiers.'],
   paste: ['Paste', 'Pegar', 'Colar', 'Coller'],
+  keyboardToggle: ['Show or hide the keyboard', 'Mostrar u ocultar el teclado', 'Mostrar ou ocultar o teclado', 'Afficher ou masquer le clavier'],
+  term_toBottom: ['Back to the latest output', 'Volver a lo más reciente', 'Voltar ao mais recente', 'Revenir à la fin'],
   pasteTitle: ['Paste into the terminal', 'Pegar en la terminal', 'Colar no terminal', 'Coller dans le terminal'],
   panelFailed: ['This panel could not be opened. Reload the page to try again.', 'No se pudo abrir este panel. Recarga la página para reintentarlo.', 'Não foi possível abrir este painel. Recarregue a página para tentar de novo.', 'Impossible d’ouvrir ce panneau. Rechargez la page pour réessayer.'],
 };

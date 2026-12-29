@@ -10,6 +10,8 @@
 // Options:
 //   --width 1440,390   viewport widths, one pass each (default 1440). Up to 480 px the pass
 //                      is a phone: touch, mobile viewport, 844 px high
+//   --touch            every pass is a touch screen with a mobile viewport, whatever its width
+//                      (a phone held sideways: --width 844 --height 390 --touch)
 //   --height N         viewport height (default 900, phones 844)
 //   --out PREFIX       screenshot at the end of each pass: PREFIX-WIDTH.png
 //   --full             screenshots of the whole document, not only the viewport
@@ -25,6 +27,9 @@
 //                      once the app has wired itself, html[data-ready="true"] #topbar)
 //   --click SEL        wait for SEL, then click its centre
 //   --hover SEL        wait for SEL, then move the pointer to its centre
+//   --swipe X1,Y1,X2,Y2[,MS[,HOLD]]
+//                      a finger put down at X1,Y1, dragged to X2,Y2 over MS ms (default 300)
+//                      in steps of a frame, held still for HOLD ms (default 0: a flick), lifted
 //   --key Alt+C        press a key, with Ctrl, Alt, Shift or Meta
 //   --type TEXT        insert TEXT into the focused element
 //   --eval JS          evaluate JS in the page (promises are awaited); the value is reported
@@ -46,12 +51,12 @@ import path from 'node:path';
 
 // The top bar is in the static HTML: wait until main.js has attached its handlers too.
 const READY = 'html[data-ready="true"] #topbar';
-const STEP_FLAGS = new Set(['wait', 'click', 'hover', 'key', 'type', 'eval', 'sleep', 'shot']);
+const STEP_FLAGS = new Set(['wait', 'click', 'hover', 'swipe', 'key', 'type', 'eval', 'sleep', 'shot']);
 const VALUE_FLAGS = new Set(['width', 'height', 'out', 'timeout', 'chromium', 'allow']);
-const BOOL_FLAGS = new Set(['full', 'no-sandbox', 'help']);
+const BOOL_FLAGS = new Set(['full', 'no-sandbox', 'help', 'touch']);
 
 function parseArgs(argv) {
-  const opts = { url: process.env.UI_STACK_URL || '', widths: [1440], height: 0, out: '', full: false, timeout: 60000, chromium: process.env.CHROMIUM || '', noSandbox: false, allow: [], steps: [], help: false };
+  const opts = { url: process.env.UI_STACK_URL || '', widths: [1440], height: 0, out: '', full: false, touch: false, timeout: 60000, chromium: process.env.CHROMIUM || '', noSandbox: false, allow: [], steps: [], help: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (!arg.startsWith('--')) { opts.url = arg; continue; }
@@ -71,6 +76,7 @@ function parseArgs(argv) {
   if (!opts.widths.length || opts.widths.some((w) => !Number.isInteger(w) || w < 200 || w > 8000)) throw new Error('--width takes whole numbers between 200 and 8000, comma-separated');
   if (!(opts.timeout > 0)) throw new Error('--timeout takes milliseconds');
   for (const s of opts.steps) if (s.do === 'sleep' && !(Number(s.value) >= 0)) throw new Error('--sleep takes milliseconds');
+  for (const s of opts.steps) if (s.do === 'swipe' && !/^-?\d+(\.\d+)?(,-?\d+(\.\d+)?){3,5}$/.test(s.value)) throw new Error('--swipe takes X1,Y1,X2,Y2[,MS[,HOLD]]');
   return opts;
 }
 
@@ -234,7 +240,7 @@ async function main() {
     let landed = opts.url;
     for (const [index, width] of opts.widths.entries()) {
       current = `opening the page at ${width} px`;
-      const phone = width <= 480;
+      const phone = opts.touch || width <= 480;
       const height = opts.height || (phone ? 844 : 900);
       const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
       const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
@@ -312,6 +318,23 @@ async function main() {
         } else if (step.do === 'hover') {
           const { x, y } = await visible(step.value);
           await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+        } else if (step.do === 'swipe') {
+          const [x1, y1, x2, y2, ms = 300, hold = 0] = step.value.split(',').map(Number);
+          const point = (x, y) => [{ x: Math.round(x), y: Math.round(y), id: 1, radiusX: 8, radiusY: 8, force: 1 }];
+          await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(x1, y1) });
+          const began = Date.now();
+          for (;;) {
+            const k = Math.min(1, (Date.now() - began) / Math.max(1, ms));
+            await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k) });
+            if (k >= 1) break;
+            await sleep(16);
+          }
+          if (hold > 0) {
+            // A finger at rest still reports now and then.
+            await sleep(hold);
+            await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(x2, y2) });
+          }
+          await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         } else if (step.do === 'click') {
           await visible(step.value);
           await evaluate(`document.querySelector(${JSON.stringify(step.value)}).scrollIntoView({ block: 'nearest', inline: 'nearest' })`);
