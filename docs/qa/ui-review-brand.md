@@ -1,6 +1,6 @@
 # Visual review: butter accent, usage meters, Antigravity version, icons
 
-Done on 2026-12-29 with `scripts/ui-stack.sh` and `scripts/ui-shot.mjs` ([how](README.md)): a throwaway ghostdev (`--fake-usage --fake-agent --demo --open`), headless Chromium at 1440×900 and at 390×844 (touch). Every pass recorded console errors, failed requests and uncaught exceptions; apart from the two noted below (the terminal ticket, expected in that stack, and the chat request of finding 5) there were none.
+Done on 2026-12-29 with `scripts/ui-stack.sh` and `scripts/ui-shot.mjs` ([how](README.md)): a throwaway ghostdev (`--fake-usage --fake-agent --demo --open`), headless Chromium at 1440×900 and at 390×844 (touch). Every pass recorded console errors, failed requests and uncaught exceptions; apart from the two noted below (the terminal ticket, expected in that stack, and the chat request of finding 5, since fixed) there were none.
 
 What was looked at in the browser: top bar, sidebar, tabs, changes panel (1440), add-project and new-workspace dialogs (1440), command palette (1440), settings (1440 and 390), crews list and templates, usage popovers, node status, the overflow menu at 390. What was only read in the CSS: the mission view of a crew, the task board, checks, the chat view with a conversation. Their status colours were rendered with the app's own classes in a specimen ([before](img/review-states-before-1440.png), [after](img/review-states-after-1440.png)), not on the real screens.
 
@@ -28,17 +28,29 @@ Text on the accent is fine everywhere it is used (primary buttons, badges, press
 
 ![The status marks after](img/review-states-after-1440.png)
 
-### Open, with a proposal
+### Fixed in a second pass
 
-| # | Where | What is wrong | Proposal |
+Each one checked at 1440 and 390 px: the status marks [before](img/fix-states-before-1440.png) ([390](img/fix-states-before-390.png)) and after, below ([390](img/fix-states-after-390.png)).
+
+![The status marks after the second pass](img/fix-states-after-1440.png)
+
+| # | What was wrong | What it is now | Commit |
 |---|---|---|---|
-| 3 | Crew mission view: the dot and the ring on the portrait of a working agent (`.cr-state.is-work`, `.cr-card.tone-work`, `.cr-state.is-background` in `web/css/crews.css`) | Butter ring next to the amber ring of "needs you": on a board of six portraits the one that needs the user does not stand out (third row of the specimen). With mint it did | Working is not a call for attention: make it calm, as the sidebar does (`--text-2`, with the pulse), and leave amber alone on the board. Not done because it changes the look of the board, which is the designer's |
-| 4 | Mission status chips `Running`, `Planning` against `In review` (`.cr-status`) | Same pair: butter text and border against amber text and border | Plain text colour for running and planning, amber only for review |
-| 5 | Chat view on a plain session (not a workspace's): [screenshot](img/review-chat-1440.png) | The **Chat** switch is offered, the request `GET /api/chat/steps?s=g-main` is answered 400 "invalid session name" (`server/modules/chat.js` only takes workspace sessions) and the view shows that English server text as an error with a retry button. A contract mismatch, not a colour problem; found on the way. `web/js/chat/` is outside this task | Do not offer the switch for a session that is not a workspace's, or show the existing "agent without a chat" state |
-| 6 | Unread badge (butter, `.badge`) against the permission badge (amber, `.badge.perms`) on the inbox button | Two warm 14 px discs; the number is the only difference | Keep butter for unread, give the permission badge a shape of its own (a ring or `!`), or make unread neutral (`--text-2` on `--surface-2`) |
-| 7 | Accent as a text colour: matches in the palette, links in the chat, `.cr-status`, the "winner" of a comparison (`.or-winner`) | Butter is 33 away from plain text (mint was 63): a butter word in a white sentence is hardly marked. Links survive because they are underlined; palette matches because they are bold | Never rely on the accent colour alone for text: keep underline or weight wherever it is used, and review `.or-winner` |
-| 8 | Pressed key of the on-screen key bar (`.key[aria-pressed="true"]`) | Filled with the accent, and the focus ring is the accent drawn inside the element (`outline-offset: -2px`): no visible focus on it. Not new with butter | `outline-offset: 2px` for filled elements, as `.btn` has |
-| 9 | Crew template portraits | The helmets still have a mint visor ([crews](img/review-crews-1440.png)); they are pictures, not CSS | Redraw with the brand, or leave: they are characters, not chrome |
+| 3 | Crew mission view: the butter dot and portrait ring of a working agent next to the amber ones of "needs you" | Working is calm, as in the sidebar: a pulsing dot in the text colour and a grey ring (`--text-2`); "background" is a ring in the text colour. Amber is the only warm colour on the board | "Crew board: a working agent is calm, only "needs you" is warm" |
+| 4 | Mission status chips `Running` and `Planning` in butter against `In review` in amber | Running and planning in the text colour with a grey border | "Mission status: running and planning in the text colour, amber only for review" |
+| 5 | The **Chat** switch was offered on a plain session; the server (which reads a conversation through the session's workspace) answered 400 "invalid session name" and the view showed that text ([before](img/fix-chat-switch-before-1440.png), [390](img/fix-chat-switch-before-390.png)) | Fixed in the web, since a plain session has no workspace to read from: no switch, no tab menu entry, and `Alt`+`C` says "The chat view is for the sessions of a workspace…" in the four languages ([after](img/fix-chat-switch-after-1440.png), [390](img/fix-chat-switch-after-390.png)). A workspace session running Claude Code still gets the switch (checked with a stand-in `claude`) | "Chat is not offered on a plain session" |
+| 6 | Unread badge (butter) against the permission badge (amber): two warm discs | The count is neutral (`--text-2`); amber and red keep saying what kind of attention | "Unread badge is neutral, so the amber permission badge stands out" |
+| 7 | Accent as a text colour was 33 away from plain text | New token `--accent-text` `#f6dc86` (the deeper butter of the mark): 47 away from `--text`, 13.9:1 on `--bg`. Used, always with weight or underline, for chat links, palette matches, the selected item of a combo box and the winner of a comparison. `--accent` is unchanged | "--accent-text: links, matches and the winner stand out from plain text" |
+| 8 | A pressed key of the key bar showed no focus: an accent ring inside an accent fill | The ring is drawn in `--accent-ink` on a pressed key (still inside: the bar clips what is outside). Computed in the browser: `:focus-visible`, 2 px, `rgb(29, 27, 18)` | "Key bar: a pressed key shows its focus ring" |
+
+### Open
+
+| # | Where | What | Proposal |
+|---|---|---|---|
+| 9 | Crew template portraits | The helmets still have a mint visor ([crews](img/review-crews-1440.png)); they are pictures, not CSS | Left as it is on purpose: they are characters, not chrome |
+| 10 | `--accent-text` against `--warn` | The deeper butter is 26 away from amber (butter itself is 40). It is only used for words that are not states, never next to an amber one today | Keep it out of status marks; a state takes `--ok`, `--warn`, `--danger` or the text colour |
+
+After the fixes the same surfaces were gone through once more (top bar, sidebar, tabs, inbox, palette, changes panel, crews list, the specimen at both widths): nothing else looks wrong with the new brand. What is left of the accent is what it is good at: primary buttons, focus rings, selection, sliders, drop markers, the unread dot of a row.
 
 Seen and fine: primary buttons, the focus ring on inputs and buttons, the selected background in settings, sliders, the selected tab, the drop markers, the unread dot, palette selection ([palette](img/review-palette-1440.png), [settings](img/review-settings-1440.png), [home](img/review-home-1440.png), [sidebar at 390](img/review-sidebar-390.png)).
 
