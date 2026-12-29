@@ -9,6 +9,7 @@ const table = (await import('data:text/javascript,' + encodeURIComponent(readFil
 const sources = [
   ...readdirSync(at('..')).filter((f) => f.endsWith('.js')).map((f) => at('../' + f)),
   at('../../panels/changes.js'),
+  at('../../forge/model.js'),
 ].map((url) => readFileSync(url, 'utf8')).join('\n');
 
 // Keys ending in "_" are prefixes completed at run time.

@@ -12,12 +12,25 @@ import { createDiffView } from '../diff/view.js';
 import { createCommitBox, failureBlock } from '../diff/commit.js';
 import { createHistory } from '../diff/history.js';
 import { createPrRow } from '../diff/pr.js';
+import { createPrView } from '../diff/prview.js';
 import { recoveryHandlers } from '../diff/recover.js';
 import { errorText, existingStore, storeFor } from '../diff/store.js';
 import { conflictRegions } from '../diff/model.js';
 import { summarize } from '../diff/state.js';
 import { baseName, compareEntries, dirKey, fileKey, groupKey, visibleRows } from '../diff/tree.js';
+import { prTabSummary } from '../forge/model.js';
 import strings from './changes.i18n.js';
+
+let pendingView = null; // { wsId, view } requested before the panel mounted
+
+export function requestChangesView(wsId, view) {
+  pendingView = { wsId, view };
+  const s = wsId ? existingStore(wsId) : null;
+  if (s) {
+    s.state.view = view;
+    s.emit('view', view);
+  }
+}
 
 const MOBILE = '(max-width: 799px)';
 const SPLIT_WIDTH = 720;
@@ -78,10 +91,10 @@ function createPanelView(root, ctx) {
   const fetched = h('span', { class: 'ch-fetched muted' });
   const fetchButton = iconButton('refresh', t('git_fetch'), () => fetchNow(), 'ch-fetch');
 
-  const tabs = [['changes', 'git_viewChanges'], ['compare', 'git_viewCompare'], ['history', 'git_viewHistory']].map(([id]) => {
+  const tabs = [['changes', 'git_viewChanges'], ['compare', 'git_viewCompare'], ['history', 'git_viewHistory'], ['pr', 'git_prTab']].map(([id]) => {
     const label = h('span', { class: 'ch-tab-label' });
     const counter = h('span', { class: 'ch-count', hidden: true });
-    const button = h('button', { type: 'button', role: 'tab', class: 'ch-seg-btn', id: 'ch-tab-' + store.id + '-' + id, 'data-view': id, onclick: () => show(id) }, label, counter);
+    const button = h('button', { type: 'button', role: 'tab', class: 'ch-seg-btn', id: 'ch-tab-' + store.id + '-' + id, 'data-view': id, hidden: id === 'pr', onclick: () => show(id) }, label, counter);
     return { id, button, label, counter };
   });
   const tabBar = h('div', { class: 'ch-seg ch-tabs', role: 'tablist', 'aria-label': t('git_views') }, ...tabs.map((x) => x.button));
@@ -89,9 +102,10 @@ function createPanelView(root, ctx) {
     const step_ = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
     if (!step_) return;
     e.preventDefault();
-    const usable = tabs.filter((x) => !x.button.disabled);
+    const usable = tabs.filter((x) => !x.button.disabled && !x.button.hidden);
     const at = usable.findIndex((x) => x.id === store.state.view);
     const next = usable[(at + step_ + usable.length) % usable.length];
+    if (!next) return;
     show(next.id);
     next.button.focus();
   });
@@ -154,10 +168,21 @@ function createPanelView(root, ctx) {
   // ---- notes, commit, pull request ----
   const notesBar = h('div', { class: 'ch-notes', hidden: true });
   const commitBox = createCommitBox(store);
-  const prRow = createPrRow(store);
+  const prRow = createPrRow(store, { onOpenView: () => show('pr') });
+  const prView = createPrView(store, {
+    onCreatePr: () => prRow.openCreateDialog(),
+    onOpenConflicts: () => reveal('conflicts'),
+    onOpenDiffLine: async (path) => {
+      show('compare');
+      await store.loadCompare();
+      const target = store.findTarget('base', path) || { scope: 'base', path, kind: 'modified' };
+      open(target, {});
+    },
+  });
+  const prPanelView = h('div', { class: 'ch-view ch-view-pr', role: 'tabpanel', hidden: true }, prView.el);
   const footer = h('div', { class: 'ch-footer' }, commitBox.el, prRow.el);
 
-  const main = h('div', { class: 'ch-main' }, head, banner, notice, toolbar, changesView, compareView, historyView, notesBar, footer);
+  const main = h('div', { class: 'ch-main' }, head, banner, notice, toolbar, changesView, compareView, historyView, prPanelView, notesBar, footer);
   const detail = h('div', { class: 'ch-detail', hidden: true });
   const panel = h('div', { class: 'ch' }, main, detail);
   root.replaceChildren(panel);
@@ -258,12 +283,16 @@ function createPanelView(root, ctx) {
     changesView.hidden = view !== 'changes';
     compareView.hidden = view !== 'compare';
     historyView.hidden = view !== 'history';
+    prPanelView.hidden = view !== 'pr';
     changesView.setAttribute('aria-labelledby', tabs[0].button.id);
     compareView.setAttribute('aria-labelledby', tabs[1].button.id);
     historyView.setAttribute('aria-labelledby', tabs[2].button.id);
+    prPanelView.setAttribute('aria-labelledby', tabs[3].button.id);
     footer.hidden = view !== 'changes';
     if (view === 'compare') store.loadCompare();
     if (view === 'history') history.activate();
+    if (view === 'pr') prView.activate();
+    else prView.deactivate();
     renderLists();
     update();
   }
@@ -302,10 +331,29 @@ function createPanelView(root, ctx) {
         tab.button.title = base ? t('git_compareHint', { base }) : t('git_noBase');
       }
       if (tab.id === 'history') tab.label.textContent = t('git_viewHistory');
+      if (tab.id === 'pr') {
+        const forge = store.state.forge;
+        const hasForge = !!forge?.provider;
+        tab.button.hidden = !hasForge;
+        const pr = store.state.pr;
+        if (pr) {
+          const summary = prTabSummary(pr);
+          const markGlyph = summary?.mark === 'fail' ? '✕ ' : summary?.mark === 'pending' ? '◌ ' : summary?.mark === 'pass' ? '✓ ' : '';
+          tab.label.textContent = markGlyph + '#' + pr.number;
+          tab.button.dataset.mark = summary?.mark || 'open';
+          const statusWord = summary ? t(summary.key, summary.vars) : t('git_prOpen');
+          tab.button.setAttribute('aria-label', t('git_prTabLabel', { n: pr.number, status: statusWord }));
+        } else {
+          tab.label.textContent = t('git_prTab');
+          delete tab.button.dataset.mark;
+          tab.button.removeAttribute('aria-label');
+        }
+      }
       const value = tab.id === 'changes' ? n : tab.id === 'compare' ? compareCount : 0;
       tab.counter.hidden = !value;
       tab.counter.textContent = value ? String(value) : '';
     }
+    if (store.state.view === 'pr' && tabs[3].button.hidden && store.state.forge) show('changes');
   }
 
   // These are redrawn on every refresh, so they only touch what changed: a rebuilt button
@@ -420,7 +468,7 @@ function createPanelView(root, ctx) {
     }
     collapseButton.hidden = mode !== 'tree';
     const count = store.state.view === 'compare' ? store.state.compare?.files?.length : store.state.status?.files?.length;
-    toolbar.hidden = store.state.view === 'history' || !count;
+    toolbar.hidden = store.state.view === 'history' || store.state.view === 'pr' || !count;
   }
 
   // A failed command offers to show the files it is about.
@@ -651,6 +699,7 @@ function createPanelView(root, ctx) {
     updateNotice();
     commitBox.update();
     prRow.update();
+    prView.update();
     renderNotes();
   }
 
@@ -675,8 +724,10 @@ function createPanelView(root, ctx) {
       if (store.state.view === 'history') history.update();
     } else if (kind === 'prefs') { renderLists(); update(); }
     else if (kind === 'notes') renderNotes();
-    else if (kind === 'busy') { updateHead(); updateBanner(); updateNotice(); commitBox.update(); prRow.update(); }
-    else if (kind === 'pr') prRow.update();
+    else if (kind === 'busy') { updateHead(); updateBanner(); updateNotice(); commitBox.update(); prRow.update(); prView.update(); }
+    else if (kind === 'forge') { updateHead(); prRow.update(); prView.update(); }
+    else if (kind === 'pr') { updateHead(); prRow.update(); prView.update(); }
+    else if (kind === 'view') { show(detailArg); }
     else if (kind === 'ai') commitBox.update();
     else if (kind === 'show') reveal(detailArg);
   }, visible);
@@ -696,10 +747,15 @@ function createPanelView(root, ctx) {
   // Fetch and pulls age; keep the relative time honest.
   const clock = setInterval(() => { if (visible()) updateHead(); }, 60_000);
 
+  if (pendingView && pendingView.wsId === store.id) {
+    store.state.view = pendingView.view;
+    pendingView = null;
+  }
   show(store.state.view);
   chooseLayout();
   renderLists();
   update();
+  store.loadForge();
   store.checkAi();
 
   return {
@@ -721,6 +777,7 @@ function createPanelView(root, ctx) {
       mobileQuery.removeEventListener('change', chooseLayout);
       inline?.destroy();
       history.destroy();
+      prView.destroy();
       panel.remove();
     },
   };

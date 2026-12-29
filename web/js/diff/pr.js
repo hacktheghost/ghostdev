@@ -1,17 +1,16 @@
-// The pull request line: what exists for this branch, or a dialog to create one.
+// The pull request footer line: a compact summary button that opens the pull request view,
+// or a button to create a pull request when the branch has none.
 
+import { prTabSummary, safeWebUrl } from '../forge/model.js';
 import { failureBlock } from './commit.js';
 import { h, icon, openModal } from './dom.js';
 import { recoveryHandlers } from './recover.js';
 import { isPublished, joinMessage, splitCommitMessage } from './state.js';
 
-const STATE_LABEL = { OPEN: 'git_prOpen', MERGED: 'git_prMerged', CLOSED: 'git_prClosed' };
+const STATE_LABEL = { open: 'git_prOpen', merged: 'git_prMerged', closed: 'git_prClosed' };
 
-const webUrl = (url) => (/^https?:\/\//i.test(url || '') ? url : null);
-
-export function createPrRow(store) {
+export function createPrRow(store, { onOpenView } = {}) {
   const tr = (key, vars = {}) => store.ctx.t(key, vars).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
-  const count = (key, n) => tr(n === 1 ? key + '1' : key, { n });
   const el = h('div', { class: 'ch-pr', hidden: true });
   let rendered = '';
 
@@ -19,33 +18,42 @@ export function createPrRow(store) {
 
   function update() {
     const status = store.state.status;
+    const forge = store.state.forge;
     const pr = store.state.pr;
-    // `github`: the repository has a GitHub remote and the GitHub CLI is installed.
-    const eligible = !!status?.branch && status.github !== false && status.branch !== baseBranch() && !status.operation;
-    if (eligible && pr === undefined && !store.state.prLoading) store.loadPr();
-    // "Not asked yet" and "no pull request" differ, but both serialise to null.
-    const sig = JSON.stringify([eligible, pr === undefined ? 'unknown' : pr, status?.branch, store.state.busy === 'pr']);
+    const hasForge = forge ? !!forge.provider : status?.github !== false;
+    const eligible = !!status?.branch && hasForge && status.branch !== baseBranch() && !status.operation;
+    if (eligible && pr === undefined && !store.state.prLoading && !store.state.prError && forge?.available !== false) {
+      store.loadPr();
+    }
+    const sig = JSON.stringify([eligible, forge?.provider, forge?.available, forge?.signedIn, pr === undefined ? 'unknown' : pr, status?.branch, store.state.busy === 'pr']);
     if (sig === rendered) return;
     rendered = sig;
-    if (!eligible || pr === undefined || pr?.available === false) { el.hidden = true; el.replaceChildren(); return; }
+    if (!eligible || pr === undefined || forge?.available === false || forge?.signedIn === false) {
+      el.hidden = true;
+      el.replaceChildren();
+      return;
+    }
     el.hidden = false;
     if (!pr) {
       el.replaceChildren(h('button', { type: 'button', class: 'ch-link', onclick: () => createDialog() }, icon('branch'), h('span', { text: tr('git_prCreate') })));
       return;
     }
-    const checks = pr.checks;
-    const parts = [h('span', { class: 'ch-pr-number', text: 'PR #' + pr.number }),
-      h('span', { class: 'chip', text: tr(pr.isDraft ? 'git_prDraftState' : STATE_LABEL[String(pr.state || 'OPEN').toUpperCase()] || 'git_prOpen') })];
-    if (checks) {
-      if (checks.failing) parts.push(h('span', { class: 'ch-check-fail', text: count('git_prChecksFail', checks.failing) }));
-      else if (checks.pending) parts.push(h('span', { class: 'ch-check-run', text: count('git_prChecksRun', checks.pending) }));
-      else if (checks.passing) parts.push(h('span', { class: 'ch-check-ok', text: count('git_prChecksOk', checks.passing) }));
+    const summary = prTabSummary(pr);
+    const stateKey = pr.draft ? 'git_prDraftState' : (STATE_LABEL[String(pr.state || 'open').toLowerCase()] || 'git_prOpen');
+    const summaryParts = [
+      h('span', { class: 'ch-pr-number', text: '#' + pr.number }),
+      h('span', { class: 'chip', text: tr(stateKey) }),
+    ];
+    if (summary && ['fail', 'pending', 'pass'].includes(summary.mark)) {
+      const cls = summary.mark === 'fail' ? 'ch-check-fail' : summary.mark === 'pending' ? 'ch-check-run' : 'ch-check-ok';
+      summaryParts.push(h('span', { class: cls, text: tr(summary.key, summary.vars) }));
     }
-    parts.push(h('span', { class: 'spacer' }));
-    if (webUrl(pr.url)) {
-      parts.push(h('a', { class: 'ch-link', href: pr.url, target: '_blank', rel: 'noopener noreferrer', title: pr.title || pr.url }, h('span', { text: tr('git_open') }), icon('external')));
-    }
-    el.replaceChildren(...parts);
+    const openBtn = h('button', { type: 'button', class: 'ch-pr-summary-btn', onclick: () => onOpenView?.() }, ...summaryParts);
+    const url = safeWebUrl(pr.url);
+    const ext = url
+      ? h('a', { class: 'ch-link ch-pr-ext-link', href: url, target: '_blank', rel: 'noopener noreferrer', title: pr.title || pr.url }, h('span', { text: tr('git_open') }), icon('external'))
+      : null;
+    el.replaceChildren(openBtn, h('span', { class: 'spacer' }), ...(ext ? [ext] : []));
   }
 
   // Title and description from the commits the branch adds to its base.
@@ -92,7 +100,7 @@ export function createPrRow(store) {
         h('div', { class: 'ask-actions' }, h('button', { type: 'button', class: 'btn', text: tr('git_cancel'), onclick: () => close() }), submit));
       const fail = (failure) => {
         const block = failureBlock(tr, failure, { handlers: recoveryHandlers(store), onDismiss: () => { error.hidden = true; } });
-        const url = webUrl(failure.url);
+        const url = safeWebUrl(failure.url);
         if (url) block.querySelector('.ch-failure-text').after(h('a', { class: 'ch-link', href: url, target: '_blank', rel: 'noopener noreferrer', text: url }));
         error.replaceChildren(block);
         error.hidden = false;
@@ -116,16 +124,26 @@ export function createPrRow(store) {
           return;
         }
         const created = outcome.value;
-        store.state.pr = { number: created.number, url: created.url, state: 'OPEN', isDraft: draft.checked, title: message.subject };
+        store.applyPrUpdate({
+          number: created.number,
+          url: created.url,
+          state: 'open',
+          draft: draft.checked,
+          title: message.subject,
+          head: status.branch,
+          base: base.value.trim() || baseBranch(),
+          checks: { passing: 0, failing: 0, pending: 0, total: 0, truncated: false, items: [] },
+          reviews: [],
+        });
         update();
         store.ctx.ui.toast(tr('git_prCreated', { n: created.number }), 'info');
         close();
-        store.loadPr();
+        store.loadPr({ fresh: true });
       });
       return form;
     }, { className: 'ch-dialog-wide' });
     title.focus();
   }
 
-  return { el, update };
+  return { el, update, openCreateDialog: createDialog };
 }

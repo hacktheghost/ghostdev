@@ -69,7 +69,12 @@ function createStore(firstCtx) {
     compareError: null,
     log: { items: [], done: false, loading: false, error: null, stale: false },
     details: new Map(),
+    forge: null,
+    forgeLoading: false,
     pr: undefined,
+    prThreads: null,
+    prPartial: [],
+    prError: null,
     prLoading: false,
     ai: undefined,
     busy: null,
@@ -237,6 +242,10 @@ function createStore(firstCtx) {
     refresh();
     if (state.view === 'compare') loadCompare({ fresh: true });
     if (state.view === 'history') refreshLog({ fresh: true });
+    if (state.view === 'pr') {
+      if (!state.forge || !state.forge.available || state.forge.signedIn === false) loadForge({ fresh: true });
+      loadPr({ fresh: true });
+    }
     emit('reload');
   }
 
@@ -399,17 +408,58 @@ function createStore(firstCtx) {
     }
   }
 
-  // ---- pull request and message generation ----
-  async function loadPr() {
-    if (state.prLoading || state.status?.github === false) return;
-    state.prLoading = true;
+  // ---- forge, pull request and message generation ----
+  async function loadForge({ fresh = false } = {}) {
+    if (state.forgeLoading) return state.forge;
+    state.forgeLoading = true;
     try {
-      state.pr = (await ctx.api.get('git/pr', { ws })) ?? null;
+      state.forge = await ctx.api.get('git/forge', { ws, session: 1, ...(fresh ? { fresh: 1 } : {}) });
     } catch (e) {
-      // A client that treats a `null` body as an error reports it with status 200.
-      state.pr = e.status === 200 ? null : undefined;
+      if (!state.forge) state.forge = { provider: null, name: null, cli: null, available: false, capabilities: [] };
+    }
+    state.forgeLoading = false;
+    emit('forge');
+    return state.forge;
+  }
+
+  async function loadPr({ fresh = false } = {}) {
+    if (state.prLoading && !fresh) return;
+    state.prLoading = true;
+    emit('pr');
+    try {
+      const data = await ctx.api.get('git/pr/status', { ws, ...(fresh ? { fresh: 1 } : {}) });
+      if (data && typeof data === 'object' && 'pr' in data) {
+        state.pr = data.pr ?? null;
+        state.prThreads = data.threads ?? null;
+        state.prPartial = Array.isArray(data.partial) ? data.partial : [];
+        state.prError = null;
+        if (data.provider && (!state.forge || !state.forge.provider)) {
+          state.forge = { ...(state.forge || {}), provider: data.provider, available: true };
+          emit('forge');
+        }
+      } else {
+        state.pr = null;
+        state.prThreads = null;
+        state.prPartial = [];
+        state.prError = null;
+      }
+    } catch (e) {
+      state.prError = e;
+      if (e?.code === 'forge.cliMissing') {
+        state.forge = { ...(state.forge || {}), provider: state.forge?.provider || 'github', available: false };
+        emit('forge');
+      } else if (e?.code === 'forge.auth') {
+        state.forge = { ...(state.forge || {}), provider: state.forge?.provider || 'github', available: true, signedIn: false };
+        emit('forge');
+      }
     }
     state.prLoading = false;
+    emit('pr');
+  }
+
+  function applyPrUpdate(pr) {
+    state.pr = pr;
+    state.prError = null;
     emit('pr');
   }
 
@@ -495,7 +545,11 @@ function createStore(firstCtx) {
       path, hunk: hunk.header, id: hunk.id, context, ...(lines ? { lines } : {}),
     }), { inline: true }),
     commit: (message, { amend = false, noVerify = false } = {}) => act('commit', () => post('git/commit', { message, amend, ...(noVerify ? { noVerify: true } : {}) }), { inline: true }),
-    push: ({ force = false, publish = false } = {}) => act('push', () => post('git/push', { ...(force ? { forceWithLease: true } : {}), ...(publish || !isPublished(state.status) ? { setUpstream: true } : {}) }), { inline: true }),
+    push: async ({ force = false, publish = false } = {}) => {
+      const outcome = await act('push', () => post('git/push', { ...(force ? { forceWithLease: true } : {}), ...(publish || !isPublished(state.status) ? { setUpstream: true } : {}) }), { inline: true });
+      if (outcome.ok && (state.forge?.provider || state.pr !== undefined)) loadPr({ fresh: true });
+      return outcome;
+    },
     pull: ({ rebase = false } = {}) => act('pull', () => post('git/pull', { rebase }), { inline: true }),
     fetch: async () => {
       const outcome = await act('fetch', () => post('git/fetch', {}), { inline: true });
@@ -622,7 +676,9 @@ function createStore(firstCtx) {
     loadCompare,
     loadLog,
     refreshLog,
+    loadForge,
     loadPr,
+    applyPrUpdate,
     checkAi,
     commitDetail,
     diff,
