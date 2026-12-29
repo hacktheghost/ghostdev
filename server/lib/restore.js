@@ -73,6 +73,14 @@ function createRestore({ cfg, store, events, launches, tmux, workspaces, agents,
     // session was started did not lose that session: somebody closed it there while this
     // server was not looking, and what the user closed is not started again.
     const serverStarted = typeof tmux.serverStarted === 'function' ? await tmux.serverStarted() : null;
+    // A tmux server that runs has at least one session. One that answers its start time and
+    // lists nothing while agents are on record did not answer properly (a machine out of memory,
+    // a listing cut short): nothing can be concluded, and nothing is forgotten.
+    const recorded = launches.all().filter((r) => r.argc > 0 && r.agent !== 'shell' && r.exitCode === null).length;
+    if (!live.size && serverStarted !== null && recorded) {
+      console.error(`[restore] tmux is running but lists no session while ${recorded} agent session(s) are on record: scan skipped, records kept`);
+      return;
+    }
     const closedThere = (r) => serverStarted !== null && !live.has(r.session) && serverStarted * 1000 <= r.created + SAME_SESSION_MS;
     const now = Date.now();
     for (const r of launches.all()) {
@@ -84,7 +92,10 @@ function createRestore({ cfg, store, events, launches, tmux, workspaces, agents,
         session: r.session, workspaceId: r.workspaceId, agent: r.agent, permission: r.permission || null, model: r.model || null,
         conversation: r.claudeSessionId || null, created: r.created, lostAt: now
       });
-      await launches.remove(r.session); // the workspace no longer lists it
+      // The workspace no longer lists it. Set aside, not destroyed: should tmux list this very
+      // session again, it gets its record and tokens back.
+      if (typeof launches.retire === 'function') launches.retire(r.session, now);
+      else await launches.remove(r.session);
     }
     prune();
     for (const session of [...pending.keys()].slice(0, Math.max(0, pending.size - MAX_PENDING))) pending.delete(session);

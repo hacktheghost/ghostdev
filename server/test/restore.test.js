@@ -235,3 +235,36 @@ test('tmux not answering at startup drops no record and offers nothing', async (
   assert.deepStrictEqual((await restore.view()).pending, []);
   assert.deepStrictEqual(await restore.run({}), { restored: [], failed: [], pending: [] });
 });
+
+test('a tmux server that runs but lists no session forgets no record at startup', async () => {
+  const { createRestore } = require('../lib/restore');
+  const created = Date.now() - 3600000;
+  const records = new Map([['gw-aaaaaaaa-1', { session: 'gw-aaaaaaaa-1', workspaceId: 'aaaaaaaa', agent: 'fake', argc: 1, exitCode: null, created }]]);
+  const gone = [];
+  const saved = new Map();
+  let listing = [];
+  const restore = createRestore({
+    cfg: { canLaunch: true, restoreSessions: 'ask' },
+    store: { get: (key) => saved.get(key), set: (key, value) => saved.set(key, value) },
+    events: { emit() {} },
+    launches: {
+      refreshExits: async () => {}, all: () => [...records.values()], ofWorkspace: () => [],
+      remove: async (name) => { gone.push('removed ' + name); records.delete(name); },
+      retire: (name) => { gone.push('retired ' + name); records.delete(name); }
+    },
+    // Running since before the session was started, and (wrongly) listing nothing.
+    tmux: { list: async () => listing, serverStarted: async () => Math.floor(created / 1000) - 600 },
+    workspaces: { get: () => ({ status: 'ready', name: 'w' }), terminal: async () => { throw new Error('nothing may be started'); } },
+    agents: { get: () => ({ name: 'Fake agent', resumeArgs: ['--resume'] }) },
+    notices: { add() {} }
+  });
+  await restore.scan();
+  assert.deepStrictEqual([gone, records.size], [[], 1], 'an empty listing of a running tmux proves nothing');
+  assert.deepStrictEqual((await restore.view()).pending, []);
+
+  // With another session listed the answer is real: this one was closed there. Its record is
+  // set aside, never destroyed.
+  listing = [{ name: 'gw-bbbbbbbb-1', created: Math.floor(created / 1000) }];
+  await restore.scan();
+  assert.deepStrictEqual(gone, ['retired gw-aaaaaaaa-1']);
+});

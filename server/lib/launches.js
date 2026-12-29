@@ -78,6 +78,18 @@ function createLaunches({ cfg, store, hookSettings }) {
       }
       return record;
     },
+    // Like remove(), but the record and its files are kept aside for a while: collect() gives
+    // them back if tmux lists that session again.
+    retire(session, now = Date.now()) {
+      const record = records.get(session);
+      if (!record) return;
+      records.delete(session);
+      seen.delete(session);
+      missing.delete(session);
+      retired.set(session, { record, at: now });
+      persist();
+      persistRetired();
+    },
     async remove(session) {
       seen.delete(session);
       missing.delete(session);
