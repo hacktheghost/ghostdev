@@ -1,6 +1,6 @@
 # Harness manager
 
-**Status: the server API is complete; the interface is still in progress.** See [api.md](api.md#harness).
+**Status: the server API is complete and the app has the screen ("Agent setup" in the sidebar).** Seen working in a browser: creating and editing the project's `CLAUDE.md`, adding a permission rule to `.claude/settings.json`, and the history of both. The editors for skills, subagents, commands, rules, hooks and MCP servers, the trash and restoring from history have not been run. Details: [qa/ui-smoke-v3.md](qa/ui-smoke-v3.md). API: [api.md](api.md#harness).
 
 It shows what Claude Code loads for a project and edits those files safely: memory (`CLAUDE.md`), rules, skills, subagents, commands, hooks, MCP servers and permissions, with problems it can detect and which definition wins when two have the same name. It reads the project's own checkout, not the workspace worktrees.
 

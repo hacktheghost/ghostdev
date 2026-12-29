@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { activityView, buildFeed, buildTree, draftProblems, filterFeed, flattenTree, mergeEntries, portraitPath, searchRoles, stateView, toolView, withLead } from '../crews/model.js';
+import { activityView, buildFeed, buildTree, draftProblems, filterFeed, flattenTree, mergeEntries, messagePreview, portraitPath, searchRoles, stateView, toolView, withLead } from '../crews/model.js';
 import { reasonWords, sentence, BRIEF_KEYS, REASON_KEYS } from '../crews/sentences.js';
 
 const js = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -133,4 +133,11 @@ test('roles are found by words without accents; only plain ids name a portrait',
   assert.equal(searchRoles(roles, { domain: 'other' }).length, 0);
   assert.equal(portraitPath('quality-8d'), 'assets/crew/quality-8d.webp');
   assert.equal(portraitPath('../x'), null);
+});
+
+test('a card quotes the first line of the latest message, cut to fit, and nothing when it is empty', () => {
+  assert.equal(messagePreview({ text: '\n  Fix is committed \nsecond line' }), 'Fix is committed');
+  assert.equal(messagePreview({ text: 'a'.repeat(200) }, 20), 'a'.repeat(19) + '…');
+  assert.equal(messagePreview({ text: 'word '.repeat(10) }, 11), 'word word…');
+  for (const entry of [null, {}, { text: '' }, { text: ' \n ' }]) assert.equal(messagePreview(entry), '');
 });

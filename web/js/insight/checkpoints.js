@@ -285,7 +285,10 @@ export function checkpointsView(root, wsId) {
 
   // ---- loading ----
 
-  async function loadFiles({ quiet = false } = {}) {
+  // `unchanged: 'skip'` is for the timer: an answer that says the same leaves the page alone,
+  // and one that fails leaves what is shown.
+  let filesSig = '';
+  async function loadFiles({ quiet = false, unchanged = '' } = {}) {
     const seq = ++filesSeq;
     const id = selected;
     if (id === null) return;
@@ -294,7 +297,8 @@ export function checkpointsView(root, wsId) {
     try {
       data = await getJson('checkpoints/diff', { ws: wsId, id });
     } catch (e) {
-      if (dead || seq !== filesSeq) return;
+      if (dead || seq !== filesSeq || (unchanged === 'skip' && files)) return;
+      filesSig = '';
       files = [];
       detailState.hidden = false;
       filesBox.hidden = diffBox.hidden = true;
@@ -302,6 +306,9 @@ export function checkpointsView(root, wsId) {
       return;
     }
     if (dead || seq !== filesSeq || id !== selected) return;
+    const sig = JSON.stringify([id, data.files, data.totals]);
+    if (unchanged === 'skip' && sig === filesSig) return;
+    filesSig = sig;
     files = data.files;
     totals = data.totals;
     renderDetail();
@@ -489,7 +496,12 @@ export function checkpointsView(root, wsId) {
     setText(title, t('in_checkpointsOf', { name: wsName(wsId) }));
     if (secrets.hidden) loadSecrets();
   });
-  const stopWatch = whileShown(root, () => (streaming() ? 30000 : 6000), () => { loadSecrets(); return load(); });
+  // The comparison is with the files on disk, which change without the server saying so.
+  const stopWatch = whileShown(root, () => (streaming() ? 30000 : 6000), async () => {
+    loadSecrets();
+    await load();
+    if (!dead && selected !== null && files) loadFiles({ quiet: true, unchanged: 'skip' });
+  });
 
   layout();
   setText(title, t('in_checkpointsOf', { name: wsName(wsId) }));

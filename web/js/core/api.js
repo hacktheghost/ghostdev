@@ -62,7 +62,9 @@ export async function request(path, { method, body, query, timeout, signal, expe
   const json = type.includes('json');
   const data = json ? await res.json().catch(() => null) : await res.text().catch(() => '');
   if (!res.ok) {
-    const message = json && data && typeof data.error === 'string' ? data.error : 'HTTP ' + res.status;
+    // A gateway status without the server's own JSON means the proxy could not reach it.
+    const gateway = !json && [502, 503, 504].includes(res.status);
+    const message = json && data && typeof data.error === 'string' ? data.error : gateway ? t('networkError') : 'HTTP ' + res.status;
     throw new ApiError(message, res.status, json ? data : null);
   }
   if (json && data !== null) return data;
