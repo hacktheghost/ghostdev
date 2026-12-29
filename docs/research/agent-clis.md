@@ -295,7 +295,12 @@ Three agents depend on a POSIX shell from Git for Windows (Claude Code optionall
 - **Usage or limit meters** for every agent except Claude Code, Codex and Grok Build: no source was found, which is not the same as "not available".
 - **Windows support of Aider and Qwen Code:** only an installer was found.
 - **Conflicts left open:** Copilot's PowerShell version (5.1 allowed, or 6+ required); opencode on Windows (native, or WSL recommended); Amp (a PowerShell installer, but "Windows through WSL").
-- **Whether Gemini CLI is being replaced by Antigravity CLI**, and whether a separate Cursor CLI still ships.
+- **Whether a separate Cursor CLI still ships.**
+
+## Checked on a machine after this research (2026-12-28)
+
+- **Gemini CLI 0.74.1** (`npm install -g @google/gemini-cli`): `--prompt-interactive`, `--resume`, `--model` and `--approval-mode` are in its `--help`. "Sign in with Google" with a personal account fails with "This client is no longer supported for Gemini Code Assist for individuals… migrate to the Antigravity suite". It still works with a Gemini API key or Vertex AI, and it picks up `GEMINI_API_KEY` from `~/.env` without asking. It refuses to run headless in a directory that is not trusted (`--skip-trust` or `GEMINI_CLI_TRUST_WORKSPACE=true`).
+- **Antigravity CLI 1.6.5** (`curl -fsSL https://antigravity.google/cli/install.sh | bash`, installs `~/.local/bin/agy` and verifies a SHA-512): `--prompt-interactive`, `--continue`, `--model`, `--mode accept-edits` and `--dangerously-skip-permissions` are in its `--help`. No prompt was run with it.
 - **The `--ask-for-approval` values of Codex** other than `on-request` and `never` (older values such as `untrusted` are not in the reference read).
 
 ## Sources
