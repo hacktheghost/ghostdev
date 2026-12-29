@@ -11,7 +11,7 @@ desktop/
     supervisor/          ghostdev-supervisor: all the shell's logic, no GUI dependency
       src/  paths.rs net.rs state.rs control.rs children.rs supervisor.rs
             backoff.rs quit.rs deeplink.rs nav.rs i18n.rs error.rs
-      tests/stack.rs     against the real host binary and the real Node server (Unix)
+      tests/stack.rs     against the real host binary and the real Node server (Unix and Windows)
       tests/control.rs   the control client against the real host binary (Unix and Windows)
     src-tauri/           ghostdev-desktop: the Tauri 2 application (binary `ghostdev`)
       tauri.conf.json  capabilities/local.json  build.rs  src/main.rs
@@ -66,7 +66,7 @@ Nobody has done this yet. Expect to correct these steps.
 2. Visual Studio Build Tools with "Desktop development with C++" (MSVC and the Windows SDK).
 3. `rustup` from <https://rustup.rs>; in `desktop\`, `rustup show` installs the pinned toolchain.
 4. Node.js 20 in PATH (for the tests and for a run from the checkout).
-5. Tests: `cd desktop` then `cargo test` (the protocol, the host, the supervisor). The host's tests start `cmd.exe`, `ping.exe` and PowerShell in real pseudo-consoles; none of them has run yet (see `host/README.md`, Windows).
+5. Tests: `cd desktop` then `cargo test` (the protocol, the host, the supervisor). The host's tests start `cmd.exe`, `ping.exe` and PowerShell in real pseudo-consoles; the supervisor's `tests/stack.rs` needs `node` and `git` in PATH. The server's own tests: `cd server`, set `GHOSTDEV_HOST_BIN` to `desktop\target\debug\ghostdev-host.exe`, then `node --test` (Git for Windows must be installed: the tests' terminals are Git Bash).
 6. Host: `cargo build --release -p ghostdev-host`.
 7. Sidecars, named with the target triple:
    ```powershell
@@ -79,24 +79,40 @@ Nobody has done this yet. Expect to correct these steps.
 9. Run from the checkout: `cd shell\src-tauri` then `cargo tauri dev`.
 10. Installer: `cargo tauri build --bundles nsis`. Result: `desktop\target\release\bundle\nsis\ghostdev_0.1.0_x64-setup.exe`, per user, no administrator.
 
-The same in CI: [`.github/workflows/desktop.yml`](../.github/workflows/desktop.yml), by hand (`workflow_dispatch`) or on a `desktop-v*` tag; the installer is an artifact of the run. After building the host, CI starts `ghostdev-host.exe` on an empty state directory, waits for `host.json`, and runs `host/examples/smoke.js` against it (hello over the named pipe, one session, kill, shutdown); when the host exits early the step fails and prints the host's stderr. Then the host's tests and the supervisor's run, and any failure stops the build: no step is allowed to fail any more.
+The same in CI: [`.github/workflows/desktop.yml`](../.github/workflows/desktop.yml), by hand (`workflow_dispatch`) or on a `desktop-v*` tag; the installer is an artifact of the run. Two jobs:
+
+- `windows`, in this order, each step stopping the build when it fails:
+  1. Build the host; start `ghostdev-host.exe` on an empty state directory, wait for `host.json`, run `host/examples/smoke.js` against it (hello over the named pipe, one session, kill, shutdown). When the host exits early the step prints the host's stderr.
+  2. The host's tests, the protocol's, the supervisor's unit tests and `tests/control.rs`.
+  3. **The stack test**, `tests/stack.rs`: the supervisor starts the host and `node server/index.js` exactly as the installed application does, waits for `/api/healthz`, and the test goes on through the gateway with the access cookie, as the window would: a workspace on a plain folder with the default shell (PowerShell), a line typed into it and its result read back, `ghostdev status` typed into it (the launcher of `bin/win`), a project on a git repository, a worktree workspace with an agent that is given Claude Code's hook settings and whose `ghostdev-hook` and `ghostdev-statusline` commands have to reach the server, a second session with a prompt as an argument, closing a session, an ordered stop. A second test starts an agent that is a batch file. A failed test prints the end of `logs/server.log` and `logs/host.log`.
+  4. Only then the sidecars and the installer.
+- `server-tests`: `cd server && node --test` with `GHOSTDEV_HOST_BIN`, every server of the tests on the session host. It runs next to the first job and does not hold the installer back, because the suite was written on Linux and its first runs on Windows will find tests that assume a POSIX system. It is not `continue-on-error`: a failure makes the run red, and its last step lists every failed and every skipped test (the TAP file is an artifact).
 
 ## State on Windows
 
 The first installer CI built (before the Windows side of the host existed) was installed on a real Windows 11 machine. What that run showed:
 
 - The installer installs, the application starts, the supervisor finds its files and starts the host. That much works on a real machine.
-- The host then stopped at once: `not yet implemented: phase 5: named pipe with an owner-only ACL` (`host\src\ipc.rs`), and the application showed the error page with that text. Nothing after the host's start has been seen on Windows.
+- The host then stopped at once: `not yet implemented: phase 5: named pipe with an owner-only ACL` (`host\src\ipc.rs`), and the application showed the error page with that text.
 
-Since then the Windows side of the host has been written (`host/README.md`, section Windows, has the list): the named pipe with an access list for the user alone, a Job Object per session, the TCP table, the default shell, signals, and the answer to the pseudo-console's cursor request, without which no command would have started. No `todo!()` or `unimplemented!()` is left in the workspace.
+Since then:
 
-**None of that code has been linked or run.** It was written on Linux and type-checked for `x86_64-pc-windows-gnu`. The next CI run is its first execution, and the tests written for it are its first check. Until that run is green and a new installer has been tried on a real machine, treat the application on Windows as not working.
+1. **The Windows side of the host was written** (`host/README.md`, section Windows) **and has run in CI**: on `windows-latest` the release host starts and writes `host.json`, `smoke.js` uses it over the named pipe, the host's tests pass, and the unsigned NSIS installer builds. That is what the run of the workflow before this change showed. It ran nothing of the Node server.
+2. **The server's side was written, on Linux, and none of it has run on Windows yet.** The next run of the workflow is its first execution:
+   - `bin/win/`: `ghostdev.cmd`, `ghostdev-hook.cmd`, `ghostdev-statusline.cmd` and a shell script of each name, which start `bin/<name>` with the runtime named by `GHOSTDEV_NODE` (the bundled `node.exe`; plain `node` without it). On Windows that folder is what sessions get first in `PATH`, `GHOSTDEV_CLI` names `ghostdev.cmd`, and the hook commands written into an agent's settings are the bare names `ghostdev-hook <session>` and `ghostdev-statusline`, found through `PATH`. (The plan put the launchers in `desktop/win/launchers`; they are in `bin/win` so that the existing resource map bundles them and a server run from a checkout has them too.)
+   - Paths: the files root, the state directory and the web root are resolved with the system's own `realpath` (an 8.3 short name such as `RUNNER~1` made every path look outside its root); the paths `git worktree list` prints with `/` are compared in the form the rest of the server uses.
+   - Programs that are batch files (`gh.cmd`, `claude.cmd`) are started through `cmd.exe` by the git module and the version lookup too, and git commands no longer open a console window.
+   - What the host cannot start is refused by the server before a session exists, with a code the interface translates: `agent.stdinUnsupported` (501) and `agent.batchArgument` (400), see below.
+
+Until a run of the workflow with the stack test is green **and** a new installer has been tried on a real machine, treat the application on Windows as not working. A green stack test says the host, the server and an agent work together on a CI machine; it says nothing about the window, the tray, the installed layout or WebView2 (the list at the end).
 
 Known gaps that are not bugs to find but work not done:
 
-- An agent whose prompt goes in on standard input (`promptArg: stdin`) cannot be launched with a prompt, and `verbatim` cmd.exe command lines are refused: both need the host to create the process itself (`host/README.md`).
-- The Node server has not been run on Windows with the host: `shells.js` on win32, the launchers (`ghostdev.cmd`, `ghostdev-hook`), the hook settings, prompt delivery, and the server's own tests on Windows are the rest of the plan's phase 5 and are untouched here.
-- `tests/stack.rs` (supervisor, host and Node server together) is still Unix only.
+- **An agent whose prompt goes in on standard input** (`promptArg: stdin`) cannot be launched with a prompt on Windows: the host cannot feed a file to a process it starts in a pseudo-console (`host/README.md`). The server answers 501 `agent.stdinUnsupported`. The plan's way around it (start without the prompt, type it in when the agent is ready) is not written.
+- **An agent that is a batch file** (`.cmd`, `.bat`: what npm installs) is started by the host through `cmd.exe`, which reads the command line again. The server refuses, with 400 `agent.batchArgument`, any argument that has `%`, `!`, `"` or a control character (a line break), and any argument without a space that has one of `& | < > ^`: those would be expanded, cut or run as a second command. A prompt of plain sentences passes. Agents that are `.exe` files take anything. The same list in the other direction: the `ghostdev.cmd` launcher passes its arguments on with `%*`, so `ghostdev` called from PowerShell or cmd.exe with such characters in an argument has the limits every npm command has there.
+- The host has no "started at" time, so after a restart of both the server cannot tell a session the user closed while the server was down from one lost in a reboot, and offers to restore it.
+- The ports of a workspace's processes for the preview: `preview.unsupported` on Windows (the server asks the system, not the host, and has no Windows implementation).
+- Tests of the server skipped on the session host, with the reason in the test: the two `orch-shell` cases (they assert what `lib/run-agent.sh` does for `/bin/sh` and `/bin/bash` login shells), "a session closed in tmux while the server was down" (needs the terminal server's start time), "two servers ... use isolated tmux servers", and on Windows the whole tmux contract file (15 cases and its two own tests). Everything else is expected to run, and much of it is expected to need corrections: file modes asserted in 13 test files, `chmod` in 7, symbolic links in about 22 (Windows needs a privilege for them), `/bin/sh` in fixtures.
 
 ## Verified, and how
 
@@ -105,6 +121,8 @@ On Linux (this machine has no WebKitGTK, no pkg-config and no display):
 | What | How |
 |---|---|
 | The supervisor's pure logic: paths, free port, health check, enter key, state directory, lock, backoff, Quit policy, deep links, navigation rule, texts | 27 unit tests, `cargo test -p ghostdev-supervisor` |
+| What the window does, through the gateway: a folder workspace with the default shell, typing and reading the screen, a project and a worktree workspace, an agent with `detect: claude-hooks` whose command hooks and status line reach the server, a prompt with `" & % < > \| !` as an argument, closing a session | `tests/stack.rs`, the last test; 8 tests in all, on Linux |
+| The server's test suite on the session host instead of tmux | `GHOSTDEV_TEST_TERMINAL=host node --test`: 755 tests, 751 pass, 4 skipped (the list above), on Linux. Without the variable: 755 pass |
 | Start as the dev script, the enter key trades once for the cookie (302, then 403; 401 without it), second instance refused, ordered stop with a clean server exit and `host.json` removed | `tests/stack.rs`, real `ghostdev-host` and real `node server/index.js` |
 | Server killed: restarted with a new key and port; host untouched | same |
 | Host killed: restarted; the same server answers `/api/sessions` through the new host | same |
@@ -118,13 +136,16 @@ On Linux (this machine has no WebKitGTK, no pkg-config and no display):
 ## Not verified
 
 - **The application has never been linked or run**, on any system. `cargo check -p ghostdev-desktop` on Linux stops at `libdbus-sys` (no pkg-config), as expected. Type-checking for `windows-gnu` says the calls exist with those types; it says nothing about behaviour, and CI builds for `windows-msvc`.
-- `.github/workflows/desktop.yml` ran once, before the changes described under "State on Windows", and produced the installer that was tried. Its current form (the smoke step in PowerShell, the host's tests without `continue-on-error`) has not run; the file parses as YAML, and the PowerShell in it was not executed or parsed by PowerShell.
-- No supervisor test has run on Windows. `tests/stack.rs` is Unix only (it uses kill(1) and the Node server); `tests/control.rs` is written for both and covers the named pipe opened as a file in `control.rs` (hello, a second connection, a stale token, shutdown), but has run on Linux only. `CREATE_NO_WINDOW` and `USERPROFILE` compile and nothing more.
-- **Everything the host does on Windows**: see `host/README.md`, section Windows.
+- `.github/workflows/desktop.yml`: the steps up to the host's tests and the installer build have run (see "State on Windows"). The stack test step, the `server-tests` job and the `core.autocrlf` step are new and have not run; their PowerShell was not executed or parsed by PowerShell.
+- **The Node server on Windows, all of it**: the launchers of `bin/win` (that the host's `CreateProcessW` starts a `.cmd` given as the program at all; that cmd.exe, PowerShell and Git Bash each find the right one in `PATH`), the hook commands as Claude Code runs them, `realpath` and worktree paths, the default shell and its PowerShell start-up text, the refusals for batch files, restoring sessions. The Windows branches have unit tests that run on Linux with the platform given, which check the logic and not the system.
+- `tests/stack.rs` on Windows: `taskkill` and `tasklist` in place of kill(1), the `\\?\` prefix taken off the repository's path, a server killed by `taskkill` reporting an exit code, PowerShell echoing `gd-42` within the time the test waits. `tests/control.rs` is written for both systems; whether it passed in the run described above is not known here.
+- The server's tests on Windows: see the last gap above. The harness there (a host per state directory, Git Bash as the shell of the tests' terminals, `USERPROFILE` for the home directory) has run on Linux only, with bash.
+- `CREATE_NO_WINDOW` and `USERPROFILE` in the supervisor compile and nothing more.
+- **What the host does on Windows beyond its tests**: see `host/README.md`, section Windows.
 
 ## Only a Windows machine can settle
 
-1. Whether `cargo tauri build` produces the installer from this configuration: the resource map (`server/`, `web/`, `bin/`, `agent-skill/` end up in the resource directory under those names), the icons taken from `web/brand/`, `externalBin` with the two sidecars, `installMode: currentUser`.
+1. Whether the installer `cargo tauri build` produces has everything in place: the resource map (`server/`, `web/`, `bin/` with `bin/win/` in it, `agent-skill/` end up in the resource directory under those names; the `.cmd` files keep CRLF), the icons taken from `web/brand/`, `externalBin` with the two sidecars, `installMode: currentUser`.
 2. Where things land after install, and that `Layout::bundled` matches: sidecars next to `ghostdev.exe` without the triple, resources in `resource_dir()`.
 3. The window: the start page shows, `navigate` to the gateway works and the cookie from the 302 is kept by WebView2; `on_navigation` really blocks other origins; closing hides; the tray menu works; Quit asks.
 4. That the gateway's pages cannot call the Quit commands. The design says no (no capability names a remote URL, and the commands check the window label and URL); it needs one attempt from the developer console.

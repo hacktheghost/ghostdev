@@ -52,7 +52,7 @@ desktop/
     tauri.conf.json  capabilities/local.json  build.rs
     src/ main.rs supervisor.rs bridge.rs tray.rs deeplink.rs prereq.rs updater.rs
     ui/                bundled pages: start, prerequisites, error, settings
-  win/launchers/       ghostdev.cmd, ghostdev (sh), and the same for -hook and -statusline
+  win/launchers/       ghostdev.cmd, ghostdev (sh), and the same for -hook and -statusline (as built: bin/win/, section 7)
 .gitattributes
 .github/workflows/ci.yml
 ```
@@ -377,7 +377,7 @@ Check: the list for phase 4 in the ADR, on Linux with the Unix-socket host.
 
 ## 7. Phase 5: Windows (outline)
 
-**Status.** The host's side of this phase is written: the first three items below, plus the default shell, signals and the environment in the host. It was written on Linux and type-checked for `x86_64-pc-windows-gnu`; **it has not been linked or run**, and phase 0 (the spike) was never done, so its questions are answered by nothing but this code's first run in CI (`.github/workflows/desktop.yml`: a smoke start of `ghostdev-host.exe`, then `cargo test`). What exists, what is refused and what is still open is in [`desktop/host/README.md`](../desktop/host/README.md), section Windows, and [`desktop/README.md`](../desktop/README.md), "State on Windows". Everything from "Host start" down is not started.
+**Status.** The host's side of this phase is written: the first three items below, plus the default shell, signals and the environment in the host. It was written on Linux and type-checked for `x86_64-pc-windows-gnu`; phase 0 (the spike) was never done, so its questions are answered by this code's runs in CI (`.github/workflows/desktop.yml`): there the host starts, answers a Node client over its pipe, passes its tests, and the unsigned installer builds. The server's side (from `shells.js` down) is written too, on Linux, and **has not run on Windows**: the workflow now starts the whole stack as the application does and drives it through the API before it builds the installer, and runs the server's test suite on the host in a second job; the next run is the first execution of both. What exists, what is refused and what is still open is in [`desktop/host/README.md`](../desktop/host/README.md), section Windows, and [`desktop/README.md`](../desktop/README.md), "State on Windows".
 
 How the first three items came out, where that differs from the outline:
 
@@ -385,6 +385,13 @@ How the first three items came out, where that differs from the outline:
 - `portable-pty` creates the pseudo-console with `PSEUDOCONSOLE_INHERIT_CURSOR`, so the console asks for the cursor position at start and waits. The host answers from its screen model (`CursorRequests` in `pty/mod.rs`); this was not in the outline and nothing would have started without it.
 - A command is assigned to its Job Object after it starts, not before: `portable-pty` cannot create a process suspended. `stdin` from a file and `verbatim` command lines are refused on Windows for the same reason. All three need the host's own `CreateProcessW` call next to the pseudo-console, a second `Pty` implementation, which is left for after a first run on a real machine.
 - `setup` text without `setup-argv` runs in PowerShell with `-EncodedCommand` in the host, since `launch.js` does not write `setup-argv` yet.
+
+How the server's items came out, where that differs from the outline:
+
+- The launchers are in `bin/win/`, not `desktop/win/launchers/`: the application's resource map already bundles `bin/`, and a server run from a checkout finds them the same way. They start `bin/<name>` with `%GHOSTDEV_NODE%`, which the server sets to its own runtime for every session, and with `node` from `PATH` without it. No `GHOSTDEV_CLI_BIN` or `GHOSTDEV_STATUSLINE_BIN` is needed: `agent-access.js` picks `bin/win/ghostdev.cmd` on Windows and the hook commands are bare names found through `PATH`.
+- Host start: by the supervisor, from where the application is installed; the per-version copy in `%LOCALAPPDATA%` is not done.
+- Prompt delivery through `sessions.deliver` is **not written**. A prompt for a batch-file agent that cmd.exe would misread, and any prompt for an agent that takes it on standard input, are refused with `agent.batchArgument` and `agent.stdinUnsupported` before a session is created.
+- CI is `.github/workflows/desktop.yml`, on `windows-latest` only and not on every push. The contract suite runs with Windows PowerShell only (`pwsh`, `cmd` and Git Bash tables are not written). `.exe` and `.cmd` fake agents are in the supervisor's `tests/stack.rs`, not in launcher cases of the server's suite. The Windows screens for `analyzePane` and the Windows section of `docs/SECURITY.md` are not done.
 
 The outline:
 

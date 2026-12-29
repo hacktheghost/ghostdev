@@ -198,7 +198,9 @@ Close codes: **4000** the session ended; **4004** a `gw-` session that is not ru
 
 ## Windows
 
-**State: written and type-checked, never linked, never run.** This was done on a Linux machine with no Windows, no wine and no linker for Windows. `cargo clippy --all-targets --target x86_64-pc-windows-gnu -- -D warnings` is clean, which says that every call exists with those types and nothing more; CI builds for `x86_64-pc-windows-msvc`. The first run of `.github/workflows/desktop.yml` after this change is the first time any line below executes. Expect to correct it.
+**State: written on Linux, run in CI only.** On `windows-latest` the host starts, writes `host.json`, serves `examples/smoke.js` over its pipe and passes the tests of this crate; what those do not cover below is still unseen, and no installed copy has been tried on a real machine since. With the Node server it has not run yet (`../README.md`, "State on Windows"). The paragraph that follows describes how it was written.
+
+This was done on a Linux machine with no Windows, no wine and no linker for Windows. `cargo clippy --all-targets --target x86_64-pc-windows-gnu -- -D warnings` is clean, which says that every call exists with those types and nothing more; CI builds for `x86_64-pc-windows-msvc`.
 
 | Part | File | What it does |
 |---|---|---|
