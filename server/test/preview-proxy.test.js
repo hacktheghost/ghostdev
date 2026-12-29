@@ -473,6 +473,20 @@ test('a ticket is traded once for a cookie and leaves the address', async () => 
   assert.deepStrictEqual(splitTicket('?q=gdp_ticket&gdp_ticketed=1'), [null, '?q=gdp_ticket&gdp_ticketed=1']);
 });
 
+test('a used ticket stays used however many others are redeemed (SEC-11)', () => {
+  let time = 1000;
+  const fresh = createAccess({ now: () => time });
+  const first = fresh.ticket(WS, 3000);
+  assert.strictEqual(fresh.redeem(WS, 3000, first), true);
+  for (let i = 0; i < 1500; i++) fresh.redeem(WS, 3000, fresh.ticket(WS, 3000));
+  assert.strictEqual(fresh.redeem(WS, 3000, first), false, 'replayed after 1500 others');
+  assert.strictEqual(fresh.redeem(WS, 3000, fresh.ticket(WS, 3000)), false, 'full: refused rather than forgetting one');
+  time += 60001; // the remembered ones have expired by themselves
+  assert.strictEqual(fresh.redeem(WS, 3000, first), false);
+  const next = fresh.ticket(WS, 3000);
+  assert.deepStrictEqual([fresh.redeem(WS, 3000, next), fresh.redeem(WS, 3000, next)], [true, false]);
+});
+
 test('tickets and cookies expire, and belong to one workspace and port', async () => {
   upstreamHandler = (req, res) => res.end();
   const status = async (url, cookie) => (await request(url, { anonymous: true, headers: cookie ? { Cookie: cookie } : {} })).status;
