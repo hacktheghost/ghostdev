@@ -301,7 +301,11 @@ impl Host {
             }
             "tree" => {
                 let host = self.clone();
-                let tree: m::TreeResult = blocking(move || host.all().iter().map(|s| (s.name(), s.processes())).collect()).await?;
+                let tree: m::TreeResult = blocking(move || {
+                    let all = crate::tree::Snapshot::take();
+                    host.all().iter().map(|s| (s.name(), s.processes_in(&all))).collect()
+                })
+                .await?;
                 reply(tree)
             }
             "ports" => {

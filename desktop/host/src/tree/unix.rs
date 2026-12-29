@@ -19,6 +19,7 @@ pub struct UnixTree {
     leaders: Vec<u32>,
 }
 
+#[derive(Clone)]
 struct Stat {
     pid: u32,
     comm: String,
@@ -48,9 +49,15 @@ fn stat(pid: u32) -> Option<Stat> {
     parse_stat(&fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
 
-fn all() -> Vec<Stat> {
-    let Ok(dir) = fs::read_dir("/proc") else { return Vec::new() };
-    dir.flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok()).filter_map(stat).collect()
+/// One reading of the process table. `tree` takes one for all sessions: thirty sessions
+/// should not mean thirty readings of `/proc`.
+pub struct Snapshot(Vec<Stat>);
+
+impl Snapshot {
+    pub fn take() -> Snapshot {
+        let Ok(dir) = fs::read_dir("/proc") else { return Snapshot(Vec::new()) };
+        Snapshot(dir.flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok()).filter_map(stat).collect())
+    }
 }
 
 fn signal(pid: u32, sig: Signal) {
@@ -62,11 +69,15 @@ fn signal(pid: u32, sig: Signal) {
 impl UnixTree {
     /// Live members: zombies are left out, they only wait to be reaped.
     fn members(&self) -> Vec<Stat> {
+        self.members_in(&Snapshot::take())
+    }
+
+    fn members_in(&self, all: &Snapshot) -> Vec<Stat> {
         let mut found: BTreeSet<u32> = BTreeSet::new();
-        let procs = all();
+        let procs = &all.0;
         loop {
             let before = found.len();
-            for p in &procs {
+            for p in procs.iter() {
                 if self.leaders.contains(&p.sid) || found.contains(&p.ppid) {
                     found.insert(p.pid);
                 }
@@ -75,7 +86,7 @@ impl UnixTree {
                 break;
             }
         }
-        procs.into_iter().filter(|p| found.contains(&p.pid) && p.state != 'Z').collect()
+        procs.iter().filter(|p| found.contains(&p.pid) && p.state != 'Z').cloned().collect()
     }
 
     fn wait_empty(&self, limit: Duration) -> bool {
@@ -98,8 +109,8 @@ impl ProcessTree for UnixTree {
         Ok(())
     }
 
-    fn list(&self) -> Vec<Proc> {
-        self.members().into_iter().map(|p| Proc { pid: p.pid, ppid: p.ppid, image: p.comm }).collect()
+    fn list_in(&self, all: &Snapshot) -> Vec<Proc> {
+        self.members_in(all).into_iter().map(|p| Proc { pid: p.pid, ppid: p.ppid, image: p.comm }).collect()
     }
 
     /// Hang-up first, as when a terminal closes, so that shells and agents can save their

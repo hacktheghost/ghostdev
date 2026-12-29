@@ -23,6 +23,15 @@ use std::path::PathBuf;
 use super::{Port, Proc, ProcessTree};
 use crate::pty::Child;
 
+/// Nothing to share on Windows: each job lists its own processes.
+pub struct Snapshot;
+
+impl Snapshot {
+    pub fn take() -> Snapshot {
+        Snapshot
+    }
+}
+
 pub struct JobTree;
 
 impl JobTree {
@@ -35,7 +44,7 @@ impl ProcessTree for JobTree {
     fn adopt(&mut self, _child: &dyn Child) -> io::Result<()> {
         todo!("phase 5: AssignProcessToJobObject")
     }
-    fn list(&self) -> Vec<Proc> {
+    fn list_in(&self, _all: &Snapshot) -> Vec<Proc> {
         todo!("phase 5: JobObjectBasicProcessIdList")
     }
     fn kill_all(&mut self) {

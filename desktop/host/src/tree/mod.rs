@@ -14,10 +14,20 @@ mod unix;
 #[cfg(windows)]
 mod windows;
 
+#[cfg(unix)]
+pub use unix::Snapshot;
+#[cfg(windows)]
+pub use windows::Snapshot;
+
 pub trait ProcessTree: Send {
     /// Takes in a command just started on the session's terminal, and its future children.
     fn adopt(&mut self, child: &dyn Child) -> io::Result<()>;
-    fn list(&self) -> Vec<Proc>;
+    /// The live processes of the session, picked from one reading of the process table.
+    fn list_in(&self, all: &Snapshot) -> Vec<Proc>;
+    #[cfg(test)]
+    fn list(&self) -> Vec<Proc> {
+        self.list_in(&Snapshot::take())
+    }
     /// Ends every process of the session. Returns once they are gone or after a short wait.
     fn kill_all(&mut self);
     /// The process in the foreground of the terminal: what `pane_current_command` is in tmux.

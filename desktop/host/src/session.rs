@@ -317,8 +317,13 @@ impl Session {
         lock(&self.state).clients.retain(|c| c.id != id);
     }
 
+    #[cfg(test)]
     pub fn processes(&self) -> Vec<Proc> {
         lock(&self.tree).list()
+    }
+
+    pub fn processes_in(&self, all: &tree::Snapshot) -> Vec<Proc> {
+        lock(&self.tree).list_in(all)
     }
 
     pub fn ports(&self) -> Vec<Port> {
