@@ -32,9 +32,9 @@ function cleanEnv(env, { platform = process.platform } = {}) {
 
 const pathOf = (platform) => (platform === 'win32' ? P.win32 : P.posix);
 
-// Characters no quoting protects on a cmd.exe command line: "%" expands inside quotes, a quote
-// ends them, and a line break ends the command.
-const CMD_UNSAFE = /[%"\x00-\x1f\x7f]/;
+// Characters no quoting protects on a cmd.exe command line: "%" (and "!" under delayed expansion)
+// expand inside quotes, a quote ends them, and a line break ends the command.
+const CMD_UNSAFE = /[%!"\x00-\x1f\x7f]/;
 // What the batch file's own program reads back: a backslash before the closing quote would escape it.
 const cmdQuote = (s) => `"${String(s).replace(/\\+$/, '$&$&')}"`;
 
@@ -42,15 +42,16 @@ const cmdQuote = (s) => `"${String(s).replace(/\\+$/, '$&$&')}"`;
 // more than the two as given: it runs through cmd.exe, which takes one command line.
 // Throws an Error with code 'EARGUNSAFE' when an argument cannot be passed to it safely.
 function spawnPlan(file, args = [], { platform = process.platform, comspec = process.env.ComSpec } = {}) {
-  if (platform !== 'win32' || !/\.(cmd|bat)$/i.test(file)) return { file, args, options: {} };
+  // Win32 strips trailing dots and spaces from filenames before resolving the target.
+  if (platform !== 'win32' || !/\.(cmd|bat)[. ]*$/i.test(file)) return { file, args, options: {} };
   for (const value of [file, ...args]) {
     if (CMD_UNSAFE.test(String(value))) {
-      throw Object.assign(new Error(`${P.win32.basename(file)}: an argument has a character that cmd.exe cannot take (%, ", a line break or a control character)`), { code: 'EARGUNSAFE' });
+      throw Object.assign(new Error(`${P.win32.basename(file)}: an argument has a character that cmd.exe cannot take (%, !, ", a line break or a control character)`), { code: 'EARGUNSAFE' });
     }
   }
-  // "/s" makes cmd drop exactly the outer pair of quotes; "/d" skips the AutoRun commands.
+  // "/s" drops the outer pair of quotes; "/d" skips AutoRun; "/v:off" disables delayed expansion.
   const line = `"${[file, ...args].map(cmdQuote).join(' ')}"`;
-  return { file: comspec || 'cmd.exe', args: ['/d', '/s', '/c', line], options: { windowsVerbatimArguments: true } };
+  return { file: comspec || 'cmd.exe', args: ['/d', '/v:off', '/s', '/c', line], options: { windowsVerbatimArguments: true } };
 }
 
 // End a child and everything it started. posix: the child must have been spawned `detached`

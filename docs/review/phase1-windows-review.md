@@ -83,6 +83,7 @@
   2. Returns `{ file: 'C:\\npm\\claude.cmd.', args: ['%PATH%'], options: {} }` without throwing `EARGUNSAFE` or wrapping in `cmd.exe`, because `/\.(cmd|bat)$/i` fails to match the trailing dot (or space). On Windows, Win32 strips trailing dots and spaces from filenames before resolving the target file.
 - **What should happen:** `spawnPlan()` should pass `/v:off` to `cmd.exe`, reject `!` in `CMD_UNSAFE` (since batch files can enable delayed expansion internally), and match `/\.(cmd|bat)[. ]*$/i` (or reject trailing dots/spaces in `file`).
 - **Suggested fix:** Change `CMD_UNSAFE` to `/[%!"\x00-\x1f\x7f]/`, add `/v:off` to `args` (`['/d', '/v:off', '/s', '/c', line]`), and test `!/\.(cmd|bat)[. ]*$/i.test(file)` (or trim trailing `[. ]+` before checking the extension).
+- **Status:** fixed in `F7: disable delayed expansion and match trailing dots/spaces in spawnPlan`
 
 ### F8. [Medium / Correctness] `whichCandidates()` and `windowsPath()` mishandle quoted `PATH` entries, drive-relative commands/dirs, empty-after-filter `PATHEXT`, and lowercase `path`
 - **Location:** `server/lib/exec.js:139-148, 165-177`

@@ -70,20 +70,25 @@ test('spawnPlan leaves programs alone and wraps batch files in cmd.exe', () => {
   const plan = spawnPlan('C:\\Users\\x y\\npm\\claude.CMD', ['--model', 'a b', 'x&y|z>out^', '', 'C:\\dir\\'], win);
   assert.strictEqual(plan.file, 'C:\\Windows\\System32\\cmd.exe');
   assert.deepStrictEqual(plan.options, { windowsVerbatimArguments: true });
-  assert.deepStrictEqual(plan.args.slice(0, 3), ['/d', '/s', '/c']);
+  assert.deepStrictEqual(plan.args.slice(0, 4), ['/d', '/v:off', '/s', '/c']);
   // One outer pair for "/s" to drop; inside it every word is quoted, so & | > ^ are plain text.
-  assert.strictEqual(plan.args[3], '""C:\\Users\\x y\\npm\\claude.CMD" "--model" "a b" "x&y|z>out^" "" "C:\\dir\\\\""');
+  assert.strictEqual(plan.args[4], '""C:\\Users\\x y\\npm\\claude.CMD" "--model" "a b" "x&y|z>out^" "" "C:\\dir\\\\""');
   assert.strictEqual(spawnPlan('x.bat', [], { platform: 'win32', comspec: '' }).file, 'cmd.exe');
+  // Win32 strips trailing dots/spaces, so .cmd. and .bat  are still batch files.
+  assert.strictEqual(spawnPlan('C:\\npm\\claude.cmd.', ['ok'], win).file, 'C:\\Windows\\System32\\cmd.exe');
+  assert.strictEqual(spawnPlan('C:\\npm\\claude.bat ', ['ok'], win).file, 'C:\\Windows\\System32\\cmd.exe');
 });
 
 test('spawnPlan refuses what cmd.exe cannot be made to take literally', () => {
   const win = { platform: 'win32', comspec: 'cmd.exe' };
-  for (const bad of ['100%', '%PATH%', 'say "hi"', 'a\rb', 'a\nb', 'a\0b', 'tab\there', 'esc\x1b[0m', 'del\x7f']) {
+  for (const bad of ['100%', '%PATH%', '!PATH!', 'a!b', 'say "hi"', 'a\rb', 'a\nb', 'a\0b', 'tab\there', 'esc\x1b[0m', 'del\x7f']) {
     assert.throws(() => spawnPlan('C:\\npm\\claude.cmd', ['ok', bad], win), (e) => e.code === 'EARGUNSAFE', JSON.stringify(bad));
   }
   assert.throws(() => spawnPlan('C:\\100%\\claude.cmd', [], win), { code: 'EARGUNSAFE' });
+  assert.throws(() => spawnPlan('C:\\npm\\claude.cmd.', ['%PATH%'], win), { code: 'EARGUNSAFE' });
+  assert.throws(() => spawnPlan('C:\\npm\\claude.bat .', ['!PATH!'], win), { code: 'EARGUNSAFE' });
   // The same arguments are fine for a real program: no shell reads them.
-  assert.deepStrictEqual(spawnPlan('C:\\x\\claude.exe', ['100%', 'say "hi"'], win).args, ['100%', 'say "hi"']);
+  assert.deepStrictEqual(spawnPlan('C:\\x\\claude.exe', ['100%', '!PATH!', 'say "hi"'], win).args, ['100%', '!PATH!', 'say "hi"']);
 });
 
 function fakeChild(pid) {
