@@ -122,6 +122,10 @@ See [telegram-bridge.md](telegram-bridge.md). Off unless a token is set.
 | `GHOSTDEV_TELEGRAM_NOTIFY` | `false` | Message you when a session needs you or fails |
 | `GHOSTDEV_TELEGRAM_NOTIFY_FINISHED` | `false` | With the above, also when an agent finishes a turn |
 | `GHOSTDEV_TELEGRAM_NOTIFY_AFTER_SEC` | `60` | Only after at least this long working |
+| `GHOSTDEV_TELEGRAM_AGENT_NOTIFY` | `true` | Let agents send you messages/files with `ghostdev notify`; `false` disables it in both the server and the bot |
+| `GHOSTDEV_TELEGRAM_MAX_FILE_MB` | `20` | Largest file an agent may attach via `ghostdev notify` (in MB, capped at Telegram's 50 MB limit) |
+| `GHOSTDEV_TELEGRAM_NOTIFY_PER_SESSION` | `10` | Most `ghostdev notify` calls one session may make per hour |
+| `GHOSTDEV_TELEGRAM_NOTIFY_PER_HOUR` | `30` | Most `ghostdev notify` calls across all sessions per hour |
 
 ## Variables ghostdev sets itself
 

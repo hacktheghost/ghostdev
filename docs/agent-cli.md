@@ -19,6 +19,7 @@ Never print or pass on `GHOSTDEV_TOKEN`.
 | `ghostdev task release <id>` | Give a task back |
 | `ghostdev msg send <id\|name\|human\|all> [TEXT]` | Send a message (omitted or `-` reads stdin) |
 | `ghostdev inbox [--unread] [--peek]` | Messages to you; `--peek` leaves them unread |
+| `ghostdev notify [TEXT] [--file PATH]... [--timeout S]` | Send a message and/or file(s) to the user's private Telegram chat(s) (`-` reads stdin; `--file` may be repeated) |
 
 ## In a crew mission
 

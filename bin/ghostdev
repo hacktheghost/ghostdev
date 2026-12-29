@@ -5,6 +5,7 @@
 // Self-contained on purpose (it is installed on its own); it talks to the local server with
 // GHOSTDEV_URL, GHOSTDEV_WS and GHOSTDEV_TOKEN, which ghostdev puts in workspace sessions.
 const http = require('http');
+const P = require('path');
 
 const HELP = `usage: ghostdev <command> [options]
 
@@ -23,6 +24,9 @@ const HELP = `usage: ghostdev <command> [options]
   msg send <id|name|human|all> [TEXT]
                                   send a message (TEXT omitted or "-" reads stdin)
   inbox [--unread] [--peek]       messages to you; --peek leaves them unread
+  notify [TEXT] [--file PATH]... [--timeout S]
+                                  send a message and/or file(s) to the user via Telegram
+                                  (TEXT "-" reads stdin; --file may be repeated)
 
   in a crew mission:
   crew                            the mission, your crew (state, branch, task) and the limits
@@ -53,10 +57,12 @@ exit status: 0 ok, 1 server error, 2 usage, 3 not authorised or not in a workspa
 const EXIT = { SERVER: 1, USAGE: 2, AUTH: 3, MISSING: 4, CONFLICT: 5, RATE: 6, UNREACHABLE: 7 };
 const BOOLEANS = new Set(['json', 'help', 'unread', 'peek', 'mine', 'gate', 'from-base', 'uncommitted', 'force']);
 const VALUES = new Set(['body', 'depends', 'status', 'title', 'agent', 'model', 'task', 'timeout']);
-const COMMANDS = ['status', 'peers', 'task', 'msg', 'inbox', 'crew', 'delegate', 'spawn', 'report', 'check', 'checks'];
+const MULTI = new Set(['file']);
+const COMMANDS = ['status', 'peers', 'task', 'msg', 'inbox', 'notify', 'crew', 'delegate', 'spawn', 'report', 'check', 'checks'];
 const STDIN_CAP = 64 * 1024;
 const SLOW_MS = 120000;       // starting an agent, or finishing a task that has checks
 const CHECK_WAIT_S = 540;     // under the ten minutes an agent's shell tool allows
+const NOTIFY_WAIT_S = 30;     // waiting for ghostdev-telegram to deliver an outbox entry
 
 class Failure extends Error {
   constructor(code, message, detail) {
@@ -82,6 +88,10 @@ function parse(argv) {
       const value = inline !== undefined ? inline : argv[++i];
       if (value === undefined) throw usage(`--${name} needs a value`);
       flags[name] = value;
+    } else if (MULTI.has(name)) {
+      const value = inline !== undefined ? inline : argv[++i];
+      if (value === undefined) throw usage(`--${name} needs a value`);
+      (flags[name] = flags[name] || []).push(value);
     } else throw usage(`unknown option --${name}`);
   }
   return { flags, words };
@@ -240,6 +250,13 @@ function printChecks(view) {
   }
 }
 
+function printNotify(r) {
+  const parts = [`${r.sentTo || 1} private chat(s)`];
+  if (r.sent && r.sent.length) parts.push(`${r.sent.length} file(s)`);
+  out(`sent via Telegram (${parts.join(', ')})`);
+  if (r.warning) out(`warning: ${line(r.warning)}`);
+}
+
 // ---- commands --------------------------------------------------------------
 
 const need = (value, what) => {
@@ -325,6 +342,34 @@ async function check(api, name, flags) {
   }, code];
 }
 
+async function notify(api, words, flags) {
+  const seconds = flags.timeout === undefined ? NOTIFY_WAIT_S : Number(flags.timeout);
+  if (!Number.isFinite(seconds) || seconds < 0) throw usage('--timeout takes seconds');
+  const files = (flags.file || []).map((f) => {
+    if (!String(f).trim()) throw usage('--file needs a path');
+    return P.resolve(f);
+  });
+  let text = '';
+  if (words.length === 1 && words[0] === '-') text = (await readStdin()).trim();
+  else if (words.length > 0) text = words.join(' ').trim();
+  else if (!files.length) text = (await readStdin()).trim();
+  if (!text && !files.length) throw usage('a message or --file is required');
+
+  const queued = await api.post('/agent/notify', { text, files });
+  const deadline = Date.now() + seconds * 1000;
+  let result = queued;
+  while (result.status === 'pending' && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    result = await api.get(`/agent/notify?id=${encodeURIComponent(queued.id)}`);
+  }
+  if (result.status === 'sent') return [result, () => printNotify(result), 0];
+  if (result.status === 'failed') {
+    throw new Failure(EXIT.SERVER, result.error || 'Telegram notification failed', result);
+  }
+  throw new Failure(EXIT.SERVER, 'timed out waiting for the Telegram service to send the notification',
+    Object.assign({}, result, { timeout: true }));
+}
+
 async function run(api, [command, ...words], flags) {
   switch (command) {
     case 'crew': {
@@ -384,6 +429,8 @@ async function run(api, [command, ...words], flags) {
       const messages = await api.get(`/agent/inbox${query ? `?${query}` : ''}`); // marks them read
       return [messages, () => printInbox(messages, flags.unread)];
     }
+    case 'notify':
+      return notify(api, words, flags);
     default:
       throw usage(`unknown command "${command}"`);
   }

@@ -63,6 +63,19 @@ Permission notifications have buttons `1`, `2`, `3` and `Esc` that type that key
 
 State detection is heuristic ([claude-status.md](claude-status.md)).
 
+## Agent notifications (`ghostdev notify`)
+
+An agent or crew lead inside a workspace can send you a message or attach files without ever seeing the bot token:
+
+```bash
+ghostdev notify "Build passed on feat-auth" --file screenshots/result.png --file summary.txt
+```
+
+- **How it works.** `ghostdev notify` posts to `/agent/notify` on the local ghostdev server using its session token. The server validates the request and writes an entry to `<GHOSTDEV_STATE_DIR>/telegram-outbox/`. `ghostdev-telegram` watches that directory, sends the message and files to Telegram, and writes the delivery status back so the CLI reports sent or failed. If the Telegram service is not installed or not running, the CLI says so immediately instead of waiting.
+- **Private chats only.** Unlike session alerts, agent notifications are sent only to allowlisted private chats (positive numeric IDs) and **never** to groups or channels.
+- **Files.** Only regular files inside the calling session's workspace or `GHOSTDEV_FILES_ROOT` (after resolving symlinks; protected state files are excluded), up to `GHOSTDEV_TELEGRAM_MAX_FILE_MB` MB (default `20`, Telegram's hard maximum is `50`), at most 5 files per call. Images (`.jpg`, `.jpeg`, `.png`, `.webp`) up to 10 MB are sent as photos (falling back to documents if Telegram rejects dimensions); larger images and other files are sent as documents. The bot re-checks every path and refuses symlinks in the outbox itself.
+- **Limits and opt-out.** Text is capped at 4000 characters. Rate-limited per session (`GHOSTDEV_TELEGRAM_NOTIFY_PER_SESSION`, default `10`/hour) and across all sessions (`GHOSTDEV_TELEGRAM_NOTIFY_PER_HOUR`, default `30`/hour). Set `GHOSTDEV_TELEGRAM_AGENT_NOTIFY=false` to disable the feature in both the server and the bot.
+
 ## State and restarts
 
 Conversations, working directories and the queue are kept in `~/.ghostdev-telegram.json` (mode 0600). A run interrupted by a restart is reported and not run again. If a saved conversation no longer exists, the prompt is retried once in a new one.

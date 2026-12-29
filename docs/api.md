@@ -457,6 +457,7 @@ Used by the [`ghostdev` command](agent-cli.md). They need `X-Ghostdev-Agent: <to
 | `/agent/status`, `/agent/peers` | |
 | `/agent/tasks`, `/agent/tasks/get` | `/agent/tasks/add`, `/claim`, `/done`, `/block`, `/release` |
 | `/agent/inbox` (`unread=1`, `peek=1`) | `/agent/inbox/read`, `/agent/msg/send` |
+| `/agent/notify` (`id=`) | `/agent/notify` (`{ text?, files? }`) |
 | `/agent/crew` | `/agent/crew/delegate`, `/spawn`, `/report`, `/say` |
 | `/agent/checks`, `/agent/checks/run` | `/agent/checks/run` |
 

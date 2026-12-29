@@ -19,6 +19,7 @@ const fs = require('fs');
 const P = require('path');
 const { spawn } = require('child_process');
 const { StringDecoder } = require('string_decoder');
+const { createOutboxWatcher, privateChatIds } = require('./outbox');
 
 const CHUNK = 4000;                        // Telegram's limit is 4096
 const MAX_CHUNKS = 8;                      // longer replies are also attached as a file
@@ -158,6 +159,14 @@ function loadConfig(env, home = os.homedir()) {
     warnings.push(`unknown GHOSTDEV_TELEGRAM_PERMISSION_MODE "${permissionMode}", using default`);
     permissionMode = 'default';
   }
+  const stateDir = P.resolve(env.GHOSTDEV_STATE_DIR || P.join(home, '.ghostdev'));
+  const rawRoot = env.GHOSTDEV_FILES_ROOT || home;
+  let filesRoot;
+  try { filesRoot = fs.realpathSync(rawRoot); } catch (e) { filesRoot = P.resolve(rawRoot); }
+  const maxFileMb = Math.min(positive('GHOSTDEV_TELEGRAM_MAX_FILE_MB', 20), 50);
+  const agentNotify = !['false', 'off', '0'].includes(
+    String(env.GHOSTDEV_TELEGRAM_AGENT_NOTIFY === undefined ? 'true' : env.GHOSTDEV_TELEGRAM_AGENT_NOTIFY).trim().toLowerCase()
+  );
   return {
     token: env.GHOSTDEV_TELEGRAM_TOKEN || env.TELEGRAM_BOT_TOKEN || '',
     // Tolerates inline comments after each id ("123456 # me").
@@ -170,6 +179,11 @@ function loadConfig(env, home = os.homedir()) {
     // Capped so the value stays within what setTimeout accepts.
     timeoutMin: Math.min(positive('GHOSTDEV_TELEGRAM_TIMEOUT_MIN', 30), 7 * 24 * 60),
     workdir: env.GHOSTDEV_TELEGRAM_WORKDIR || home,
+    stateDir,
+    filesRoot,
+    outboxDir: P.join(stateDir, 'telegram-outbox'),
+    agentNotify,
+    maxFileBytes: Math.round(maxFileMb * 1024 * 1024),
     stateFile: env.GHOSTDEV_TELEGRAM_STATE || P.join(home, '.ghostdev-telegram.json'),
     lang: (env.GHOSTDEV_TELEGRAM_LANG || 'en').toLowerCase().startsWith('es') ? 'es' : 'en',
     statsUrl: `http://127.0.0.1:${env.GHOSTDEV_STATS_PORT || 9090}`,
@@ -383,6 +397,8 @@ class TgError extends Error {
 // ---------------------------------------------------------------------------
 function createBot(cfg, deps = {}) {
   const fetchFn = deps.fetch || ((...a) => fetch(...a));
+  // apiBase is a test hook only, never read from the environment so nothing can redirect the token.
+  const apiBase = String(deps.apiBase || 'https://api.telegram.org').replace(/\/+$/, '');
   const env = deps.env || process.env;
   const output = deps.log || ((m) => console.log(m));
   const sleep = deps.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
@@ -413,7 +429,7 @@ function createBot(cfg, deps = {}) {
     const timer = setTimeout(() => abort.abort(), timeoutMs);
     try {
       const form = payload instanceof FormData;
-      const res = await fetchFn(`https://api.telegram.org/bot${cfg.token}/${method}`, {
+      const res = await fetchFn(`${apiBase}/bot${cfg.token}/${method}`, {
         method: 'POST',
         headers: form ? undefined : { 'Content-Type': 'application/json' },
         body: form ? payload : JSON.stringify(payload || {}),
@@ -458,6 +474,13 @@ function createBot(cfg, deps = {}) {
     }
   }
   const trySend = (chatId, text) => sendText(chatId, text).catch((e) => log('send failed: ' + e.message));
+
+  const outbox = createOutboxWatcher({
+    cfg, api, sendHtml, sendText, toHtml, escapeHtml, log,
+    photoMaxBytes: deps.photoMaxBytes,
+    pollMs: deps.outboxPollMs,
+    heartbeatMs: deps.heartbeatMs
+  });
 
   // ---- Claude runner: one run at a time, FIFO across chats ----
   function signalGroup(child, signal) {
@@ -643,7 +666,7 @@ function createBot(cfg, deps = {}) {
     const timer = setTimeout(() => abort.abort(), 120000);
     let data;
     try {
-      const res = await fetchFn(`https://api.telegram.org/file/bot${cfg.token}/${info.file_path}`, { signal: abort.signal });
+      const res = await fetchFn(`${apiBase}/file/bot${cfg.token}/${info.file_path}`, { signal: abort.signal });
       if (!res.ok) throw new Error('http ' + res.status);
       data = Buffer.from(await res.arrayBuffer());
     } finally { clearTimeout(timer); }
@@ -801,6 +824,7 @@ function createBot(cfg, deps = {}) {
           `permission-mode: ${cfg.permissionMode}`,
           cfg.model ? `model: ${cfg.model}` : '',
           `notifications: ${cfg.notify ? (cfg.notifyFinished ? 'on, also when a turn finishes' : 'on') : 'off'}`,
+          `agent-notify: ${cfg.agentNotify ? `on (${privateChatIds(cfg.chatIds).length} private chat(s))` : 'off'}`,
           `uptime: ${Math.round(process.uptime() / 60)} min`
         ].filter(Boolean).join('\n'));
       case '/sessions':
@@ -887,6 +911,7 @@ function createBot(cfg, deps = {}) {
       await trySend(interrupted.chatId, S.interrupted(interrupted.text.slice(0, 100)));
     }
     processQueue();
+    outbox.start(botName);
 
     if (cfg.notify) {
       const tick = async () => {
@@ -919,11 +944,12 @@ function createBot(cfg, deps = {}) {
     stopping = true;
     if (pollAbort) pollAbort.abort();
     if (current) terminate(current);
+    await outbox.stop();
     await working;
     save();
   }
 
-  return { run, stop, pollOnce, notifyOnce, processQueue, idle: async () => { await handlers; await working; }, state };
+  return { run, stop, pollOnce, notifyOnce, outboxOnce: () => outbox.processOnce(), outbox, processQueue, idle: async () => { await handlers; await working; }, state };
 }
 
 async function main() {
