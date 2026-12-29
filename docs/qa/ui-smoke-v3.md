@@ -34,6 +34,7 @@ A walk through the 3.0 screens in a real browser, on 2026-12-28, against commit 
 | Command palette | works | works | `Ctrl`+`K`, search, `Enter`; used to open activity, checks and checkpoints |
 | Inbox | works | not run | Lists the session asking for permission and the finished ones |
 | Server unreachable | fixed | not run | Every screen above keeps its content or shows an error with a retry button. Overview, activity, checkpoints and agent setup showed a bare "HTTP 502"; they now say that the server cannot be reached, in the user's language |
+| Chat view of a session | works | works | Added after the first pass. The synthetic transcript of the server tests tied to a hook-reporting stand-in agent: turns, folded runs, a step's input, output and diff, **Changes**, usage, context notes, the states "waiting for the agent", "no record" and "agent without a chat"; a permission request docked and answered with `3` (the key reached the terminal), a message sent while working, live turns appended to the file, 3,150 steps paged back 100 at a time up to the bound of 1,500 with the view staying in place (16 ms per scroll frame), arrow keys over the steps, Spanish, the face kept across a reload |
 
 Nothing is left as broken and open in `web/`.
 
@@ -61,6 +62,7 @@ Other observations in the same pass:
 ## Not run
 
 - Any real agent, and so: real hook traffic, real permission prompts, the skill given to agents.
+- Chat view: a real Claude Code transcript and its real dialogs (the keys a card sends are from the documentation), questions and plans pending (only a permission request was), redirecting a turn with `Ctrl`+`Enter`, the "record deleted" and "version not understood" states, a transcript that is replaced after `/clear`, Portuguese and French.
 - Crews: approving or denying delegation requests, helpers (`spawn`), stopping a mission, the review gate, pausing and deleting a crew, the limits.
 - Checks: the "after each turn" and "before a task is marked done" triggers from the interface, the override on the task board, "tell the agent when a check fails", editing and deleting a check.
 - Checkpoints: restoring only some files, the secrets option, restoring while an agent works.
@@ -79,6 +81,7 @@ At 1440 px, reduced:
 | ![Task board](img/board.png) | ![Mission view of a crew](img/mission.png) |
 | ![Checks with output](img/checks.png) | ![Checkpoints compared with the files](img/checkpoints.png) |
 | ![Activity of a hook-reporting agent](img/activity.png) | ![Agent setup editing CLAUDE.md](img/harness.png) |
+| ![Chat view with a permission request](img/chat.png) | ![Chat view at 390 px](img/chat-390.png) |
 
 At 390 px: mission, checks, a checkpoint's changes, agent setup's editor.
 

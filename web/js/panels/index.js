@@ -36,6 +36,11 @@ import('../harness/index.js')
   .then(renderTools)
   .catch((error) => console.warn('Agent setup not loaded:', error.message));
 
+// The chat view of a session (the other face of its terminal tab) is optional too.
+import('../chat/index.js')
+  .then((module) => module.init())
+  .catch((error) => console.warn('Chat view not loaded:', error.message));
+
 // Orchestration (board, messages, automations, ports) is optional in the same way.
 import('../orch/index.js')
   .then((module) => module.init((panel) => register(panel, panels.length)))

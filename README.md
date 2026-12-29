@@ -58,6 +58,7 @@ Read [docs/SECURITY.md](docs/SECURITY.md) before running agents unattended: appr
 | Automations | UI + API | [workspaces.md](docs/workspaces.md#automations) |
 | Preview of dev servers | UI + API, off by default | [workspaces.md](docs/workspaces.md#preview) |
 | File panel, peek, inbox, PWA, backgrounds | UI | [file-explorer.md](docs/file-explorer.md), [workspaces.md](docs/workspaces.md) |
+| Chat view of a session (Claude Code) | UI + API. Seen working with a synthetic transcript: steps, edits, requests, message box, usage, live updates, paging. Not run: a real Claude Code session, so answering its dialogs | [chat.md](docs/chat.md) |
 | Crews | UI + API, agent CLI. Seen working: crew from a template, editing, assigning a mission, the mission view. Not run: approvals, helpers, stopping, review | [crews.md](docs/crews.md) |
 | Checks (definition of done) | UI + API, agent CLI. Seen working: define, run, output, history. Not run: automatic triggers, the task gate | [checks-and-history.md](docs/checks-and-history.md#checks) |
 | Checkpoints and rewind | UI + API. Seen working: save, compare, restore all, undo. Not run: restoring some files, the secrets option | [checks-and-history.md](docs/checks-and-history.md#checkpoints) |
@@ -132,6 +133,7 @@ Add a project (a git repository under the files root), then create a workspace: 
 | `Alt`+`\`, `Alt`+`-` | Split right, split down |
 | `Alt`+arrows | Focus the pane in that direction |
 | `Alt`+`Z` | Maximize or restore the pane |
+| `Alt`+`C` | Chat or terminal of the session (agents with a chat view) |
 | `Alt`+`B`, `Alt`+`E`, `Alt`+`G` | Sidebar, file panel, changes panel |
 | `Alt`+`A` | Peek at the next session waiting for you |
 | `Alt`+`Shift`+`W` | Tiles or windows |

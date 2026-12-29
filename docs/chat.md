@@ -1,6 +1,6 @@
 # Chat view
 
-**Status: the server side is complete; there is no interface yet.** Use the [API](api.md#chat) until then.
+**Status: server and interface. Seen working in a browser against the synthetic transcript of the tests and a stand-in agent that reports hooks; not yet run with a real Claude Code session.** What the interface leaves out of [the design](design/chat-view.md) is listed [below](#interface).
 
 The chat view shows what an agent did in a session as a list of steps (prompts, replies, reasoning, tool calls with their results, file edits, questions, permission requests) instead of the raw terminal. The server reads the agent's own record of the conversation; it stores no copy of it.
 
@@ -290,3 +290,38 @@ Sessions of these agents answer 404 `chat.noTranscript`.
 - `durationMs` of a tool is taken from timestamps in the transcript, to the millisecond but including the time to write the line.
 - `costUsd` is Claude Code's own figure, written from time to time, not at every step; with a subscription it is an estimate, not a charge.
 - A change in Claude Code's transcript format shows up as `unknown` steps or missing fields, not as an error. `transcript.lines.unknown` in the list response is the number to watch.
+
+## Interface
+
+The chat is the other face of a session's tab: `Alt`+`C`, the **Chat** button over the terminal, the tab's menu or the command palette switch between the two. The terminal stays connected behind the chat, so going back is instant. The choice is remembered per session in the browser. Only agents that report hooks have a chat (Claude Code, and a custom agent with `detect: claude-hooks`); for any other agent `Alt`+`C` says so and the terminal stays.
+
+The code is `web/js/chat/` (styles in `web/css/chat.css`), loaded on its own like the other optional modules: without it the app works as before. Its rules (merging pages by cursor, turns, runs of steps, which requests can delete work, the markdown subset) have no DOM and are tested with `node --test` in `web/js/chat/test/`.
+
+What it does:
+
+- Turns with what you asked, what the agent said (a safe markdown subset built as DOM nodes: raw HTML stays text, only `http` and `https` links, no images loaded) and the steps in between. Three or more steps in a row fold into one line (`5 steps · 2 files · 2 failed`) once the turn is over.
+- A step shows its state (running, done, failed, denied, waiting for you) as a mark and a word, its duration, and opens to its input, output and errors; long output is fetched in full on demand. A file edit shows `+a −r`, the diff of that step, and **Changes**, which opens the workspace's changes panel.
+- What the agent is waiting for is docked above the message box: a permission request with the command, a question with its options, a plan. `1`, `2`, `3` answer it, except when the command can delete work (`rm -r`, `git push --force`, `git reset --hard`, `git clean -f`, `git branch -D`, `drop table`, `mkfs`, `dd of=`) or when the server could not tell which call the request is about.
+- The message box sends with `Enter` (`Shift`+`Enter` for a new line, `↑`/`↓` for earlier prompts, the draft is kept per session). While the agent works the message is typed anyway, Claude Code keeps it for the next turn, and it is listed as sent until it shows up in the conversation. `Ctrl`+`Enter` interrupts the turn first; `Esc` twice, or **Stop**, interrupts.
+- Usage in the header: the cost Claude Code last wrote, or output tokens, with the breakdown behind it.
+- It follows the session through the `chat` event and the cursor, never reloading the list. Older steps load 100 at a time when you scroll up, what is on screen stays in place, and at most 1,500 steps are kept loaded (**Latest** goes back to the end). Turns out of view are not laid out.
+- States: nothing yet, waiting for the agent to start, no record (a session ghostdev did not start), record deleted, cannot load (with retry; what was shown stays), entries from a version that is not understood.
+- Keyboard: the steps are one tab stop walked with `↑`/`↓`, `←`/`→` close and open, `[`/`]` jump between turns, `Home`/`End`, `d` opens the changes, `c` copies the turn, `/` or any letter goes to the message box.
+
+### How answers reach the agent
+
+The server has no route to answer a request, so a card types into the agent's own dialog with `POST /sessions/send`: `1`/`2`/`3` for a permission dialog, the option's number for a question, `Escape` to skip, then text and `Enter` where a reason is given. The table is `web/js/chat/keys.js`. **It follows Claude Code's dialogs as documented and has not been tried against a real one**; every card has **Open terminal** for that reason, and a card that stays after an answer becomes usable again after a few seconds. A route that answers a request by its id would remove the guesswork.
+
+### Left out of the design
+
+| What | Why |
+|---|---|
+| Queue that can be edited and reordered | The server keeps no queue. Messages are typed into the agent, which queues them itself; they are shown as "sent, waiting" |
+| Changing the permission mode, "Plan first" | No route sets them. The mode is shown, read-only |
+| Stopping or redirecting a turn as its own request | No route. Both send `Escape` through `/sessions/send`; redirecting waits up to 5 s for the agent to be at its prompt and gives up with a message otherwise |
+| Questions with several choices, or more than 8 options | Not answerable with single keys: the card says so and offers the terminal |
+| Who sent an agent's message; a command's exit code | Not in the step. Shown as "From another agent" and "failed" |
+| A subagent's own steps nested under its call | The list marks them `sidechain` but does not say which call they belong to. Shown indented in order |
+| Find in conversation, pasting images or files into the message, `file:line` links, syntax colours in code blocks, a default face per agent, "open terminal beside", "restart agent" | Not done in this pass |
+| Face kept with the layout on the server | Kept in the browser's storage, by session name |
+| Totals of a turn whose start is on a page not loaded | Shown as a lower bound (`≥`) |
