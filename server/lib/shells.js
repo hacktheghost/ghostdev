@@ -142,7 +142,14 @@ function commandShell(sh, text) {
     case 'pwsh':
     case 'powershell':
       return [sh.file, '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', base64utf16le(psCommand(text))];
-    case 'cmd': return [sh.file, '/d', '/s', '/c', text];
+    case 'cmd': {
+      // cmd.exe stops parsing /c at the first line break, silently dropping subsequent lines.
+      const single = String(text).replace(/(?:\r?\n)+$/, '');
+      if (/[\r\n]/.test(single)) {
+        throw Object.assign(new Error('cmd.exe cannot run multiline commands; join lines with && or use PowerShell'), { code: 'EARGUNSAFE' });
+      }
+      return [sh.file, '/d', '/s', '/c', single];
+    }
     default: return [sh.file, '-c', text];
   }
 }
@@ -153,8 +160,11 @@ function commandShell(sh, text) {
 function commandSpawn(sh, text) {
   const [file, ...args] = commandShell(sh, text);
   if (family(sh) !== 'cmd') return { file, args, options: {} };
-  args[args.length - 1] = `"${text}"`;
-  return { file, args, options: { windowsVerbatimArguments: true } };
+  args[args.length - 1] = `"${args[args.length - 1]}"`;
+  const options = { windowsVerbatimArguments: true };
+  // With windowsVerbatimArguments, libuv leaves argv[0] unquoted in GetCommandLineW().
+  if (/\s/.test(file)) options.argv0 = `"${file}"`;
+  return { file, args, options };
 }
 
 const RUN_AGENT_SH = P.join(__dirname, 'run-agent.sh');

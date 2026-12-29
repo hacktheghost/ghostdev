@@ -181,6 +181,7 @@
 - **What happens:** `commandSpawn()` produces `args: ['/d', '/s', '/c', '"npm run lint\nnpm test"']` with `windowsVerbatimArguments: true`. `cmd.exe` terminates command-line parsing at the first `\r` or `\n`, so `npm test` is silently dropped and never executed (a two-line check where line 1 passes and line 2 would fail will silently report PASS!). Additionally, if `sh.file` (for a custom `cmd.exe` path) contains spaces, `windowsVerbatimArguments: true` passes `argv[0]` unquoted to `CreateProcessW`, causing `cmd.exe` to misparse its own `GetCommandLineW()`.
 - **What should happen:** Multiline commands run through `cmd` must either execute all lines (e.g., via a temporary `.cmd` script or joining/rejecting newlines explicitly) rather than silently discarding everything after line 1.
 - **Suggested fix:** For `cmd`, if `text` contains `[\r\n]`, either reject with a clear error or write a temporary `.cmd` file (deleted on exit) / convert non-empty lines joined with `&&` (if single-shell check semantics are desired; a temp `.cmd` preserves full batch semantics including labels and `if` blocks). Also quote `file` or avoid `windowsVerbatimArguments` ambiguity when `file` has spaces.
+- **Status:** fixed in `F15: reject multiline cmd.exe commands and quote spaced argv0 in commandSpawn`
 
 ### F16. [High / Correctness & Confinement] `fsp.realpath` / `fs.realpathSync` on Windows do not expand 8.3 short names (unlike `.native`)
 - **Location:** `server/lib/paths.js:50, 75, 89`

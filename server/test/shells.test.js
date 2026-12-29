@@ -170,8 +170,18 @@ test('commandSpawn gives cmd.exe its command line verbatim', () => {
   const text = '"C:\\Program Files\\nodejs\\npm.cmd" test "a b"';
   assert.deepStrictEqual(commandSpawn({ id: 'cmd', file: CMD }, text),
     { file: CMD, args: ['/d', '/s', '/c', `"${text}"`], options: { windowsVerbatimArguments: true } });
+  // Trailing newline is stripped; genuine multiline commands are refused instead of silently truncated.
+  assert.deepStrictEqual(commandSpawn({ id: 'cmd', file: CMD }, 'npm test\r\n').args, ['/d', '/s', '/c', '"npm test"']);
+  assert.throws(() => commandSpawn({ id: 'cmd', file: CMD }, 'npm run lint\nnpm test'), { code: 'EARGUNSAFE' });
+  assert.throws(() => commandSpawn({ id: 'cmd', file: CMD }, 'npm run lint\r\nnpm test'), { code: 'EARGUNSAFE' });
+  assert.throws(() => commandSpawn({ id: 'cmd', file: CMD }, '\nnpm test'), { code: 'EARGUNSAFE' });
+  // Custom cmd.exe path with spaces quotes argv0 while keeping file unquoted for CreateProcessW.
+  assert.deepStrictEqual(commandSpawn({ id: 'custom', file: 'C:\\My Tools\\cmd.exe' }, 'npm test'), {
+    file: 'C:\\My Tools\\cmd.exe', args: ['/d', '/s', '/c', '"npm test"'],
+    options: { windowsVerbatimArguments: true, argv0: '"C:\\My Tools\\cmd.exe"' }
+  });
   assert.deepStrictEqual(commandSpawn({ id: 'bash', file: '/bin/bash' }, text), { file: '/bin/bash', args: ['-c', text], options: {} });
-  assert.deepStrictEqual(commandSpawn({ id: 'pwsh', file: PWSH }, text).options, {});
+  assert.deepStrictEqual(commandSpawn({ id: 'pwsh', file: PWSH }, 'npm run lint\nnpm test').options, {});
 });
 
 test('launcherArgv on Linux is exactly the command of today', () => {
