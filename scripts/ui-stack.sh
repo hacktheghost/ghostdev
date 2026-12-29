@@ -12,6 +12,8 @@
 #                  stand-in `agy` on PATH (also answers `agy --version`)
 #   --fake-agent   GHOSTDEV_FAKE_AGENT=1: the test suite's stand-in agent is offered
 #   --demo         a small git repository with changes in the files root (demo/)
+#   --preview      the preview proxy on a second free loopback port (UI_STACK_PREVIEW_ORIGIN),
+#                  so the preview browser can show ports of a workspace
 #   --open         no entry key: any local program may open the address, any number of
 #                  times (several ui-shot runs against one stack)
 #   --keep         keep the temporary folder on exit
@@ -20,16 +22,17 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0
+FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0 PREVIEW=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --fake-usage) FAKE_USAGE=1 ;;
     --fake-agent) FAKE_AGENT=1 ;;
     --demo) DEMO=1 ;;
+    --preview) PREVIEW=1 ;;
     --open) OPEN=1 ;;
     --keep) KEEP=1 ;;
     --) shift; break ;;
-    -h|--help) sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "ui-stack: unknown option $1" >&2; exit 2 ;;
   esac
   shift
@@ -113,6 +116,11 @@ fi
 
 PORT="$(node -e 'const s = require("net").createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); });')"
 ENTER_KEY=""
+PREVIEW_PORT="" PREVIEW_ORIGIN=""
+if [[ "$PREVIEW" -eq 1 ]]; then
+  PREVIEW_PORT="$(node -e 'const s = require("net").createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); });')"
+  PREVIEW_ORIGIN="http://127.0.0.1:${PREVIEW_PORT}"
+fi
 [[ "$OPEN" -eq 1 ]] || ENTER_KEY="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64url"))')"
 
 env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" GHOSTDEV_TMUX_SOCKET="$TMUX_SOCK" \
@@ -121,6 +129,7 @@ env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" GHOSTDEV_TMUX
   GHOSTDEV_ENTER_KEY="$ENTER_KEY" GHOSTDEV_NODE_LABEL=ui-stack GHOSTDEV_SHOW_PUBLIC_IP=false \
   GHOSTDEV_PUSH=false GHOSTDEV_LOGIN_PATH=false \
   $([[ "$FAKE_AGENT" -eq 1 ]] && echo GHOSTDEV_FAKE_AGENT=1) \
+  $([[ "$PREVIEW" -eq 1 ]] && echo "GHOSTDEV_PREVIEW_PORT=$PREVIEW_PORT GHOSTDEV_PREVIEW_ORIGIN=$PREVIEW_ORIGIN") \
   node "$ROOT/server/index.js" >"$WORK/server.log" 2>&1 &
 SERVER_PID=$!
 
@@ -138,7 +147,7 @@ done
 # The enter address trades the one-time key for the access cookie and lands on the app.
 export UI_STACK_URL="$ORIGIN/"
 [[ -z "$ENTER_KEY" ]] || UI_STACK_URL="$ORIGIN/api/local/enter?k=$ENTER_KEY"
-export UI_STACK_ORIGIN="$ORIGIN" UI_STACK_WORK="$WORK" UI_STACK_FILES="$FILES_ROOT"
+export UI_STACK_ORIGIN="$ORIGIN" UI_STACK_WORK="$WORK" UI_STACK_FILES="$FILES_ROOT" UI_STACK_PREVIEW_ORIGIN="$PREVIEW_ORIGIN"
 
 if [[ $# -gt 0 ]]; then
   "$@"
@@ -146,6 +155,7 @@ if [[ $# -gt 0 ]]; then
 fi
 echo "URL: $UI_STACK_URL"
 echo "ORIGIN: $ORIGIN"
+[[ -z "$PREVIEW_ORIGIN" ]] || echo "PREVIEW: $PREVIEW_ORIGIN"
 echo "WORK: $WORK"
 echo "LOG: $WORK/server.log"
 wait "$SERVER_PID"

@@ -14,8 +14,8 @@ Neither needs anything installed beyond Node, tmux, git and Chromium (`chromium`
 A server with a temporary `HOME`, state directory and files root, acting as its own gateway ([`GHOSTDEV_WEB_ROOT` and `GHOSTDEV_ENTER_KEY`](../configuration.md#app-and-ports)) on a free loopback port. tmux runs on a socket inside the temporary folder (`TMUX_TMPDIR`), so the sessions of a real ghostdev on the same machine are neither seen nor touched. On exit the server and that tmux server are stopped and the folder is removed.
 
 ```
-scripts/ui-stack.sh [--fake-usage] [--fake-agent] [--demo] [--open] [--keep]             # stays up until Ctrl-C
-scripts/ui-stack.sh [--fake-usage] [--fake-agent] [--demo] [--open] [--keep] -- CMD...   # runs CMD, then stops
+scripts/ui-stack.sh [--fake-usage] [--fake-agent] [--demo] [--preview] [--open] [--keep]             # stays up until Ctrl-C
+scripts/ui-stack.sh [--fake-usage] [--fake-agent] [--demo] [--preview] [--open] [--keep] -- CMD...   # runs CMD, then stops
 ```
 
 | Option | Effect |
@@ -23,6 +23,7 @@ scripts/ui-stack.sh [--fake-usage] [--fake-agent] [--demo] [--open] [--keep] -- 
 | `--fake-usage` | Both usage meters have values: a Claude record in the state (five hours 88%, week 41%) and a stand-in `agy` on `PATH` that prints the lines `server/lib/usage-antigravity.js` reads (Gemini: five hours 72% used, week 9% used) and answers `agy --version` with 1.4.2 |
 | `--fake-agent` | `GHOSTDEV_FAKE_AGENT=1`: the stand-in agent of the test suite can be chosen for a workspace |
 | `--demo` | A git repository `demo/` in the files root, with one modified and one untracked file |
+| `--preview` | The preview proxy on a second free loopback port, so the preview browser can show a workspace's ports. `CMD` gets its address as `UI_STACK_PREVIEW_ORIGIN` |
 | `--open` | No entry key: the address is `http://127.0.0.1:PORT/` and can be opened any number of times, by any local program. For several `ui-shot` runs against one stack; the key is otherwise spent by the first one |
 | `--keep` | Keep the temporary folder (state, `server.log`) |
 
@@ -97,6 +98,12 @@ scripts/ui-stack.sh --fake-usage -- node scripts/ui-shot.mjs --allow 'tty/ticket
   --out /tmp/ghostdev-antigravity
 ```
 
+The preview browser against a real dev server: a workspace on `demo/`, a small web server (HTTP and a WebSocket) typed into its terminal, then the ports panel, the browser, a second address, back and the phone width, at both widths:
+
+```sh
+scripts/ui-stack.sh --preview --open --demo -- node scripts/ui-preview-check.mjs --out /tmp/ghostdev-preview
+```
+
 Against a ghostdev that is already running, give its address instead: `node scripts/ui-shot.mjs http://127.0.0.1:7680/ --width 390 --out /tmp/shot`.
 
 ## Reviews done with it
@@ -104,3 +111,4 @@ Against a ghostdev that is already running, give its address instead: `node scri
 - [`ui-review-brand.md`](ui-review-brand.md): the butter accent, the usage meters, the Antigravity version and the icons.
 - [`ui-smoke-v3.md`](ui-smoke-v3.md): the walk through the 3.0 screens (done by hand, before these scripts).
 - [`host-stack-e2e.md`](host-stack-e2e.md): the session host stack end to end.
+- [`preview-browser.md`](preview-browser.md): the preview browser against a dev server, at 1440 and 390 px.

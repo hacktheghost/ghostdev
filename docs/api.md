@@ -322,8 +322,14 @@ Errors carry a `code`, and `params` where there is something to show:
 | Endpoint | Query or body | Returns |
 |---|---|---|
 | `GET /preview/ports` | `ws` | `{ ws, proxy, ports: [{ port, pid, command, address, url, keepPrefix }] }`; `url` is null without the proxy |
-| `POST /preview/ticket` | `{ ws, port }` | `{ url }`, single use, 60 s; 409 `preview.sameOrigin` |
+| `POST /preview/ticket` | `{ ws, port, path?, embed? }` | `{ url }`, single use, 60 s. `path` (default `/`) is where in the previewed program to land: it starts with `/`, may carry a query, has no spaces, backslashes, dot segments or fragment and is at most 2048 characters (400 `preview.path`). `embed: true` asks for the address the preview browser loads in a frame: its cookie also works inside a frame of another site (over https), and the `Origin` of the request joins the addresses allowed to frame previews (400 `preview.embed` when it is not a boolean). 403 `preview.notListening`, `preview.portForbidden`, `preview.archived`; 409 `preview.off`, `preview.sameOrigin` |
 | `POST /preview/options` | `{ ws, port, keepPrefix }` | |
+
+The address is on the preview origin, `GHOSTDEV_PREVIEW_ORIGIN/<ws>/<port>/…`, served by the preview proxy, never by the API. What the proxy enforces ([SECURITY.md](SECURITY.md#preview-proxy)):
+
+- It forwards only to a loopback address, and only to a port (1024 and up, never the server's own) that a process started in that workspace's terminals is listening on at that moment. Any other workspace, port or host is refused, with or without a ticket.
+- A request needs the cookie a ticket was traded for; a ticket comes only from this API, with its authentication. WebSocket upgrades (hot reload) pass the same checks.
+- Every answer carries `Content-Security-Policy: frame-ancestors 'self'` plus the addresses of the app (`GHOSTDEV_PUBLIC_ORIGIN` and those the preview browser asked from), in place of the program's own `X-Frame-Options` and `frame-ancestors`.
 
 ## Fan-out, tasks, messages
 
