@@ -12,7 +12,7 @@ const table = async (path) => (await import('data:text/javascript,' + encodeURIC
 
 const own = Object.assign({}, ...await Promise.all(['orch', 'crews', 'core-codes'].map((n) => table('i18n/' + n + '.js'))));
 const shell = Object.assign({}, ...await Promise.all(['common', 'shell', 'workspaces', 'files', 'windows'].map((n) => table('i18n/' + n + '.js'))), await table('panels/changes.i18n.js'));
-const sources = [...['orch', 'orch/crews'].flatMap((d) => readdirSync(join(js, d)).filter((f) => f.endsWith('.js')).map((f) => d + '/' + f)), 'panels/messages.js', 'panels/preview.js'];
+const sources = [...['orch', 'orch/crews'].flatMap((d) => readdirSync(join(js, d)).filter((f) => f.endsWith('.js')).map((f) => d + '/' + f)), 'panels/messages.js', 'panels/preview.js', 'panels/preview-browser.js'];
 const code = sources.map(read).join('\n');
 
 // Keys built from a value: the prefix in the source, and every value it can take.

@@ -373,6 +373,36 @@ input.or-switchbox[type="checkbox"]:checked::before { transform: translateX(12px
 .or-port-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .or-port-prefix { font-size: 12px; color: var(--text-2); }
 
+/* preview browser: a tab next to the terminal */
+.or-browser { flex: 1; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
+/* A narrow pane or a phone: the address gets a row of its own. */
+@container (max-width: 460px) {
+  .or-browser-address { order: 3; flex-basis: 100%; }
+  .or-browser-widths { margin-left: auto; }
+}
+.or-browser-bar { position: relative; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px 8px; border-bottom: 1px solid var(--line); background: var(--bar-bg); }
+.or-browser-nav, .or-browser-widths { flex: none; display: flex; gap: 2px; }
+.or-browser-address { flex: 1 1 230px; min-width: 0; display: flex; align-items: center; height: var(--hit); background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--radius); }
+.or-browser-address:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.or-browser-host { flex: none; padding-left: 8px; font: 12px var(--mono); color: var(--text-3); }
+.or-browser-address select, .or-browser-address input[type="text"] { height: 100%; border: 0; border-radius: 0; background-color: transparent; box-shadow: none; font: 12px var(--mono); }
+.or-browser-address select:focus-visible, .or-browser-address input[type="text"]:focus-visible { box-shadow: none; }
+.or-browser-address select:focus-visible { text-decoration: underline; }
+/* Closed, the list shows the port; the program's name is in the open list. */
+.or-browser-port { flex: none; width: calc(5ch + 28px); padding-left: 0; color: var(--text); text-overflow: clip; }
+.or-browser-path { flex: 1 1 0; min-width: 48px; width: 0; border-left: 1px solid var(--line) !important; }
+.or-browser-widths .iconbtn[aria-pressed="true"] { background: var(--surface-2); color: var(--accent-text); }
+.or-browser-bar.is-loading::after { content: ""; position: absolute; left: 0; bottom: -1px; width: 100%; height: 2px; background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: or-browser-load 1.1s linear infinite; }
+@keyframes or-browser-load { from { background-position: -70% 0; } to { background-position: 170% 0; } }
+@media (prefers-reduced-motion: reduce) { .or-browser-bar.is-loading::after { animation: none; background: var(--accent); opacity: .6; } }
+.or-browser-stage { flex: 1; min-height: 0; display: flex; overflow: auto; background: var(--surface); }
+.or-browser-stage[hidden] { display: none; }
+.or-browser-device { flex: none; width: 100%; height: 100%; margin: 0 auto; background: #fff; }
+.or-browser-device.is-phone { width: 390px; }
+.or-browser-device.is-tablet { width: 768px; }
+.or-browser-device:not(.is-desktop) { box-shadow: 0 0 0 1px var(--line-strong); }
+.or-browser-frame { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+
 /* ---- sidebar ---- */
 .item.is-project .item-name { flex: 0 1 auto; }
 .item.is-project .item-stats { margin-left: auto; }
