@@ -6,13 +6,35 @@ const { HttpError } = require('./http');
 
 const fsp = fs.promises;
 
-function cleanRel(rel) {
+const badPath = () => new HttpError(400, 'bad path', { code: 'fs.badPath', params: {} });
+
+// Names Windows gives a meaning of its own, whatever folder they are in: a device (also with an
+// extension: "NUL.txt" is still the device), or a name whose trailing dots and spaces it drops.
+const WIN_DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9]|conin\$|conout\$)(\.|$)/i;
+const winReserved = (segment) => WIN_DEVICE.test(segment) || /[. ]$/.test(segment);
+
+// A path relative to a root, with "/" between segments and no way up. On Windows "\" is a
+// separator too and ":" names a drive or an alternate data stream: neither is accepted.
+function cleanRel(rel, { platform = process.platform } = {}) {
   rel = String(rel == null ? '' : rel);
-  if (rel.includes('\0')) throw new HttpError(400, 'bad path', { code: 'fs.badPath', params: {} });
-  return P.posix.normalize('/' + rel).replace(/^\/+|\/+$/g, '');
+  if (rel.includes('\0')) throw badPath();
+  const win = platform === 'win32';
+  if (win && /[\\:]/.test(rel)) throw badPath();
+  const clean = P.posix.normalize('/' + rel).replace(/^\/+|\/+$/g, '');
+  if (win && clean && clean.split('/').some(winReserved)) throw badPath();
+  return clean;
 }
 
-const inside = (root, abs) => abs === root || abs.startsWith(root.endsWith(P.sep) ? root : root + P.sep);
+// Whether `abs` is `root` or below it; both are absolute, real paths. Windows compares without
+// case, with either slash and whatever the case of the drive letter.
+function inside(root, abs, { platform = process.platform, sep = platform === 'win32' ? '\\' : P.sep } = {}) {
+  if (platform === 'win32') {
+    const fold = (p) => String(p).replace(/\//g, '\\').toLowerCase();
+    root = fold(root);
+    abs = fold(abs);
+  }
+  return abs === root || abs.startsWith(root.endsWith(sep) ? root : root + sep);
+}
 
 // Real path of `rel` (it, or its nearest existing ancestor, is resolved). Throws if outside.
 async function resolveIn(root, rel) {
@@ -73,9 +95,12 @@ async function lstatOrNull(p) {
   try { return await fsp.lstat(p); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
 }
 
-function safeName(n) {
+// One file or folder name. Windows: the rules of a path segment in cleanRel().
+function safeName(n, { platform = process.platform } = {}) {
   n = typeof n === 'string' ? n.trim() : '';
-  if (!n || n === '.' || n === '..' || /[/\\\0]/.test(n) || Buffer.byteLength(n) > 255) throw new HttpError(400, 'invalid name', { code: 'fs.badName', params: {} });
+  const bad = !n || n === '.' || n === '..' || /[/\\\0]/.test(n) || Buffer.byteLength(n) > 255 ||
+    (platform === 'win32' && (n.includes(':') || winReserved(n)));
+  if (bad) throw new HttpError(400, 'invalid name', { code: 'fs.badName', params: {} });
   return n;
 }
 

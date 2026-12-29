@@ -5,7 +5,7 @@ const P = require('path');
 const crypto = require('crypto');
 const { pipeline } = require('stream');
 const { HttpError } = require('./http');
-const { logLimited } = require('./util');
+const { logLimited, renameRetry } = require('./util');
 const { cleanRel, inside, resolveIn, resolveEntry, resolveDir, lstatOrNull, safeName } = require('./paths');
 
 const fsp = fs.promises;
@@ -46,7 +46,7 @@ async function placeFile(tmp, dir, name, overwrite) {
     const old = await lstatOrNull(P.join(dir, name));
     if (old && old.isDirectory()) throw new HttpError(409, 'a folder with that name exists', { code: 'fs.folderExists', params: {} });
     if (old && old.isFile()) await fsp.chmod(tmp, old.mode & 0o777);
-    await fsp.rename(tmp, P.join(dir, name)); // replaces a symlink itself, never its target
+    await renameRetry(tmp, P.join(dir, name)); // replaces a symlink itself, never its target
     return name;
   }
   const ext = P.extname(name), base = name.slice(0, name.length - ext.length);
@@ -55,7 +55,7 @@ async function placeFile(tmp, dir, name, overwrite) {
     const dest = P.join(dir, candidate);
     try { await (await fsp.open(dest, 'wx')).close(); } // atomically reserve the name
     catch (e) { if (e.code === 'EEXIST') continue; throw e; }
-    try { await fsp.rename(tmp, dest); }
+    try { await renameRetry(tmp, dest); }
     catch (e) { await fsp.rm(dest, { force: true }); throw e; }
     return candidate;
   }
@@ -177,7 +177,7 @@ async function save(cfg, { path, content }) {
   try {
     await fsp.writeFile(tmp, content, { flag: 'wx' });
     if (old) await fsp.chmod(tmp, old.mode & 0o777);
-    await fsp.rename(tmp, abs);
+    await renameRetry(tmp, abs);
   } finally { await fsp.rm(tmp, { force: true }).catch(() => {}); }
   return { ok: true };
 }
@@ -201,7 +201,7 @@ async function rename(cfg, { path, to }) {
   await fsp.lstat(from);
   if (target !== from) {
     if (await lstatOrNull(target)) throw new HttpError(409, 'target already exists', { code: 'fs.exists', params: {} });
-    await fsp.rename(from, target);
+    await renameRetry(from, target);
   }
   return { ok: true, name };
 }
@@ -213,7 +213,7 @@ async function move(cfg, { path, toDir }) {
   if (to === from) return { ok: true };
   if (await lstatOrNull(to)) throw new HttpError(409, 'target already exists', { code: 'fs.exists', params: {} });
   if (st.isDirectory() && inside(from, to)) throw new HttpError(400, 'cannot move a folder into itself', { code: 'fs.intoItself', params: {} });
-  try { await fsp.rename(from, to); }
+  try { await renameRetry(from, to); }
   catch (e) {
     if (e.code !== 'EXDEV') throw e; // another filesystem mounted inside the root
     await fsp.cp(from, to, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false, preserveTimestamps: true });
