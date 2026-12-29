@@ -144,6 +144,16 @@ export GHOSTDEV_USER="$user"   # read by the sourced functions
 # shellcheck disable=SC1090  # the block is cut out of install.sh
 source <(sed -n '/^# >>> session check/,/^# <<< session check/p' "$repo/install/install.sh")
 check "no tmux server: nothing to report" check_sessions "$(tmux_sessions)"
+# SEC-16: a site the user edited is kept; when it lacks X-Forwarded-For the installer says so.
+cp "$site" "$tmp/site.good"
+sed -i '/X-Forwarded-For/d' "$site"
+warned() { install_ && grep -q "does not send 'proxy_set_header X-Forwarded-For'" "$tmp/out" && [ -e "$site.ghostdev-new" ] && ! grep -q X-Forwarded-For "$site"; }
+check "an edited site without X-Forwarded-For is kept, with a warning" warned
+echo '# mine' >> "$tmp/site.good"; cp "$tmp/site.good" "$site"
+quiet() { install_ && ! grep -q "X-Forwarded-For" "$tmp/out"; }
+check "an edited site that sends it gets no such warning" quiet
+install_ --force; rm -f "$site.ghostdev-new"
+
 # Both end on their own: "doomed" first, "kept" a few seconds later.
 tmux -f /dev/null new-session -d -s kept 'sleep 8'
 tmux new-session -d -s doomed 'sleep 2'
