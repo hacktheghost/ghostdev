@@ -118,4 +118,4 @@ function safeName(n, { platform = process.platform } = {}) {
   return n;
 }
 
-module.exports = { cleanRel, inside, resolveIn, resolveEntry, resolveDir, confineDir, realpathSoft, lstatOrNull, safeName };
+module.exports = { cleanRel, inside, resolveIn, resolveEntry, resolveDir, confineDir, realpathSoft, lstatOrNull, safeName, WIN_DEVICE };

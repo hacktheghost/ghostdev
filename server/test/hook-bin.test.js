@@ -149,6 +149,31 @@ test('settings on win32 use the bare commands: no path, nothing to quote', async
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(files.hook, 'utf8')), { url: 'http://127.0.0.1:9090/hooks/claude?s=gw-9', token: 'tok' });
   assert.ok(fs.existsSync(files.statusline));
   assert.strictEqual(settings.hooks.Stop[0].hooks[0].type, 'http');
+
+  // Override env vars are honored and quoted on win32; unsafe characters are refused.
+  const custom = await settingsFor('win32', 'gw-9', {
+    GHOSTDEV_HOOK_BIN: 'C:\\custom\\my-hook.exe',
+    GHOSTDEV_STATUSLINE_BIN: 'C:\\Program Files\\GhostDev\\my-sl.exe'
+  });
+  assert.strictEqual(custom.settings.hooks.SessionStart[0].hooks[0].command, '"C:\\custom\\my-hook.exe" gw-9');
+  assert.strictEqual(custom.settings.statusLine.command, '"C:\\Program Files\\GhostDev\\my-sl.exe" gw-9');
+  await assert.rejects(settingsFor('win32', 'gw-9', { GHOSTDEV_HOOK_BIN: 'C:\\%PATH%\\hook.exe' }), { code: 'EARGUNSAFE' });
+});
+
+test('ghostdev-hook and hook-settings reject DOS device names and invalid session names', async () => {
+  const state = P.join(tmp, 'state-dev');
+  fs.mkdirSync(P.join(state, 'hooks'), { recursive: true });
+  const before = received.length;
+  for (const dev of ['CON', 'NUL', 'AUX', 'PRN', 'COM1', 'LPT1']) {
+    fs.writeFileSync(P.join(state, 'hooks', `${dev}.hook.json`), JSON.stringify({ url, token: 'tok-dev' }));
+    assert.deepStrictEqual(await run('ghostdev-hook', [dev], '{}', { GHOSTDEV_STATE_DIR: state }), { code: 0, out: '' });
+  }
+  assert.strictEqual(received.length, before, 'DOS device session names are never opened or posted');
+
+  await assert.rejects(settingsFor('win32', 'gw-1 & calc'), (e) => e.status === 400 && e.extra.code === 'session.badName');
+  await assert.rejects(settingsFor('linux', 'gw-1 & calc'), (e) => e.status === 400 && e.extra.code === 'session.badName');
+  await assert.rejects(settingsFor('win32', 'CON'), (e) => e.status === 400 && e.extra.code === 'session.badName');
+  await assert.rejects(settingsFor('win32', 'COM1'), (e) => e.status === 400 && e.extra.code === 'session.badName');
 });
 
 test('settings on posix name node and the script by absolute path; GHOSTDEV_HOOK_BIN overrides it', async () => {

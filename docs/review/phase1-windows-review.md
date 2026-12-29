@@ -123,6 +123,7 @@
   3. On `win32`, `hook-settings.js` hardcodes `'ghostdev-hook'` and `'ghostdev-statusline'` (lines 108 and 118), completely ignoring the documented `GHOSTDEV_HOOK_BIN` and `GHOSTDEV_STATUSLINE_BIN` overrides (`docs/configuration.md:33-34`).
 - **What should happen:** Reject Windows device names in `bin/ghostdev-hook` (and `hook-settings.js`), validate `session` against `SESS_RE` inside `hook-settings.js` before interpolating it unquoted, and honor `GHOSTDEV_HOOK_BIN` / `GHOSTDEV_STATUSLINE_BIN` on Windows or document that they are POSIX-only.
 - **Suggested fix:** Add a `WIN_DEVICE` check in `metaFile()` (rejecting `CON`, `NUL`, etc. before `readFileSync`), validate `session` at the top of `hook-settings.js`'s `write()`, and honor `GHOSTDEV_HOOK_BIN` / `GHOSTDEV_STATUSLINE_BIN` when set on `win32` (with safe quoting).
+- **Status:** fixed in `F10: reject DOS device session names and honor hook bin overrides on Windows`
 
 ### F11. [Medium / Correctness] `BASH_PROMPT_COMMAND` emits unencoded `$PWD` in OSC 7 URIs, and `shellEnv()` ignores `GHOSTDEV_SHELL_INIT=off`
 - **Location:** `server/lib/shells.js:31, 95, 112-116`

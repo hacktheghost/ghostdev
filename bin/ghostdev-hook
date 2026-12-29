@@ -13,10 +13,12 @@ const http = require('http');
 const MAX_INPUT = 1 << 20;
 const TIMEOUT_MS = 3000;
 const SESSION = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$/; // SESS_RE of the server
+// Opening a DOS device name like CON.hook.json blocks forever on Windows before any timeout fires.
+const WIN_DEVICE = /^(con|prn|aux|nul|com[1-9\u00b2\u00b3\u00b9]|lpt[1-9\u00b2\u00b3\u00b9]|conin\$|conout\$) *(\.|$)/i;
 
 function metaFile(args) {
   if (args[0] === '--meta') return args[1] || null;
-  if (!SESSION.test(args[0] || '')) return null;
+  if (!SESSION.test(args[0] || '') || WIN_DEVICE.test(args[0])) return null;
   const state = process.env.GHOSTDEV_STATE_DIR || P.join(os.homedir(), '.ghostdev');
   return P.join(state, 'hooks', `${args[0]}.hook.json`);
 }
