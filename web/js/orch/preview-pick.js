@@ -9,9 +9,13 @@
 
 export const LIMITS = { selector: 500, text: 600, html: 4000, page: 300, tag: 40, note: 2000 };
 const TYPES = new Set(['ready', 'picked', 'cancel']);
-// Control characters (a terminal would act on them), and the marks that reorder or hide text
-// on screen, so the review shows what the agent will read.
-const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
+// Control characters (a terminal would act on them), the marks that reorder or hide text on
+// screen, and the characters that draw nothing at all (soft hyphen, fillers, variation
+// selectors, the "tag" block that spells invisible ASCII), so the review shows what the agent
+// will read.
+const CONTROL = new RegExp('[\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u115f\\u1160\\u180b-\\u180f' +
+  '\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff9-\\ufffb' +
+  '\\u{1bca0}-\\u{1bca3}\\u{1d173}-\\u{1d17a}\\u{e0000}-\\u{e0fff}]', 'gu');
 
 // A string of the page as plain text of at most `max` characters. One line unless `lines`.
 export function clean(value, max, { lines = false } = {}) {
