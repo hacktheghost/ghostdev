@@ -143,6 +143,7 @@
 - **What happens:** Confirmed in Node: `shells.find((s) => s.file === want)` returns `undefined`, so `defaultShell()` synthesizes `{ id: 'custom', name: 'powershell.exe', file: want }`. In `createShellRegistry()` (line 156), `shells.includes(chosen)` is `false`, so `chosen` is concatenated onto `shells`, producing two Windows PowerShell entries. Also, `P.win32.isAbsolute('\\Windows\\System32\\cmd.exe')` returns `true` for drive-relative paths.
 - **What should happen:** On `win32`, path matching against detected shells should compare normalized, lowercased paths with unified backslashes, and reject drive-relative rooted paths (`\foo`).
 - **Suggested fix:** Normalize with `(p) => (win ? P.win32.normalize(p).toLowerCase() : P.posix.normalize(p))` when matching `s.file` against `want`, and require a drive letter or UNC prefix on `win32`.
+- **Status:** fixed in `F12: match Windows shell paths case- and slash-insensitively in defaultShell`
 
 ### F13. [Low / Correctness] `worktreeinclude.js` misreports `unlinked` when `EPERM` fallback hits `EEXIST` or another `copyFile` error
 - **Location:** `server/lib/worktreeinclude.js:34-47, 60-74`

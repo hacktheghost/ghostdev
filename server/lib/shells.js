@@ -77,6 +77,8 @@ async function detectShells({ platform = process.platform, env = process.env, wh
   return found;
 }
 
+const isWinAbsolute = (p) => /^([A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/.test(p);
+
 // The shell new terminals get. `setting` is GHOSTDEV_DEFAULT_SHELL: 'auto', an id, or the
 // absolute path of any shell. Something that is not installed falls back to 'auto':
 // win32 pwsh, else powershell; posix $SHELL when it is bash or zsh, else bash.
@@ -86,8 +88,9 @@ function defaultShell(shells, setting, { platform = process.platform, env = proc
   const want = String(setting || 'auto').trim();
   if (want && want !== 'auto') {
     if (byId(want)) return byId(want);
-    if ((win ? P.win32 : P.posix).isAbsolute(want)) {
-      return shells.find((s) => s.file === want) || { id: 'custom', name: want.replace(/^.*[\\/]/, ''), file: want };
+    if (win ? isWinAbsolute(want) : P.posix.isAbsolute(want)) {
+      const key = (p) => (win ? P.win32.normalize(p).toLowerCase() : P.posix.normalize(p));
+      return shells.find((s) => key(s.file) === key(want)) || { id: 'custom', name: want.replace(/^.*[\\/]/, ''), file: want };
     }
   }
   if (win) return byId('pwsh') || byId('powershell') || shell('powershell', 'powershell.exe');

@@ -64,7 +64,10 @@ test('defaultShell: pwsh before powershell on win32, $SHELL or bash on posix', (
   assert.strictEqual(defaultShell(win, 'gitbash', on).id, 'pwsh', 'a shell that is not installed falls back to auto');
   assert.strictEqual(defaultShell(win, 'nonsense', on).id, 'pwsh');
   assert.deepStrictEqual(defaultShell(win, 'D:\\tools\\nu.exe', on), { id: 'custom', name: 'nu.exe', file: 'D:\\tools\\nu.exe' });
-  assert.strictEqual(defaultShell(win, POWERSHELL, on).id, 'powershell', 'the path of a known shell is that shell');
+  assert.strictEqual(defaultShell(win, POWERSHELL, on), win[1], 'the path of a known shell is that shell');
+  assert.strictEqual(defaultShell(win, POWERSHELL.toLowerCase(), on), win[1], 'case-insensitive path matches existing shell');
+  assert.strictEqual(defaultShell(win, POWERSHELL.replace(/\\/g, '/'), on), win[1], 'forward-slash path matches existing shell');
+  assert.strictEqual(defaultShell(win, '\\Windows\\System32\\cmd.exe', on).id, 'pwsh', 'drive-relative path is not accepted');
   assert.deepStrictEqual(defaultShell([], 'auto', on), { id: 'powershell', name: 'Windows PowerShell', file: 'powershell.exe' });
 
   const posix = [{ id: 'bash', name: 'Bash', file: '/usr/bin/bash' }, { id: 'zsh', name: 'Zsh', file: '/usr/bin/zsh' }];
