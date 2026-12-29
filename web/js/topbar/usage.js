@@ -21,7 +21,9 @@ function renderMeter(button, limits, { mark, titleKey, popId, renderDetails }) {
   const known = knownWindows(limits);
   button.hidden = !known.length;
   if (!known.length) return;
-  const parts = known.map(([key, short]) => h('span', { class: 'usage-part ' + level(limits[key].pct) },
+  // The bar shows the five-hour window alone; the weekly one waits in the popover and the tooltip.
+  const five = known.filter(([key]) => key === 'fiveHour');
+  const parts = (five.length ? five : known.slice(0, 1)).map(([key, short]) => h('span', { class: 'usage-part ' + level(limits[key].pct) },
     h('span', { class: 'usage-label', text: t(short) }), ' ', h('span', { class: 'usage-value', text: limits[key].pct + '%' })));
   // The service's mark instead of its name: the name is in the tooltip and the accessible label.
   const nodes = [h('img', { class: 'usage-mark', src: 'brand/services/' + mark + '.svg', alt: '', width: 14, height: 14 })];
