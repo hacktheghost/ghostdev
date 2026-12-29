@@ -32,9 +32,16 @@ When the proxy is on another machine and nginx therefore listens on the network,
 
 ### Agent tokens
 
-A token identifies the calling workspace. With it, the `/agent/*` routes can: read the workspace's status, its project's other workspaces and task board; add, claim, finish, block and release tasks; send messages; read the inbox; delegate, spawn and report inside a crew mission; and list and run the project's checks. It gives access to nothing outside its own project.
+A token identifies the calling workspace. With it, the `/agent/*` routes can: read the workspace's status, its project's other workspaces and task board; add, claim, finish, block and release tasks; send messages; read the inbox; send agent notifications via Telegram (`POST`/`GET /agent/notify`); delegate, spawn and report inside a crew mission; and list and run the project's checks. It gives access to nothing outside its own project (except regular files under `GHOSTDEV_FILES_ROOT` for `ghostdev notify`).
 
 The scope limits what the `ghostdev` command does. It does not contain an agent: an agent is a process of the same user as the server. It can call the browser routes without any token, type into other sessions, read other sessions' tokens from the state directory, and edit the state files.
+
+### Agent Telegram notifications (`ghostdev notify`)
+
+- **What an agent can do.** With its session token (and when allowed by its own permission mode — `ghostdev notify` is **not** auto-allowed in Claude Code's read or crew allowlists), an agent can send text up to 4000 characters and up to 5 regular files inside its workspace or `GHOSTDEV_FILES_ROOT` (up to `GHOSTDEV_TELEGRAM_MAX_FILE_MB`, default 20 MB) to allowlisted **private** Telegram chats, within the per-session and per-hour rate limits.
+- **What an agent cannot do through this route.** It never receives the Telegram bot token, cannot choose arbitrary chat IDs or post to group chats, cannot follow symlinks outside the workspace/`GHOSTDEV_FILES_ROOT`, cannot attach non-regular files (directories, FIFOs, devices) or protected ghostdev state files (`state.json`, `run/`, `telegram-outbox/`), and cannot bypass `GHOSTDEV_TELEGRAM_AGENT_NOTIFY=false`.
+- **Outbox hardening.** Both the server and `ghostdev-telegram` refuse symlinks for `<stateDir>/telegram-outbox` and its request/result files, open entries with `O_NOFOLLOW`, and prune only regular files matching the outbox naming pattern. `ghostdev-telegram` independently re-verifies every attachment path against its own `GHOSTDEV_FILES_ROOT` and size limit before reading it, and skips the outbox entirely when `GHOSTDEV_TELEGRAM_AGENT_NOTIFY=false`.
+- **Same-user limit.** As with other workflow guards, an agent running as the same OS user as `ghostdev-telegram` can still read files accessible to that user and write directly to `<stateDir>/telegram-outbox` (which is why the bot re-checks paths, symlinks, private-only targets and `GHOSTDEV_TELEGRAM_AGENT_NOTIFY` itself; note also that a same-user process could inspect `/proc/<pid>/environ` of `ghostdev-telegram` if allowed by the kernel, as noted under Secrets below).
 
 ### Approvals are workflow guards
 
