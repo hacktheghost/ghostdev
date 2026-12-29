@@ -90,6 +90,10 @@ test('every built-in agent declares its setup, and none asks for administrator r
       }
     }
     assert.ok(commandFor(def.setup, 'install', 'linux'), `${def.id} can be installed on Linux`);
+    if (def.setup.superseded) {
+      assert.match(def.setup.superseded.since, /^\d{4}-\d{2}-\d{2}$/, def.id);
+      assert.ok(agents.builtins().some((d) => d.id === def.setup.superseded.by && d.id !== def.id && d.setup), `${def.id} is replaced by a built-in agent`);
+    }
   }
   assert.strictEqual(commandFor({ install: 'sudo npm install -g x' }, 'install', 'linux'), null);
   assert.strictEqual(commandFor({ install: { posix: 'a' } }, 'install', 'win32'), null);
@@ -129,6 +133,9 @@ test('GET /agents/versions: installed, latest and whether there is an update', a
   assert.ok(a.opencode.installCommand.startsWith('curl -fsSL https://opencode.ai/'));
   assert.strictEqual(a.opencode.updateCommand, null, 'an update command that is not documented is not offered');
   assert.ok(!requests.some((q) => q.url.includes('opencode')));
+  // Gemini CLI was replaced by Antigravity CLI for personal accounts: said, and only of it.
+  assert.deepStrictEqual(a.gemini.superseded, { by: 'antigravity', name: 'Antigravity CLI', since: '2026-06-18' });
+  for (const [id, agent] of Object.entries(a)) if (id !== 'gemini') assert.strictEqual(agent.superseded, null, id);
 });
 
 test('the registry gets a package name and nothing about the user', async () => {

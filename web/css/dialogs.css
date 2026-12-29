@@ -21,6 +21,8 @@
 .agent .chip.agent-newer { color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .agent .agent-setup-btn { flex: none; min-height: 26px; padding-block: 2px; }
 .agent-none { color: var(--warn); }
+/* Why an agent is not offered for installation: a line of its own under the row. */
+.agent .agent-superseded-note { flex: 1 0 100%; order: 3; }
 /* Narrow: the name on its own line, what there is to know and do about it below. */
 @media (max-width: 480px) { .agent .repo-text { flex-basis: 100%; } .agent .agent-setup-btn { order: 2; margin-left: auto; } }
 .agent-foot { display: flex; flex-wrap: wrap; gap: 8px; }
