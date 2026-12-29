@@ -19,6 +19,8 @@
 #   --basic-auth U:P      password-protect the whole app (prefer SSO in a reverse proxy)
 #   --basic-auth-file F   the same, with user:password read from the first line of file F
 #   --no-basic-auth       remove that protection
+#   --auth MODE           the server's own sign-in: password or off (GHOSTDEV_AUTH). Set the
+#                         password afterwards, as the terminal user: ghostdev auth set-password
 #   --ttyd-version VER    ttyd release to download              (default: 1.7.7, the one whose
 #                         digests are pinned in config/ttyd.sha256)
 #   --telegram-token T    optional Telegram bridge: bot token   (docs/telegram-bridge.md)
@@ -62,12 +64,12 @@ trap 'echo "error: install.sh stopped at line $LINENO: $BASH_COMMAND" >&2' ERR
 # ── Arguments ────────────────────────────────────────────────────────────────
 opt_user=""; opt_port=""; opt_bind=""; opt_label=""; opt_auth=""; opt_ttyd=""; opt_allow=""; no_allow=0
 opt_preview_port=""; opt_preview_origin=""; opt_public_origin=""; no_preview=0
-opt_auth_file=""; opt_token_file=""
+opt_auth_file=""; opt_token_file=""; opt_auth_mode=""
 opt_token=""; opt_chat=""; no_auth=0; dry=0; uninstall=0; force=0; ROOT=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --user|--port|--bind|--allow|--label|--basic-auth|--ttyd-version|--telegram-token|--telegram-chat|--root|\
+    --user|--port|--bind|--allow|--label|--basic-auth|--auth|--ttyd-version|--telegram-token|--telegram-chat|--root|\
     --basic-auth-file|--telegram-token-file|\
     --preview-port|--preview-origin|--public-origin)
       if [ $# -lt 2 ] || [ -z "$2" ]; then die "$1 needs a value"; fi ;;
@@ -86,6 +88,7 @@ while [ $# -gt 0 ]; do
     --basic-auth)     opt_auth="$2"; shift 2 ;;
     --basic-auth-file) opt_auth_file="$2"; shift 2 ;;
     --no-basic-auth)  no_auth=1; shift ;;
+    --auth)           opt_auth_mode="$2"; shift 2 ;;
     --ttyd-version)   opt_ttyd="$2"; shift 2 ;;
     --telegram-token) opt_token="$2"; shift 2 ;;
     --telegram-token-file) opt_token_file="$2"; shift 2 ;;
@@ -424,6 +427,7 @@ fi
 [[ $opt_label != *$'\n'* ]] || die "--label must be a single line"
 [ -z "$opt_auth" ] || [[ $opt_auth == ?*:?* && $opt_auth != *[[:space:]]* ]] || die "--basic-auth must be user:password without spaces"
 [ -z "$opt_auth" ] || [ "$no_auth" -eq 0 ] || die "--basic-auth and --no-basic-auth are exclusive"
+[ -z "$opt_auth_mode" ] || [ "$opt_auth_mode" = password ] || [ "$opt_auth_mode" = off ] || die "--auth must be password or off"
 [ -z "$opt_token" ] || [ -n "$opt_chat" ] || [ -n "$(kv_get GHOSTDEV_TELEGRAM_CHAT_IDS "$TG_ENV_FILE")" ] \
   || die "--telegram-token requires --telegram-chat (see docs/telegram-bridge.md)"
 
@@ -565,6 +569,7 @@ fi
 [ -z "$opt_label" ] || set_key "$ENV_FILE" GHOSTDEV_NODE_LABEL "$opt_label"
 [ -z "$opt_auth" ] || set_key "$ENV_FILE" GHOSTDEV_BASIC_AUTH "$opt_auth"
 [ "$no_auth" -eq 0 ] || del_key "$ENV_FILE" GHOSTDEV_BASIC_AUTH
+[ -z "$opt_auth_mode" ] || set_key "$ENV_FILE" GHOSTDEV_AUTH "$opt_auth_mode"
 
 # Effective values. During a dry run the file may not reflect the flags yet.
 env_val() { kv_get "$1" "$([ -e "$ENV_FILE" ] && echo "$ENV_FILE" || echo "$STAGE/env.new")"; }
@@ -574,6 +579,10 @@ TTYD_PORT="$(pick "$(env_val GHOSTDEV_TTYD_PORT)" 7681)"
 BASIC_AUTH="$(env_val GHOSTDEV_BASIC_AUTH)"
 [ -z "$opt_auth" ] || BASIC_AUTH="$opt_auth"
 [ "$no_auth" -eq 0 ] || BASIC_AUTH=""
+# The server's own sign-in (server/lib/auth.js). The server refuses any other value too.
+AUTH_MODE="$(pick "$opt_auth_mode" "$(env_val GHOSTDEV_AUTH)" off)"
+AUTH_MODE="${AUTH_MODE,,}"
+[ "$AUTH_MODE" = password ] || [ "$AUTH_MODE" = off ] || die "GHOSTDEV_AUTH must be password or off, not: $AUTH_MODE"
 
 # ── Previews ─────────────────────────────────────────────────────────────────
 # GHOSTDEV_PREVIEW_PORT is the server's internal listener; nginx publishes PREVIEW_PORT.
@@ -839,6 +848,19 @@ elif [ "$dry" -eq 0 ]; then
   rm -f "$CONF_DIR/htpasswd"
 fi
 
+# The built-in sign-in covers the API by itself. The terminal is ttyd's, which nginx reaches
+# without passing the server, so nginx asks the server first (auth_request). Both values stay
+# empty when the sign-in is off, and the site is then exactly what it was without it.
+TTY_AUTH="" AUTH_LOCATION=""
+if [ "$AUTH_MODE" = password ]; then
+  if command -v nginx >/dev/null 2>&1 && ! nginx -V 2>&1 | grep -q http_auth_request_module; then
+    die "GHOSTDEV_AUTH=password needs an nginx built with http_auth_request_module (Debian and Ubuntu: any nginx package)"
+  fi
+  TTY_AUTH=$'\n        auth_request /_ghostdev_auth;'
+  # shellcheck disable=SC2016  # literal nginx variables
+  AUTH_LOCATION=$'\n\n    # Is this browser signed in? 204 or 401 from the server; never reachable from outside.\n    location = /_ghostdev_auth {\n        internal;\n        proxy_pass http://127.0.0.1:'"$STATS_PORT"$'/auth/check;\n        proxy_pass_request_body off;\n        proxy_set_header Content-Length "";\n        proxy_set_header Upgrade "";\n        proxy_set_header X-Original-URI $request_uri;\n    }'
+fi
+
 # Client allowlist: nginx answers 403 to everybody else, before any proxying.
 if [ -n "$GHOSTDEV_ALLOW" ]; then
   allow_directives="allow 127.0.0.1; allow ::1;"
@@ -854,7 +876,8 @@ listen_addr="$GHOSTDEV_BIND"
 GHOSTDEV_BIND="$listen_addr" GHOSTDEV_PORT="$GHOSTDEV_PORT" GHOSTDEV_STATS_PORT="$STATS_PORT" \
   GHOSTDEV_TTYD_PORT="$TTYD_PORT" GHOSTDEV_AUTH_DIRECTIVES="$AUTH_DIRECTIVES" \
   GHOSTDEV_FRAME_SRC="${PREVIEW_ORIGIN:+ $PREVIEW_ORIGIN}" \
-  envsubst '${GHOSTDEV_BIND} ${GHOSTDEV_PORT} ${GHOSTDEV_STATS_PORT} ${GHOSTDEV_TTYD_PORT} ${GHOSTDEV_AUTH_DIRECTIVES} ${GHOSTDEV_FRAME_SRC}' \
+  GHOSTDEV_TTY_AUTH="$TTY_AUTH" GHOSTDEV_AUTH_LOCATION="$AUTH_LOCATION" \
+  envsubst '${GHOSTDEV_BIND} ${GHOSTDEV_PORT} ${GHOSTDEV_STATS_PORT} ${GHOSTDEV_TTYD_PORT} ${GHOSTDEV_AUTH_DIRECTIVES} ${GHOSTDEV_FRAME_SRC} ${GHOSTDEV_TTY_AUTH} ${GHOSTDEV_AUTH_LOCATION}' \
   < "$REPO/install/nginx-ghostdev.conf.tmpl" > "$STAGE/nginx.conf"
 if [ -n "$PREVIEW_PORT" ]; then
   # Same allowlist and password as the app.
@@ -882,6 +905,8 @@ if ! put_config "$STAGE/nginx.conf" "$NGINX_SITE" 0644 "" "$V1_NGINX_SHA" "$cur"
     || warn "your nginx site does not send 'proxy_set_header X-Forwarded-For' to /api/: remote clients would pass for local ones. Merge $NGINX_SITE.ghostdev-new"
   [ -z "$BASIC_AUTH" ] || grep -q auth_basic "$NGINX_SITE" \
     || warn "your nginx site has no auth_basic: /api/ is NOT password protected. Merge $NGINX_SITE.ghostdev-new"
+  [ "$AUTH_MODE" != password ] || grep -q 'auth_request /_ghostdev_auth' "$NGINX_SITE" \
+    || warn "your nginx site has no auth_request under /tty: the TERMINAL is NOT behind the sign-in. Merge $NGINX_SITE.ghostdev-new"
 fi
 if [ -n "$NGINX_LINK" ] && [ "$dry" -eq 0 ]; then
   mkdir -p "$(dirname "$NGINX_LINK")"
@@ -936,6 +961,7 @@ ghostdev installed.
   State:           $STATE_DIR
 MSG
 [ -z "$PREVIEW_PORT" ] || echo "  Previews:        $PREVIEW_ORIGIN (nginx port $PREVIEW_PORT)"
+[ "$AUTH_MODE" != password ] || echo "  Sign-in:         on. Set or change the password: sudo -u $GHOSTDEV_USER ghostdev auth set-password"
 [ ! -d "$BACKUP_DIR" ] || echo "  Replaced files:  $BACKUP_DIR"
 cat <<MSG
 

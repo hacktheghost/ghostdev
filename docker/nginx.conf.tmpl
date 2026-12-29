@@ -98,8 +98,10 @@ server {
         proxy_read_timeout 1h;            # the server pings well within this
     }
 
-    # ttyd (terminal) under base-path /tty, with websocket upgrade.
-    location ^~ /tty {
+    # ttyd (terminal) under base-path /tty, with websocket upgrade. With the built-in sign-in
+    # (GHOSTDEV_AUTH=password) every request here, the websocket handshake included, first asks
+    # the server whether the browser is signed in: the two placeholders are empty otherwise.
+    location ^~ /tty {${TTY_AUTH}
         proxy_pass http://127.0.0.1:${TTYD_PORT};
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -109,7 +111,7 @@ server {
         proxy_set_header X-Forwarded-Proto $ghostdev_proto;
         proxy_read_timeout 86400s;
         proxy_send_timeout 86400s;
-    }
+    }${AUTH_LOCATION}
 
     # The app has no build step and no hashed file names (ES modules import each other by
     # plain name), so the browser revalidates pages, scripts, styles, the service worker and
