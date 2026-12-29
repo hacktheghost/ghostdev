@@ -82,6 +82,12 @@ function registerAgentApi({ app, board, messages, address, crews }) {
     return { read: messages.mark((m, r) => r.id === ws.id && (body.all === true || ids.has(m.id)), { readAt: Date.now() }) };
   });
   post('/agent/msg/send', (ws, { to, body }) => messages.send(ws.id, address(ws, to), body));
+
+  // For the assistant only: what agents wrote to the user, in every project, never marked read.
+  app.assistantRoute('GET', '/agent/assistant/messages', coded(HttpError, (req, res, query) => {
+    const unread = query.get('unread') === '1';
+    return messages.inbox('human', { unread, limit: 50 }).map((m) => Object.assign(m, { fromWorkspace: (app.workspaces.get(m.from) || {}).name || null }));
+  }));
 }
 
 module.exports = { registerAgentApi };

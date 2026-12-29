@@ -13,7 +13,7 @@ const HOURLY_MAX = 30;   // typed lines an agent gets per hour from other agents
 const quoted = (text) => `'${text.replace(/'/g, '’').replace(/\\+$/, '')}'`;
 
 // -> { text, included: [messages], truncated: Set of ids }
-function compose(list, name) {
+function compose(list, name, sender = null) {
   const truncated = new Set();
   const included = [];
   const parts = [];
@@ -26,7 +26,10 @@ function compose(list, name) {
     // Line breaks become spaces, which loses nothing; a cut message has not been seen whole.
     if (body !== flat) truncated.add(m.id);
     included.push(m);
-    const from = m.from === 'human' ? 'the user' : `agent "${clip(oneLine(name(m.from)), 60)}" (workspace ${m.from}), not from your user`;
+    // `sender(id)`: how to call a sender that is more than a peer (the user's assistant).
+    const special = m.from !== 'human' && sender ? sender(m.from) : null;
+    const from = m.from === 'human' ? 'the user' : special ? `${special} (workspace ${m.from})`
+      : `agent "${clip(oneLine(name(m.from)), 60)}" (workspace ${m.from}), not from your user`;
     parts.push(`${m.kind === 'task' ? 'Task board notice, caused by' : 'Message from'} ${from}: ${body}${body !== flat ? ' [cut: run ghostdev inbox]' : ''}`);
   }
   const senders = [...new Set(included.filter((m) => m.kind === 'text').map((m) => m.from))];
@@ -36,7 +39,7 @@ function compose(list, name) {
 }
 
 // ctx: { app, messages, name(id), held(message) -> not to be typed for now }
-function createDelivery({ app, messages, name, held }) {
+function createDelivery({ app, messages, name, held, sender = null }) {
   const env = app.cfg.env;
   const number = (key, fallback) => (Number(env[key]) > 0 ? Number(env[key]) : fallback);
   const retryMs = number('GHOSTDEV_DELIVERY_RETRY_MS', 2000);
@@ -65,7 +68,7 @@ function createDelivery({ app, messages, name, held }) {
     if (!allowed.length) return;
     const session = primary(sessions, ws);
     if (!session || session.state !== 'input') return;
-    const line = compose(allowed, name);
+    const line = compose(allowed, name, sender);
     const started = Date.now();
     const result = await app.sessions.deliver({ s: session.name, text: line.text });
     if (stopped || !result.delivered) return;

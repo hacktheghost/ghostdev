@@ -4,6 +4,7 @@ const fs = require('fs');
 const P = require('path');
 const { HttpError, readJson } = require('./http');
 const { run } = require('./exec');
+const { requireAssistant } = require('./agent-access');
 
 const copy = (value) => (value === null || value === undefined ? null : structuredClone(value));
 
@@ -57,6 +58,12 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
       if (!String(path).startsWith('/agent/')) throw new Error('agent routes live under /agent/');
       router.route(method, path, (req, res, query) => handler(req, res, query, req.agent), { agent: agentAuth });
     },
+    // For the one session with the assistant capability (lib/agent-access.js): any other
+    // agent token gets 403. handler(req, res, query, { workspaceId, session, role })
+    assistantRoute(method, path, handler) {
+      if (!String(path).startsWith('/agent/assistant/')) throw new Error('assistant routes live under /agent/assistant/');
+      router.route(method, path, (req, res, query) => handler(req, res, query, req.agent), { agent: requireAssistant(agentAuth) });
+    },
     // For machines that cannot send the X-Ghostdev header (incoming webhooks). Nothing has
     // checked the request: the handler must authenticate it before doing anything.
     hookRoute: (method, path, handler) => router.route(method, path, handler, { hook: true }),
@@ -71,7 +78,11 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     events: { emit: events.emit, on: events.on },
     workspaces: {
       get: (id) => copy(workspaces.get(id)),
-      list: () => copy(workspaces.list()),
+      // The user's workspaces; { all: true } adds ghostdev's own (the assistant's home).
+      list: (options) => copy(workspaces.list(options)),
+      // ghostdev's own workspace with `role`, in a folder below the state directory: made on
+      // first use, never listed to the user. { role, name, path, agent }
+      home: async (options) => copy(await workspaces.home(Object.assign({}, options))),
       path: (id) => workspaces.path(id),
       // The same options, validation and errors as the /workspaces/* routes.
       create: async (opts, { groupId } = {}) => copy(await workspaces.create(Object.assign({}, opts), { groupId })),
@@ -89,6 +100,7 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     // running(): [{ session, workspaceId }] of the workspace sessions whose agent process is alive.
     sessions: {
       list: sessions.list, send: sessions.send, peek: sessions.peek, deliver: sessions.deliver, running: sessions.running,
+      kill: (s) => sessions.kill(s),
       onPrompt: (fn) => hooks.onPrompt(fn)
     },
     // check: throws the 400 that starting this agent with these options would.
@@ -97,8 +109,13 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     agents: {
       get: (id) => copy(agents.get(id)),
       check: async (id, options) => { await agents.prepare(id, Object.assign({}, options)); },
-      allowCrewCommands: (fn) => hookSettings.allowCrewCommandsWhen(fn)
+      allowCrewCommands: (fn) => hookSettings.allowCrewCommandsWhen(fn),
+      // allowCommands(fn(workspaceId) -> [`ghostdev` commands]): also run without a prompt there.
+      allowCommands: (fn) => hookSettings.allowCommandsWhen(fn),
+      list: () => agents.list()
     },
+    // The newest notices of the user's inbox, oldest first.
+    notices: { recent: (limit = 50) => notices.since(0, 1000).slice(-Math.max(1, Math.min(200, limit))) },
     // Put something in the user's inbox; `level` is info, attention or error.
     // `code` and `params`, when given, travel with the notice for translation.
     notify({ level = 'attention', workspaceId = null, title, body = '', code, params }) {

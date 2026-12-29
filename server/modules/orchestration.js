@@ -38,7 +38,12 @@ exports.register = (app) => {
 
   const messages = createMessages({ app, valid, name });
   let crews = null; // made below, once the board exists
-  const delivery = createDelivery({ app, messages, name, held: (m) => crews.held(m) });
+  const isAssistant = (ws) => !!ws && ws.role === 'assistant';
+  const delivery = createDelivery({
+    app, messages, name, held: (m) => crews.held(m),
+    // The user talks to the assistant, and the assistant writes for them.
+    sender: (id) => (isAssistant(app.workspaces.get(id)) ? `"${clip(name(id), 40)}", the assistant your user talks to in ghostdev, on the user's behalf` : null)
+  });
   messages.onSend(() => delivery.kick());
 
   // A note from the board to an agent; `from` is whoever caused it.
@@ -63,6 +68,7 @@ exports.register = (app) => {
   // Who an agent in `ws` means by `to`: the user, everyone, or a peer by id, name or branch.
   function addressFromAgent(ws, to) {
     if (to === 'human') return { to, project: ws.projectId, recipients: ['human'] };
+    if (isAssistant(ws)) return addressFromAssistant(ws, to);
     if (!ws.projectId) {
       throw refuse(409, 'workspace.noProject', 'this workspace belongs to no project: you can only write to "human"', { noProject: true });
     }
@@ -86,6 +92,22 @@ exports.register = (app) => {
     if (!matches.length) throw refuse(404, 'peer.notFound', 'no such workspace in this project (see: ghostdev peers)', {}, { to: String(to) });
     const target = member(matches[0].id, ws.projectId);
     return { to: target.id, project: ws.projectId, recipients: [target.id], mission: crews.missionOf(ws.id, target.id) };
+  }
+
+  // The assistant (the workspace with that role, see lib/agent-access.js) may write to any
+  // workspace of any project, one at a time: by id, or by a name or branch that is unique.
+  function addressFromAssistant(ws, to) {
+    if (to === 'all') throw refuse(400, 'message.assistantAll', 'name one workspace: the assistant writes to one agent at a time', { field: 'to' });
+    const all = app.workspaces.list().filter((w) => w.id !== ws.id);
+    let matches = all.filter((w) => w.id === to);
+    if (!matches.length) matches = all.filter((w) => w.status !== 'archived' && (w.name === to || w.branch === to));
+    if (matches.length > 1) {
+      throw refuse(409, 'workspace.ambiguous', `several workspaces are called "${to}"; use an id`,
+        { ambiguous: true, matches: matches.map((w) => w.id) }, { to: String(to) });
+    }
+    if (!matches.length) throw refuse(404, 'peer.notFound', 'no such workspace (see: ghostdev assistant overview)', {}, { to: String(to) });
+    const target = member(matches[0].id);
+    return { to: target.id, project: target.projectId, recipients: [target.id] };
   }
 
   function addressFromHuman({ to, project }) {

@@ -17,6 +17,10 @@ const EXACT_READ_COMMANDS = ['crew', 'crew --json'];
 // Also without asking, but only in the sessions of a crew mission whose crew allows it: the
 // server itself enforces the limits, approvals and loop protection of these.
 const CREW_COMMANDS = ['delegate', 'spawn', 'report', 'crew say', 'task block', 'check', 'checks', 'msg send'];
+// The assistant capability: what only the session of the workspace with this role may call
+// (/agent/assistant/*, and messages across projects). No route gives a workspace a role; the
+// assistant module makes that one workspace itself (workspaces.home).
+const ASSISTANT_ROLE = 'assistant';
 
 const digest = (s) => crypto.createHash('sha256').update(String(s)).digest();
 
@@ -83,8 +87,20 @@ function createAgentAuth({ launches, workspaces }) {
         '(its workspace was archived, or the server lost its launch record); start the agent again from its workspace to use ghostdev commands',
         { auth: true, code: 'agent.auth', params: {} });
     }
-    return { workspaceId: found.workspaceId, session: found.session };
+    return { workspaceId: found.workspaceId, session: found.session, role: ws.role || null };
   };
 }
 
-module.exports = { createAgentAuth, findAgentFiles, agentEnv, READ_COMMANDS, EXACT_READ_COMMANDS, CREW_COMMANDS, HEADER };
+// auth(req) for the routes of the assistant capability: a good token of any other session is
+// refused with 403, whatever it asks for.
+function requireAssistant(agentAuth) {
+  return (req) => {
+    const agent = agentAuth(req);
+    if (agent.role !== ASSISTANT_ROLE) {
+      throw new HttpError(403, 'only the Ghost assistant session may do this', { code: 'agent.capability', params: { capability: ASSISTANT_ROLE } });
+    }
+    return agent;
+  };
+}
+
+module.exports = { createAgentAuth, requireAssistant, ASSISTANT_ROLE, findAgentFiles, agentEnv, READ_COMMANDS, EXACT_READ_COMMANDS, CREW_COMMANDS, HEADER };

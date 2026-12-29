@@ -94,6 +94,13 @@ function createHookSettings({ cfg, baseUrl, platform = process.platform }) {
   const inCrew = (workspaceId) => [...crewWorkspaces].some((fn) => {
     try { return fn(workspaceId) === true; } catch (e) { logLimited('crew-access', e); return false; }
   });
+  // More commands a module lets the sessions of some workspaces run without asking:
+  // fn(workspaceId) -> a list of `ghostdev` commands, or nothing.
+  const extraCommands = new Set();
+  const extraFor = (workspaceId) => [...extraCommands].flatMap((fn) => {
+    try { const list = fn(workspaceId); return Array.isArray(list) ? list.filter((c) => typeof c === 'string' && /^[a-z][a-z -]{0,40}$/.test(c)) : []; }
+    catch (e) { logLimited('extra-commands', e); return []; }
+  });
   // A trailing ":*" stops at a word boundary, and Claude Code checks every part of a compound
   // command on its own, so a rule never lets another command through behind "&&", ";" or "|".
   const rules = (commands) => commands.flatMap((c) => [`Bash(ghostdev ${c})`, `Bash(ghostdev ${c}:*)`]);
@@ -123,7 +130,7 @@ function createHookSettings({ cfg, baseUrl, platform = process.platform }) {
     } else logLimited('hook', 'bin/ghostdev-hook not found: the start of a session will not be reported');
     for (const event of HTTP_EVENTS) hooks[event] = [{ hooks: [{ type: 'http', url, headers, timeout: 5 }] }];
     const allow = [...new Set(rules(READ_COMMANDS)
-      .concat(EXACT_READ_COMMANDS.map((c) => `Bash(ghostdev ${c})`), inCrew(workspaceId) ? rules(CREW_COMMANDS) : []))];
+      .concat(EXACT_READ_COMMANDS.map((c) => `Bash(ghostdev ${c})`), inCrew(workspaceId) ? rules(CREW_COMMANDS) : [], rules(extraFor(workspaceId))))];
     const settings = { hooks, permissions: { allow } };
 
     const bin = win ? (cfg.env.GHOSTDEV_STATUSLINE_BIN || 'ghostdev-statusline') : await findBin('ghostdev-statusline', cfg.env.GHOSTDEV_STATUSLINE_BIN);
@@ -141,7 +148,7 @@ function createHookSettings({ cfg, baseUrl, platform = process.platform }) {
 
   const remove = (session) => Promise.all(Object.values(files(session)).map((file) => fsp.rm(file, { force: true }).catch(() => {})));
 
-  return { write, remove, files, allowCrewCommandsWhen: (fn) => { crewWorkspaces.add(fn); } };
+  return { write, remove, files, allowCrewCommandsWhen: (fn) => { crewWorkspaces.add(fn); }, allowCommandsWhen: (fn) => { extraCommands.add(fn); } };
 }
 
 module.exports = { createHookSettings, loopbackBase, HTTP_EVENTS };
