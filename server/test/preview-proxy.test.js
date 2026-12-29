@@ -237,11 +237,12 @@ test('cookies are confined to the preview, origin-wide headers are removed', asy
     `${prefix}a=1; Path=${base}/`,
     `${prefix}b=2; Path=${base}/x; SameSite=Lax`
   ]);
-  for (const name of ['clear-site-data', 'service-worker-allowed', 'strict-transport-security', 'alt-svc', 'www-authenticate', 'x-frame-options', 'access-control-allow-credentials',
+  for (const name of ['clear-site-data', 'service-worker-allowed', 'strict-transport-security', 'alt-svc', 'www-authenticate', 'access-control-allow-credentials',
     'nel', 'report-to', 'reporting-endpoints']) {
     assert.strictEqual(reply.headers[name], undefined, name);
   }
   assert.strictEqual(reply.headers['x-app'], 'kept');
+  assert.strictEqual(reply.headers['x-frame-options'], 'DENY', 'SEC-14: the program decides who frames it');
   assert.ok(reply.headers['content-security-policy']);
   assert.strictEqual(previewCookies(`x=1; ${prefix}a=1;${prefix}b=2`, prefix), 'a=1; b=2');
   assert.strictEqual(rewriteCookie('=x', prefix, base), null);

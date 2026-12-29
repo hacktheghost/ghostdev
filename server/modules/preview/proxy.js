@@ -21,10 +21,11 @@ const DROP_REQUEST = new RegExp('^(cookie|authorization|expect|referer|host|forw
   'x-remote-.*|x-webauth-.*|x-goog-(iap|authenticated)-.*|x-amzn-oidc-.*|tailscale-.*|x-pomerium-.*|x-vouch-.*|' +
   'x-ms-(client-principal|token)-.*|x-ms-client-principal|x-original-.*|x-authenticated-.*|x-token-.*|' +
   'x-(id|access|identity)-token|x-user|x-email|x-groups|x-user-.*)$');
-// Response headers that would act on the whole host or every preview, let other origins read with
-// the user's cookie, or stop the preview from being framed.
+// Response headers that would act on the whole host or every preview, or let other origins read
+// with the user's cookie. X-Frame-Options passes: ghostdev never frames a preview, and without it
+// a page of a sibling origin could frame one the user is logged into.
 const DROP_RESPONSE = new Set(['set-cookie', 'clear-site-data', 'service-worker-allowed', 'strict-transport-security',
-  'public-key-pins', 'public-key-pins-report-only', 'alt-svc', 'www-authenticate', 'x-frame-options',
+  'public-key-pins', 'public-key-pins-report-only', 'alt-svc', 'www-authenticate',
   'access-control-allow-credentials', 'nel', 'report-to', 'reporting-endpoints']);
 
 const HEADER_TIMEOUT = 60 * 1000;
