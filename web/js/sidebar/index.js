@@ -14,6 +14,8 @@ import { allSessions, killSession, peek, renameSessionDialog } from '../sessions
 import * as actions from '../workspaces/actions.js';
 import { openNewWorkspace } from '../workspaces/new-dialog.js';
 import { openAddProject, openProjectSettings } from '../workspaces/projects.js';
+import { openAgents } from '../settings/agents.js';
+import { noAgentInstalled } from '../settings/agent-setup.js';
 import { buildSidebar } from './model.js';
 import { createRow, updateRow } from './rows.js';
 
@@ -206,6 +208,9 @@ function renderNow() {
     $('side-empty-project').hidden = projects.length > 0;
     $('side-empty-workspace').classList.toggle('primary', projects.length > 0);
     $('side-empty-project').classList.toggle('primary', !projects.length);
+    // First run on a machine without any agent CLI: offer to install one.
+    const noAgent = store.data.loaded.agents && noAgentInstalled(store.data.agents);
+    $('side-empty-agents').hidden = $('side-empty-install').hidden = !noAgent;
   }
   $('side-nomatch').hidden = !filter.value || !!(model.workspaces.length || model.sessions.length || model.archived.length);
 
@@ -260,6 +265,7 @@ export function init({ onNavigate }) {
   $('side-add-project').addEventListener('click', () => openAddProject({ onAdded: (p) => openNewWorkspace({ projectId: p.id }) }));
   $('side-empty-project').addEventListener('click', () => openAddProject({ onAdded: (p) => openNewWorkspace({ projectId: p.id }) }));
   $('side-empty-workspace').addEventListener('click', () => openNewWorkspace());
+  $('side-empty-install').addEventListener('click', () => { closeDrawer(); openAgents(); });
   $('side-all-sessions').addEventListener('click', () => { closeDrawer(); allSessions(); });
   $('side-new-session').addEventListener('click', () => { closeDrawer(); wb.newLooseSession(); });
   store.on('sessions', render);

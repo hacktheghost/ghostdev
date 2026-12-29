@@ -16,6 +16,7 @@ const { createHookSettings, loopbackBase } = require('./hook-settings');
 const { createLaunches } = require('./launches');
 const { createLauncher } = require('./launch');
 const { createAgents } = require('./agents');
+const { createAgentVersions } = require('./agent-versions');
 const { createProjects } = require('./projects');
 const { createWorkspaces } = require('./workspaces');
 const { createGitStats } = require('./gitstat');
@@ -109,7 +110,8 @@ function createApp(cfg, version, options = {}) {
   const stats = createStats(cfg, { version, resolvePath, tmuxSocket });
   registerCore(router.route, { version, tmuxSocket, stats, sessions, events, notices, usage, watching, restore });
   registerFiles(router.route, cfg, { isBlockedAddress: options.isBlockedAddress || isBlockedAddress });
-  registerWork(router.route, { agents, projects, workspaces, gitStats });
+  const agentVersions = createAgentVersions({ cfg, agents, resolvePath, terminal: tmux });
+  registerWork(router.route, { agents, agentVersions, projects, workspaces, gitStats, changed: () => { sessions.refresh(); poke(); } });
   hooks.register(router.route);
   const modules = loadModules(options.modulesDir || P.join(__dirname, '..', 'modules'),
     { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, gitStats, notices, hooks, hookSettings, terminal: tmux, inspector,
