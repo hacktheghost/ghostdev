@@ -180,7 +180,7 @@ button.cr-name:hover, .cr-link:hover { text-decoration: underline; }
 .cr-state.is-error .cr-dot { background: var(--danger); }
 .cr-state.is-error .cr-state-text { color: var(--danger); }
 .cr-state.is-idle .cr-dot { background: var(--text-2); }
-.cr-state.is-done .cr-dot { background: transparent; border: 2px solid var(--accent); }
+.cr-state.is-done .cr-dot { background: transparent; border: 2px solid var(--ok); }
 .cr-state.is-background .cr-dot { background: transparent; border: 2px solid var(--accent); }
 .cr-state.is-starting .cr-dot { background: transparent; border: 2px solid var(--text-2); }
 .cr-state.is-quiet .cr-dot, .cr-state.is-off .cr-dot { background: transparent; border: 1px solid var(--text-3); }

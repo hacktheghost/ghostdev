@@ -1,6 +1,6 @@
 'use strict';
 // The shells of this machine: which exist, which one is the default, and the command line that
-// starts each as a terminal, as a runner of user-written text, or as the launcher of an agent.
+// starts each as a terminal or as a runner of user-written text.
 // Everything takes the platform and its lookups as arguments; nothing here starts a process.
 const P = require('path');
 const { cached, exists: pathExists } = require('./util');
@@ -167,16 +167,6 @@ function commandSpawn(sh, text) {
   return { file, args, options };
 }
 
-const RUN_AGENT_SH = P.join(__dirname, 'run-agent.sh');
-const RUN_AGENT_JS = P.join(__dirname, 'run-agent.js'); // the Node launcher: same launch directory
-
-// The command of a new agent session; `dir` is its launch directory.
-// posix: a login bash running run-agent.sh. win32, or GHOSTDEV_LAUNCHER=node: the Node launcher.
-function launcherArgv(dir, { platform = process.platform, node = process.execPath, env = process.env } = {}) {
-  if (platform !== 'win32' && env.GHOSTDEV_LAUNCHER !== 'node') return ['bash', '-l', RUN_AGENT_SH, dir];
-  return [node, RUN_AGENT_JS, dir];
-}
-
 // The shells of this machine, looked up at most once a minute: { shells, default } (Shell objects).
 function createShellRegistry({ env = process.env, platform = process.platform, resolvePath = null } = {}) {
   return cached(60 * 1000, async () => {
@@ -188,6 +178,6 @@ function createShellRegistry({ env = process.env, platform = process.platform, r
 }
 
 module.exports = {
-  detectShells, defaultShell, interactiveArgv, shellEnv, commandShell, commandSpawn, launcherArgv, createShellRegistry,
+  detectShells, defaultShell, interactiveArgv, shellEnv, commandShell, commandSpawn, createShellRegistry,
   initEnabled, base64utf16le, PS_INIT, CMD_INIT
 };

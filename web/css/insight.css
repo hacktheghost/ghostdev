@@ -73,7 +73,7 @@
 .in-check-head .iconbtn { margin: -4px -6px -4px 0; }
 .in-check-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .in-result { flex: none; border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 0 6px; font-size: 11px; font-weight: 600; line-height: 18px; white-space: nowrap; }
-.in-result.is-good { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.in-result.is-good { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
 .in-result.is-bad { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 55%, transparent); }
 .in-result.is-running { color: var(--text); }
 .in-result.is-stale { color: var(--text-3); }
@@ -203,5 +203,5 @@ dialog.in-dialog { width: min(560px, calc(100vw - 16px)); }
 .in-rowcheck:hover { background: var(--surface-2); }
 .in-rowcheck .icon { width: 11px; height: 11px; }
 .in-rowcheck.is-failing { color: var(--danger); }
-.in-rowcheck.is-passed .icon { color: var(--accent); }
+.in-rowcheck.is-passed .icon { color: var(--ok); }
 .in-rowcheck.is-running { color: var(--text-2); }

@@ -13,6 +13,8 @@
   --accent: #fcedb1;
   --accent-hover: #fff6d8;
   --accent-ink: #1d1b12;
+  /* Finished, passed: green, as in the tab icon. The accent is too close to --warn to say it. */
+  --ok: #6fd79d;
   --warn: #f5b544;
   --danger: #ff7a84;
   --add: #6fd79d;
@@ -132,7 +134,7 @@ input.inline[type="text"] { height: 24px; padding: 0 5px; border-color: var(--ac
 .dot.st-busy { background: var(--text-2); animation: pulse 1.6s ease-in-out infinite; }
 /* Calm: an idle agent is grey, a finished turn a ring. The warm colour is only for "needs you". */
 .dot.st-input { background: var(--text-3); }
-.dot.st-done { background: transparent; border: 2px solid var(--accent); }
+.dot.st-done { background: transparent; border: 2px solid var(--ok); }
 .dot.st-perms { background: var(--warn); }
 .dot.st-error { background: var(--danger); }
 .dot.st-shell { background: transparent; border: 1.5px solid var(--text-3); }

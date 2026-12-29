@@ -12,6 +12,15 @@ const { runContract } = require('./terminal-contract');
 
 const BIN = process.env.GHOSTDEV_HOST_BIN;
 const SHELL = ['bash', '--norc', '-i'];
+// The shell table the contract suite runs its cases with (the same as tmux's).
+const bash = {
+  argv: SHELL,
+  arith: (a, b) => `$((${a}+${b}))`,
+  echo: (text) => `echo ${text}`,
+  sleep: (n) => `sleep ${n}`,
+  setVar: (name, value) => `export ${name}=${value}`,
+  printVar: (name) => `echo "${name}=$${name}."`
+};
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function waitForHostInfo(infoPath, child, getStderr, timeout = 5000) {
@@ -76,7 +85,7 @@ async function make() {
 if (!BIN) {
   test('host: skipped (set GHOSTDEV_HOST_BIN to run against ghostdev-host)', { skip: true }, () => {});
 } else {
-  runContract('host', { make, shellArgv: SHELL });
+  runContract('host', { make, shell: bash });
 
   test('host: a dot in a new name becomes an underscore', async (t) => {
     const { backend, cleanup } = await make();

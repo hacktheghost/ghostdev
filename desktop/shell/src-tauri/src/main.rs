@@ -1,0 +1,245 @@
+//! The ghostdev desktop application: a window on the gateway, a tray icon, single
+//! instance, the `ghostdev://` scheme and the updater plugin. Thin on purpose: what it
+//! starts, watches and stops is decided in the `ghostdev-supervisor` crate, which is
+//! tested without a GUI. Nothing in this file has been built or run yet on any
+//! platform's webview: see ../../README.md for what that leaves open.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::Duration;
+
+use ghostdev_supervisor::i18n::{text, Lang, Text};
+use ghostdev_supervisor::{deeplink, default_state_dir, nav, Config, Error, Event, Layout, QuitDecision, QuitMode, QuitPolicy, Supervisor};
+use serde_json::json;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+
+/// The main window: first the bundled start page, then the gateway.
+const MAIN: &str = "main";
+/// The start page again, with the reason the stack did not start.
+const ERROR: &str = "error";
+/// The Quit question (owner decision P1).
+const QUIT: &str = "quit";
+
+const POLL_EVERY: Duration = Duration::from_millis(300);
+
+#[derive(Default)]
+struct Shell {
+    supervisor: Mutex<Option<Supervisor>>,
+}
+
+impl Shell {
+    fn supervisor(&self) -> MutexGuard<'_, Option<Supervisor>> {
+        self.supervisor.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// A window on a bundled page. `boot` is what the page finds in
+/// `window.__GHOSTDEV_SHELL__`. It may only navigate to the bundled pages and to the
+/// gateway on loopback; links to anywhere else are cancelled (opening them in the
+/// system browser belongs to the bridge, T4.3 of docs/desktop-plan.md).
+fn local_window(app: &AppHandle, label: &str, page: &str, boot: serde_json::Value, size: (f64, f64)) -> tauri::Result<WebviewWindow> {
+    let script = format!("window.__GHOSTDEV_SHELL__ = {boot};");
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
+        .title("ghostdev")
+        .inner_size(size.0, size.1)
+        .initialization_script(&script)
+        .on_navigation(|url| nav::allowed(url.as_str(), None))
+        .build()
+}
+
+fn show(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(MAIN).or_else(|| app.get_webview_window(ERROR)) {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// Load the gateway in the main window. The address carries the one-time key.
+fn enter(app: &AppHandle, url: &str) {
+    let (Some(window), Ok(url)) = (app.get_webview_window(MAIN), Url::parse(url)) else { return };
+    let _ = window.navigate(url);
+}
+
+/// Replace the main window by the error page.
+fn fail(app: &AppHandle, message: String) {
+    if app.get_webview_window(ERROR).is_none() {
+        let _ = local_window(app, ERROR, "index.html", json!({ "error": message }), (720.0, 480.0));
+    }
+    if let Some(window) = app.get_webview_window(MAIN) {
+        let _ = window.destroy();
+    }
+}
+
+fn start_supervisor(app: &AppHandle) -> Result<Supervisor, Error> {
+    let exe = std::env::current_exe().map_err(|e| Error::Io { context: "cannot find the application's own path".into(), source: e })?;
+    let exe_dir = exe.parent().unwrap_or(&exe).to_path_buf();
+    let resource_dir = app.path().resource_dir().unwrap_or_else(|_| exe_dir.clone());
+    let layout = Layout::resolve(&exe_dir, &resource_dir, std::env::var_os("PATH").as_deref())?;
+    let state_dir =
+        default_state_dir(|name| std::env::var_os(name)).ok_or_else(|| Error::Server("the user has no home directory".into()))?;
+    Supervisor::start(Config::new(layout, state_dir))
+}
+
+/// Start the stack, show it, and keep it alive. Runs on its own thread for the whole
+/// life of the application; it ends when Quit takes the supervisor away.
+fn run_stack(app: AppHandle) {
+    let supervisor = match start_supervisor(&app) {
+        Ok(supervisor) => supervisor,
+        // The single-instance plugin normally gets there first; this is the lock on
+        // the state directory saying the same thing.
+        Err(Error::AlreadyRunning) => return app.exit(0),
+        Err(error) => return fail(&app, error.to_string()),
+    };
+    enter(&app, &supervisor.url());
+    *app.state::<Shell>().supervisor() = Some(supervisor);
+    loop {
+        thread::sleep(POLL_EVERY);
+        let events = match app.state::<Shell>().supervisor().as_mut() {
+            Some(supervisor) => supervisor.poll(),
+            None => return,
+        };
+        for event in events {
+            match event {
+                // The new server process does not know the old access cookie.
+                Event::ServerRestarted { url } => enter(&app, &url),
+                Event::GaveUp { what, error } => fail(&app, format!("{what}: {error}")),
+                Event::ServerExited { .. } | Event::HostExited | Event::HostRestarted => {}
+            }
+        }
+    }
+}
+
+/// Stop the stack as `mode` says, then leave.
+fn finish(app: &AppHandle, mode: QuitMode) {
+    let supervisor = app.state::<Shell>().supervisor().take();
+    if let Some(supervisor) = supervisor {
+        supervisor.shutdown(mode);
+    }
+    app.exit(0);
+}
+
+/// Quit from the tray. P1 is open, so the policy is the default, `Ask`: with a live
+/// session the user chooses between keeping the agents and stopping everything.
+/// When the owner decides, this is the one line to change (or to read from settings).
+fn request_quit(app: &AppHandle) {
+    let policy = QuitPolicy::default();
+    let sessions = app.state::<Shell>().supervisor().as_ref().and_then(|supervisor| supervisor.live_sessions().ok()).unwrap_or(0);
+    match policy.decide(sessions) {
+        QuitDecision::Proceed(mode) => finish(app, mode),
+        QuitDecision::AskUser { sessions } => match app.get_webview_window(QUIT) {
+            Some(window) => {
+                let _ = window.set_focus();
+            }
+            None => {
+                let _ = local_window(app, QUIT, "quit.html", json!({ "sessions": sessions }), (460.0, 220.0));
+            }
+        },
+    }
+}
+
+/// The three buttons of the Quit question. Only that window, on a bundled page, may
+/// call them: the gateway's pages are remote content with no capability, and this
+/// check does not rely on that alone.
+fn from_quit_window(window: &WebviewWindow) -> bool {
+    window.label() == QUIT && window.url().is_ok_and(|url| !url.as_str().starts_with("http://127.0.0.1"))
+}
+
+fn answer_quit(window: WebviewWindow, mode: Option<QuitMode>) {
+    if !from_quit_window(&window) {
+        return;
+    }
+    let app = window.app_handle().clone();
+    // Off the main thread: stopping the children can take seconds.
+    thread::spawn(move || match mode {
+        Some(mode) => finish(&app, mode),
+        None => {
+            let _ = window.close();
+        }
+    });
+}
+
+#[tauri::command]
+fn quit_keep(window: WebviewWindow) {
+    answer_quit(window, Some(QuitMode::KeepAgents));
+}
+
+#[tauri::command]
+fn quit_stop(window: WebviewWindow) {
+    answer_quit(window, Some(QuitMode::StopAll));
+}
+
+#[tauri::command]
+fn quit_cancel(window: WebviewWindow) {
+    answer_quit(window, None);
+}
+
+/// A `ghostdev://open?...` link among the arguments of a start. For now it brings the
+/// window forward; handing the workspace and session to the interface needs the
+/// bridge (`window.ghostdevShell.onOpen`, T4.3 and T4.5 of docs/desktop-plan.md).
+fn handle_args(app: &AppHandle, args: &[String]) {
+    let _target = deeplink::from_args(args);
+    show(app);
+}
+
+fn tray(app: &AppHandle) -> tauri::Result<()> {
+    let lang = Lang::from_tag(&sys_locale::get_locale().unwrap_or_default());
+    let open = MenuItem::with_id(app, "open", text(lang, Text::TrayOpen), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", text(lang, Text::TrayQuit), true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &quit])?;
+    let mut tray = TrayIconBuilder::with_id("ghostdev").tooltip(text(lang, Text::TrayTooltip)).menu(&menu).on_menu_event(|app, event| {
+        let app = app.clone();
+        match event.id().as_ref() {
+            "open" => show(&app),
+            // Off the main thread: it asks the host, and may open a window.
+            "quit" => drop(thread::spawn(move || request_quit(&app))),
+            _ => {}
+        }
+    });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+fn main() {
+    tauri::Builder::default()
+        // First, as its documentation asks: a second start ends here and its
+        // arguments (a deep link, on Windows) arrive in the first instance.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| handle_args(app, &args)))
+        // Registers the scheme of tauri.conf.json (the NSIS installer writes it to the
+        // registry); the link itself comes in as an argument, handled above.
+        .plugin(tauri_plugin_deep_link::init())
+        // Configured, never asked to check: the public key in tauri.conf.json is a
+        // placeholder until owner decision P2 (who holds the signing key).
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(Shell::default())
+        .invoke_handler(tauri::generate_handler![quit_keep, quit_stop, quit_cancel])
+        .setup(|app| {
+            let handle = app.handle().clone();
+            local_window(&handle, MAIN, "index.html", json!({}), (1280.0, 800.0))?;
+            tray(&handle)?;
+            handle_args(&handle, &std::env::args().collect::<Vec<_>>());
+            thread::spawn(move || run_stack(handle));
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the main window hides it: the agents and the tray stay.
+            if let (MAIN, WindowEvent::CloseRequested { api, .. }) = (window.label(), event) {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("cannot build the ghostdev application")
+        .run(|_app, event| {
+            // No window left is not a reason to exit; only Quit (`app.exit`) is.
+            if let RunEvent::ExitRequested { api, code: None, .. } = event {
+                api.prevent_exit();
+            }
+        });
+}

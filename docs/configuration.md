@@ -19,6 +19,7 @@ Docker reads `.env` next to `docker-compose.yml`. The native install reads `/etc
 | `GHOSTDEV_TTYD_PORT` | `7681` | Port of ttyd |
 | `GHOSTDEV_WEB_ROOT` | none | Folder of the interface (`web/`). When set, the server is its own gateway: it serves the interface, the API under `/api` and the terminal page under `/tty/` on `GHOSTDEV_STATS_PORT`, without nginx or ttyd. It then refuses to start on an address that is not loopback. For the desktop app; a server install leaves it unset. See [SECURITY.md](SECURITY.md#the-gateway) |
 | `GHOSTDEV_ENTER_KEY` | none | With the gateway: a one-time key. `GET /api/local/enter?k=<key>` trades it for the access cookie that everything but `/api/healthz`, `/agent/…` and `/hooks/…` then requires. Whoever starts the server makes it up (32 random bytes) and opens that address first. Without it the gateway asks for no cookie, which is for development only. Removed from the environment agents inherit |
+| `GHOSTDEV_STOP_ON_STDIN` | off | `1`: the server also stops cleanly when its standard input closes. For the desktop app, which runs it as a child process |
 | `GHOSTDEV_TMUX_USER` | none | A server running as root reads this user's tmux. Workspaces cannot be started in that setup |
 | `GHOSTDEV_TERMINAL` | `tmux` | Terminal backend: `tmux` or `host` (the Rust session host `ghostdev-host`, for the desktop app) |
 | `GHOSTDEV_HOST_ENDPOINT` | from `<state dir>/host.json` | Control socket (Unix) or named pipe (Windows) of `ghostdev-host` when `GHOSTDEV_TERMINAL=host` |
@@ -121,6 +122,10 @@ See [telegram-bridge.md](telegram-bridge.md). Off unless a token is set.
 | `GHOSTDEV_TELEGRAM_NOTIFY` | `false` | Message you when a session needs you or fails |
 | `GHOSTDEV_TELEGRAM_NOTIFY_FINISHED` | `false` | With the above, also when an agent finishes a turn |
 | `GHOSTDEV_TELEGRAM_NOTIFY_AFTER_SEC` | `60` | Only after at least this long working |
+| `GHOSTDEV_TELEGRAM_AGENT_NOTIFY` | `true` | Let agents send you messages/files with `ghostdev notify`; `false` disables it in both the server and the bot |
+| `GHOSTDEV_TELEGRAM_MAX_FILE_MB` | `20` | Largest file an agent may attach via `ghostdev notify` (in MB, capped at Telegram's 50 MB limit) |
+| `GHOSTDEV_TELEGRAM_NOTIFY_PER_SESSION` | `10` | Most `ghostdev notify` calls one session may make per hour |
+| `GHOSTDEV_TELEGRAM_NOTIFY_PER_HOUR` | `30` | Most `ghostdev notify` calls across all sessions per hour |
 
 ## Variables ghostdev sets itself
 

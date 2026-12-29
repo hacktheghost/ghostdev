@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# Start a throwaway ghostdev for looking at the interface: temporary HOME, state directory
+# and files root, the server as its own gateway (GHOSTDEV_WEB_ROOT, GHOSTDEV_ENTER_KEY) on a
+# free loopback port, and a tmux server of its own (private TMUX_TMPDIR), so that nothing
+# reaches the sessions of a real ghostdev on this machine.
+#
+#   scripts/ui-stack.sh [options]              print the URL, stay up until Ctrl-C or TERM
+#   scripts/ui-stack.sh [options] -- CMD...    run CMD with UI_STACK_URL set, then stop
+#
+# Options:
+#   --fake-usage   usage limits for both meters: a Claude record in the state and a
+#                  stand-in `agy` on PATH (also answers `agy --version`)
+#   --fake-agent   GHOSTDEV_FAKE_AGENT=1: the test suite's stand-in agent is offered
+#   --demo         a small git repository with changes in the files root (demo/)
+#   --open         no entry key: any local program may open the address, any number of
+#                  times (several ui-shot runs against one stack)
+#   --keep         keep the temporary folder on exit
+#
+# Everything started here is stopped on exit: the server, the tmux server, the folder.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --fake-usage) FAKE_USAGE=1 ;;
+    --fake-agent) FAKE_AGENT=1 ;;
+    --demo) DEMO=1 ;;
+    --open) OPEN=1 ;;
+    --keep) KEEP=1 ;;
+    --) shift; break ;;
+    -h|--help) sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "ui-stack: unknown option $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+for tool in node tmux git; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "ui-stack: $tool not found on PATH" >&2; exit 1; }
+done
+
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/ghostdev-ui-stack.XXXXXX")"
+TMP_HOME="$WORK/home" STATE_DIR="$WORK/state" FILES_ROOT="$WORK/files" TMUX_DIR="$WORK/tmux" BIN_DIR="$WORK/bin"
+mkdir -p "$TMP_HOME" "$FILES_ROOT" "$BIN_DIR"
+mkdir -m 0700 -p "$STATE_DIR" "$TMUX_DIR"
+TMUX_SOCK="$TMUX_DIR/tmux-$(id -u)/default"
+
+SERVER_PID=""
+CLEANED=0
+cleanup() {
+  local rc=$?
+  [[ "$CLEANED" -eq 1 ]] && return
+  CLEANED=1
+  trap - EXIT INT TERM
+  if [[ -n "$SERVER_PID" ]] && kill -0 "$SERVER_PID" 2>/dev/null; then
+    kill -TERM "$SERVER_PID" 2>/dev/null || true
+    for _ in $(seq 50); do kill -0 "$SERVER_PID" 2>/dev/null || break; sleep 0.1; done
+    kill -KILL "$SERVER_PID" 2>/dev/null || true
+    wait "$SERVER_PID" 2>/dev/null || true
+  fi
+  # Only this stack's tmux server: the socket is inside the temporary folder.
+  [[ -S "$TMUX_SOCK" ]] && tmux -S "$TMUX_SOCK" kill-server 2>/dev/null || true
+  [[ "$KEEP" -eq 1 ]] || rm -rf "$WORK"
+  exit "$rc"
+}
+trap cleanup EXIT INT TERM
+
+# Nothing of an outer ghostdev or tmux may leak in.
+unset TMUX TMUX_PANE GHOSTDEV_TMUX_USER GHOSTDEV_HOST_ENDPOINT GHOSTDEV_HOST_TOKEN \
+  GHOSTDEV_HOST_TOKEN_FILE GHOSTDEV_BASIC_AUTH GHOSTDEV_PREVIEW_ORIGIN GHOSTDEV_PREVIEW_PORT \
+  GHOSTDEV_TELEGRAM_TOKEN TELEGRAM_BOT_TOKEN GHOSTDEV_PROXMOX_ENABLED GHOSTDEV_WORKTREES_DIR \
+  GHOSTDEV_TERMINAL GHOSTDEV_URL GHOSTDEV_WS GHOSTDEV_TOKEN GHOSTDEV_SESSION \
+  GHOSTDEV_WORKSPACE GHOSTDEV_API GHOSTDEV_CLI GHOSTDEV_SKILL GHOSTDEV_AGENT_HINT \
+  GHOSTDEV_HOST_STATS_MODULE GHOSTDEV_FAKE_AGENT
+
+if [[ "$FAKE_USAGE" -eq 1 ]]; then
+  # The lines `agy usage` prints, as server/lib/usage-antigravity.js reads them:
+  # group <TAB> window <TAB> percentage remaining <TAB> reset time.
+  cat > "$BIN_DIR/agy" <<'AGY'
+#!/usr/bin/env bash
+case "${1:-}" in
+  --version) echo "agy 1.4.2" ;;
+  usage)
+    reset5="$(date -u -d '+2 hours' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u +%Y-%m-%dT%H:%M:%SZ)"
+    reset7="$(date -u -d '+3 days' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u +%Y-%m-%dT%H:%M:%SZ)"
+    printf 'Gemini models\tFive hour limit remaining\t28%%\t%s\n' "$reset5"
+    printf 'Gemini models\tWeekly limit remaining\t91%%\t%s\n' "$reset7"
+    printf 'Claude and GPT models\tFive hour limit remaining\t100%%\t%s\n' "$reset5"
+    printf 'Claude and GPT models\tWeekly limit remaining\t64%%\t%s\n' "$reset7"
+    ;;
+  *) exit 2 ;;
+esac
+AGY
+  chmod +x "$BIN_DIR/agy"
+  # What the status line of Claude Code would have left in the state.
+  node -e '
+    const now = Math.floor(Date.now() / 1000);
+    const usage = { fiveHour: { pct: 88, resetsAt: now + 3 * 3600 }, sevenDay: { pct: 41, resetsAt: now + 4 * 86400 } };
+    require("fs").writeFileSync(process.argv[1], JSON.stringify({ version: 1, data: { usage } }));
+  ' "$STATE_DIR/state.json"
+fi
+
+if [[ "$DEMO" -eq 1 ]]; then
+  (
+    cd "$FILES_ROOT" && git init -q -b main demo && cd demo
+    git config user.name "UI stack" && git config user.email "ui-stack@example.invalid"
+    printf '# Demo\n\nA repository to look at.\n' > README.md
+    printf 'export const greet = (name) => `hello ${name}`;\n' > greet.js
+    git add -A && git commit -q -m "First commit"
+    printf 'export const greet = (name) => `Hello, ${name}!`;\nexport const bye = () => "bye";\n' > greet.js
+    printf 'notes\n' > notes.txt
+  )
+fi
+
+PORT="$(node -e 'const s = require("net").createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); });')"
+ENTER_KEY=""
+[[ "$OPEN" -eq 1 ]] || ENTER_KEY="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64url"))')"
+
+env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" GHOSTDEV_TMUX_SOCKET="$TMUX_SOCK" \
+  GHOSTDEV_STATE_DIR="$STATE_DIR" GHOSTDEV_FILES_ROOT="$FILES_ROOT" \
+  GHOSTDEV_WEB_ROOT="$ROOT/web" GHOSTDEV_STATS_BIND=127.0.0.1 GHOSTDEV_STATS_PORT="$PORT" \
+  GHOSTDEV_ENTER_KEY="$ENTER_KEY" GHOSTDEV_NODE_LABEL=ui-stack GHOSTDEV_SHOW_PUBLIC_IP=false \
+  GHOSTDEV_PUSH=false GHOSTDEV_LOGIN_PATH=false \
+  $([[ "$FAKE_AGENT" -eq 1 ]] && echo GHOSTDEV_FAKE_AGENT=1) \
+  node "$ROOT/server/index.js" >"$WORK/server.log" 2>&1 &
+SERVER_PID=$!
+
+ORIGIN="http://127.0.0.1:${PORT}"
+for _ in $(seq 200); do
+  if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+    echo "ui-stack: the server stopped while starting:" >&2
+    tail -n 20 "$WORK/server.log" >&2
+    exit 1
+  fi
+  node -e 'fetch(process.argv[1]).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))' "$ORIGIN/api/healthz" && break
+  sleep 0.1
+done
+
+# The enter address trades the one-time key for the access cookie and lands on the app.
+export UI_STACK_URL="$ORIGIN/"
+[[ -z "$ENTER_KEY" ]] || UI_STACK_URL="$ORIGIN/api/local/enter?k=$ENTER_KEY"
+export UI_STACK_ORIGIN="$ORIGIN" UI_STACK_WORK="$WORK" UI_STACK_FILES="$FILES_ROOT"
+
+if [[ $# -gt 0 ]]; then
+  "$@"
+  exit $?
+fi
+echo "URL: $UI_STACK_URL"
+echo "ORIGIN: $ORIGIN"
+echo "WORK: $WORK"
+echo "LOG: $WORK/server.log"
+wait "$SERVER_PID"
