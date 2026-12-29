@@ -1,0 +1,98 @@
+# Builds the Windows desktop application and keeps the installer as an artifact.
+# Runs by hand or on a `desktop-v*` tag, never on an ordinary push.
+#
+# Nothing here is signed (owner decision P2 of docs/adr/0001-desktop-app.md), and no
+# release is created. This workflow has not run yet: see desktop/README.md for what
+# its first run has to settle.
+name: desktop
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'desktop-v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  TARGET: x86_64-pc-windows-msvc
+  # The Node runtime shipped as a sidecar: the official build, pinned by checksum
+  # (https://nodejs.org/dist/v20.19.2/SHASUMS256.txt, line win-x64/node.exe).
+  NODE_VERSION: 20.19.2
+  NODE_SHA256: 5793a3bf18d75c2bc5cb2b65ba8975b30057d7bf443141db4cf970d54fd8ddc6
+  TAURI_CLI_VERSION: 2.13.1
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Rust toolchain (desktop/rust-toolchain.toml)
+        run: |
+          rustup show
+          cargo --version
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/cargo-tauri.exe
+            desktop/target
+          key: desktop-${{ runner.os }}-${{ env.TAURI_CLI_VERSION }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml') }}
+
+      - name: Build the session host
+        run: cargo build --release --locked -p ghostdev-host
+
+      - name: Test the protocol and the supervisor
+        run: cargo test --locked -p ghostdev-proto -p ghostdev-supervisor
+
+      # The host's Windows listener and Job Objects are stubs until phase 5 of
+      # docs/desktop-plan.md, so its tests are expected to fail here until then.
+      # Remove continue-on-error when phase 5 lands.
+      - name: Test the session host (expected to fail before phase 5)
+        continue-on-error: true
+        run: cargo test --locked -p ghostdev-host
+
+      - name: Put the sidecars where Tauri looks for them
+        run: |
+          $bin = "shell/src-tauri/binaries"
+          New-Item -ItemType Directory -Force $bin | Out-Null
+          Copy-Item "target/release/ghostdev-host.exe" "$bin/ghostdev-host-$env:TARGET.exe"
+          $node = "$bin/node-$env:TARGET.exe"
+          Invoke-WebRequest "https://nodejs.org/dist/v$env:NODE_VERSION/win-x64/node.exe" -OutFile $node
+          $sum = (Get-FileHash $node -Algorithm SHA256).Hash.ToLower()
+          if ($sum -ne $env:NODE_SHA256) { throw "node.exe checksum mismatch: $sum" }
+
+      - name: Install the Tauri CLI
+        run: |
+          if (-not (Get-Command cargo-tauri -ErrorAction SilentlyContinue)) {
+            cargo install tauri-cli --version $env:TAURI_CLI_VERSION --locked
+          }
+
+      - name: Build the unsigned NSIS installer
+        working-directory: desktop/shell/src-tauri
+        run: cargo tauri build --bundles nsis --target $env:TARGET -- --locked
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ghostdev-windows-x64-unsigned
+          path: desktop/target/${{ env.TARGET }}/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 14

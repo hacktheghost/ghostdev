@@ -363,6 +363,8 @@ Check, in a browser at `127.0.0.1`: the list for phase 3 in the ADR. Then: measu
 
 ## 6. Phase 4: Tauri skeleton
 
+> **Status (2026-12-29).** A first skeleton exists in `desktop/shell/` (not `desktop/app`): the crate `ghostdev-supervisor` (start-up, health check, restart with backoff, ordered shutdown, instance lock, deep-link parser, the Quit policy for P1), tested on Linux against the real host and server, and the Tauri 2 crate `ghostdev-desktop` (window, tray with Open and Quit, single instance, `ghostdev://`, updater with a placeholder key for P2, per-user NSIS), which type-checks for `x86_64-pc-windows-gnu` and has never been built or run. `.github/workflows/desktop.yml` builds the unsigned installer on a Windows runner, by hand or on a `desktop-v*` tag; it has not run yet. Of the tasks below, T4.3 (bridge), T4.5 (web changes) and most of T4.4 are still to do. What is verified, what is not and what only Windows can settle: [`desktop/README.md`](../desktop/README.md).
+
 Needs a machine with Tauri's prerequisites. `desktop/app`, crate `ghostdev-desktop`, Tauri 2 with features `tray-icon` and `dynamic-acl`; plugins: single-instance (with its deep-link feature), deep-link, notification, updater, autostart, window-state.
 
 - **T4.1 Start-up** (`supervisor.rs`): single instance; find or start the host (read `host.json`, try `hello`; else spawn it detached and wait for the endpoint); start the Node sidecar with `GHOSTDEV_TERMINAL=host`, `GHOSTDEV_HOST_ENDPOINT`, `GHOSTDEV_WEB_ROOT`, `GHOSTDEV_LOCAL_ENTER_KEY`, `GHOSTDEV_STATS_PORT=0`, `GHOSTDEV_STOP_ON_STDIN=1`; read its ready line (the server prints the port it bound; add a JSON form of that line in this task); on failure show `ui/error.html` with the sidecar's stderr.
