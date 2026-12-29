@@ -32,6 +32,8 @@ test('every flag of the backend gets its own message and next step', () => {
     [['pr', 503, 'the GitHub CLI (gh) is not installed'], 'git_eGhMissing', []],
     [['status', 503, 'git is not installed'], 'git_eGitMissing', []],
     [['status', 409, 'x', { notGit: true }], 'git_notRepo', ['retry']],
+    [['status', 409, 'x', { notGit: true, insideRepo: '/srv/app' }], 'git_notRepoInside', ['retry']],
+    [['status', 409, 'x', { notGit: true, gitDir: true }], 'git_notRepoGitDir', ['retry']],
     [['status', 409, 'x', { missing: true }], 'git_eMissing', ['retry']],
     [['diff', 403, 'path leads outside the repository'], 'git_eForbidden', []],
     [['diff', 404, 'no such file'], 'git_eNotFound', ['retry']],

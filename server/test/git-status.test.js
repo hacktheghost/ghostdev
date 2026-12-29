@@ -295,6 +295,19 @@ test('workspaces that cannot be used', async () => {
     assert.strictEqual(r.status, code, flag);
     assert.strictEqual(r.body[flag], true, flag);
   }
+  // Each way of not being a repository says which one it is, for reads and for writes.
+  const why = async (ws, verb = 'get', route = 'status') => {
+    const { status, body } = await api[verb](route, { ws, paths: ['file'] });
+    const { error, notGit, insideRepo, gitDir } = body;
+    return [status, error, notGit, insideRepo, gitDir];
+  };
+  assert.deepStrictEqual(await why(cases[0][0]),
+    [409, 'this folder is not a git repository: there is no .git here or in any folder above it', true, undefined, undefined]);
+  assert.deepStrictEqual(await why(cases[1][0]),
+    [409, `this folder is not a git repository of its own: it is inside the repository at ${fs.realpathSync(inside)}`, true, fs.realpathSync(inside), undefined]);
+  assert.deepStrictEqual(await why(cases[2][0]), [409, 'this folder is inside a .git directory, not in a work tree', true, undefined, true]);
+  assert.deepStrictEqual((await why(cases[1][0], 'post', 'stage')).slice(0, 4), (await why(cases[1][0])).slice(0, 4));
+  assert.match((await why(cases[0][0], 'post', 'stage'))[1], /there is no \.git here/);
   assert.strictEqual((await api.get('status', { ws: 'nope' })).status, 404);
   assert.strictEqual((await api.get('status')).status, 400);
 });

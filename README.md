@@ -5,9 +5,9 @@ A self-hosted web workspace for coding agents: Claude Code and other command-lin
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/hacktheghost/ghostdev)](https://github.com/hacktheghost/ghostdev/commits/main)
 
-![ghostdev 2.0 with several tabs, one waiting for a permission answer](assets/terminal.png)
+![ghostdev 3.0: workspaces in the sidebar, the diff of a file and the Changes panel](assets/workspace.png)
 
-The screenshots in this file are from 2.0. The 3.0 interface looks different.
+The screenshots in this file are from 3.0, taken on a demo server that has no terminal host, so none of them shows a terminal ([docs/qa/README.md](docs/qa/README.md)).
 
 ## Quick start
 
@@ -83,8 +83,8 @@ Not tested: real phones and tablets (only narrow browser windows), Safari, Firef
 
 | | |
 |---|---|
-| ![Sessions panel in 2.0](assets/sessions.png) | ![Peek view in 2.0 answering a permission prompt](assets/peek.png) |
-| ![File panel with the text editor in 2.0](assets/file-explorer.png) | <img src="assets/mobile.png" alt="Phone view of 2.0 with the key bar" width="260"> |
+| ![Crew templates with their role portraits](assets/crews.png) | ![Command palette over a diff](assets/palette.png) |
+| ![File panel with the text editor](assets/files.png) | <img src="assets/mobile.png" alt="Phone view: the workspace list and the key bar" width="260"> |
 
 ## Native install
 

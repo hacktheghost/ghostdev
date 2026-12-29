@@ -144,6 +144,18 @@ function createRepo(ctx, ws, root, env) {
   return repo;
 }
 
+// Why the directory of a workspace cannot be used as a repository; `top` is the work tree git
+// found from there, if any. Always { notGit: true }, with what tells the three cases apart.
+function notRepository(fail, found, top) {
+  if (found.code === 0 && top) {
+    return fail(409, `this folder is not a git repository of its own: it is inside the repository at ${top}`, { notGit: true, insideRepo: top });
+  }
+  if (/must be run in a work tree/i.test(found.stderr)) {
+    return fail(409, 'this folder is inside a .git directory, not in a work tree', { notGit: true, gitDir: true });
+  }
+  return fail(409, 'this folder is not a git repository: there is no .git here or in any folder above it', { notGit: true });
+}
+
 // Loads the workspace `id` and checks that its directory is the root of a work tree.
 async function openRepo(ctx, id, since = 0) {
   const { app, fail } = ctx;
@@ -168,7 +180,7 @@ async function openRepo(ctx, id, since = 0) {
     if (!fs.existsSync(root) || /unable to (?:read|get) current working directory/i.test(found.stderr)) {
       throw fail(409, 'the workspace directory is missing', { missing: true });
     }
-    throw fail(409, 'not a git repository: the workspace directory is not the root of a work tree', { notGit: true });
+    throw notRepository(fail, found, top);
   }
   repo.gitDir = gitDir;
   repo.commonDir = P.resolve(root, commonDir);

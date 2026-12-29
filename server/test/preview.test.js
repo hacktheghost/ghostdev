@@ -22,35 +22,28 @@ const tmp = fs.mkdtempSync(P.join(os.tmpdir(), 'gdprev-'));
 const children = [];
 const servers = [];
 
-// A port of this author's range that is free right now (other test files use it too).
-function listen(server, from = 19350) {
+// Every port here is one the kernel hands out. A fixed range shared with the other test files,
+// which run at the same time, let one of them bind a port this file had just found free or
+// closed, and "nothing listens there" then failed (docs/qa/flaky-tests.md).
+function listen(server) {
   return new Promise((resolve, reject) => {
-    const attempt = (port) => {
-      if (port > 19399) return reject(new Error('no free port'));
-      const failed = () => { server.removeListener('listening', listening); attempt(port + 1); };
-      const listening = () => { server.removeListener('error', failed); resolve(port); };
-      server.once('error', failed);
-      server.once('listening', listening);
-      server.listen(port, '127.0.0.1');
-    };
-    attempt(from);
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => { server.removeListener('error', reject); resolve(server.address().port); });
   });
 }
 
-// A dev server on the first free port at or after `from`, answering with its name.
+// A dev server on a port of its own, answering with its name.
 const SERVER = `
-  const [host, from, name] = process.argv.slice(1);
+  const [host, name] = process.argv.slice(1);
   const http = require('http');
-  let port = Number(from);
   const server = http.createServer((q, r) => r.end(name + ' ' + q.url));
-  server.on('error', () => server.listen(++port, host));
   server.on('listening', () => console.log(server.address().port));
-  server.listen(port, host);
+  server.listen(0, host);
 `;
 
 // Resolves { pid, port }. With `nested`, the server is a grandchild of the returned pid.
-function devServer(name, { host = '127.0.0.1', from = 19370, nested = false } = {}) {
-  const args = ['-e', SERVER, host, String(from), name];
+function devServer(name, { host = '127.0.0.1', nested = false } = {}) {
+  const args = ['-e', SERVER, host, name];
   // Its own process group, so that a grandchild can be stopped too.
   const child = nested
     ? spawn('/bin/sh', ['-c', '"$0" "$@" & wait', process.execPath, ...args], { detached: true, stdio: ['ignore', 'pipe', 'inherit'] })
@@ -68,9 +61,9 @@ const panes = new Map(); // session name -> pid
 const workspaces = new Map();
 
 // A port that is free at this moment.
-async function freePort(from) {
+async function freePort() {
   const probe = http.createServer();
-  const port = await listen(probe, from);
+  const port = await listen(probe);
   await new Promise((r) => probe.close(r));
   return port;
 }
@@ -143,7 +136,7 @@ test.before(async () => {
   one = await devServer('one');
   two = await devServer('two');
   nested = await devServer('nested', { nested: true });
-  six = await devServer('six', { host: '::1', from: 19380 }).catch(() => null); // no IPv6 loopback
+  six = await devServer('six', { host: '::1' }).catch(() => null); // no IPv6 loopback
   for (const id of ['aaaaaaaa', 'bbbbbbbb', 'cccccccc', 'dddddddd', 'eeeeeeee']) workspaces.set(id, { id, status: 'ready' });
   workspaces.get('dddddddd').status = 'archived';
   panes.set('gw-aaaaaaaa-1', one.pid);
@@ -155,7 +148,7 @@ test.before(async () => {
   panes.set('g-main', two.pid); // the owner's own session belongs to no workspace
 });
 
-// The range is small and shared with other test files: give the ports back after each test.
+// Give the ports back after each test.
 test.afterEach(async () => {
   for (const module of modules.splice(0)) module.close();
   for (const server of servers.splice(0)) { server.closeAllConnections(); await new Promise((r) => server.close(r)); }
@@ -261,7 +254,7 @@ test('proxies an allowed port; no ticket for any other', async () => {
 test('a port that opens is usable at once, one that closes is refused despite the cookie', async () => {
   const app = await boot();
   assert.strictEqual((await app.ticket('eeeeeeee', 19389)).status, 403);
-  const late = await devServer('late', { from: 19385 });
+  const late = await devServer('late');
   panes.set('gw-eeeeeeee-1', late.pid);
   await new Promise((r) => setTimeout(r, 600));
   const cookie = await app.enter('eeeeeeee', late.port);
@@ -314,7 +307,7 @@ test('without a port the proxy is simply off', async () => {
 });
 
 test('refuses to start, and says why, when the origin is not a separate one', async () => {
-  const port = await freePort(19392); // out of the way of the servers this test starts
+  const port = await freePort();
   const base = { GHOSTDEV_PREVIEW_PORT: String(port) };
   const cases = [
     [base, {}, /ORIGIN is not set/],

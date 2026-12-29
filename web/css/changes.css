@@ -6,7 +6,7 @@
   --diff-add-bg: #153225;
   --diff-add-gutter: #1a3d2d;
   --diff-add-word: #215f41;
-  --diff-add-ink: #6fd79d;
+  --diff-add-ink: var(--add);
   --diff-del-bg: #261519;
   --diff-del-gutter: #321a20;
   --diff-del-word: #6f2d37;
