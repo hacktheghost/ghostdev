@@ -151,6 +151,7 @@
 - **What happens:** Confirmed in Node: `copyIncluded()` returns `{ copied: 1, skipped: 1, unlinked: [{ path: 'link', action: 'skipped' }] }`. Because `link` sets `denied = true` when `symlink()` throws `EPERM` (which Windows returns before checking `EEXIST` when `SeCreateSymbolicLinkPrivilege` is missing), the fallback `copyFile(..., COPYFILE_EXCL)` throws `EEXIST`, `copyOne()` returns `false`, and line 71 records `{ path: 'link', action: 'skipped' }` even though the comment on line 52 defines `skipped` as `(a folder, or nothing)` — the file was already tracked on the branch. Conversely, if the fallback `copyFile()` throws a different error (e.g., `EACCES`/`ENOSPC`), line 72 catches it and `unlinked` never records `rel` at all.
 - **What should happen:** Do not report a symlink as `unlinked` when the target path already exists in `target` (`EEXIST`), and consistently record `unlinked` if the `EPERM` fallback fails for other reasons.
 - **Suggested fix:** Check `lstatOrNull(to)` before attempting `symlink()`, or have `copyOne()` return a structured status (`'linked' | 'copied' | 'exists' | 'unlinked-skipped'`) instead of tracking a mutable `denied` flag across an exception boundary.
+- **Status:** fixed in `F13: report unlinked accurately on EEXIST and copyFile errors in worktreeinclude`
 
 ---
 

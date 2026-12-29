@@ -172,3 +172,24 @@ test('cleanEnv drops secrets whatever their case on Windows, and only the exact 
 test('output over the limit ends the command once', async () => {
   await assert.rejects(run('sh', ['-c', 'yes 0123456789 | head -c 4000000'], { maxBuffer: 1000 }), { code: 'ERR_OUTPUT_TOO_LARGE' });
 });
+
+test('.worktreeinclude omits existing target files from unlinked and records fallback copy errors', async () => {
+  const eperm = async () => { throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); };
+
+  // Target already has a tracked file at the symlink path: skipped, not reported as unlinked.
+  const ex = includeFixture('eperm-exists');
+  fs.mkdirSync(P.join(ex.target, 'local'), { recursive: true });
+  fs.writeFileSync(P.join(ex.target, 'local', 'to-file'), 'tracked\n');
+  const t1 = await copyIncluded(ex.git, ex.source, ex.target, { symlink: eperm });
+  assert.strictEqual(fs.readFileSync(P.join(ex.target, 'local', 'to-file'), 'utf8'), 'tracked\n');
+  assert.strictEqual(t1.unlinked.some((u) => u.path === 'local/to-file'), false);
+
+  // Fallback copyFile fails with another error (e.g. ENOSPC): recorded as unlinked/skipped.
+  const err = includeFixture('eperm-copyerr');
+  const copyFile = async (from, to, flags) => {
+    if (from.endsWith('to-file')) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+    return fs.promises.copyFile(from, to, flags);
+  };
+  const t2 = await copyIncluded(err.git, err.source, err.target, { symlink: eperm, copyFile });
+  assert.deepStrictEqual(t2.unlinked.find((u) => u.path === 'local/to-file'), { path: 'local/to-file', action: 'skipped' });
+});
