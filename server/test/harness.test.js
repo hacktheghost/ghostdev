@@ -3,6 +3,7 @@
 // conflicts, confinement, the trash, and the user's own configuration.
 const test = require('node:test');
 const assert = require('node:assert');
+const { assertMode } = require('./helpers/platform');
 const fs = require('fs');
 const P = require('path');
 const { createHarness } = require('./helpers/server-harness');
@@ -187,7 +188,7 @@ test('saving: conflicts, broken JSON, new files and line endings', async () => {
   // A script keeps its mode through a save.
   const script = '.claude/hooks/check.sh';
   await save(script, '#!/bin/sh\nexit 1\n', await hashOf(script));
-  assert.strictEqual(fs.statSync(file(dir, script)).mode & 0o777, 0o755);
+  assertMode(file(dir, script), 0o755);
   assert.deepStrictEqual(fs.readdirSync(file(dir, '.claude/hooks')), ['check.sh']); // no temporary files left
 });
 
@@ -318,7 +319,7 @@ test('deleted items go to the trash and come back', async () => {
 
   const back = await restore(gone.json.trashed.id);
   assert.strictEqual(back.status, 200, back.text);
-  assert.strictEqual(fs.statSync(file(dir, '.claude/skills/release/scripts/tag.sh')).mode & 0o777, 0o755);
+  assertMode(file(dir, '.claude/skills/release/scripts/tag.sh'), 0o755);
   assert.strictEqual((await restore(gone.json.trashed.id)).status, 404);
   assert.strictEqual((await restore('../../etc')).status, 404);
 

@@ -2,6 +2,7 @@
 // Creating workspaces end to end: throwaway repositories, a private tmux server, the fake agent.
 const test = require('node:test');
 const assert = require('node:assert');
+const { WIN, exe, gitPath, canSymlink } = require('./helpers/platform');
 const fs = require('fs');
 const P = require('path');
 const { createHarness, waitFor } = require('./helpers/server-harness');
@@ -61,7 +62,7 @@ test('a worktree is created in the background with a branch, included files and 
   const listed = await app.session(session, (s) => s.workspaceId === ws.id);
   assert.strictEqual(listed.agent, 'fake');
   assert.strictEqual(listed.source, 'activity');
-  assert.strictEqual(listed.cmd, 'node');
+  assert.strictEqual(listed.cmd, exe('node'));
   stream.close();
 });
 
@@ -89,7 +90,7 @@ test('five parallel creations in one repository all succeed, with distinct branc
   assert.strictEqual(new Set(made.map((w) => w.path)).size, 5);
   for (const ws of made) await app.status(ws.id, 'ready', { timeout: 30000 });
   const worktrees = box.git(repo, 'worktree', 'list');
-  for (const ws of made) assert.ok(worktrees.includes(ws.path));
+  for (const ws of made) assert.ok(worktrees.includes(gitPath(ws.path)));
 });
 
 test('names become safe branches; explicit branches that exist are refused', async () => {
@@ -131,7 +132,8 @@ test('the setup command runs first; its failure is reported and retried', async 
     fs.writeFileSync(flag, '');
     assert.strictEqual((await app.post('/workspaces/retry', { id: ws.id })).status, 200);
     await app.status(ws.id, 'ready');
-    assert.strictEqual(fs.readFileSync(P.join(ws.path, 'setup.done'), 'utf8'), 'ok\n');
+    // The setup command runs in the default shell: whatever `echo` of that shell ends a line with.
+    assert.strictEqual(fs.readFileSync(P.join(ws.path, 'setup.done'), 'utf8').replace(/\r\n/g, '\n'), 'ok\n');
     const report = await box.fakeReport(await sessionOf(ws.id));
     assert.strictEqual(report.prompt, 'after setup');
   } finally {
@@ -160,8 +162,10 @@ test('the project checkout and plain folders get workspaces that reuse them', as
 });
 
 test('folders must stay inside the files root', async () => {
-  fs.symlinkSync(box.outside, P.join(box.root, 'escape'));
-  for (const path of ['escape', '..', '/etc', box.outside]) {
+  if (canSymlink()) fs.symlinkSync(box.outside, P.join(box.root, 'escape'));
+  // A folder of the system, outside the files root.
+  const system = WIN ? P.join(process.env.SystemRoot || 'C:\\Windows', 'System32') : '/etc';
+  for (const path of [...(canSymlink() ? ['escape'] : []), '..', system, box.outside]) {
     const r = await app.post('/workspaces/create', { path });
     assert.strictEqual(r.status, 403, `${path}: ${r.text}`);
   }

@@ -8,6 +8,8 @@ const P = require('path');
 const http = require('http');
 const { EventEmitter } = require('events');
 const { execFileSync, execFile } = require('child_process');
+const { WIN, canSymlink, rmTree } = require('./platform');
+const { nodeProgram, onPath } = require('./programs');
 
 // ---------------------------------------------------------------------------------------------
 // Module API
@@ -128,17 +130,19 @@ function createSandbox({ lib = minimalLib } = {}) {
   for (const dir of [home, bin, P.join(home, '.config')]) fs.mkdirSync(dir);
   const gitconfig = P.join(home, 'gitconfig');
   fs.writeFileSync(gitconfig, ['[user]', 'name = Test User', 'email = test@example.com', '[init]', 'defaultBranch = main',
-    '[protocol "file"]', 'allow = always', '[advice]', 'detachedHead = false', ''].join('\n'));
+    '[protocol "file"]', 'allow = always', '[advice]', 'detachedHead = false',
+    // Git for Windows checks links out as text files unless told otherwise; the tests that make
+    // links (only where this user may) are about links.
+    ...(WIN && canSymlink() ? ['[core]', 'symlinks = true'] : []), ''].join('\n'));
 
-  const script = (path, source) => fs.writeFileSync(path, `#!${process.execPath}\n${source}`, { mode: 0o755 });
-  script(P.join(bin, 'gh'), FAKE_GH);
-  script(P.join(bin, 'fake-ai'), FAKE_AI);
+  nodeProgram(bin, 'gh', FAKE_GH);
+  const fakeAi = nodeProgram(bin, 'fake-ai', FAKE_AI);
 
   const baseEnv = Object.assign({}, process.env, {
     HOME: home, XDG_CONFIG_HOME: P.join(home, '.config'), GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1',
     PATH: `${bin}${P.delimiter}${process.env.PATH}`, LANG: 'C.UTF-8',
     // Tests must never reach a real model or GitHub.
-    GHOSTDEV_AI_CMD: `${P.join(bin, 'fake-ai')} --flag`,
+    GHOSTDEV_AI_CMD: `${fakeAi} --flag`,
     FAKE_GH_LOG: P.join(tmp, 'gh.log'), FAKE_GH_STATE: P.join(tmp, 'gh.json'),
     FAKE_AI_LOG: P.join(tmp, 'ai.log'), FAKE_AI_STATE: P.join(tmp, 'ai.json')
   });
@@ -168,6 +172,28 @@ function createSandbox({ lib = minimalLib } = {}) {
       sandbox.git(dir, 'add', '-A');
       sandbox.git(dir, 'commit', '-q', '-m', message);
     },
+    // Makes a tracked file executable and commits that. A work tree on Windows has no such bit
+    // (git keeps core.fileMode false there), so there the index is told directly.
+    commitExecutable(dir, path, message) {
+      if (WIN) sandbox.git(dir, 'update-index', '--chmod=+x', path);
+      else fs.chmodSync(P.join(dir, path), 0o755);
+      sandbox.commitAll(dir, message);
+    },
+    // A stand-in program in the sandbox's bin folder (first on PATH), written in Node.
+    program: (name, source) => nodeProgram(bin, name, source),
+    // The stand-in AI command under another name, and taking it away again.
+    aiProgram: (name) => nodeProgram(bin, name, FAKE_AI),
+    removeProgram(name) {
+      for (const ext of ['', '.exe', '.cmd', '.js', '.runtime']) fs.rmSync(P.join(bin, name + ext), { force: true });
+    },
+    // A PATH that has git and nothing else of this sandbox: "gh is not installed".
+    gitOnlyPath() {
+      const git = onPath('git');
+      if (WIN) return P.dirname(git); // Git for Windows finds its own files from where git.exe is
+      const tools = P.join(tmp, 'tools');
+      if (!fs.existsSync(tools)) { fs.mkdirSync(tools); fs.symlinkSync(git, P.join(tools, 'git')); }
+      return tools;
+    },
 
     // A repository with one commit holding `files` (none: no commit at all).
     repo(name, files = { 'a.txt': 'one\ntwo\nthree\n' }) {
@@ -194,7 +220,7 @@ function createSandbox({ lib = minimalLib } = {}) {
       return dir;
     },
     hook(dir, name, body) {
-      const path = P.join(sandbox.git(dir, 'rev-parse', '--git-common-dir').trim().replace(/^(?!\/)/, `${dir}/`), 'hooks', name);
+      const path = P.join(P.resolve(dir, sandbox.git(dir, 'rev-parse', '--git-common-dir').trim()), 'hooks', name);
       fs.mkdirSync(P.dirname(path), { recursive: true });
       fs.writeFileSync(path, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
     },
@@ -227,7 +253,7 @@ function createSandbox({ lib = minimalLib } = {}) {
 
     cleanup() {
       for (const server of servers) { server.close(); server.closeAllConnections(); }
-      fs.rmSync(tmp, { recursive: true, force: true });
+      rmTree(tmp);
     }
   };
   return sandbox;

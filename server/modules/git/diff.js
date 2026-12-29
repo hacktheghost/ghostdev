@@ -220,7 +220,8 @@ function readWorktree(repo, path) {
 async function worktreeBytes(repo, abs) {
   const st = await lstatOrNull(abs);
   if (!st) throw repo.fail(404, 'no such file');
-  if (st.isSymbolicLink()) return Buffer.from(await fsp.readlink(abs)); // what git stores; never followed
+  // What git stores; never followed. Windows keeps the target of a link with backslashes, git with "/".
+  if (st.isSymbolicLink()) return Buffer.from(process.platform === 'win32' ? (await fsp.readlink(abs)).replace(/\\/g, '/') : await fsp.readlink(abs));
   if (!st.isFile()) throw repo.fail(400, 'not a file');
   if (st.size > MAX_FILE_BYTES) throw repo.fail(413, 'file too large');
   return fsp.readFile(abs, { flag: fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK });

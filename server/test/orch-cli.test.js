@@ -2,6 +2,7 @@
 // The `ghostdev` command, how sessions get it, and what its token may and may not do.
 const test = require('node:test');
 const assert = require('node:assert');
+const { hookShell } = require('./helpers/programs');
 const fs = require('fs');
 const P = require('path');
 const http = require('http');
@@ -70,21 +71,26 @@ test('sessions get the command on PATH and their own secret, outside the tmux co
 
 test('a directory already on PATH is not moved to the front, and the token is not inherited further', () => {
   const { agentEnv } = require('../lib/agent-access');
-  const files = { cli: '/usr/local/bin/ghostdev', skillDir: null };
+  // Folders and a PATH the way this system writes them: "/usr/local/bin" and ":" on POSIX.
+  const [bin, mine, system] = ['/usr/local/bin', '/home/x/.local/bin', '/usr/bin'].map((dir) => P.resolve(dir));
+  const files = { cli: P.join(bin, 'ghostdev'), skillDir: null };
   const fields = { url: 'u', workspaceId: 'w', token: 'k', files };
-  assert.strictEqual(agentEnv(Object.assign({ path: '/home/x/.local/bin:/usr/local/bin' }, fields)).PATH, '/home/x/.local/bin:/usr/local/bin');
-  assert.strictEqual(agentEnv(Object.assign({ path: '/usr/bin' }, fields)).PATH, '/usr/local/bin:/usr/bin');
+  assert.strictEqual(agentEnv(Object.assign({ path: [mine, bin].join(P.delimiter) }, fields)).PATH, [mine, bin].join(P.delimiter));
+  assert.strictEqual(agentEnv(Object.assign({ path: system }, fields)).PATH, [bin, system].join(P.delimiter));
   assert.deepStrictEqual(require('../lib/exec').cleanEnv({ GHOSTDEV_TOKEN: 'k', KEEP: '1' }), { KEEP: '1' });
 });
 
 test('from inside a session the bare command works', async () => {
   const script = P.join(t.box.tmp, 'inside.sh');
   const out = P.join(t.box.tmp, 'inside.json');
-  fs.writeFileSync(script, `command -v ghostdev > ${out}.where\nghostdev status --json > ${out}\nsleep 60\n`);
-  await t.app().post('/agents/save', { id: 'inside', name: 'Inside', command: '/bin/sh', args: [script], promptArg: 'none' });
+  const sh = (path) => `'${path.replace(/\\/g, '/')}'`; // "D:/a/x" is a path to Git Bash too
+  fs.writeFileSync(script, `command -v ghostdev > ${sh(`${out}.where`)}\nghostdev status --json > ${sh(out)}\nsleep 60\n`);
+  await t.app().post('/agents/save', { id: 'inside', name: 'Inside', command: hookShell(), args: [script], promptArg: 'none' });
   const who = await t.make('from inside', { agent: 'inside' });
   const status = await waitFor(() => { try { return JSON.parse(fs.readFileSync(out, 'utf8')); } catch (e) { return null; } });
-  assert.strictEqual(fs.readFileSync(`${out}.where`, 'utf8').trim(), CLI);
+  // Git Bash finds the launcher of bin/win, and names it its own way ("/d/a/...").
+  if (WIN) assert.match(fs.readFileSync(`${out}.where`, 'utf8').trim(), /\/bin\/win\/ghostdev$/);
+  else assert.strictEqual(fs.readFileSync(`${out}.where`, 'utf8').trim(), CLI);
   assert.strictEqual(status.workspace.id, who.id);
   await ok(t.app().post('/workspaces/delete', { id: who.id, force: true, deleteBranch: true }));
 });

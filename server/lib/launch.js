@@ -18,7 +18,7 @@ function assertCanLaunch(cfg) {
 }
 
 // Windows, where the session host starts the agent itself (desktop/host/README.md, Windows):
-// two things it cannot do yet are refused here, with a reason, instead of a session that
+// what it cannot do yet is refused here, with a reason, instead of a session that
 // starts and prints an error nobody reads.
 // - standard input from a file (an agent whose prompt goes in on stdin);
 // - a batch file (an npm-installed CLI is `name.cmd`) with an argument cmd.exe would read as
@@ -29,7 +29,18 @@ function assertCanLaunch(cfg) {
 const BATCH_FILE = /\.(cmd|bat)[. ]*$/i;
 const batchUnsafe = (value) => /[%!"\x00-\x1f\x7f]/.test(value) || (!value.includes(' ') && /[&|<>^]/.test(value));
 
+// - a command line longer than Windows takes: CreateProcess stops at 32,767 characters, program,
+//   options and prompt together, and what does not fit is a session that ends as it starts.
+//   Counted as the host writes it: quotes around an argument, a backslash before each quote
+//   (and room for the ones doubled before it).
+const WIN_COMMAND_LINE = 32767;
+const commandLineLength = (argv) => argv.reduce((n, value) => n + value.length + (value.match(/["\\]/g) || []).length + 3, 0);
+
 function assertWindowsLaunch(agent, argv, stdin) {
+  if (commandLineLength(argv) > WIN_COMMAND_LINE) {
+    throw new HttpError(400, `${agent.name} cannot be started with a prompt this long on Windows (a command line holds ${WIN_COMMAND_LINE} characters): start it with a shorter one and send the rest in the session`,
+      { code: 'agent.commandTooLong', params: { agent: agent.name, max: WIN_COMMAND_LINE } });
+  }
   if (typeof stdin === 'string') {
     throw new HttpError(501, `${agent.name} takes its prompt on standard input, which does not work on Windows yet: start it without a prompt`,
       { code: 'agent.stdinUnsupported', params: { agent: agent.name } });

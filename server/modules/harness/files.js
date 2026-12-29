@@ -33,8 +33,11 @@ function inConfigDir(sub) {
 
 // What a client path names: { path, scope, kind, rest, up } or null when it is not a harness file.
 // "~/.claude/…" is the user's configuration, "../CLAUDE.md" a memory file above the project.
-function classify(path) {
+// Windows: "\" separates too and ":" names a drive or a stream, so a segment such as "..\..\x"
+// would lead elsewhere while passing as one name here.
+function classify(path, { platform = process.platform } = {}) {
   if (typeof path !== 'string' || !path || path.length > 1024 || /[\0\r\n]/.test(path)) return null;
+  if (platform === 'win32' && /[\\:]/.test(path)) return null;
   const user = path.startsWith('~/.claude/');
   let rest = user ? path.slice('~/.claude/'.length) : path;
   let up = 0;

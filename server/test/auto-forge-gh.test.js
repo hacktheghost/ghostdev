@@ -32,7 +32,7 @@ const MINUTE = 60000;
 const HOUR = 60 * MINUTE;
 const box = createSandbox();
 const mods = [];
-test.before(() => fs.writeFileSync(P.join(box.bin, 'gh'), `#!${process.execPath}\n${FAKE_GH}`, { mode: 0o755 }));
+test.before(() => box.program('gh', FAKE_GH));
 test.after(() => { for (const mod of mods) mod.close(); box.cleanup(); });
 
 const calls = () => box.calls('FAKE_GH_LOG').map((c) => c.args);

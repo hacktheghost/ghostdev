@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const { assertMode } = require('./helpers/platform');
 const fs = require('fs');
 const P = require('path');
 const { createSandbox } = require('./helpers/git-harness');
@@ -75,7 +76,7 @@ test('a conflict is served as base, ours and theirs per block', async () => {
 test('resolving writes the file, stages it and ends the conflict', async () => {
   const dir = conflicted('fix', { 'f.txt': text(), 'run.sh': 'a\n' },
     { 'f.txt': text({ 2: 'TWO ours' }), 'run.sh': 'ours\n' }, { 'f.txt': text({ 2: 'TWO theirs' }), 'run.sh': 'theirs\n' },
-    { extra: (d) => { fs.chmodSync(P.join(d, 'run.sh'), 0o755); box.commitAll(d, 'mode'); } });
+    { extra: (d) => box.commitExecutable(d, 'run.sh', 'mode') });
   const ws = box.workspace(dir);
   assert.match(box.read(dir, 'f.txt'), /<<<<<<< HEAD/);
 
@@ -91,7 +92,7 @@ test('resolving writes the file, stages it and ends the conflict', async () => {
   assert.deepStrictEqual(status.files.filter((f) => f.conflicted).map((f) => f.path), ['run.sh']);
 
   await api.send('resolve', { ws, path: 'run.sh', content: 'both\n' });
-  assert.strictEqual(fs.statSync(P.join(dir, 'run.sh')).mode & 0o777, 0o755);
+  assertMode(P.join(dir, 'run.sh'), 0o755);
   status = await api.fetch('status', { ws, fresh: 1 });
   assert.strictEqual(status.files.some((f) => f.conflicted), false);
   assert.deepStrictEqual(fs.readdirSync(dir).filter((name) => name.startsWith('.ghostdev')), []);

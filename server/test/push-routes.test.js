@@ -3,6 +3,7 @@
 // service on 127.0.0.1, and the stock server, which is not.
 const test = require('node:test');
 const assert = require('node:assert');
+const { assertMode } = require('./helpers/platform');
 const fs = require('fs');
 const P = require('path');
 const { createHarness, waitFor } = require('./helpers/server-harness');
@@ -56,8 +57,8 @@ test('the public key is a P-256 point, stays the same, and its private half is i
   const data = await stored();
   assert.equal(data['mod:push:vapid'].publicKey, key.publicKey);
   assert.equal(Buffer.from(data['mod:push:vapid'].privateKey, 'base64url').length, 32);
-  assert.equal(fs.statSync(P.join(box.tmp, 'state', 'state.json')).mode & 0o777, 0o600);
-  assert.equal(fs.statSync(P.join(box.tmp, 'state')).mode & 0o777, 0o700);
+  assertMode(P.join(box.tmp, 'state', 'state.json'), 0o600);
+  assertMode(P.join(box.tmp, 'state'), 0o700);
   assert.ok(!JSON.stringify(key).includes(data['mod:push:vapid'].privateKey));
 });
 

@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const { legalName, gitPath } = require('./helpers/platform');
 const fs = require('fs');
 const P = require('path');
 const { createSandbox } = require('./helpers/git-harness');
@@ -61,7 +62,8 @@ test('staged, unstaged, both, renamed, deleted and untracked files with counts',
 });
 
 test('paths with spaces, unicode, quotes, leading dashes, newlines, globs and backslashes', async () => {
-  const names = ['with space.txt', 'ünï çödé — 名.txt', 'say "hi".txt', "it's.txt", '-rf', '--flag', 'line\nbreak.txt', 'tab\there', '*.txt', ':(top)x', 'back\\slash', 'a[1].js', '#hash', '~tilde'];
+  // Windows refuses quotes, line breaks, tabs, "*", ":" and "\\" in a name: the rest is tried there.
+  const names = ['with space.txt', 'ünï çödé — 名.txt', 'say "hi".txt', "it's.txt", '-rf', '--flag', 'line\nbreak.txt', 'tab\there', '*.txt', ':(top)x', 'back\\slash', 'a[1].js', '#hash', '~tilde'].filter(legalName);
   const dir = box.repo('odd', Object.fromEntries(names.map((n) => [n, 'v1\n'])));
   for (const name of names) box.write(dir, name, 'v2\n');
   const ws = box.workspace(dir);

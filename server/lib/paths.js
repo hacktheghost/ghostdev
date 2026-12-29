@@ -48,7 +48,7 @@ function normInside(p, win) {
 
 // Whether `abs` is `root` or below it; both are absolute paths. Windows compares without case,
 // with either slash, and across \\?\ and \\?\UNC\ extended prefixes.
-function inside(root, abs, { platform = process.platform, sep = platform === 'win32' ? '\\' : P.sep } = {}) {
+function inside(root, abs, { platform = process.platform, sep = platform === 'win32' ? '\\' : '/' } = {}) {
   const win = platform === 'win32';
   root = normInside(root, win);
   abs = normInside(abs, win);

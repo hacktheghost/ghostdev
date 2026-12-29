@@ -2,6 +2,7 @@
 // Images pasted into a terminal: what is stored, where, what reaches the terminal, what goes away.
 const test = require('node:test');
 const assert = require('node:assert');
+const { assertMode } = require('./helpers/platform');
 const fs = require('fs');
 const http = require('http');
 const P = require('path');
@@ -113,7 +114,7 @@ test('stored in the work tree, excluded from git, seen by no checkpoint, and ref
   assert.notStrictEqual(second.name, first.name);
   assert.deepStrictEqual([first.type, first.width, first.height, first.size], ['image/png', 4, 3, png(4, 3).length]);
   assert.deepStrictEqual(fs.readFileSync(first.path), png(4, 3));
-  assert.strictEqual(fs.statSync(first.path).mode & 0o777, 0o600);
+  assertMode(first.path, 0o600);
 
   assert.strictEqual(ctx.box.git(ws.dir, 'status', '--porcelain', '--untracked-files=all'), '');
   assert.ok(!fs.existsSync(P.join(ws.dir, '.gitignore')));

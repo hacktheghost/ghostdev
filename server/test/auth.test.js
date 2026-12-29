@@ -3,6 +3,7 @@
 // GHOSTDEV_AUTH=password nothing but the documented exceptions answers without a session.
 const test = require('node:test');
 const assert = require('node:assert');
+const { assertMode } = require('./helpers/platform');
 const fs = require('fs');
 const net = require('net');
 const P = require('path');
@@ -348,7 +349,7 @@ test('sessions survive a restart as hashes; a new password or "logout-all" from 
   await app.close();
   const stored = fs.readFileSync(P.join(STATE, auth.SESSIONS_FILE), 'utf8');
   assert.ok(!stored.includes(token), 'the token itself is never written');
-  for (const name of [auth.FILE, auth.SESSIONS_FILE]) assert.strictEqual(fs.statSync(P.join(STATE, name)).mode & 0o777, 0o600, name);
+  for (const name of [auth.FILE, auth.SESSIONS_FILE]) assertMode(P.join(STATE, name), 0o600, name);
   const saved = fs.readFileSync(P.join(STATE, auth.FILE), 'utf8');
   assert.ok(!saved.includes(PASSWORD) && JSON.parse(saved).scrypt.hash.length > 40, 'only a scrypt hash is kept');
 
@@ -392,7 +393,7 @@ test('programs of this machine and user show the local token instead of a sessio
   const app = await boot();
   try {
     const file = P.join(STATE, auth.LOCAL_FILE);
-    assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
+    assertMode(file, 0o600);
     const token = fs.readFileSync(file, 'utf8').trim();
     assert.strictEqual((await app.api('GET', '/sessions', { headers: { 'X-Ghostdev-Local': token } })).status, 200);
     assert.strictEqual((await app.api('POST', '/sessions/watching', { body: { client: 'c1', sessions: [] }, headers: { 'X-Ghostdev-Local': token } })).status, 200);
@@ -471,8 +472,8 @@ test('the CLI takes the password from standard input or a file, never from an ar
   const piped = await run(['set-password', '--user', 'ada'], 'from standard input\nignored second line\n');
   assert.strictEqual(piped.code, 0, piped.stderr);
   assert.doesNotMatch(piped.stdout + piped.stderr, /from standard input/);
-  assert.strictEqual(fs.statSync(P.join(dir, auth.FILE)).mode & 0o777, 0o600);
-  assert.strictEqual(fs.statSync(dir).mode & 0o777, 0o700);
+  assertMode(P.join(dir, auth.FILE), 0o600);
+  assertMode(dir, 0o700);
   const first = auth.readCredentials(dir);
   assert.deepStrictEqual([first.user, first.params.N], ['ada', auth.SCRYPT.N]);
 

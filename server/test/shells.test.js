@@ -2,6 +2,7 @@
 // lib/shells.js with made-up lookups for each platform: nothing here ran on Windows.
 const test = require('node:test');
 const assert = require('node:assert');
+const { WIN } = require('./helpers/platform');
 const P = require('path');
 const { execFileSync } = require('child_process');
 const {
@@ -188,10 +189,13 @@ test('commandSpawn gives cmd.exe its command line verbatim', () => {
 });
 
 test('the registry lists this machine\'s shells and its default', async () => {
-  const found = await createShellRegistry({ env: { PATH: process.env.PATH, SHELL: '/bin/bash' } })();
-  assert.ok(found.shells.some((s) => s.id === 'bash' && P.isAbsolute(s.file)));
-  assert.strictEqual(found.default.id, 'bash');
-  const custom = await createShellRegistry({ env: { PATH: process.env.PATH, GHOSTDEV_DEFAULT_SHELL: '/bin/sh' } })();
+  // Windows: its own shells (a PowerShell is always there), found from the variables it sets.
+  const found = await createShellRegistry({ env: WIN ? process.env : { PATH: process.env.PATH, SHELL: '/bin/bash' } })();
+  const ids = WIN ? ['pwsh', 'powershell'] : ['bash'];
+  assert.ok(found.shells.some((s) => ids.includes(s.id) && P.isAbsolute(s.file)));
+  assert.ok(ids.includes(found.default.id));
+  const other = WIN ? process.execPath : '/bin/sh'; // any program, given by its path
+  const custom = await createShellRegistry({ env: Object.assign({}, WIN ? process.env : { PATH: process.env.PATH }, { GHOSTDEV_DEFAULT_SHELL: other }) })();
   assert.strictEqual(custom.default.id, 'custom');
   assert.ok(custom.shells.includes(custom.default), 'a shell given by path is listed too');
 });

@@ -2,6 +2,7 @@
 // Pull requests through a fake `gh`, commit messages through a fake model. Nothing leaves the box.
 const test = require('node:test');
 const assert = require('node:assert');
+const { needsAnyArgument } = require('./helpers/programs');
 const fs = require('fs');
 const P = require('path');
 const { createSandbox } = require('./helpers/git-harness');
@@ -11,10 +12,7 @@ let api, toolsOnly;
 test.before(async () => {
   api = await box.boot();
   // A PATH with git and nothing else, so that "gh is not installed" can be tested.
-  toolsOnly = box.path('tools');
-  fs.mkdirSync(toolsOnly);
-  const git = process.env.PATH.split(P.delimiter).map((d) => P.join(d, 'git')).find((p) => fs.existsSync(p));
-  fs.symlinkSync(git, P.join(toolsOnly, 'git'));
+  toolsOnly = box.gitOnlyPath();
 });
 test.after(() => box.cleanup());
 
@@ -172,14 +170,14 @@ test('commit message: failures and concurrent requests', async () => {
   assert.strictEqual(box.calls('FAKE_AI_LOG').length, before + 1);
 });
 
-test('commit message: Claude Code is called headless and without tools', async () => {
-  const claude = P.join(box.bin, 'claude'); // first on PATH, so the real one is never reached
-  fs.symlinkSync(P.join(box.bin, 'fake-ai'), claude);
+// The settings argument is JSON, which a batch file cannot be given.
+test('commit message: Claude Code is called headless and without tools', { skip: needsAnyArgument() }, async () => {
+  box.aiProgram('claude'); // first on PATH, so the real one is never reached
   try {
     const real = await box.boot({ GHOSTDEV_AI_CMD: undefined });
     box.aiReply({ stdout: 'fix: something' });
     await real.send('ai/commit-message', { ws: stagedRepo('ai-claude').ws });
     assert.deepStrictEqual(lastPrompt().args, ['-p', '--model', 'haiku', '--strict-mcp-config', '--no-session-persistence',
       '--settings', '{"disableAllHooks":true}', '--tools', '']);
-  } finally { fs.rmSync(claude); }
+  } finally { box.removeProgram('claude'); }
 });

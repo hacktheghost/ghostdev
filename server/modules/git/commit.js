@@ -5,6 +5,7 @@ const { parseNumstat } = require('./parse');
 const { commandFailure } = require('./failures');
 const { fetchBase } = require('./remote');
 const { tidy } = require('./repo');
+const { nativePath } = require('../../lib/git');
 
 const HOOK_MS = 120 * 1000; // hooks may run linters or tests
 const MAX_MESSAGE = 64 * 1024;
@@ -56,7 +57,7 @@ async function switchArgs(repo, name, create) {
 async function switchFailure(repo, result, name) {
   const text = String(result.stderr);
   const used = /(?:already checked out|already used by worktree) at '([^']+)'/.exec(text);
-  if (used) return repo.fail(409, `${name} is checked out in another worktree`, { checkedOutAt: used[1] });
+  if (used) return repo.fail(409, `${name} is checked out in another worktree`, { checkedOutAt: nativePath(used[1]) });
   if (/already exists/.test(text)) return repo.fail(409, `a branch named ${name} already exists`);
   if (/invalid reference|a branch is expected/.test(text)) return repo.fail(404, 'no such branch');
   return commandFailure(repo, result, 'checkout');

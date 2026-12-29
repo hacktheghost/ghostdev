@@ -4,6 +4,7 @@
 const fs = require('fs');
 const P = require('path');
 const { run, which } = require('./run');
+const { nativePath } = require('../../lib/git');
 const fsp = fs.promises;
 
 const READ_MS = 30 * 1000;
@@ -148,7 +149,8 @@ function createRepo(ctx, ws, root, env) {
 // found from there, if any. Always { notGit: true }, with what tells the three cases apart.
 function notRepository(fail, found, top) {
   if (found.code === 0 && top) {
-    return fail(409, `this folder is not a git repository of its own: it is inside the repository at ${top}`, { notGit: true, insideRepo: top });
+    const outer = nativePath(top); // git prints "/" on Windows too
+    return fail(409, `this folder is not a git repository of its own: it is inside the repository at ${outer}`, { notGit: true, insideRepo: outer });
   }
   if (/must be run in a work tree/i.test(found.stderr)) {
     return fail(409, 'this folder is inside a .git directory, not in a work tree', { notGit: true, gitDir: true });

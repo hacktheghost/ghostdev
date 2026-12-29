@@ -7,7 +7,7 @@ const os = require('os');
 const P = require('path');
 const { loadConfig, resolveTmuxSocket, tmuxSocketName, tmuxSocketArgs } = require('../lib/config');
 const { createHarness } = require('./helpers/server-harness');
-const { needsTmux } = require('./helpers/platform');
+const { needsTmux, posixOnly } = require('./helpers/platform');
 
 test('resolveTmuxSocket: default directory uses default server, other directories get a stable gd-<hash>, explicit variable wins', (t) => {
   const tmp = fs.realpathSync(fs.mkdtempSync(P.join(os.tmpdir(), 'gdsock-')));
@@ -100,7 +100,7 @@ test('resolveTmuxSocket: root reading another user\'s tmux takes that user\'s ~/
   assert.strictEqual(resolveTmuxSocket({ HOME: rootHome, GHOSTDEV_TMUX_USER: 'nobody-here' }, P.join(rootHome, '.ghostdev'), root), 'default');
 });
 
-test('resolveTmuxSocket: the home of the tmux user comes from the system\'s user database', () => {
+test('resolveTmuxSocket: the home of the tmux user comes from the system\'s user database', { skip: posixOnly('the user database of a POSIX system (getent, /etc/passwd), and a tmux socket that Windows never has') }, () => {
   // The real lookup, with this process posing as root: whoever runs the tests is a known user.
   const me = os.userInfo();
   const state = P.join(me.homedir, '.ghostdev');

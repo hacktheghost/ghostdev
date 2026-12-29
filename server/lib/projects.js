@@ -6,6 +6,7 @@ const { HttpError } = require('./http');
 const { confineDir, inside } = require('./paths');
 const { cached, newId } = require('./util');
 const { cleanName } = require('./names');
+const { nativePath } = require('./git');
 
 const MAX_SETUP = 4096;
 const DISCOVER = { depth: 3, dirs: 4000, results: 200 };
@@ -69,7 +70,10 @@ function createProjects({ cfg, store, git, events }) {
     if (inside(cfg.worktreesDir, path)) throw new HttpError(400, 'this is a workspace folder, not a project', { code: 'project.isWorkspace', params: {} });
     const top = await git.query(path, ['rev-parse', '--show-toplevel']);
     if (top === null) throw new HttpError(400, 'not a git repository', { code: 'project.notRepo', params: {} });
-    if (await fsp.realpath(top) !== path) throw new HttpError(400, `add the repository root (${top}) instead`, { code: 'project.notRoot', params: { root: top } });
+    if (await fsp.realpath(top) !== path) {
+      const root = nativePath(top); // git prints "/" on Windows too
+      throw new HttpError(400, `add the repository root (${root}) instead`, { code: 'project.notRoot', params: { root } });
+    }
     return path;
   }
 

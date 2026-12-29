@@ -5,6 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const P = require('path');
 const { createSandbox } = require('./helpers/git-harness');
+const { nodeProgram, onPath } = require('./helpers/programs');
 
 const box = createSandbox();
 const wrappers = box.path('wrappers'), log = box.path('git.log');
@@ -14,15 +15,20 @@ let api;
 test.before(async () => {
   // A `git` that records each call. While `linger` exists, the next `status` reads the
   // repository and then takes a second to exit.
-  const git = process.env.PATH.split(P.delimiter).map((d) => P.join(d, 'git')).find((p) => fs.existsSync(p));
-  fs.mkdirSync(wrappers);
-  fs.writeFileSync(P.join(wrappers, 'git'), `#!/bin/sh
-echo "$*" >> ${log}
-case "$*" in *" status "*)
-  if rm ${linger} 2>/dev/null; then ${git} "$@"; code=$?; touch ${lingering}; sleep 1; exit $code; fi ;;
-esac
-exec ${git} "$@"
-`, { mode: 0o755 });
+  nodeProgram(wrappers, 'git', `
+const fs = require('fs');
+const args = process.argv.slice(2);
+const git = () => require('child_process').spawnSync(${JSON.stringify(onPath('git'))}, args, { stdio: 'inherit' }).status;
+fs.appendFileSync(${JSON.stringify(log)}, args.join(' ') + '\\n');
+let held = false;
+if (args.join(' ').includes(' status ')) {
+  try { fs.rmSync(${JSON.stringify(linger)}); held = true; } catch (e) { /* nobody asked for this one to be held */ }
+}
+const code = git();
+if (!held) process.exit(code === null ? 1 : code);
+fs.writeFileSync(${JSON.stringify(lingering)}, '');
+setTimeout(() => process.exit(code === null ? 1 : code), 1000);
+`);
   api = await box.boot({ PATH: `${wrappers}${P.delimiter}${box.env.PATH}` });
 });
 test.after(() => box.cleanup());
@@ -32,7 +38,11 @@ const calls = (needle) => fs.readFileSync(log, 'utf8').split('\n').filter((line)
 const forgetCalls = () => fs.writeFileSync(log, '');
 const holdNextStatus = () => { fs.rmSync(lingering, { force: true }); fs.writeFileSync(linger, ''); };
 async function held() {
-  while (!fs.existsSync(lingering)) await sleep(10);
+  const deadline = Date.now() + 30000;
+  while (!fs.existsSync(lingering)) {
+    if (Date.now() > deadline) throw new Error('the held git status never ran');
+    await sleep(10);
+  }
 }
 const burst = (route, query) => Promise.all(Array.from({ length: 40 }, () => api.fetch(route, query)));
 const stagedPaths = (status) => status.files.filter((f) => f.staged).map((f) => f.path);

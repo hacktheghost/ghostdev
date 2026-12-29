@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const { WIN, posixOnly } = require('./helpers/platform');
 const fs = require('fs');
 const P = require('path');
 const { createSandbox, expected } = require('./helpers/git-harness');
@@ -102,7 +103,7 @@ test('stage all leaves conflicts and nested repositories alone', async () => {
   assert.strictEqual(index(dir, 'f'), 'resolved\n');
 });
 
-test('stage and unstage all work with any file name, and keep nested repositories out', async () => {
+test('stage and unstage all work with any file name, and keep nested repositories out', { skip: posixOnly('a file name that is not UTF-8; NTFS names are UTF-16') }, async () => {
   const dir = box.repo('bytes-in-names', { 'kept': 'k\n' });
   const odd = (name) => Buffer.from(`${dir}/${name}`, 'latin1');
   fs.writeFileSync(odd('caf\xe9.txt'), 'not UTF-8 in the name\n');
@@ -263,7 +264,9 @@ test('with autocrlf, a hunk of a CRLF worktree file is staged normalised', async
 test('new, deleted and untracked files, whole and in part', async () => {
   const dir = box.repo('whole', { 'doomed': '1\n2\n3\n' });
   fs.rmSync(P.join(dir, 'doomed'));
-  box.write(dir, 'fresh name ü "q".txt', 'x\ny\nz\n');
+  // A name git quotes. Windows allows no double quote in one.
+  const fresh = WIN ? "fresh name ü 'q'.txt" : 'fresh name ü "q".txt';
+  box.write(dir, fresh, 'x\ny\nz\n');
   box.write(dir, '-', 'p\nq\n');
   const ws = box.workspace(dir);
 
@@ -277,7 +280,6 @@ test('new, deleted and untracked files, whole and in part', async () => {
   await api.send('unstage-hunk', { ws, path: 'doomed', hunk: hunk.header, lines: [0] });
   assert.strictEqual(index(dir, 'doomed'), '1\n', 'part of a staged deletion restores those lines');
 
-  const fresh = 'fresh name ü "q".txt';
   [hunk] = await hunks(ws, fresh);
   await api.send('stage-hunk', { ws, path: fresh, hunk: hunk.header, lines: [0, 2] });
   assert.strictEqual(index(dir, fresh), 'x\nz\n');
@@ -286,7 +288,7 @@ test('new, deleted and untracked files, whole and in part', async () => {
   assert.strictEqual(index(dir, fresh), 'z\n', 'part of a staged new file keeps the file');
   [hunk] = await hunks(ws, fresh, { staged: 1 });
   await api.send('unstage-hunk', { ws, path: fresh, hunk: hunk.header });
-  assert.deepStrictEqual(porcelain(dir).filter((l) => l.includes('fresh')), ['?? "fresh name \\303\\274 \\"q\\".txt"']);
+  assert.deepStrictEqual(porcelain(dir).filter((l) => l.includes('fresh')), [WIN ? '?? "fresh name \\303\\274 \'q\'.txt"' : '?? "fresh name \\303\\274 \\"q\\".txt"']);
 
   [hunk] = await hunks(ws, '-');
   await api.send('stage-hunk', { ws, path: '-', hunk: hunk.header, lines: [1] });
@@ -315,7 +317,8 @@ test('hunks of renamed files and mode changes', async () => {
   await api.send('stage-hunk', { ws, path: 'tool', hunk: hunk.header });
   assert.match(box.git(dir, 'ls-files', '-s', 'tool'), /^100644/, 'the mode change is staged with the file, not with a hunk');
   await api.send('stage', { ws, paths: ['tool'] });
-  assert.match(box.git(dir, 'ls-files', '-s', 'tool'), /^100755/);
+  // A work tree on Windows has no executable bit (core.fileMode is false): nothing to stage there.
+  assert.match(box.git(dir, 'ls-files', '-s', 'tool'), WIN ? /^100644/ : /^100755/);
 });
 
 test('stale hunks are refused', async () => {

@@ -72,6 +72,17 @@ async function exists(path) {
   try { await fsp.lstat(path); return true; } catch (e) { return false; }
 }
 
+// Open a file for reading without following a symbolic link in its last component: ELOOP for
+// a link. O_NOFOLLOW does that in one step where it exists. Windows has no such flag (the
+// constant is undefined and a link would simply be followed), so the name is looked at first;
+// a link put there between the look and the open is followed, which narrows the gap without
+// closing it.
+async function openNoFollow(file, { constants = fs.constants, lstat = fsp.lstat, open = fsp.open } = {}) {
+  if (constants.O_NOFOLLOW) return open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+  if ((await lstat(file)).isSymbolicLink()) throw Object.assign(new Error(`ELOOP: symbolic link not followed, open '${file}'`), { code: 'ELOOP' });
+  return open(file, constants.O_RDONLY);
+}
+
 // On Windows a rename fails while another process (an antivirus, an indexer, a reader) has the
 // file open, and works a moment later: up to ten more tries over about a second. One attempt
 // elsewhere, where these errors mean what they say.
@@ -99,5 +110,5 @@ function renameRetrySync(from, to, { platform = process.platform, rename = fs.re
 
 module.exports = {
   renameRetry, renameRetrySync,
-  sleep, cached, logLimited, withTimeout, createMutex, newId, truncate, firstLine, lastLine, readText, exists
+  sleep, cached, logLimited, withTimeout, createMutex, newId, truncate, firstLine, lastLine, readText, exists, openNoFollow
 };

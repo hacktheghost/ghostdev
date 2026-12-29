@@ -9,11 +9,16 @@ const inside = (root, abs) => abs === root || abs.startsWith(root.endsWith(P.sep
 const literal = (path) => `:(literal)${path}`;
 
 // Returns `value` (relative to the repository root, "/" separated) or throws.
-function cleanPath(fail, value) {
+// git names paths with "/" on every system. On Windows "\" is a separator too and ":" names a
+// drive or a stream, so "\etc", "..\x" or "C:x" would be read as somewhere else by the file
+// system (and "\etc" is one ordinary name to the split below): refused there. No file of a
+// repository checked out on Windows has such a name.
+function cleanPath(fail, value, { platform = process.platform } = {}) {
   if (typeof value !== 'string' || !value || value.includes('\0') || value.length > 4096) throw fail(400, 'invalid path');
   const rel = value.endsWith('/') ? value.slice(0, -1) : value;
   const parts = rel.split('/');
   if (parts.some((s) => s === '' || s === '.' || s === '..')) throw fail(403, 'path must stay inside the repository');
+  if (platform === 'win32' && /[\\:]/.test(rel)) throw fail(403, 'path must stay inside the repository');
   if (parts.some((s) => s.toLowerCase() === '.git')) throw fail(403, 'paths inside .git are off limits');
   return rel;
 }

@@ -10,6 +10,7 @@ const http = require('http');
 const { execFileSync } = require('child_process');
 const { createServer, classifyPane, isClaudeArgv, isBlockedAddress, VERSION } = require('../index.js');
 const { tmuxSocketArgs } = require('../lib/config');
+const { WIN, assertMode, needsSymlinks } = require('./helpers/platform');
 
 const tmp = fs.mkdtempSync(P.join(os.tmpdir(), 'gdtest-'));
 const root = P.join(tmp, 'root');
@@ -37,12 +38,19 @@ async function boot(extraEnv = {}, options = {}) {
   return listen(server);
 }
 
-function request(port, method, path, { body, headers = {}, raw } = {}) {
+// A browser keeps its connection: the server then reads a body it has refused to the end and
+// the answer arrives. The requests of these tests ask for the connection to be closed after
+// the answer (agent: false), and a server that closes on a body it has not read resets the
+// connection; on Windows the client then loses the answer too (ECONNRESET). `keep` is for
+// the requests whose body the server refuses before reading it.
+const browser = new http.Agent({ keepAlive: true, maxSockets: 1 });
+
+function request(port, method, path, { body, headers = {}, raw, keep = false } = {}) {
   return new Promise((resolve, reject) => {
     const h = Object.assign(method === 'GET' || method === 'HEAD' ? {} : { 'X-Ghostdev': '1' }, headers);
     const payload = raw !== undefined ? raw : body !== undefined ? JSON.stringify(body) : null;
     if (payload !== null && !h['Transfer-Encoding']) h['Content-Length'] = Buffer.byteLength(payload);
-    const req = http.request({ host: '127.0.0.1', port, method, path, headers: h, agent: false }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path, headers: h, agent: keep ? browser : false }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => {
@@ -66,6 +74,7 @@ const parts = () => fs.readdirSync(root).filter((n) => n.includes('ghostdev-part
 
 test.before(async () => { port = await boot(); });
 test.after(() => {
+  browser.destroy();
   for (const s of servers) {
     s.close();
     s.closeAllConnections();
@@ -86,7 +95,9 @@ test('healthz and stats', async () => {
   assert.strictEqual(s.version, VERSION);
   assert.strictEqual(s.tmuxSocket, expectedSocket);
   assert.strictEqual(s.filesRw, true);
-  assert.strictEqual(s.ct.load.length, 3);
+  // Windows has no load average: the field is left out there (lib/stats.js).
+  if (WIN) assert.strictEqual(s.ct.load, undefined);
+  else assert.strictEqual(s.ct.load.length, 3);
   assert.ok(s.ct.uptime > 0 && s.ct.disk.total > 0 && s.ct.mem.total > 0);
   assert.ok(!('host' in s) && !('public' in s.ips) && 'claudeVersion' in s && 'antigravityVersion' in s);
 });
@@ -117,10 +128,10 @@ test('CSRF header, cross-site and method checks', async () => {
 test('JSON body limits and errors', async () => {
   assert.strictEqual((await api('POST', '/fs/mkdir', { raw: '{nope' })).status, 400);
   assert.strictEqual((await api('POST', '/fs/mkdir', { raw: 'null' })).status, 400);
-  assert.strictEqual((await post('/fs/mkdir', { path: '', name: 'x'.repeat(70000) })).status, 413);
-  const chunked = await api('POST', '/fs/mkdir', { raw: 'x'.repeat(70000), headers: { 'Transfer-Encoding': 'chunked' } });
+  assert.strictEqual((await api('POST', '/fs/mkdir', { body: { path: '', name: 'x'.repeat(70000) }, keep: true })).status, 413);
+  const chunked = await api('POST', '/fs/mkdir', { raw: 'x'.repeat(70000), headers: { 'Transfer-Encoding': 'chunked' }, keep: true });
   assert.strictEqual(chunked.status, 413);
-  assert.strictEqual((await post('/fs/save', { path: 'big', content: 'a'.repeat(9 << 20) })).status, 413);
+  assert.strictEqual((await api('POST', '/fs/save', { body: { path: 'big', content: 'a'.repeat(9 << 20) }, keep: true })).status, 413);
 });
 
 test('create, save, mkdir, rename, move, delete and 409s', async () => {
@@ -133,7 +144,7 @@ test('create, save, mkdir, rename, move, delete and 409s', async () => {
   assert.strictEqual(fs.readFileSync(at('d1/a.txt'), 'utf8'), text);
   fs.chmodSync(at('d1/a.txt'), 0o755);
   await post('/fs/save', { path: 'd1/a.txt', content: 'v2' });
-  assert.strictEqual(fs.statSync(at('d1/a.txt')).mode & 0o777, 0o755);
+  assertMode(at('d1/a.txt'), 0o755);
   await post('/fs/create', { path: 'd1', name: 'b.txt' });
   assert.strictEqual((await post('/fs/rename', { path: 'd1/a.txt', to: 'b.txt' })).status, 409);
   assert.strictEqual((await post('/fs/rename', { path: 'd1/a.txt', to: 'c.txt' })).status, 200);
@@ -168,7 +179,7 @@ test('traversal stays inside the root', async () => {
   assert.ok(fs.existsSync(at('escaped')) && !fs.existsSync(P.join(tmp, 'escaped')));
 });
 
-test('symlinks pointing outside cannot be followed', async () => {
+test('symlinks pointing outside cannot be followed', { skip: needsSymlinks() }, async () => {
   fs.symlinkSync(outside, at('out'));
   fs.symlinkSync(P.join(outside, 'secret'), at('outfile'));
   fs.symlinkSync(P.join(outside, 'nope'), at('dangling'));
@@ -213,8 +224,9 @@ test('streaming upload: collisions, overwrite, size limit, abort', async () => {
   assert.strictEqual((await put('u.bin', 'new', '&overwrite=1')).json.name, 'u.bin');
   assert.strictEqual(fs.readFileSync(at('u.bin'), 'utf8'), 'new');
   const big = Buffer.alloc(1024 * 1024 + 1);
-  assert.strictEqual((await put('big', big)).status, 413);
-  assert.strictEqual((await put('big', big, '', { 'Transfer-Encoding': 'chunked' })).status, 413);
+  const refused = (name, raw, headers) => api('PUT', `/fs/upload?path=&name=${q(name)}`, { raw, headers, keep: true });
+  assert.strictEqual((await refused('big', big)).status, 413);
+  assert.strictEqual((await refused('big', big, { 'Transfer-Encoding': 'chunked' })).status, 413);
   await new Promise((done) => {
     const req = http.request({ host: '127.0.0.1', port, method: 'PUT', path: '/fs/upload?path=&name=cut', headers: { 'X-Ghostdev': '1', 'Content-Length': 5000 }, agent: false });
     req.on('error', () => {});
@@ -226,7 +238,9 @@ test('streaming upload: collisions, overwrite, size limit, abort', async () => {
 });
 
 test('read: content-type hardening, download name, Range', async () => {
-  for (const n of ['x.html', 'x.svg', 'x.png', 'x.bin', 'x.js', 'ñ "q".txt']) fs.writeFileSync(at(n), '0123456789');
+  // A name that needs both forms of the download header. Windows allows no quote in a name.
+  const odd = WIN ? "ñ 'q'.txt" : 'ñ "q".txt';
+  for (const n of ['x.html', 'x.svg', 'x.png', 'x.bin', 'x.js', odd]) fs.writeFileSync(at(n), '0123456789');
   const get = (n, extra = '', headers) => api('GET', `/fs/read?path=${q(n)}${extra}`, { headers });
   const type = async (n) => (await get(n)).headers['content-type'];
   assert.strictEqual(await type('x.html'), 'text/plain; charset=utf-8');
@@ -237,8 +251,9 @@ test('read: content-type hardening, download name, Range', async () => {
   assert.strictEqual(svg.headers['content-type'], 'image/svg+xml');
   assert.match(svg.headers['content-security-policy'], /^sandbox; default-src 'none'/);
   assert.strictEqual(svg.headers['x-content-type-options'], 'nosniff');
-  const dl = await get('ñ "q".txt', '&dl=1');
-  assert.match(dl.headers['content-disposition'], /filename="_ _q_\.txt"; filename\*=UTF-8''%C3%B1%20%22q%22\.txt/);
+  const dl = await get(odd, '&dl=1');
+  assert.match(dl.headers['content-disposition'], WIN ? /filename="_ 'q'\.txt"; filename\*=UTF-8''%C3%B1%20%27q%27\.txt/
+    : /filename="_ _q_\.txt"; filename\*=UTF-8''%C3%B1%20%22q%22\.txt/);
   const range = async (v) => get('x.bin', '', { Range: v });
   let r = await range('bytes=2-4');
   assert.deepStrictEqual([r.status, r.text, r.headers['content-range']], [206, '234', 'bytes 2-4/10']);
@@ -251,8 +266,10 @@ test('read: content-type hardening, download name, Range', async () => {
   assert.strictEqual((await api('HEAD', '/fs/read?path=x.bin')).headers['content-length'], '10');
   assert.strictEqual((await get('d1')).status, 400);
   assert.strictEqual((await get('missing')).status, 404);
-  execFileSync('mkfifo', [at('fifo')]);
-  assert.strictEqual((await get('fifo')).status, 400);
+  if (!WIN) { // no named pipes in a folder there
+    execFileSync('mkfifo', [at('fifo')]);
+    assert.strictEqual((await get('fifo')).status, 400);
+  }
 });
 
 test('read-only and disabled modes', async () => {

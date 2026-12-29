@@ -31,7 +31,7 @@ const project = { id: 'p1', name: 'widgets', path: null, defaultBase: 'origin/ma
 const created = [];
 let api, noGh;
 test.before(async () => {
-  fs.writeFileSync(P.join(box.bin, 'gh'), `#!${process.execPath}\n${FAKE_GH}`, { mode: 0o755 });
+  box.program('gh', FAKE_GH);
   const projects = { get: (id) => (id === project.id && project.path ? project : null), list: () => [project] };
   // The core's part of creating a workspace: what it was asked is all these tests look at.
   const workspaces = {
@@ -44,11 +44,7 @@ test.before(async () => {
   };
   api = await box.boot({}, { projects, workspaces });
   // A PATH with git and nothing else.
-  const tools = box.path('tools');
-  fs.mkdirSync(tools);
-  const git = process.env.PATH.split(P.delimiter).map((d) => P.join(d, 'git')).find((p) => fs.existsSync(p));
-  fs.symlinkSync(git, P.join(tools, 'git'));
-  noGh = await box.boot({ PATH: tools });
+  noGh = await box.boot({ PATH: box.gitOnlyPath() });
 });
 test.after(() => box.cleanup());
 
@@ -616,5 +612,5 @@ test('openPath: the forge of a folder, for callers outside the git module', asyn
   const list = await handle.provider.pullRequests(handle.repo, { state: 'open', search: '', limit: 10 });
   assert.deepStrictEqual(list.items.map((pr) => [pr.number, pr.head]), [[5, 'five']]);
   await assert.rejects(openPath(app, box.repo('open-path-local')), (e) => e.status === 409 && e.extra.code === 'forge.none');
-  await assert.rejects(openPath({ ...app, resolvePath: async () => box.path('tools') }, dir), (e) => e.status === 503 && e.extra.code === 'forge.cliMissing');
+  await assert.rejects(openPath({ ...app, resolvePath: async () => box.gitOnlyPath() }, dir), (e) => e.status === 503 && e.extra.code === 'forge.cliMissing');
 });

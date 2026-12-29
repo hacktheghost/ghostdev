@@ -3,6 +3,7 @@
 // and how sessions end.
 const test = require('node:test');
 const assert = require('node:assert');
+const { assertMode } = require('./helpers/platform');
 const fs = require('fs');
 const P = require('path');
 const { createHarness, waitFor, FAKE_AGENT } = require('./helpers/server-harness');
@@ -35,14 +36,14 @@ test('hooks drive the state, the notices and the unread mark; the status line fe
   const session = await open({ agent: 'fake-claude', prompt: 'run the tests with permission', permission: 'manual' });
 
   const settings = JSON.parse(fs.readFileSync(hooksFile(session), 'utf8'));
-  assert.strictEqual(fs.statSync(hooksFile(session)).mode & 0o777, 0o600);
+  assertMode(hooksFile(session), 0o600);
   assert.strictEqual(settings.hooks.Stop[0].hooks[0].type, 'http');
   assert.strictEqual(settings.hooks.SessionStart[0].hooks[0].type, 'command');
   assert.match(settings.statusLine.command, /ghostdev-statusline/);
   // The SessionStart hook is bin/ghostdev-hook (the fake agent runs it); nothing needs curl.
   const hookMeta = hooksFile(session).replace(/\.json$/, '.hook.json');
   assert.match(settings.hooks.SessionStart[0].hooks[0].command, /^'[^']*node[^']*' '[^']*bin\/ghostdev-hook' --meta '[^']*\.hook\.json'$/);
-  assert.strictEqual(fs.statSync(hookMeta).mode & 0o777, 0o600);
+  assertMode(hookMeta, 0o600);
   assert.deepStrictEqual(Object.keys(JSON.parse(fs.readFileSync(hookMeta, 'utf8'))), ['url', 'token']);
   assert.strictEqual(fs.existsSync(hooksFile(session).replace(/\.json$/, '.curl')), false);
   assert.strictEqual(fs.readFileSync(P.join(app.server.config.stateDir, 'run', session, 'env', 'GHOSTDEV_STATE_DIR'), 'utf8'), app.server.config.stateDir);
@@ -141,7 +142,10 @@ test('hook endpoints need the session token and a direct local connection', asyn
 
 test('without hooks the screen is read instead', async () => {
   const fixture = P.join(__dirname, 'fixtures/screens/trust-repository.txt');
-  await app.post('/agents/save', { id: 'silent', name: 'Silent', command: '/bin/sh', args: ['-c', `cat '${fixture}'; sleep 60`], detect: 'claude-hooks' });
+  // An agent that prints the screen and then waits, without ever sending a hook.
+  const silent = P.join(box.tmp, 'silent.js');
+  fs.writeFileSync(silent, 'process.stdout.write(require("fs").readFileSync(process.argv[2])); setTimeout(() => {}, 60000);\n');
+  await app.post('/agents/save', { id: 'silent', name: 'Silent', command: process.execPath, args: [silent, fixture], detect: 'claude-hooks' });
   const session = await open({ agent: 'silent' });
   const seen = await app.session(session, (s) => s.state === 'perms');
   assert.strictEqual(seen.source, 'screen');
@@ -160,7 +164,7 @@ test('other agents: busy while printing, then waiting; exit status decides done 
     const exiting = await open({ agent: 'fake', prompt: `exit:${code}` });
     const ended = await app.session(exiting, (s) => s.state === state);
     assert.strictEqual(ended.claude, 'input');
-    await app.session(exiting, (s) => /sh$/.test(s.cmd)); // the pane stays open on a shell
+    await app.session(exiting, (s) => /sh(\.exe)?$/.test(s.cmd)); // the pane stays open on a shell
     await waitFor(async () => (await notices(exiting)).includes(body), { what: body });
   }
 });

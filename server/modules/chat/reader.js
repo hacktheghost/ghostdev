@@ -2,14 +2,13 @@
 // Follows an append-only JSONL file: each read hands over the complete lines written since the
 // last one. A line still being written (no newline yet) waits for the next read.
 const fs = require('fs');
-const fsp = fs.promises;
+const { openNoFollow } = require('../../lib/util');
 
 const CHUNK = 1 << 20;
 const MAX_LINE = 32 << 20;
-const OPEN = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0);
 
 async function open(file) {
-  const handle = await fsp.open(file, OPEN);
+  const handle = await openNoFollow(file);
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) throw Object.assign(new Error('not a regular file'), { code: 'EINVAL' });

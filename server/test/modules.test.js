@@ -2,6 +2,7 @@
 // The Module API, exercised by throwaway modules that use every member of `app`.
 const test = require('node:test');
 const assert = require('node:assert');
+const { WIN } = require('./helpers/platform');
 const fs = require('fs');
 const P = require('path');
 const { createHarness, waitFor } = require('./helpers/server-harness');
@@ -47,7 +48,9 @@ exports.register = (app) => {
     return app.workspaces.archive(id);
   });
   app.route('POST', '/probe/notify', async (req) => app.notify(await app.readJson(req)));
-  app.route('GET', '/probe/exec', () => app.exec('sh', ['-c', 'cat; printf "%s|%s" "$EXTRA" "$GHOSTDEV_BASIC_AUTH"; exit 3'],
+  // Standard input, then two variables, then exit status 3.
+  app.route('GET', '/probe/exec', () => app.exec(process.execPath, ['-e', 'process.stdin.pipe(process.stdout, { end: false }); ' +
+    'process.stdin.on("end", () => { process.stdout.write(process.env.EXTRA + "|" + (process.env.GHOSTDEV_BASIC_AUTH || "")); process.exitCode = 3; });'],
     { input: 'in:', env: { EXTRA: 'yes' }, cwd: app.cfg.filesRoot, timeout: 5000 }));
 };
 `);
@@ -120,7 +123,7 @@ test('workspaces, projects, sessions and exec', async () => {
   assert.deepStrictEqual(data.projects, []);
   assert.strictEqual(data.path, 404);
   assert.ok(data.seen.includes(created.id));
-  assert.ok(data.PATH.includes('/usr/bin'));
+  assert.ok(WIN ? /\\system32/i.test(data.PATH) : data.PATH.includes('/usr/bin'));
   assert.strictEqual(data.sessions.length, 1);
 
   const sent = (await app.post('/probe/session', { s: data.sessions[0].name })).json;

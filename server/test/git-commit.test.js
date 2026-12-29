@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const { WIN } = require('./helpers/platform');
 const fs = require('fs');
 const P = require('path');
 const { once } = require('events');
@@ -87,7 +88,9 @@ test('hooks do not see the server secrets and may leave processes behind', async
   const started = Date.now();
   await other.send('commit', { ws, message: 'm' });
   const elapsed = Date.now() - started;
-  process.kill(Number(box.read(dir, 'sleeper.pid')));
+  // The number a hook prints under Git Bash is that shell's own, not a Windows process id: the
+  // sleeper is left to end by itself there.
+  if (!WIN) process.kill(Number(box.read(dir, 'sleeper.pid')));
   assert.ok(elapsed < 10000, 'a background child of a hook must not hang the request');
   assert.strictEqual(box.read(dir, 'secrets.count').trim(), '0');
 });
@@ -99,7 +102,7 @@ test('hooks, gh and claude are looked up on the login PATH when the server provi
   const { dir, ws } = staged('login-path');
   box.hook(dir, 'pre-commit', 'exec project-linter');
   assert.strictEqual((await api.post('commit', { ws, message: 'm' })).status, 422);
-  const other = await box.boot({}, { resolvePath: async () => `${tools}:${process.env.PATH}` });
+  const other = await box.boot({}, { resolvePath: async () => `${tools}${P.delimiter}${process.env.PATH}` });
   await other.send('commit', { ws, message: 'm' });
 });
 

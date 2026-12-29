@@ -40,6 +40,14 @@ function receiveToFile(source, tmp, max) {
   });
 }
 
+// Create `dest` as a new, empty file; EEXIST when the name is taken, by a symlink too. O_EXCL
+// says that by itself on POSIX. Windows follows a link whose target does not exist and creates
+// the target, which can be anywhere: there the name is looked at first, without following it.
+async function createNew(dest, { lstat = lstatOrNull, open = fsp.open } = {}) {
+  if (await lstat(dest)) throw Object.assign(new Error(`EEXIST: file already exists, open '${dest}'`), { code: 'EEXIST' });
+  await (await open(dest, 'wx')).close();
+}
+
 // Move `tmp` into dir/name. Without overwrite, pick name, name-1.ext, name-2.ext, ...
 async function placeFile(tmp, dir, name, overwrite) {
   if (overwrite) {
@@ -53,7 +61,7 @@ async function placeFile(tmp, dir, name, overwrite) {
   for (let i = 0; i < 10000; i++) {
     const candidate = i ? `${base}-${i}${ext}` : name;
     const dest = P.join(dir, candidate);
-    try { await (await fsp.open(dest, 'wx')).close(); } // atomically reserve the name
+    try { await createNew(dest); } // reserve the name
     catch (e) { if (e.code === 'EEXIST') continue; throw e; }
     try { await renameRetry(tmp, dest); }
     catch (e) { await fsp.rm(dest, { force: true }); throw e; }
@@ -184,7 +192,7 @@ async function save(cfg, { path, content }) {
 
 async function create(cfg, { path, name }) {
   const file = safeName(name);
-  await (await fsp.open(P.join(await resolveDir(cfg.filesRoot, path), file), 'wx')).close();
+  await createNew(P.join(await resolveDir(cfg.filesRoot, path), file));
   return { ok: true, name: file };
 }
 
@@ -229,4 +237,4 @@ async function remove(cfg, { path }) {
   return { ok: true };
 }
 
-module.exports = { list, read, upload, save, create, mkdir, rename, move, remove, storeStream };
+module.exports = { list, read, upload, save, create, mkdir, rename, move, remove, storeStream, createNew };

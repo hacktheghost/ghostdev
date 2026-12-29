@@ -3,6 +3,7 @@
 // change, byte for byte.
 const test = require('node:test');
 const assert = require('node:assert');
+const { WIN, needsSymlinks } = require('./helpers/platform');
 const fs = require('fs');
 const P = require('path');
 const { createSandbox, expected } = require('./helpers/git-harness');
@@ -125,8 +126,9 @@ test('missing final newlines, other encodings and permissions', async () => {
   for (const path of ['noeol', 'latin1', 'secret', 'run']) await discard(ws, path, (await hunks(ws, path))[0]);
   assert.strictEqual(bytes(dir, 'noeol'), 'a\nfoo');
   assert.strictEqual(bytes(dir, 'latin1'), 'caf\xe9\nx\n');
-  assert.deepStrictEqual([bytes(dir, 'secret'), mode(dir, 'secret')], ['k=1\n', 0o600]);
-  assert.deepStrictEqual([bytes(dir, 'run'), mode(dir, 'run')], ['x\n', 0o755], 'the mode change is not part of a hunk');
+  // The permission bits are kept where there are any: NTFS has none.
+  assert.deepStrictEqual([bytes(dir, 'secret'), WIN ? 0o600 : mode(dir, 'secret')], ['k=1\n', 0o600]);
+  assert.deepStrictEqual([bytes(dir, 'run'), WIN ? 0o755 : mode(dir, 'run')], ['x\n', 0o755], 'the mode change is not part of a hunk');
   assert.deepStrictEqual(fs.readdirSync(dir).filter((name) => name.startsWith('.ghostdev')), []);
 });
 
@@ -155,20 +157,19 @@ test('new and untracked files lose lines, or go away', async () => {
 
 test('a deleted file comes back, whole or in part', async () => {
   const dir = box.repo('deleted', { 'bin/tool': '1\n2\n3\n' });
-  fs.chmodSync(P.join(dir, 'bin/tool'), 0o755);
-  box.commitAll(dir, 'executable');
+  box.commitExecutable(dir, 'bin/tool', 'executable');
   fs.rmSync(P.join(dir, 'bin'), { recursive: true });
   const ws = box.workspace(dir);
   let [hunk] = await hunks(ws, 'bin/tool');
   await discard(ws, 'bin/tool', hunk, { lines: [0, 2] });
-  assert.deepStrictEqual([bytes(dir, 'bin/tool'), mode(dir, 'bin/tool') & 0o100], ['1\n3\n', 0o100]);
+  assert.deepStrictEqual([bytes(dir, 'bin/tool'), WIN ? 0o100 : mode(dir, 'bin/tool') & 0o100], ['1\n3\n', 0o100]);
   fs.rmSync(P.join(dir, 'bin'), { recursive: true });
   [hunk] = await hunks(ws, 'bin/tool');
   await discard(ws, 'bin/tool', hunk);
   assert.deepStrictEqual(porcelain(dir), []);
 });
 
-test('a symlink is restored or deleted as a whole', async () => {
+test('a symlink is restored or deleted as a whole', { skip: needsSymlinks() }, async () => {
   const outside = box.path('link-target');
   box.write(box.tmp, 'link-target', 'untouched\n');
   const dir = box.repo('links', { 'f': 'x\n' });

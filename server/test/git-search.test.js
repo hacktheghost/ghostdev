@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const { assertMode } = require('./helpers/platform');
 const fs = require('fs');
 const P = require('path');
 const { createSandbox } = require('./helpers/git-harness');
@@ -141,7 +142,7 @@ test('replace rewrites the chosen files and matches only', async () => {
   assert.strictEqual(box.read(dir, 'b.txt'), 'old\n'); // not asked for
   assert.strictEqual(box.read(dir, 'c.txt'), 'old and changed since\n');
   assert.strictEqual(box.read(dir, 'run.sh'), '#!/bin/sh\necho new\n');
-  assert.strictEqual(fs.statSync(P.join(dir, 'run.sh')).mode & 0o777, 0o755);
+  assertMode(P.join(dir, 'run.sh'), 0o755);
   assert.deepStrictEqual(fs.readdirSync(dir).filter((name) => name.startsWith('.ghostdev')), []);
   await new Promise((resolve) => setTimeout(resolve, 200)); // the change event is sent after a burst
   assert.ok(api.app.emitted.some((e) => e.type === 'git' && e.payload.ws === ws));

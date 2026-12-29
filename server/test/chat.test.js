@@ -4,6 +4,7 @@
 // transcripts written by Claude Code 2.1.358.
 const test = require('node:test');
 const assert = require('node:assert');
+const { rmTree, canSymlink } = require('./helpers/platform');
 const fs = require('fs');
 const os = require('os');
 const P = require('path');
@@ -23,7 +24,6 @@ class HttpError extends Error {
 // The module over a throwaway config directory, with the parts of the server it uses.
 function box(t, options = {}) {
   const tmp = fs.realpathSync(fs.mkdtempSync(P.join(os.tmpdir(), 'gdchat-')));
-  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const project = P.join(tmp, 'claude', 'projects', '-home-user-repo');
   fs.mkdirSync(project, { recursive: true });
   const routes = {};
@@ -41,7 +41,8 @@ function box(t, options = {}) {
     route: (method, path, handler) => { routes[path] = handler; }
   };
   const mod = chat.register(app, Object.assign({ feedMs: 10, settleMs: 20 }, options));
-  t.after(() => listeners.shutdown({ waitUntil() {} }));
+  // The module first, then its folder: Windows does not remove a folder with a file still open in it.
+  t.after(() => { listeners.shutdown({ waitUntil() {} }); rmTree(tmp); });
   const file = P.join(project, 'session-1.jsonl');
   const get = (path, query = {}) => routes[path](null, null, new URLSearchParams(query));
   return {
@@ -190,7 +191,7 @@ test('only what was appended is read, and a line being written waits', async (t)
 
 test('the reader follows lines across chunks and skips the ones too long to hold', async (t) => {
   const dir = fs.mkdtempSync(P.join(os.tmpdir(), 'gdtail-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => rmTree(dir));
   const file = P.join(dir, 'f.jsonl');
   const long = 'L'.repeat(700);
   fs.writeFileSync(file, `one\n\n${'m'.repeat(150)}\n${long}\ntwo\npart`);
@@ -212,8 +213,11 @@ test('the reader follows lines across chunks and skips the ones too long to hold
   assert.deepStrictEqual([got, r.reset], [['reset', ['new', 0, 3]], true]);
   fs.rmSync(file);
   assert.strictEqual(await read(), null);
-  fs.symlinkSync('/etc/hostname', file);
-  await assert.rejects(read(), (e) => e.code === 'ELOOP' || e.code === 'EMLINK');
+  if (canSymlink()) {
+    fs.writeFileSync(P.join(dir, 'elsewhere'), 'not a transcript\n');
+    fs.symlinkSync(P.join(dir, 'elsewhere'), file);
+    await assert.rejects(read(), (e) => e.code === 'ELOOP' || e.code === 'EMLINK');
+  }
 });
 
 test('only the newest steps are kept in memory', async (t) => {

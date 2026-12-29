@@ -250,6 +250,10 @@ test('Windows: an agent the session host cannot start is refused with a reason',
   refused(['C:\\tools\\agent.BAT ', 'a&b'], null, 400, 'agent.batchArgument');
   // The prompt on standard input: not on Windows yet, whatever the program is.
   refused(['C:\\bin\\agent.exe'], 'the prompt', 501, 'agent.stdinUnsupported');
+  // A command line has room for 32,767 characters, quoting included.
+  assertWindowsLaunch(agent, ['C:\\bin\\claude.exe', '--', 'x'.repeat(30000)], null);
+  refused(['C:\\bin\\claude.exe', '--', 'x'.repeat(33000)], null, 400, 'agent.commandTooLong');
+  refused(['C:\\bin\\claude.exe', '--', '"'.repeat(17000)], null, 400, 'agent.commandTooLong');
 });
 
 test('git worktree paths are compared in the form path.join gives on Windows', () => {

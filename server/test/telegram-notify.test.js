@@ -3,6 +3,7 @@
 // delivery through telegram/bot.js against a local fake Telegram HTTP server.
 const test = require('node:test');
 const assert = require('node:assert');
+const { assertMode } = require('./helpers/platform');
 const fs = require('fs');
 const os = require('os');
 const P = require('path');
@@ -102,8 +103,8 @@ test('outbox writer writes atomically, checks bot heartbeat, refuses symlinks an
 
   const req = { id: 'a1b2c3d4e5f60708', workspaceId: 'ws1', text: 'hi', files: [] };
   const written = await outbox.writeRequest(stateDir, req);
-  assert.strictEqual(fs.statSync(dir).mode & 0o777, 0o700);
-  assert.strictEqual(fs.statSync(written.path).mode & 0o777, 0o600);
+  assertMode(dir, 0o700);
+  assertMode(written.path, 0o600);
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(written.path, 'utf8')), req);
   assert.deepStrictEqual(await outbox.readResult(stateDir, req.id), { id: req.id, status: 'pending' });
 

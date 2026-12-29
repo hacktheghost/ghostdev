@@ -42,9 +42,10 @@ const subject = (i) => str(i.command) || str(i.file_path) || str(i.notebook_path
 const callKey = (name, input) => crypto.createHash('sha1')
   .update(`${name}\n${QUESTION_TOOLS[name] ? '' : subject(obj(input))}`).digest('base64').slice(0, 12);
 
+// The path of a file below the root, relative to it and with "/" on every system, else null.
 const inside = (root, file) => {
   const rel = root && P.isAbsolute(file) ? P.relative(root, file) : '';
-  return rel && !rel.startsWith('..') && !P.isAbsolute(rel) ? rel : null;
+  return rel && !rel.startsWith('..') && !P.isAbsolute(rel) ? rel.split(P.sep).join('/') : null;
 };
 
 function titleOf(name, input, cwd) {

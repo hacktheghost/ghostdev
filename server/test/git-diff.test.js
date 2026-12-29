@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const { WIN, canSymlink, gitPath } = require('./helpers/platform');
 const fs = require('fs');
 const P = require('path');
 const { createSandbox } = require('./helpers/git-harness');
@@ -81,8 +82,9 @@ test('renames, deletions, new files and mode changes', async () => {
   assert.deepStrictEqual([removed.status, removed.oldMode, removed.newMode], ['deleted', '100644', null]);
   const added = await diff(ws, 'new.txt', { staged: 1 });
   assert.deepStrictEqual([added.status, added.newMode, rows(added).length], ['added', '100644', 1]);
+  // A work tree on Windows has no executable bit (git keeps core.fileMode false): no change to show.
   const mode = await diff(ws, 'run.sh');
-  assert.deepStrictEqual([mode.status, mode.oldMode, mode.newMode, mode.hunks], ['modified', '100644', '100755', []]);
+  if (!WIN) assert.deepStrictEqual([mode.status, mode.oldMode, mode.newMode, mode.hunks], ['modified', '100644', '100755', []]);
 });
 
 test('untracked files show as added', async () => {
@@ -93,7 +95,8 @@ test('untracked files show as added', async () => {
   box.write(dir, '-', 'dash\n');
   box.write(dir, 'big.txt', 'x'.repeat(3 << 20));
   box.write(dir, 'long.txt', 'x\n'.repeat(20001));
-  fs.symlinkSync('/etc/hostname', P.join(dir, 'link'));
+  const links = canSymlink();
+  if (links) fs.symlinkSync('/etc/hostname', P.join(dir, 'link'));
   const ws = box.workspace(dir);
 
   const d = await diff(ws, 'sub dir/new.txt');
@@ -107,8 +110,12 @@ test('untracked files show as added', async () => {
   box.write(dir, 'photo.png', Buffer.alloc(3 << 20));
   const photo = await diff(ws, 'photo.png');
   assert.deepStrictEqual([photo.binary, photo.tooLarge], [true, false], 'a big image is binary, not too large');
-  const link = await diff(ws, 'link');
-  assert.deepStrictEqual([link.newMode, link.hunks[0].lines[0].text], ['120000', '/etc/hostname'], 'the link is not followed');
+  if (links) {
+    // Windows stores the target as a path of its own (a drive, "\\"); git prints that with "/".
+    const target = WIN ? gitPath(fs.readlinkSync(P.join(dir, 'link'))) : '/etc/hostname';
+    const link = await diff(ws, 'link');
+    assert.deepStrictEqual([link.newMode, link.hunks[0].lines[0].text], ['120000', target], 'the link is not followed');
+  }
 });
 
 test('a directory path does not merge the diffs of the files below it', async () => {
@@ -263,7 +270,7 @@ test('file contents at a ref', async () => {
   box.write(dir, 'f.txt', 'staged\n');
   box.git(dir, 'add', 'f.txt');
   box.write(dir, 'f.txt', 'worktree\n');
-  fs.symlinkSync('../../etc/passwd', P.join(dir, 'link'));
+  if (canSymlink()) fs.symlinkSync('../../etc/passwd', P.join(dir, 'link'));
   const ws = box.workspace(dir);
   const content = async (path, ref) => String(await api.fetch('file', ref ? { ws, path, ref } : { ws, path }));
   assert.strictEqual(await content('f.txt'), 'worktree\n');
@@ -271,7 +278,7 @@ test('file contents at a ref', async () => {
   assert.strictEqual(await content('f.txt', 'index'), 'staged\n');
   assert.strictEqual(await content('f.txt', 'HEAD'), 'committed\n');
   assert.strictEqual(await content('f.txt', 'main'), 'committed\n');
-  assert.strictEqual(await content('link'), '../../etc/passwd', 'a symlink reads as its target path');
+  if (canSymlink()) assert.strictEqual(await content('link'), '../../etc/passwd', 'a symlink reads as its target path');
 
   const html = await api.get('file', { ws, path: 'page.html', ref: 'HEAD' });
   assert.deepStrictEqual([html.headers['content-type'], html.headers['x-content-type-options']], ['text/plain; charset=utf-8', 'nosniff']);

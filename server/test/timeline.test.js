@@ -3,11 +3,12 @@
 // journal and redaction underneath.
 const test = require('node:test');
 const assert = require('node:assert');
+const { assertMode } = require('./helpers/platform');
 const fs = require('fs');
 const os = require('os');
 const http = require('http');
 const P = require('path');
-const { execFileSync } = require('child_process');
+const { runHook } = require('./helpers/programs');
 const { createProjectBox, waitFor, FAKE_AGENT } = require('./helpers/orch-harness');
 const { createJournal } = require('../modules/shared/journal');
 const { redact, summaryLine } = require('../modules/shared/redact');
@@ -30,14 +31,14 @@ async function claude(session) {
   const send = (event, fields) => new Promise((resolve, reject) => {
     const hook = settings.hooks[event][0].hooks[0];
     if (!hook.url) {
-      execFileSync('/bin/sh', ['-c', hook.command], { input: JSON.stringify(Object.assign({ hook_event_name: event, session_id: 's1' }, fields)) });
+      runHook(hook.command, JSON.stringify(Object.assign({ hook_event_name: event, session_id: 's1' }, fields)), { stateDir: app.server.config.stateDir });
       return resolve();
     }
     const req = http.request(hook.url, { method: 'POST', headers: hook.headers }, (res) => { res.resume(); res.on('end', resolve); });
     req.on('error', reject);
     req.end(JSON.stringify(Object.assign({ hook_event_name: event, session_id: 's1' }, fields)));
   });
-  send.statusline = (data) => execFileSync('/bin/sh', ['-c', settings.statusLine.command], { input: JSON.stringify(data) });
+  send.statusline = (data) => runHook(settings.statusLine.command, JSON.stringify(data), { stateDir: app.server.config.stateDir });
   return send;
 }
 
@@ -87,7 +88,7 @@ test('a journal keeps a bounded, updatable list on disk', async (t) => {
   const again = await createJournal(dir, options).open('k1');
   assert.deepStrictEqual(again.items.map((r) => r.id), ['a3', 'a4', 'b1', 'b2', 'b3']);
   assert.strictEqual(again.get('b3').v, 2);
-  assert.strictEqual(fs.statSync(P.join(dir, 'k1.jsonl')).mode & 0o777, 0o600);
+  assertMode(P.join(dir, 'k1.jsonl'), 0o600);
   await journal.drop('k1');
   assert.ok(!fs.existsSync(P.join(dir, 'k1.jsonl')));
 });
@@ -235,7 +236,7 @@ test('agents without hooks get busy spans, and the timeline survives restarts an
   app = await ctx.restart();
   assert.ok((await entries(ws.id)).some((e) => e.id === span.id), 'kept across a restart');
   const file = P.join(app.server.config.stateDir, 'timeline', `${ws.id}.jsonl`);
-  assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
+  assertMode(file, 0o600);
   await ok(app.post('/workspaces/delete', { id: ws.id, force: true, deleteBranch: true }));
   await waitFor(() => !fs.existsSync(file), { what: 'timeline removed' });
 });

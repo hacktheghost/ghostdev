@@ -10,6 +10,7 @@ const P = require('path');
 const { createAgentTrust, isTrustEnabled, trustArgs } = require('../lib/agent-trust');
 const { buildCommand, checkOptions } = require('../lib/agents');
 const { createHarness } = require('./helpers/server-harness');
+const { nodeProgram, needsAnyArgument } = require('./helpers/programs');
 
 const GEMINI = { id: 'gemini', name: 'Gemini CLI', command: 'gemini', path: '/bin/gemini', args: [], promptArg: 'flag:--prompt-interactive', permissionModes: { auto: ['--approval-mode', 'auto_edit'] }, modelArg: 'flag:--model' };
 const AGY = { id: 'antigravity', name: 'Antigravity CLI', command: 'agy', path: '/bin/agy', args: [], promptArg: 'flag:--prompt-interactive', permissionModes: { auto: ['--mode', 'accept-edits'] }, modelArg: 'flag:--model' };
@@ -110,9 +111,7 @@ test('GHOSTDEV_TRUST_WORKTREES=off or false disables worktree trust', async (t) 
 // ---- end-to-end with fake `agy` and `gemini` executables and a temporary HOME ----
 
 function installFakeCli(binDir, name) {
-  fs.mkdirSync(binDir, { recursive: true });
-  const script = [
-    `#!${process.execPath}`,
+  nodeProgram(binDir, name, [
     `'use strict';`,
     `const fs = require('fs');`,
     `const P = require('path');`,
@@ -125,12 +124,11 @@ function installFakeCli(binDir, name) {
     `  fs.renameSync(file + '.tmp', file);`,
     `}`,
     `setInterval(() => {}, 60000);`
-  ].join('\n') + '\n';
-  const file = P.join(binDir, name);
-  fs.writeFileSync(file, script, { mode: 0o755 });
+  ].join('\n') + '\n');
 }
 
-test('end-to-end: fake agy and gemini get session trust only in ghostdev worktrees, leaving HOME trust files untouched', async (t) => {
+// --settings carries JSON, which a batch file cannot be given.
+test('end-to-end: fake agy and gemini get session trust only in ghostdev worktrees, leaving HOME trust files untouched', { skip: needsAnyArgument() }, async (t) => {
   const box = createHarness('gdtruste2e-');
   t.after(box.cleanup);
 

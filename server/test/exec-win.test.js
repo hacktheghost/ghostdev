@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { EventEmitter } = require('events');
 const { which, whichSync, spawnPlan, killTree, windowsPath, pathResolver } = require('../lib/exec');
+const { posixOnly } = require('./helpers/platform');
 
 const WIN = { platform: 'win32', pathExt: '.COM;.EXE;.CMD' };
 const PATH = 'C:\\Windows\\System32;C:\\Users\\x\\AppData\\Roaming\\npm;relative\\dir;;C:\\Program Files\\Git\\cmd';
@@ -136,7 +137,7 @@ test('killTree on win32 runs taskkill on the whole tree, with no grace period', 
   assert.strictEqual(asyncChild.signals.length, 1);
 });
 
-test('killTree on posix signals the group, politely first when asked', async () => {
+test('killTree on posix signals the group, politely first when asked', { skip: posixOnly('process groups and signals; Windows ends a tree with taskkill, tested above with the platform given') }, async () => {
   const { spawn } = require('child_process');
   const start = () => spawn('sh', ['-c', 'trap "" TERM; sleep 30 & wait'], { detached: true, stdio: 'ignore' });
   const closed = (child) => new Promise((resolve) => child.on('close', (code, signal) => resolve(signal)));

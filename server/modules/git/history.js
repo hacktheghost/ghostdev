@@ -1,6 +1,7 @@
 'use strict';
 // GET /git/log, /git/commit and /git/branches.
 const { parseLog, parseNameStatus, parseNumstat, LOG_FORMAT } = require('./parse');
+const { nativePath } = require('../../lib/git');
 
 const SHA_RE = /^[0-9a-f]{4,64}$/i;
 
@@ -54,7 +55,8 @@ async function branches(repo) {
     const name = ref.slice('refs/heads/'.length);
     local.push(name);
     if (upstream) upstreams.push([name, upstream]);
-    if (worktree && worktree !== repo.root) checkedOut.push([name, worktree]);
+    // git prints the path with "/" on Windows too: compared and shown the way the system writes it.
+    if (worktree && nativePath(worktree) !== repo.root) checkedOut.push([name, nativePath(worktree)]);
   }
   return {
     current: await repo.branch(), base: repo.ws.base || null, branches: local, remotes,

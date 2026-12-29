@@ -6,7 +6,7 @@ const files = require('./files');
 const validate = require('./validate');
 const frontmatter = require('./frontmatter');
 const secrets = require('./secrets');
-const { inside } = require('../../lib/paths');
+const { inside, relIn } = require('../../lib/paths');
 
 const fsp = fs.promises;
 const { error, warning, info, isObject, toolList, boolean } = validate;
@@ -299,8 +299,9 @@ function scriptOf(ctx, hook) {
   return { file: P.resolve(ctx.root, file), direct };
 }
 
-const shownAs = (ctx, file) => (inside(ctx.root, file) ? P.relative(ctx.root, file)
-  : ctx.userDir && inside(ctx.userDir, file) ? userPrefix + P.relative(ctx.userDir, file) : P.relative(ctx.filesRoot, file));
+// The path the interface shows and sends back (files.js, classify): "/" on every system.
+const shownAs = (ctx, file) => (inside(ctx.root, file) ? relIn(ctx.root, file)
+  : ctx.userDir && inside(ctx.userDir, file) ? userPrefix + relIn(ctx.userDir, file) : relIn(ctx.filesRoot, file));
 
 async function hookScript(ctx, hook) {
   const found = scriptOf(ctx, hook);

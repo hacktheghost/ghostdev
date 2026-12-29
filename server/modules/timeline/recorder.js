@@ -17,9 +17,10 @@ const newId = () => `${Date.now().toString(36)}-${crypto.randomBytes(4).toString
 const text = (value) => (typeof value === 'string' ? value : '');
 const number = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 
+// A file below the root is shown relative to it, with "/" on every system.
 const inside = (root, file) => {
   const rel = root && P.isAbsolute(file) ? P.relative(root, file) : '';
-  return rel && !rel.startsWith('..') && !P.isAbsolute(rel) ? rel : file;
+  return rel && !rel.startsWith('..') && !P.isAbsolute(rel) ? rel.split(P.sep).join('/') : file;
 };
 
 // What a tool call is about, without file contents or output: { summary, file }.

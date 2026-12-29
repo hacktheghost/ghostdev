@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const { posixOnly } = require('./helpers/platform');
 const fs = require('fs');
 const http = require('http');
 const { createSandbox } = require('./helpers/git-harness');
@@ -243,7 +244,7 @@ test('a password prompt fails instead of hanging or calling askpass', async () =
   assert.ok(!fs.existsSync(marker));
 });
 
-test('ssh runs in batch mode unless the user chose a command; a hang is cut off', async () => {
+test('ssh runs in batch mode unless the user chose a command; a hang is cut off', { skip: posixOnly('a script named ssh first on PATH; Git for Windows starts the ssh.exe it ships before looking there') }, async () => {
   const dir = box.repo('ssh');
   box.git(dir, 'remote', 'add', 'origin', 'ssh://git@example.invalid/repo.git');
   const ws = box.workspace(dir);

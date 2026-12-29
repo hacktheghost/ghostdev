@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const { assertMode } = require('./helpers/platform');
 const fs = require('fs');
 const os = require('os');
 const P = require('path');
@@ -11,7 +12,6 @@ test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 let n = 0;
 const dir = () => P.join(tmp, `s${n++}`);
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
-const mode = (path) => fs.statSync(path).mode & 0o777;
 
 test('values round-trip through a private, versioned file without leftovers', async () => {
   const d = dir();
@@ -22,8 +22,8 @@ test('values round-trip through a private, versioned file without leftovers', as
   store.set('b', undefined);
   await store.flush();
   assert.deepStrictEqual(read(store.file), { version: 1, data: { a: { list: [1, 2, 3] } } });
-  assert.strictEqual(mode(d), 0o700);
-  assert.strictEqual(mode(store.file), 0o600);
+  assertMode(d, 0o700);
+  assertMode(store.file, 0o600);
   assert.deepStrictEqual(fs.readdirSync(d), ['state.json']);
   assert.deepStrictEqual(createStore(d).get('a'), { list: [1, 2, 3] });
 });

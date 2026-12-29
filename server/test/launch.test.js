@@ -41,9 +41,11 @@ test('launcher uses terminal.launch when the backend provides it', async (t) => 
     launch: async (session, opts) => { calls.launch.push({ session, opts }); return '%7'; },
     newSession: async (...args) => { calls.newSession.push(args); return '%99'; }
   };
+  // What goes into the launch directory, a prompt on standard input included: the launcher of a
+  // POSIX machine, wherever this runs (on Windows such a prompt is refused; platform.test.js).
   const launcher = createLauncher({
     cfg: f.cfg, tmux: backend, launches: f.launches, hookSettings: f.hookSettings,
-    resolvePath: f.resolvePath, baseUrl: f.baseUrl, started: () => { startedCount++; }
+    resolvePath: f.resolvePath, baseUrl: f.baseUrl, started: () => { startedCount++; }, platform: 'linux'
   });
 
   const record = await launcher.start({

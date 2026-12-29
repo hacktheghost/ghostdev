@@ -2,6 +2,7 @@
 // Hostile input: paths that try to leave the worktree, values that try to become git options.
 const test = require('node:test');
 const assert = require('node:assert');
+const { gitPath, needsSymlinks, WIN, canSymlink } = require('./helpers/platform');
 const fs = require('fs');
 const P = require('path');
 const { createSandbox } = require('./helpers/git-harness');
@@ -15,16 +16,20 @@ test.before(async () => {
   box.write(outside, 'secret', 'TOP SECRET\n');
   canary = box.path('canary');
   dir = box.repo('victim', { 'a.txt': 'a\n', 'sub/b.txt': 'b\n' });
-  fs.symlinkSync(outside, P.join(dir, 'out-dir'));
-  fs.symlinkSync(P.join(outside, 'secret'), P.join(dir, 'out-file'));
-  fs.symlinkSync('loop', P.join(dir, 'loop'));
+  if (canSymlink()) {
+    fs.symlinkSync(outside, P.join(dir, 'out-dir'));
+    fs.symlinkSync(P.join(outside, 'secret'), P.join(dir, 'out-file'));
+    fs.symlinkSync('loop', P.join(dir, 'loop'));
+  }
   box.write(dir, 'a.txt', 'changed\n');
   ws = box.workspace(dir, { base: 'main' });
 });
 test.after(() => box.cleanup());
 
 const ESCAPES = ['..', '../outside/secret', 'sub/../../outside/secret', '/etc/passwd', `${P.sep}etc`, './a.txt', 'a//b', 'sub/./b.txt',
-  '.git/config', '.GIT/HEAD', 'sub/.git/x', '.git', 'out-dir/secret', 'loop/x', 'nul\0byte', '', 'x'.repeat(5000)];
+  '.git/config', '.GIT/HEAD', 'sub/.git/x', '.git', ...(canSymlink() ? ['out-dir/secret', 'loop/x'] : []), 'nul\0byte', '', 'x'.repeat(5000),
+  // What only Windows reads as a way out: its other separator, a drive, a stream.
+  ...(WIN ? ['..\\outside\\secret', 'sub\\..\\..\\outside\\secret', 'C:\\Windows\\win.ini', 'C:a.txt', 'a.txt::$DATA'] : [])];
 
 const ROUTES = {
   diff: (path) => api.get('diff', { ws, path }),
@@ -54,10 +59,11 @@ for (const [name, call] of Object.entries(ROUTES)) {
   });
 }
 
-test('a symlink that points outside is treated as a link, never followed', async () => {
-  assert.strictEqual(String(await api.fetch('file', { ws, path: 'out-file' })), P.join(outside, 'secret'));
+test('a symlink that points outside is treated as a link, never followed', { skip: needsSymlinks() }, async () => {
+  // The target of a link the way git stores it: with "/" on Windows too.
+  assert.strictEqual(String(await api.fetch('file', { ws, path: 'out-file' })), gitPath(P.join(outside, 'secret')));
   const d = await api.fetch('diff', { ws, path: 'out-file' });
-  assert.deepStrictEqual([d.newMode, d.hunks[0].lines[0].text], ['120000', P.join(outside, 'secret')]);
+  assert.deepStrictEqual([d.newMode, d.hunks[0].lines[0].text], ['120000', gitPath(P.join(outside, 'secret'))]);
   await api.send('discard', { ws, paths: ['out-file', 'out-dir'] });
   assert.ok(!fs.existsSync(P.join(dir, 'out-file')) && !fs.existsSync(P.join(dir, 'out-dir')));
   assert.strictEqual(box.read(outside, 'secret'), 'TOP SECRET\n');

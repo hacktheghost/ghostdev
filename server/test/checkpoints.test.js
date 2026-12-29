@@ -2,6 +2,7 @@
 // Checkpoints over real repositories: what they hold, what restoring does and does not touch.
 const test = require('node:test');
 const assert = require('node:assert');
+const { WIN } = require('./helpers/platform');
 const fs = require('fs');
 const http = require('http');
 const P = require('path');
@@ -88,6 +89,8 @@ test('a checkpoint holds tracked and untracked files and leaves branch, index an
 });
 
 // SEC-23: the diff against the present state is a GET, and a GET writes nothing to the repository.
+// A name git has to quote. Windows allows no colon in one.
+const ODD = WIN ? 'notes/new file.txt' : 'notes/new: file.txt';
 test('a diff against the work tree leaves no object in the repository', async () => {
   const { id: ws, dir } = await make('readonly');
   await create(ws);
@@ -95,15 +98,15 @@ test('a diff against the work tree leaves no object in the repository', async ()
   const objects = () => fs.readdirSync(P.join(common, 'objects'), { recursive: true }).map(String).sort();
   const everything = () => ({ objects: objects(), refs: git(dir, 'for-each-ref'), status: git(dir, 'status', '--porcelain=v2') });
   write(dir, 'src/a.js', 'const a = 1;\nconst b = "never stored";\n');
-  write(dir, 'notes/new: file.txt', 'only in the work tree\n');
+  write(dir, ODD, 'only in the work tree\n');
   const blob = execFileSync('git', ['hash-object', P.join(dir, 'src/a.js')], { encoding: 'utf8' }).trim();
   const before = everything();
 
   const files = await app.get(`/checkpoints/diff?ws=${ws}&id=1`);
-  assert.deepStrictEqual(files.files.map((f) => [f.path, f.status]), [['notes/new: file.txt', 'A'], ['src/a.js', 'M']]);
+  assert.deepStrictEqual(files.files.map((f) => [f.path, f.status]), [[ODD, 'A'], ['src/a.js', 'M']]);
   const one = await app.get(`/checkpoints/diff?ws=${ws}&id=1&path=src%2Fa.js`);
   assert.deepStrictEqual(one.hunks[0].lines.filter((l) => l.t === 'add').map((l) => l.text), ['const b = "never stored";']);
-  const added = await app.get(`/checkpoints/diff?ws=${ws}&id=1&path=${encodeURIComponent('notes/new: file.txt')}`);
+  const added = await app.get(`/checkpoints/diff?ws=${ws}&id=1&path=${encodeURIComponent(ODD)}`);
   assert.deepStrictEqual([added.status, added.hunks[0].lines.map((l) => l.text)], ['added', ['only in the work tree']]);
 
   assert.deepStrictEqual(everything(), before, 'no object, ref or index change');

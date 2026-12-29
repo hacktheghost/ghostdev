@@ -7,6 +7,8 @@ const fs = require('fs');
 const P = require('path');
 const http = require('http');
 const { createHarness, waitFor } = require('./helpers/server-harness');
+const { nodeProgram } = require('./helpers/programs');
+const { WIN } = require('./helpers/platform');
 const { compareVersions, parseVersion, commandFor, registryBase } = require('../lib/agent-versions');
 const { createAgents } = require('../lib/agents');
 
@@ -15,17 +17,17 @@ const bin = P.join(h.tmp, 'bin');
 fs.mkdirSync(bin);
 const ran = P.join(h.tmp, 'ran.log');
 
-// A stand-in CLI: prints a version for `versionArg`, and records every call.
+// A stand-in CLI: prints a version for `versionArg`, and records every call. `body` is Node.
 function fakeCli(name, body) {
-  fs.writeFileSync(P.join(bin, name), `#!/bin/sh\necho "${name} $*" >> "${ran}"\n${body}\n`, { mode: 0o755 });
+  nodeProgram(bin, name, `require('fs').appendFileSync(${JSON.stringify(ran)}, ${JSON.stringify(name)} + ' ' + process.argv.slice(2).join(' ') + '\\n');\n${body}\n`);
 }
-fakeCli('claude', 'echo "2.1.0 (Claude Code)"');
-fakeCli('codex', 'echo "codex-cli 0.9.0"');
-fakeCli('gemini', 'echo "0.74.1"');
-fakeCli('agy', 'echo "agy 1.6.5"');
-fakeCli('copilot', '[ "$1" = version ] && echo "GitHub Copilot CLI 1.0.7" || exit 2');
-fakeCli('qwen', 'sleep 30'); // never answers: the time limit applies
-fakeCli('pi', 'exit 3');
+fakeCli('claude', 'console.log("2.1.0 (Claude Code)");');
+fakeCli('codex', 'console.log("codex-cli 0.9.0");');
+fakeCli('gemini', 'console.log("0.74.1");');
+fakeCli('agy', 'console.log("agy 1.6.5");');
+fakeCli('copilot', 'if (process.argv[2] === "version") console.log("GitHub Copilot CLI 1.0.7"); else process.exit(2);');
+fakeCli('qwen', 'setTimeout(() => {}, 30000);'); // never answers: the time limit applies
+fakeCli('pi', 'process.exit(3);');
 
 const packages = {
   '@anthropic-ai/claude-code': { status: 200, body: { name: '@anthropic-ai/claude-code', version: '2.2.0' } },
@@ -130,7 +132,9 @@ test('GET /agents/versions: installed, latest and whether there is an update', a
   // Not installed: offered for installation, and its package is not looked up.
   assert.deepStrictEqual([a.kiro.available, a.kiro.installed], [false, null]);
   assert.deepStrictEqual([a.opencode.available, a.opencode.latest], [false, null]);
-  assert.ok(a.opencode.installCommand.startsWith('curl -fsSL https://opencode.ai/'));
+  // opencode documents an installer for POSIX only: nothing is offered on Windows.
+  if (WIN) assert.strictEqual(a.opencode.installCommand, null);
+  else assert.ok(a.opencode.installCommand.startsWith('curl -fsSL https://opencode.ai/'));
   assert.strictEqual(a.opencode.updateCommand, null, 'an update command that is not documented is not offered');
   assert.ok(!requests.some((q) => q.url.includes('opencode')));
   // Gemini CLI was replaced by Antigravity CLI for personal accounts: said, and only of it.
@@ -157,7 +161,7 @@ test('answers are cached: neither the CLIs nor the registry are asked twice', as
   assert.deepStrictEqual({ cli: calls(), registry: requests.length }, before);
 
   // refresh=1 reads the installed versions again, and still leaves the registry alone.
-  fakeCli('claude', 'echo "2.2.0 (Claude Code)"');
+  fakeCli('claude', 'console.log("2.2.0 (Claude Code)");');
   const a = byId(await app.get('/agents/versions?refresh=1'));
   assert.deepStrictEqual([a.claude.installed, a.claude.update], ['2.2.0', false]);
   assert.ok(calls() > before.cli);
@@ -203,7 +207,7 @@ test('POST /agents/setup types the command in a visible terminal and does not ru
   const again = await app.post('/agents/setup', { id: 'claude', action: 'update' });
   assert.strictEqual(again.json.session, 'g-setup-claude-2');
   const install = await app.post('/agents/setup', { id: 'kiro', action: 'install' });
-  assert.strictEqual(install.json.command, 'curl -fsSL https://cli.kiro.dev/install | bash');
+  assert.strictEqual(install.json.command, WIN ? "irm 'https://cli.kiro.dev/install.ps1' | iex" : 'curl -fsSL https://cli.kiro.dev/install | bash');
   await new Promise((resolve) => setTimeout(resolve, 500));
   assert.ok(!fs.readFileSync(ran, 'utf8').includes('kiro'));
 });

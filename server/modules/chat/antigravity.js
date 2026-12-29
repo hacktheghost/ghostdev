@@ -11,6 +11,7 @@ const P = require('path');
 const crypto = require('crypto');
 const { fileURLToPath } = require('url');
 const { inside, resolveIn } = require('../../lib/paths');
+const { openNoFollow } = require('../../lib/util');
 const { REF } = require('./log');
 const { clip, line, brief, scrub, str, num, obj } = require('./text');
 
@@ -19,7 +20,6 @@ const THINKING = 1000;
 const OUTPUT = 600;
 const TITLE = 160;
 const META_MAX = 4 << 20;
-const OPEN = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RE_ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -68,7 +68,7 @@ async function readConfined(base, rel, maxBytes = META_MAX) {
     target = await resolveIn(realBase, rel);
   } catch (e) { return null; }
   let handle;
-  try { handle = await fsp.open(target, OPEN); } catch (e) { return null; }
+  try { handle = await openNoFollow(target); } catch (e) { return null; }
   try {
     const stat = await handle.stat();
     if (!stat.isFile() || stat.size > maxBytes) return null;
