@@ -779,3 +779,55 @@ input.ch-input { height: var(--hit); }
 @media (prefers-reduced-motion: reduce) {
   .ch-fetch.ch-spin .icon { animation: none; opacity: .5; }
 }
+
+/* ---- image comparison: side by side, or a divider over both ---- */
+.df-images[hidden], .df-slide[hidden] { display: none; }
+.df-image-mode { margin-top: 4px; }
+.df-slide { display: flex; flex-direction: column; gap: 6px; width: fit-content; max-width: 100%; margin: 8px auto 0; }
+.df-slide .df-image-frame { width: auto; }
+.df-slide-stage { --at: 50%; position: relative; display: grid; }
+.df-slide-stage:empty { display: none; }
+.df-slide-after { display: block; }
+/* The old image takes the box of the new one, so the divider cuts both at the same place. */
+.df-slide-stage .df-slide-before { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; object-fit: contain; clip-path: inset(0 calc(100% - var(--at)) 0 0); }
+.df-slide-range { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y; }
+.df-slide-divider { position: absolute; top: 0; bottom: 0; left: var(--at); width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; }
+.df-slide-divider::after { content: ""; position: absolute; top: 50%; left: 50%; width: 14px; height: 14px; translate: -50% -50%; border-radius: 50%; background: var(--accent); border: 2px solid var(--accent-ink); }
+.df-slide-range:focus-visible + .df-slide-divider { outline: 2px solid var(--accent); outline-offset: 2px; }
+.df-slide-labels { display: flex; justify-content: space-between; gap: 12px; font: 11px var(--mono); color: var(--text-3); }
+
+/* ---- three-way view of a conflicted file ---- */
+.df-banner-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.mg { display: flex; flex-direction: column; gap: 10px; padding: 0 12px 16px; font-size: 12.5px; }
+.mg-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 0 -12px; padding: 6px 12px; background: var(--content-bg); border-bottom: 1px solid var(--line); box-shadow: inset 2px 0 0 var(--warn); }
+.mg-progress { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.mg-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.mg-hint { margin: 0; color: var(--text-2); font-size: 12px; }
+.mg-rebase { color: var(--warn); }
+.mg-code { margin: 0; padding: 6px 8px; overflow-x: auto; font: 12px/1.5 var(--mono); color: var(--text); white-space: pre; tab-size: 4; scrollbar-width: thin; }
+.mg-context .mg-code { color: var(--text-3); padding-block: 2px; }
+.mg-gap { margin: 0; padding: 2px 8px; font-size: 11.5px; color: var(--text-3); border-block: 1px dashed var(--line); }
+.mg-block { border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: inset 2px 0 0 var(--warn); overflow: hidden; }
+.mg-block.mg-decided { box-shadow: inset 2px 0 0 var(--ok); }
+.mg-block-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 6px 8px 6px 10px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.mg-block-title { margin: 0; font-size: 12px; font-weight: 600; }
+.mg-pick { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; }
+.mg-picks .mg-pick[aria-pressed="true"], .mg-picks .mg-pick[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); }
+.mg-sides { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.mg-side { min-width: 0; border-left: 1px solid var(--line); opacity: .8; }
+.mg-side:first-child { border-left: 0; }
+.mg-side-title { margin: 0; padding: 4px 8px; font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--text-3); border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mg-ours .mg-side-title { color: var(--accent-text); }
+.mg-theirs .mg-side-title { color: var(--ok); }
+.mg-side.mg-kept { opacity: 1; background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.mg-empty { margin: 0; padding: 6px 8px; font-size: 12px; color: var(--text-3); font-style: italic; }
+.mg-result { border-top: 1px solid var(--line-strong); background: var(--surface); }
+@container df-scroll (max-width: 640px) {
+  .mg-sides { grid-template-columns: minmax(0, 1fr); }
+  .mg-side { border-left: 0; border-top: 1px solid var(--line); }
+  .mg-side:first-child { border-top: 0; }
+  .mg-picks { width: 100%; }
+  .mg-picks .mg-pick { flex: 1; max-width: none; }
+  .mg-actions { width: 100%; }
+  .mg-actions .btn { flex: 1; }
+}

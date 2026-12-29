@@ -101,3 +101,39 @@ test('conflictRegions labels the two sides', () => {
   assert.equal(lines.length, 9);
   assert.deepEqual(kinds, [null, 'marker-ours', 'ours', 'marker-base', 'base', 'marker-sep', 'theirs', 'marker-theirs', null]);
 });
+
+// ---- three-way merge ----
+const { conflictsOf, contextParts, pickedLines, resolvedText } = await import('../model.js');
+const BLOCKS = [
+  { lines: ['a', 'b'] },
+  { base: ['port = 1'], ours: ['port = 2'], theirs: ['port = 3'] },
+  { lines: ['c'] },
+  { base: ['x'], ours: [], theirs: ['y\r'] },
+];
+
+test('a conflict keeps the lines of the side chosen', () => {
+  assert.equal(conflictsOf(BLOCKS).length, 2);
+  assert.deepEqual(pickedLines(BLOCKS[1], 'ours'), ['port = 2']);
+  assert.deepEqual(pickedLines(BLOCKS[1], 'theirs'), ['port = 3']);
+  assert.deepEqual(pickedLines(BLOCKS[1], 'both'), ['port = 2', 'port = 3']);
+  assert.equal(pickedLines(BLOCKS[1], undefined), null);
+  assert.equal(pickedLines(BLOCKS[1], 'base'), null);
+});
+
+test('the resolved file exists only once every conflict is decided', () => {
+  assert.equal(resolvedText(BLOCKS, [], true), null);
+  assert.equal(resolvedText(BLOCKS, ['ours'], true), null);
+  assert.equal(resolvedText(BLOCKS, ['ours', 'ours'], true), 'a\nb\nport = 2\nc\n');
+  assert.equal(resolvedText(BLOCKS, ['both', 'theirs'], true), 'a\nb\nport = 2\nport = 3\nc\ny\r\n');
+  assert.equal(resolvedText(BLOCKS, ['theirs', 'both'], false), 'a\nb\nport = 3\nc\ny\r');
+  assert.equal(resolvedText([{ base: ['x'], ours: [], theirs: ['y'] }], ['ours'], true), '');
+});
+
+test('agreed lines are cut to a few next to each conflict', () => {
+  const lines = Array.from({ length: 10 }, (_, i) => 'l' + i);
+  assert.deepEqual(contextParts(lines), { head: ['l0', 'l1', 'l2'], hidden: 4, tail: ['l7', 'l8', 'l9'] });
+  assert.deepEqual(contextParts(lines, { first: true }), { head: [], hidden: 7, tail: ['l7', 'l8', 'l9'] });
+  assert.deepEqual(contextParts(lines, { last: true }), { head: ['l0', 'l1', 'l2'], hidden: 7, tail: [] });
+  assert.deepEqual(contextParts(['l0', 'l1', 'l2', 'l3']), { head: ['l0', 'l1', 'l2'], hidden: 0, tail: ['l3'] });
+  assert.deepEqual(contextParts(['l0']), { head: ['l0'], hidden: 0, tail: [] });
+});

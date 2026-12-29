@@ -9,11 +9,14 @@ const { log, commitDetail, branches } = require('./git/history');
 const { push, pull, fetch } = require('./git/remote');
 const { pullRequest, createPullRequest } = require('./git/github');
 const { commitMessage } = require('./git/ai');
+const { search, replace } = require('./git/search');
+const { conflict, resolve } = require('./git/conflict');
 const forge = require('./git/forge/routes');
 
 const SMALL_BODY = 64 * 1024;
 const PATHS_BODY = 1024 * 1024; // thousands of paths, or of selected lines
 const TEXT_BODY = 256 * 1024; // commit messages, PR descriptions
+const FILE_BODY = 8 * 1024 * 1024; // the resolved text of a conflicted file
 
 exports.register = (app) => {
   const ctx = createContext(app);
@@ -37,6 +40,7 @@ exports.register = (app) => {
   get('/git/commit', commitDetail);
   get('/git/branches', branches);
   get('/git/pr', pullRequest);
+  get('/git/conflict', conflict);
 
   mutation('/git/stage', stage, PATHS_BODY);
   mutation('/git/unstage', unstage, PATHS_BODY);
@@ -54,6 +58,10 @@ exports.register = (app) => {
   network('/git/fetch', fetch);
   network('/git/pr/create', createPullRequest, TEXT_BODY);
   post('/git/ai/commit-message', commitMessage);
+  // Project search reads only, but its pattern and options do not belong in an address.
+  post('/git/search', search, TEXT_BODY);
+  mutation('/git/replace', replace, PATHS_BODY);
+  mutation('/git/resolve', resolve, FILE_BODY);
   // Pull request status, merge and issues, through the repository's provider.
   forge.register(app, ctx);
 };

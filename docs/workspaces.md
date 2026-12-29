@@ -35,6 +35,8 @@ The changes panel (`Alt`+`G`) shows conflicts, staged, changed and untracked fil
 
 It also commits (with amend and an optional generated message), fetches, pulls, pushes (never a plain `--force`), merges or rebases the base into the branch, shows history, and creates or opens a pull request with `gh` when it is installed and logged in. "Since base" compares the whole branch with its base. The diff viewer is unified or side by side, and you can select lines, write review notes and send them to the agent.
 
+A file in conflict opens as a three-way view (base, ours, theirs) where each conflict is settled with a choice and the result is saved and staged; a changed image is compared side by side or with a before/after slider. The Search panel (`Alt`+`Shift`+`F`) searches and replaces across the files of the workspace. See [search.md](search.md).
+
 ## Fan-out, compare, pick
 
 "Run with several agents" sends one prompt to 2 to 8 variants (agent, model, permission), each in its own worktree from the same base. "Compare results" shows them side by side with their diffs. "Pick" marks one and archives the others; nothing is merged or deleted.

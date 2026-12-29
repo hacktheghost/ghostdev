@@ -37,6 +37,7 @@ export const COMMANDS = [
   { id: 'view.panel', title: () => t('toggleRightPanel'), icon: 'panel', run: () => panels.toggle() },
   { id: 'view.files', title: () => t('toggleFiles'), icon: 'folder', key: { code: 'KeyE' }, hint: keyLabel('Alt+E'), run: () => panels.toggle('files'), when: () => panels.hasPanel('files') },
   { id: 'view.changes', title: () => t('showChanges'), icon: 'git', key: { code: 'KeyG' }, hint: keyLabel('Alt+G'), run: () => panels.toggle('changes'), when: () => panels.hasPanel('changes') },
+  { id: 'view.search', title: () => t('searchInFiles'), icon: 'search', key: { code: 'KeyF', shift: true }, hint: keyLabel('Alt+Shift+F'), run: () => panels.open('search'), when: () => panels.hasPanel('search') },
   { id: 'view.info', title: () => t('showInfo'), icon: 'info', run: () => panels.open('info') },
   { id: 'sessions.next', title: () => t('peekNextWaiting'), icon: 'eye', key: { code: 'KeyA' }, hint: keyLabel('Alt+A'), run: nextWaiting },
   { id: 'sessions.all', title: () => t('allSessions'), icon: 'sessions', run: allSessions },

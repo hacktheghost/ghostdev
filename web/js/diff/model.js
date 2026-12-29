@@ -194,3 +194,37 @@ export function conflictRegions(text) {
   }
   return { lines, kinds, count };
 }
+
+// ---- three-way merge (GET /git/conflict) ----
+// `blocks` are { lines } where the sides agree and { base, ours, theirs } where they conflict.
+export const PICKS = ['ours', 'theirs', 'both'];
+export const conflictsOf = (blocks) => blocks.filter((block) => !block.lines);
+
+// The lines a choice keeps of one conflict; null while nothing is chosen.
+export function pickedLines(block, pick) {
+  if (pick === 'ours') return block.ours;
+  if (pick === 'theirs') return block.theirs;
+  if (pick === 'both') return [...block.ours, ...block.theirs];
+  return null;
+}
+
+// The file with every conflict replaced by its choice (`picks`, one per conflict, in order);
+// null while one is undecided. `eof` is whether the file ends with a line break.
+export function resolvedText(blocks, picks, eof) {
+  const out = [];
+  let n = 0;
+  for (const block of blocks) {
+    const lines = block.lines || pickedLines(block, picks[n++]);
+    if (!lines) return null;
+    for (const line of lines) out.push(line);
+  }
+  return out.length ? out.join('\n') + (eof ? '\n' : '') : '';
+}
+
+// The agreed lines around conflicts, cut to `keep` next to each one: { head, hidden, tail }.
+// `first` and `last` say the block has no conflict before or after it.
+export function contextParts(lines, { first = false, last = false, keep = 3 } = {}) {
+  const head = first ? [] : lines.slice(0, keep);
+  const tail = last ? [] : lines.slice(Math.max(head.length, lines.length - keep));
+  return { head, hidden: lines.length - head.length - tail.length, tail };
+}

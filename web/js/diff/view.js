@@ -10,6 +10,7 @@ import {
   widestColumns,
 } from './model.js';
 import { langOf } from './highlight.js';
+import { createMergeView } from './merge.js';
 import { failureText, readFailure } from './failures.js';
 import { errorText } from './store.js';
 import { baseName, dirName, renameLabel, statusLetter } from './tree.js';
@@ -47,7 +48,10 @@ export function createDiffView(container, store, options = {}) {
   let narrow = false; // the container, whatever the device
   let tiny = false;
   let urls = [];
+  let drawing = 0; // goes up whenever what is drawn is taken down, and its object URLs with it
   let dead = false;
+  let merge = null; // the conflicted file on screen: { path, info, sig, picks, markers }
+  let mergeSeq = 0;
   const unifiedOnly = () => isMobile() || narrow;
 
   // ---- header ----
@@ -253,6 +257,7 @@ export function createDiffView(container, store, options = {}) {
     body = null;
     for (const url of urls) URL.revokeObjectURL(url);
     urls = [];
+    drawing += 1;
   }
 
   const lineOf = (record) => record.line || record.right || record.left;
@@ -418,9 +423,76 @@ export function createDiffView(container, store, options = {}) {
     showState(tr('df_conflictGone'), [h('button', { type: 'button', class: 'btn', text: tr('git_resolve'), onclick: () => resolve(tgt) })]);
   }
 
+  // ---- conflicts ----
+  // The three-way view when the server can describe the conflict as blocks (GET /git/conflict);
+  // the file with its markers until that is known, when it cannot, or when asked for.
   function renderConflict(tgt, data, anchor) {
+    if (merge?.path !== tgt.path) merge = { path: tgt.path, info: null, sig: '', picks: [], markers: false };
+    if (merge.info && !merge.markers) drawMerge(tgt, data);
+    else drawMarkers(tgt, data, anchor);
+    loadConflict(tgt);
+  }
+
+  async function loadConflict(tgt) {
+    const token = ++mergeSeq;
+    let info;
+    try { info = await store.conflict(tgt.path); } catch (e) { return; } // the markers stay
+    if (dead || token !== mergeSeq || merge?.path !== tgt.path || !shown?.data.conflict || shown.target.path !== tgt.path) return;
+    const had = merge.info;
+    if (!info.blocks) {
+      merge.info = null;
+      if (had) showConflict();
+      return;
+    }
+    const sig = JSON.stringify([info.blocks, info.eof]);
+    // Other blocks: the choices made were about conflicts that are no longer these.
+    if (sig !== merge.sig) merge.picks = [];
+    const changed = !had || sig !== merge.sig;
+    merge.info = info;
+    merge.sig = sig;
+    if (changed) showConflict();
+  }
+
+  // Draws the conflicted file again, in the view that is now the one to show.
+  function showConflict() {
+    const { target: tgt, data } = shown;
+    teardownBody();
+    hideBanner();
+    if (merge.info && !merge.markers) drawMerge(tgt, data);
+    else drawMarkers(tgt, data, null);
+  }
+
+  function drawMerge(tgt, data) {
+    delete shown.model;
+    addEl.textContent = '';
+    delEl.textContent = '';
+    updateLayoutButtons(null);
+    updateChips(tgt, null, null);
+    scroll.replaceChildren(createMergeView({
+      tr, info: merge.info, picks: merge.picks,
+      onSave: (text) => saveMerge(tgt, data, text),
+      onMarkers: () => { merge.markers = true; showConflict(); scroll.focus({ preventScroll: true }); },
+    }));
+    scroll.scrollTop = 0;
+    scroll.setAttribute('aria-label', tr('df_mergeTitle'));
+  }
+
+  async function saveMerge(tgt, data, text) {
+    // The three sides come from the index: what was edited by hand in the file is not in them.
+    if (!conflictRegions(data.text).count) {
+      const ok = await store.ctx.ui.confirm({ title: tr('df_mergeHandTitle', { name: baseName(tgt.path) }), body: tr('df_mergeHandBody'), okLabel: tr('df_mergeSave'), danger: true });
+      if (!ok) return;
+    }
+    const outcome = await store.actions.resolve(tgt.path, text);
+    if (outcome.ok && merge?.path === tgt.path) merge = null;
+  }
+
+  function drawMarkers(tgt, data, anchor) {
     const { kinds } = conflictRegions(data.text);
-    showBanner(tr('df_conflictHint'), tr('git_resolve'), () => resolve(tgt));
+    const threeWay = merge?.info
+      ? h('button', { type: 'button', class: 'btn', text: tr('df_mergeThreeWay'), onclick: () => { merge.markers = false; showConflict(); scroll.focus({ preventScroll: true }); } })
+      : null;
+    showBanner(tr('df_conflictHint'), tr('git_resolve'), () => resolve(tgt), threeWay);
     renderText(tgt, data.text, kinds, anchor);
     if (anchor) return;
     const first = body.records.find((r) => r.line.region === 'marker-ours');
@@ -524,29 +596,81 @@ export function createDiffView(container, store, options = {}) {
     showState(tr('df_binary'), [editorButton(tgt)].filter(Boolean), { detail: sizeSummary(data) });
     if (!IMAGE.test(tgt.path)) return;
     const { before, after } = refs(tgt);
+    const oldPath = data.oldPath || tgt.path;
+    const old = ['added', 'untracked'].includes(tgt.kind) ? null : imageSource(oldPath, before, before === 'index' ? 'HEAD' : null);
+    const now = tgt.kind === 'deleted' ? null : imageSource(tgt.path, after, null);
     const pair = h('div', { class: 'df-images' });
-    if (!['added', 'untracked'].includes(tgt.kind)) pair.append(figure(tr('df_before'), data.oldPath || tgt.path, before, before === 'index' ? 'HEAD' : null));
-    if (tgt.kind !== 'deleted') pair.append(figure(tr('df_after'), tgt.path, after, null));
+    if (old) pair.append(figure(tr('df_before'), oldPath, old));
+    if (now) pair.append(figure(tr('df_after'), tgt.path, now));
     scroll.firstChild.append(pair);
+    if (!old || !now) return;
+    // Both versions exist: they can also be laid over each other, with a divider to drag.
+    const slider = imageSlider(old, now, oldPath, tgt.path);
+    const modes = [['side', 'df_imageSide'], ['slider', 'df_imageSlider']].map(([mode, key]) => h('button', {
+      type: 'button', class: 'ch-seg-btn', 'data-mode': mode, text: tr(key), onclick: () => { store.prefs.set('imageMode', mode); apply(); },
+    }));
+    const apply = () => {
+      const mode = store.prefs.get('imageMode') === 'slider' ? 'slider' : 'side';
+      for (const button of modes) button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
+      pair.hidden = mode !== 'side';
+      slider.hidden = mode !== 'slider';
+    };
+    pair.before(h('span', { class: 'ch-seg df-image-mode', role: 'group', 'aria-label': tr('df_imageMode') }, modes));
+    pair.after(slider);
+    apply();
   }
 
-  function figure(label, path, ref, fallback) {
+  // One side of an image comparison, read once: a promise of { url, size }.
+  function imageSource(path, ref, fallback) {
+    // Not `seq`: a refresh that finds the same diff reads again without drawing again, and the
+    // images on screen must still arrive.
+    const token = drawing;
+    const read = async (from) => {
+      const res = await store.file(path, from);
+      const bytes = await res.arrayBuffer();
+      if (token !== drawing || dead) throw new Error('stale');
+      const url = URL.createObjectURL(new Blob([bytes], { type: MIME[path.slice(path.lastIndexOf('.') + 1).toLowerCase()] || 'application/octet-stream' }));
+      urls.push(url);
+      return { url, size: bytes.byteLength };
+    };
+    const source = read(ref).catch((e) => (fallback ? read(fallback) : Promise.reject(e)));
+    source.catch(() => {}); // each consumer says so itself
+    return source;
+  }
+
+  function figure(label, path, source) {
     const img = h('img', { alt: label + ': ' + path });
     const caption = h('figcaption', { text: label });
     const box = h('figure', { class: 'df-image' }, h('div', { class: 'df-image-frame' }, img), caption);
-    const token = seq;
-    const show = async (from) => {
-      const res = await store.file(path, from);
-      const bytes = await res.arrayBuffer();
-      if (token !== seq || dead) return;
-      const url = URL.createObjectURL(new Blob([bytes], { type: MIME[path.slice(path.lastIndexOf('.') + 1).toLowerCase()] || 'application/octet-stream' }));
-      urls.push(url);
-      img.addEventListener('load', () => { caption.textContent = `${label} · ${img.naturalWidth} × ${img.naturalHeight} · ${formatBytes(bytes.byteLength)}`; }, { once: true });
+    source.then(({ url, size }) => {
+      img.addEventListener('load', () => { caption.textContent = `${label} · ${img.naturalWidth} × ${img.naturalHeight} · ${formatBytes(size)}`; }, { once: true });
       img.src = url;
-    };
-    show(ref).catch(() => (fallback ? show(fallback) : Promise.reject(new Error('missing')))).catch(() => {
+    }, () => {
       img.remove();
       caption.textContent = label + ' · ' + tr('df_imageMissing');
+    });
+    return box;
+  }
+
+  // Before over after in one frame: the divider shows the old image on its left and the new one
+  // on its right. The range input covers the frame, so a click, a drag and the arrow keys move it.
+  function imageSlider(old, now, oldPath, path) {
+    const beforeImg = h('img', { class: 'df-slide-before', alt: tr('df_before') + ': ' + oldPath });
+    const afterImg = h('img', { class: 'df-slide-after', alt: tr('df_after') + ': ' + path });
+    const range = h('input', { type: 'range', class: 'df-slide-range', min: '0', max: '100', step: '1', value: '50', 'aria-label': tr('df_imageDivider') });
+    const stage = h('div', { class: 'df-slide-stage' }, afterImg, beforeImg, range, h('span', { class: 'df-slide-divider', 'aria-hidden': 'true' }));
+    const place = () => stage.style.setProperty('--at', range.value + '%');
+    range.addEventListener('input', place);
+    place();
+    const box = h('div', { class: 'df-slide', hidden: true },
+      h('div', { class: 'df-image-frame' }, stage),
+      h('div', { class: 'df-slide-labels' }, h('span', { text: tr('df_before') }), h('span', { text: tr('df_after') })));
+    Promise.all([old, now]).then(([a, b]) => {
+      beforeImg.src = a.url;
+      afterImg.src = b.url;
+    }, () => {
+      stage.replaceChildren();
+      box.lastChild.replaceChildren(h('span', { text: tr('df_imageMissing') }));
     });
     return box;
   }
@@ -627,8 +751,9 @@ export function createDiffView(container, store, options = {}) {
     wrapBtn.setAttribute('aria-pressed', String(wrapped()));
   }
 
-  function showBanner(message, action, run) {
-    banner.replaceChildren(h('span', { text: message.trim() }), h('button', { type: 'button', class: 'btn', text: action, onclick: run }));
+  function showBanner(message, action, run, extra = null) {
+    const button = h('button', { type: 'button', class: 'btn', text: action, onclick: run });
+    banner.replaceChildren(h('span', { text: message.trim() }), extra ? h('span', { class: 'df-banner-actions' }, extra, button) : button);
     banner.hidden = false;
   }
   function hideBanner() {
