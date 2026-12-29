@@ -149,6 +149,31 @@ check "a planted ~/.tmux.conf link is replaced, not followed" link_replaced
 no_root_writes() { ! grep -nE '^[^#]*(chown "\$GHOSTDEV_USER:"|: > "\$bashrc")' "$repo/install/install.sh"; }
 check "install.sh has no root chown or create left in the home" no_root_writes
 
+# SEC-18: the ttyd download is checked against digests kept in the repository, not against a
+# list fetched from the same release.
+# shellcheck disable=SC1090  # the block is cut out of install.sh
+REPO="$repo" source <(sed -n '/^# >>> ttyd digest/,/^# <<< ttyd digest/p' "$repo/install/install.sh")
+REPO="$repo"
+default_ttyd="$(sed -n 's/^TTYD_VERSION=.* \([0-9.]*\))"$/\1/p' "$repo/install/install.sh")"
+all_pinned() { for a in ttyd.x86_64 ttyd.aarch64 ttyd.armhf ttyd.arm; do [[ $(ttyd_pin "$default_ttyd" "$a") =~ ^[0-9a-f]{64}$ ]] || return 1; done; }
+check "every architecture of the default ttyd version has a pinned digest" all_pinned
+check "the Docker image builds the same ttyd version" grep -qx "ARG TTYD_VERSION=$default_ttyd" "$repo/Dockerfile"
+REPO="$tmp/pins"; mkdir -p "$REPO/config"
+echo genuine > "$tmp/ttyd.bin"; echo replaced > "$tmp/ttyd.bad"
+{ echo "# comment"; echo "9.9.9 ttyd.x86_64 $(sha256sum "$tmp/ttyd.bin" | cut -d' ' -f1)"; echo "9.9.8 ttyd.x86_64 short"; } > "$REPO/config/ttyd.sha256"
+check "a download equal to its pin is accepted" ttyd_matches_pin "$tmp/ttyd.bin" 9.9.9 ttyd.x86_64
+replaced_refused() { ! ttyd_matches_pin "$tmp/ttyd.bad" 9.9.9 ttyd.x86_64 && ! ttyd_matches_pin "$tmp/ttyd.bin" 9.9.8 ttyd.x86_64; }
+check "a replaced binary, or a pin that is no digest, is refused" replaced_refused
+unpinned() { [ -z "$(ttyd_pin 9.9.9 ttyd.aarch64)" ] && [ -z "$(ttyd_pin 1.0.0 ttyd.x86_64)" ] && ! ttyd_matches_pin "$tmp/ttyd.bin" 1.0.0 ttyd.x86_64; }
+check "another version or architecture has no pin" unpinned
+pin_decides() { # the pinned path of install.sh and of the Dockerfile never reads the release's list
+  sed -n '/ttyd_pin "\$TTYD_VERSION" "\$asset")" \]; then/,/^    else/p' "$repo/install/install.sh" | grep -q 'ttyd_matches_pin' \
+    && ! sed -n '/ttyd_pin "\$TTYD_VERSION" "\$asset")" \]; then/,/^    else/p' "$repo/install/install.sh" | grep -q SHA256SUMS \
+    && grep -qF 'echo "$pin  $asset" | sha256sum -c -' "$repo/Dockerfile" && grep -qx 'COPY config/ttyd.sha256 /tmp/ttyd.sha256' "$repo/Dockerfile"
+}
+check "a pinned version is checked against the pin alone, natively and in the image" pin_decides
+REPO="$repo"
+
 # The session check the installer runs around the service restart.
 export TMUX_TMPDIR="$tmp/tmux"
 unset TMUX TMUX_PANE

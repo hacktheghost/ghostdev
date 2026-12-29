@@ -18,7 +18,8 @@
 #   --public-origin URL   address browsers use to reach the app (GHOSTDEV_PUBLIC_ORIGIN)
 #   --basic-auth U:P      password-protect the whole app (prefer SSO in a reverse proxy)
 #   --no-basic-auth       remove that protection
-#   --ttyd-version VER    ttyd release to download              (default: 1.7.7)
+#   --ttyd-version VER    ttyd release to download              (default: 1.7.7, the one whose
+#                         digests are pinned in config/ttyd.sha256)
 #   --telegram-token T    optional Telegram bridge: bot token   (docs/telegram-bridge.md)
 #   --telegram-chat IDS   allowlisted chat id(s), comma-separated (required with a new token)
 #   --dry-run             show what would change; writes nothing
@@ -430,6 +431,17 @@ elif [ -n "$node_major" ] && [ "$node_major" -lt 20 ]; then
   warn "Node.js 20 or newer is required (found major $node_major)"
 fi
 
+# >>> ttyd digest
+# The digest pinned in the repository for a ttyd release binary, or nothing.
+ttyd_pin() { # VERSION ASSET
+  awk -v v="$1" -v a="$2" '$1 == v && $2 == a {print $3}' "$REPO/config/ttyd.sha256" | head -n 1
+}
+ttyd_matches_pin() { # FILE VERSION ASSET
+  local pin; pin="$(ttyd_pin "$2" "$3")"
+  [[ $pin =~ ^[0-9a-f]{64}$ ]] && [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$pin" ]
+}
+# <<< ttyd digest
+
 if live; then
   if [ "$(/usr/local/bin/ttyd --version 2>/dev/null | sed -n 's/^ttyd version \([0-9.]*\).*/\1/p')" = "$TTYD_VERSION" ]; then
     info "ttyd $TTYD_VERSION already installed"
@@ -444,8 +456,14 @@ if live; then
     esac
     url="https://github.com/tsl0922/ttyd/releases/download/$TTYD_VERSION"
     curl -fsSL "$url/$asset" -o "$STAGE/$asset" || die "could not download $url/$asset"
-    curl -fsSL "$url/SHA256SUMS" -o "$STAGE/SHA256SUMS" || die "could not download $url/SHA256SUMS"
-    (cd "$STAGE" && grep " $asset\$" SHA256SUMS | sha256sum -c --quiet -) || die "checksum mismatch for $asset"
+    if [ -n "$(ttyd_pin "$TTYD_VERSION" "$asset")" ]; then
+      ttyd_matches_pin "$STAGE/$asset" "$TTYD_VERSION" "$asset" \
+        || die "$asset $TTYD_VERSION is not the binary pinned in config/ttyd.sha256; not installed"
+    else
+      warn "ttyd $TTYD_VERSION has no digest in config/ttyd.sha256: checking it against the release's own SHA256SUMS, which shows a damaged download but not a replaced one"
+      curl -fsSL "$url/SHA256SUMS" -o "$STAGE/SHA256SUMS" || die "could not download $url/SHA256SUMS"
+      (cd "$STAGE" && grep " $asset\$" SHA256SUMS | sha256sum -c --quiet -) || die "checksum mismatch for $asset"
+    fi
     backup /usr/local/bin/ttyd
     write "$STAGE/$asset" /usr/local/bin/ttyd 0755
   fi
