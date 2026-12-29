@@ -7,7 +7,7 @@ Research date: 2026-12-28. Every competitor page cited here was fetched and read
 ## Short answer
 
 - **Orca** is confirmed as the open-source (MIT) desktop "agent IDE" from Stably, repository `stablyai/orca`. Confidence: high.
-- **Deska** is identified as the product at <https://deska.dev>, a proprietary desktop "agentic development environment on an infinite canvas". It was the only product of that name found, and it matches the brief (desktop app, coding agents, worktrees). Confidence: medium-high. This is an assumption until the user confirms it.
+- **Deska** is identified as the product at <https://deska.dev>, a proprietary desktop "agentic development environment on an infinite canvas". It was the only product of that name found, and it matches the brief (desktop app, coding agents, worktrees). The product owner confirmed on 2026-12-28 that this is the product meant. Its site links no source repository and its terms are proprietary, so it is a reference for features, not for code.
 - Both competitors are far broader than ghostdev in **distribution** (signed desktop installers, auto-update, mobile apps), **agent coverage**, **structured chat UI**, **issue-tracker and pull-request integration**, **embedded browser** and **remote/multi-machine** operation.
 - ghostdev is ahead, or at least distinct, in **web-first self-hosting with no account**, **fan-out with compare and pick**, **crews with a role catalogue and limits**, **checks as a gate on "done"**, **hunk and line staging**, and the **harness manager**.
 
@@ -28,7 +28,7 @@ Research date: 2026-12-28. Every competitor page cited here was fetched and read
 | Accounts | "local-first and sign-in is optional"; Slack, GitHub, Linear and webhook connectors for bots go through "Orca Cloud" and need sign-in | [O-MDM], [O-BOTS], [O-BOTSEC] |
 | Framework | Electron (the install page calls it "Electron-based") | [O-INSTALL] |
 
-### Deska (assumed to be deska.dev)
+### Deska (deska.dev, confirmed by the product owner)
 
 | Fact | Value | Source |
 |---|---|---|
@@ -158,7 +158,7 @@ What a competitor has and ghostdev does not. Effort: S (days), M (one to three w
 
 | # | Gap | Evidence | Impact for the user | Effort | Area |
 |---|---|---|---|---|---|
-| 1 | **Desktop app for Windows** (then macOS and Linux) with an installer, code signing and auto-update. ghostdev also needs a way to run its Linux-only backend on Windows (WSL, as both competitors support, or a remote server) | [O-DL], [O-INSTALL], [O-README], [D-START], [D-UPD]; `README.md:67,90` | Stated product goal. Today a Windows user must run Linux or Docker and a browser | L | desktop, backend |
+| 1 | **Desktop app for Windows** (then macOS and Linux) with an installer, code signing and auto-update. ghostdev's backend is Linux-only today; the product owner decided on a native Windows backend (no WSL) with PowerShell as the default shell, see `docs/adr/0001-desktop-app.md` | [O-DL], [O-INSTALL], [O-README], [D-START], [D-UPD]; `README.md:67,90` | Stated product goal. Today a Windows user must run Linux or Docker and a browser | L | desktop, backend |
 | 2 | **Structured chat view**: the agent's turn as steps, question and approval cards, queue and steer, plan-first | [O-CHAT], [D-TASKS], [D-APPR] | The main daily surface in both competitors; much easier than a terminal on a phone | L | frontend, backend |
 | 3 | **Pull request lifecycle**: CI checks in the app, failing checks and review comments sent to the agent, merge | [O-GH], [O-README], [D-SC] | Closes the loop from task to merged branch without leaving the app | M | backend, frontend |
 | 4 | **Issue trackers**: GitHub, GitLab, Linear, Jira; start a workspace from an issue or a pull request | [O-README], [O-WT], [O-CLI], [D-ISSUES] | Work starts where the team already tracks it | M | backend, frontend |
@@ -197,7 +197,6 @@ Each is a fact from this repository; "ahead" is relative to what the competitors
 
 ## Not verified
 
-- **That "Deska" means deska.dev.** Only the name and the product category match; the user has not confirmed it.
 - **Every Deska claim rests on Deska's own site.** No independent review, user report or binary was examined. Orca claims rest on its README, its docs and the GitHub API; the app was not installed or run.
 - **Deska Windows code signing.** The SmartScreen warning suggests an unsigned or low-reputation installer, but the site does not say. Check by downloading the ZIP and inspecting the signature of `Deska-Setup.exe`.
 - **Deska's desktop framework** (Electron, Tauri or other) and **Orca's updater library**. Orca's release has `latest.yml` and `.blockmap` files, which is how electron-updater publishes; this is an inference.
