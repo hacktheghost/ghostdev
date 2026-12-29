@@ -156,8 +156,9 @@ input.inline[type="text"] { height: 24px; padding: 0 5px; border-color: var(--ac
   height: 14px;
   padding: 0 3px;
   border-radius: 7px;
-  background: var(--accent);
-  color: var(--accent-ink);
+  /* A count is neutral; amber and red say what kind of attention (.perms, .error). */
+  background: var(--text-2);
+  color: var(--bg);
   font-size: 10px;
   font-weight: 700;
   line-height: 14px;
