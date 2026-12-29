@@ -19,6 +19,7 @@ Docker reads `.env` next to `docker-compose.yml`. The native install reads `/etc
 | `GHOSTDEV_TTYD_PORT` | `7681` | Port of ttyd |
 | `GHOSTDEV_WEB_ROOT` | none | Folder of the interface (`web/`). When set, the server is its own gateway: it serves the interface, the API under `/api` and the terminal page under `/tty/` on `GHOSTDEV_STATS_PORT`, without nginx or ttyd. It then refuses to start on an address that is not loopback. For the desktop app; a server install leaves it unset. See [SECURITY.md](SECURITY.md#the-gateway) |
 | `GHOSTDEV_ENTER_KEY` | none | With the gateway: a one-time key. `GET /api/local/enter?k=<key>` trades it for the access cookie that everything but `/api/healthz`, `/agent/…` and `/hooks/…` then requires. Whoever starts the server makes it up (32 random bytes) and opens that address first. Without it the gateway asks for no cookie, which is for development only. Removed from the environment agents inherit |
+| `GHOSTDEV_STOP_ON_STDIN` | off | `1`: the server also stops cleanly when its standard input closes. For the desktop app, which runs it as a child process |
 | `GHOSTDEV_TMUX_USER` | none | A server running as root reads this user's tmux. Workspaces cannot be started in that setup |
 | `GHOSTDEV_TERMINAL` | `tmux` | Terminal backend: `tmux` or `host` (the Rust session host `ghostdev-host`, for the desktop app) |
 | `GHOSTDEV_HOST_ENDPOINT` | from `<state dir>/host.json` | Control socket (Unix) or named pipe (Windows) of `ghostdev-host` when `GHOSTDEV_TERMINAL=host` |
