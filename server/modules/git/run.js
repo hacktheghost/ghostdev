@@ -2,8 +2,8 @@
 // Runs git, gh and the AI command: argv only (never a shell), raw bytes out, bounded memory, and
 // timeouts that also reach grandchildren (ssh, hooks).
 const { spawn } = require('child_process');
-const fs = require('fs');
 const P = require('path');
+const { killTree, whichSync } = require('../../lib/exec');
 
 const KILL_GRACE_MS = 3000; // SIGTERM lets git remove its lock files; SIGKILL is the fallback
 const PIPE_GRACE_MS = 1000;
@@ -43,11 +43,11 @@ function run(cmd, args, { cwd, env, input, timeout = 30000, maxBytes = 16 << 20 
     let size = 0, truncated = false, timedOut = false, settled = false;
     let killTimer = null, pipeTimer = null;
 
-    const signal = (name) => { try { process.kill(-child.pid, name); } catch (e) { /* already gone */ } };
+    let stopping = false;
     const stop = () => {
-      if (killTimer) return;
-      signal('SIGTERM');
-      killTimer = setTimeout(() => signal('SIGKILL'), KILL_GRACE_MS);
+      if (stopping) return;
+      stopping = true;
+      killTimer = killTree(child, { grace: KILL_GRACE_MS });
     };
     const timer = setTimeout(() => { timedOut = true; stop(); }, timeout);
     const clearTimers = () => { clearTimeout(timer); clearTimeout(killTimer); clearTimeout(pipeTimer); };
@@ -70,7 +70,7 @@ function run(cmd, args, { cwd, env, input, timeout = 30000, maxBytes = 16 << 20 
       if (settled) return;
       settled = true;
       clearTimers();
-      if (timedOut || truncated) signal('SIGKILL');
+      if (timedOut || truncated) killTree(child);
       child.stdout.destroy();
       child.stderr.destroy();
       resolve({ code: code === null ? -1 : code, stdout: Buffer.concat(stdout), stderr: Buffer.concat(stderr), output: Buffer.concat(output), truncated, timedOut });
@@ -85,17 +85,7 @@ function run(cmd, args, { cwd, env, input, timeout = 30000, maxBytes = 16 << 20 
   });
 }
 
-function which(name, env, extraDirs = []) {
-  for (const dir of (env.PATH || '').split(P.delimiter).concat(extraDirs)) {
-    if (!dir) continue;
-    const full = P.join(dir, name);
-    try {
-      if (!fs.statSync(full).isFile()) continue;
-      fs.accessSync(full, fs.constants.X_OK);
-      return full;
-    } catch (e) { /* keep looking */ }
-  }
-  return null;
-}
+// The shared lookup of lib/exec.js, for callers here that cannot wait.
+const which = (name, env, extraDirs = []) => whichSync(name, [env.PATH || ''].concat(extraDirs).join(P.delimiter));
 
 module.exports = { run, which, childEnv };
