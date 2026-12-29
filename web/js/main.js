@@ -1,4 +1,5 @@
-// Entry point. The shell renders from what the browser remembers, then the server fills it.
+// The app. The shell renders from what the browser remembers, then the server fills it.
+// Loaded by start.js, once the sign-in (when the server has one) is behind.
 import { $ } from './core/dom.js';
 import { post } from './core/api.js';
 import * as store from './core/store.js';
@@ -28,6 +29,7 @@ import * as settingsPop from './settings/popover.js';
 import { onShortcut } from './app/keys.js';
 import { remember } from './palette/index.js';
 import { registerServiceWorker } from './app/pwa.js';
+import * as auth from './app/auth.js';
 
 applyI18n();
 initBackground();
@@ -85,6 +87,7 @@ topbar.init();
 settingsPop.init({ shortcutList: commands.shortcutList, onFontSize: () => wb.applyFontSize() });
 attention.init();
 restore.init();
+auth.init();
 
 document.addEventListener('keydown', onShortcut, true);
 // A file dropped outside the file panel must not navigate away from the terminals.

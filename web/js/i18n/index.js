@@ -4,10 +4,11 @@ import shell from './shell.js';
 import workspaces from './workspaces.js';
 import files from './files.js';
 import windows from './windows.js';
+import auth from './auth.js';
 
 export const LANGS = ['en', 'es', 'pt', 'fr'];
 const KEY = 'ghost.dev.lang';
-export const tables = [common, shell, workspaces, files, windows];
+export const tables = [common, shell, workspaces, files, windows, auth];
 const strings = Object.assign(Object.create(null), ...tables);
 const listeners = new Set();
 

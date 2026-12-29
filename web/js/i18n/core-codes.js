@@ -1,5 +1,11 @@
 // The server's core refusals and notices, by code. { key: [en, es, pt, fr] }
 export default {
+  or_c_auth_required: ['Sign in first.', 'Inicia sesión primero.', 'Entre primeiro.', 'Connectez-vous d’abord.'],
+  or_c_auth_invalid: ['Wrong user or password.', 'Usuario o contraseña incorrectos.', 'Usuário ou senha incorretos.', 'Utilisateur ou mot de passe incorrect.'],
+  or_c_auth_notConfigured: ['No password has been set on the server yet.', 'Aún no se ha fijado una contraseña en el servidor.', 'Nenhuma senha foi definida no servidor ainda.', 'Aucun mot de passe n’est encore défini sur le serveur.'],
+  or_c_auth_off: ['Signing in is turned off on this server.', 'El inicio de sesión está desactivado en este servidor.', 'O login está desativado neste servidor.', 'La connexion est désactivée sur ce serveur.'],
+  or_c_auth_throttled: ['Too many attempts. Wait {seconds} seconds.', 'Demasiados intentos. Espera {seconds} segundos.', 'Tentativas demais. Aguarde {seconds} segundos.', 'Trop de tentatives. Patientez {seconds} secondes.'],
+  or_c_preview_needsSession: ['A preview can only be opened from a signed-in browser.', 'Una vista previa solo se puede abrir desde un navegador con sesión iniciada.', 'Uma prévia só pode ser aberta de um navegador conectado.', 'Un aperçu ne s’ouvre que depuis un navigateur connecté.'],
   or_c_message_toHuman: ['Only an agent can write to you.', 'Solo un agente puede escribirte.', 'Só um agente pode escrever para você.', 'Seul un agent peut vous écrire.'],
   or_c_message_idsRequired: ['No message was chosen.', 'No se eligió ningún mensaje.', 'Nenhuma mensagem escolhida.', 'Aucun message choisi.'],
   or_c_files_disabled: ['Files are turned off on this server.', 'Los archivos están desactivados en este servidor.', 'Os arquivos estão desativados neste servidor.', 'Les fichiers sont désactivés sur ce serveur.'],

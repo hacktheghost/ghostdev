@@ -11,6 +11,10 @@ Docker reads `.env` next to `docker-compose.yml`. The native install reads `/etc
 | `GHOSTDEV_NODE_LABEL` | hostname | Name in the top bar |
 | `GHOSTDEV_SHOW_PUBLIC_IP` | `true` | Look up the public IP at api.ipify.org |
 | `GHOSTDEV_BASIC_AUTH` | none | `user:password`, no spaces, over the whole app |
+| `GHOSTDEV_AUTH` | `off` | `password`: ghostdev's own sign-in. See [Built-in sign-in](#built-in-sign-in) |
+| `GHOSTDEV_AUTH_SESSION_HOURS` | `720` | A session ends this long after signing in |
+| `GHOSTDEV_AUTH_IDLE_HOURS` | `168` | A session ends after this long without a request |
+| `GHOSTDEV_AUTH_PROXY_HOPS` | `1` | How many proxies of yours a request passes before the server (nginx is one). Decides which entry of `X-Forwarded-For` failed sign-ins are counted against; `0` ignores the header |
 | `GHOSTDEV_TRUSTED_PROXIES` | none | Addresses or CIDRs (comma-separated) of the reverse proxy that signs users in. Only requests through it have the user name from `X-Authentik-Username` or `X-Forwarded-User` recorded in the harness audit |
 | `GHOSTDEV_CHECK_ORIGIN` | `true` | Refuse terminal websockets from another origin |
 | `GHOSTDEV_SHELL` | `tmux new-session -A -s` | Command a tab runs; the session name is appended. Ignored for `gw-` names |
@@ -26,6 +30,24 @@ Docker reads `.env` next to `docker-compose.yml`. The native install reads `/etc
 | `GHOSTDEV_HOST_ENDPOINT` | from `<state dir>/host.json` | Control socket (Unix) or named pipe (Windows) of `ghostdev-host` when `GHOSTDEV_TERMINAL=host` |
 | `GHOSTDEV_HOST_TOKEN` | from `<state dir>/host.json` | Control protocol token of `ghostdev-host`. Removed from the environment sessions inherit |
 | `GHOSTDEV_HOST_TOKEN_FILE` | `<state dir>/host.json` | Path to the host's `host.json` (or a plain token file) read on connect and reconnect |
+
+## Built-in sign-in
+
+Off by default. What it protects, what stays open and what it does not do: [SECURITY.md](SECURITY.md#built-in-sign-in).
+
+1. Set the password, as the user ghostdev runs as. It is asked for twice without echo; it can also be piped in or read from the first line of a file, and is never an argument:
+
+   ```bash
+   ghostdev auth set-password                    # asks; the user name defaults to your own
+   ghostdev auth set-password --user ada < secret.txt
+   ghostdev auth set-password --file /run/secrets/ghostdev
+   ```
+
+   Native install: `sudo -u <user> ghostdev auth set-password`. Docker: `docker compose exec ghostdev ghostdev auth set-password` (with `-T` when piping). The hash goes to `auth.json` in the state directory (`--state-dir DIR` or `GHOSTDEV_STATE_DIR` when it is not `~/.ghostdev`).
+2. Turn it on. Native install: `sudo ./install/install.sh --auth password`, which writes `GHOSTDEV_AUTH=password` to `/etc/ghostdev.env`, renders the nginx site again so that the terminal asks the server first, and restarts the server. Docker: `GHOSTDEV_AUTH=password` in `.env`, then `docker compose up -d`. Setting the variable and restarting only the server protects the API and **not the terminal**: the nginx site must be rendered again.
+3. Serve it over HTTPS, and set `GHOSTDEV_PUBLIC_ORIGIN=https://...` so that the cookie is `Secure` whatever the proxy reports.
+
+Changing the password is step 1 again; it signs every session out, and so does `ghostdev auth logout-all`. `ghostdev auth status` says whether a password is set. No restart is needed for any of the three. To turn the sign-in off: `--auth off` (or remove the variable) and run the installer again.
 
 ## Agent workspaces
 
@@ -149,6 +171,7 @@ Do not configure these. Workspace sessions get `GHOSTDEV_URL`, `GHOSTDEV_WS`, `G
 | `--preview-port PORT`, `--preview-origin URL`, `--no-preview` | nginx port and browser address for previews; turn them off |
 | `--public-origin URL` | Address of the app (`GHOSTDEV_PUBLIC_ORIGIN`) |
 | `--basic-auth U:P`, `--no-basic-auth` | Password over the whole app; remove it |
+| `--auth password`, `--auth off` | ghostdev's own sign-in (`GHOSTDEV_AUTH`); the password is set with `ghostdev auth set-password` |
 | `--ttyd-version VER` | ttyd release (1.7.7) |
 | `--telegram-token T`, `--telegram-chat IDS` | Set up the bot |
 | `--dry-run` | Show what would change |

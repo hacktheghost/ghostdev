@@ -31,7 +31,9 @@
 <link rel="stylesheet" href="css/harness.css?v=3.0.0">
 <link rel="stylesheet" href="css/chat.css?v=3.0.0">
 <link rel="stylesheet" href="css/forge.css?v=3.0.0">
-<script type="module" src="js/main.js?v=3.0.0"></script>
+<link rel="stylesheet" href="css/login.css?v=3.0.0">
+<script type="module" src="js/start.js?v=3.0.0"></script>
+<link rel="modulepreload" href="js/main.js">
 </head>
 <body class="app">
   <svg xmlns="http://www.w3.org/2000/svg" hidden>
@@ -225,6 +227,14 @@
     <label class="field check"><span data-i18n="showHidden"></span><input type="checkbox" id="set-hidden"></label>
     <label class="field check"><span><span data-i18n="passCtrlK"></span><small data-i18n="passCtrlKHint"></small></span><input type="checkbox" id="set-ctrlk"></label>
     <button type="button" class="btn wide" id="set-agents" data-i18n="manageAgents"></button>
+    <div id="auth-box" class="auth-box" hidden>
+      <p id="auth-who" class="field-hint"></p>
+      <p id="auth-warning" class="note" role="alert" hidden></p>
+      <div class="auth-actions">
+        <button type="button" class="btn" id="auth-logout" data-i18n="auth_signOut"></button>
+        <button type="button" class="btn" id="auth-logout-all" data-i18n="auth_signOutAll"></button>
+      </div>
+    </div>
     <details>
       <summary data-i18n="legend"></summary>
       <ul class="legend">

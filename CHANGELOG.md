@@ -24,6 +24,7 @@ ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-t
 - Preview proxy for dev servers on a separate origin (off by default).
 - Activity timeline, checks as a definition of done, checkpoints and rewind, harness manager for Claude Code configuration.
 - Server-sent events at `/events`.
+- Built-in sign-in, off by default (`GHOSTDEV_AUTH=password`): a sign-in page of ghostdev's own, the password kept as a scrypt hash and set with `ghostdev auth set-password` (typed, piped or from a file, never an argument), session cookies that expire and can be ended one by one or all at once, a limit on attempts per address with a growing wait, and nginx asking the server before it serves the terminal. Everything but `/healthz` and the routes with a secret of their own then needs a session; see [docs/SECURITY.md](docs/SECURITY.md#built-in-sign-in). Installer: `--auth password|off`.
 - Installer: `--allow`, `--no-allow`, `--preview-port`, `--preview-origin`, `--no-preview`, `--public-origin`, `--basic-auth-file`, `--telegram-token-file` (and `GHOSTDEV_INSTALL_BASIC_AUTH`, `GHOSTDEV_INSTALL_TELEGRAM_TOKEN`), so that secrets need not be arguments. The basic auth password is stored as SHA-512 crypt, and the ttyd download is checked against digests pinned in `config/ttyd.sha256`.
 
 ### Changed

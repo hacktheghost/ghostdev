@@ -87,6 +87,10 @@ const RULES = {
   'preview.pick': none,
   'preview.pickEmbed': none,
   'preview.pickOrigin': none,
+  'preview.needsSession': none,
+  // the built-in sign-in
+  'auth.required': none, 'auth.invalid': none, 'auth.notConfigured': none, 'auth.off': none,
+  'auth.throttled': pick('seconds'),
   // crews, missions, tasks and messages (every orchestration refusal has a code)
   'check.blocking': (p, x) => ({ checks: Array.isArray(p.checks) ? x.list(p.checks) : undefined }),
   'field.required': pick('field'), 'field.type': pick('field'), 'field.tooLong': pick('field', 'max'), 'field.ids': pick('field', 'max'),
