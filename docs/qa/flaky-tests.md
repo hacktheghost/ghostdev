@@ -12,7 +12,7 @@ Investigation, root-cause fixes, and loaded verification runs for tests that fai
 | `server/test/orch-crew-limits.test.js` | `stop holds the agents and asks for summaries; resume continues` & `maxActive and maxSpawnsPerMission, with what to do instead` | Product (`presence.js`, same root cause as above) | 1/40 fail (conc=8) & 1/6 full-suite scan | 0/40 fail (conc=8) | Fixed by the `presence.js` snapshot fix above |
 | `server/test/orch-missions.test.js` | `a member cannot touch the mission beyond its own part` (cascading to `reports go to whoever delegated` & `the lead's report finishes the mission`) | Product (`presence.js`, `delivery.js`, `dispatch.js`, `activity.js`, `crew-api.js`) | 1/6 full-suite scan (presence race) + 1/40 fail at conc=8 (post-shutdown write) | 0/40 fail (conc=8) | Fixed by `presence.js` snapshot fix + `stopped` guards after async awaits in `delivery.js`, `presence.js`, `dispatch.js`, and `activity.stop()` on `shutdown` |
 | `server/test/push-routes.test.js` | `a burst is one push with a count, and the next one waits for the gap` (cascading to 3 later tests) | Test (`server/test/push-routes.test.js`) | 6/20 fail (20-worker CPU load), 1/6 full-suite scan | 0/40 fail (conc=4 + 16 CPU workers) | Send the 4-notice burst in a single `/probe/notify` request (`{ batch: [...] }`) so it no longer depends on 4 sequential HTTP round-trips finishing within the 40 ms batching window; unsubscribe in `t.after()` |
-| `server/test/preview.test.js` | `the listener closes on shutdown` | Test environment (port range contention) | 1/6 dual-parallel full-suite scan; 0/40 standalone under 16-worker CPU load | Unchanged (not reproduced standalone in 40 loaded runs) | None (see details below) |
+| `server/test/preview.test.js` | `refuses to start, and says why, when the origin is not a separate one`, `the listener closes on shutdown` | Test (`server/test/preview.test.js`) | 10/30 fail (3 copies next to 3 of `preview-proxy.test.js`), 1/6 full-suite scan | 0/30 fail (same load) | Every port is assigned by the kernel (`listen(0)`) instead of taken from the fixed range `19350..19399` that four test files share |
 
 ---
 
@@ -84,12 +84,15 @@ During 6 loaded full-suite runs (`node --test` run 2 suites in parallel) and 40-
   - Registered `t.after(() => unsubscribe(dev))` so cleanup always runs.
 - **Verification:** **40/40 passed** (`0` failures) at `conc=4` with 16 CPU load workers.
 
-### 6. `server/test/preview.test.js` — "the listener closes on shutdown"
+### 6. `server/test/preview.test.js` — "refuses to start, and says why, ..." and "the listener closes on shutdown"
 
-- **How reproduced:** Failed 1/6 in the dual-parallel full-suite scan (`Missing expected rejection` on `app.browse('/aaaaaaaa/19389/')`), and failed 36/40 when 12 copies of `preview.test.js` were run concurrently (`no free port` and cross-instance port collisions).
-- **Standalone loaded test:** **0/40 failures** (40/40 passed) when run standalone (`conc=1`) under 16-worker CPU load.
-- **Cause:** `preview.test.js` allocates from a small fixed loopback range (`19350..19399`) using `freePort()` (bind-then-close TOCTOU) and hardcoded port probes like `19389`. When two full test suites execute `preview.test.js` simultaneously, one instance can bind a port just closed by the other.
-- **Fix:** None (could not be reproduced standalone in 40 CPU-loaded runs; left unchanged).
+A first pass (2026-12-28) saw `the listener closes on shutdown` fail once in six full-suite scans, could not reproduce it standalone and left it alone. A second pass (2026-12-29) reproduced it and fixed the cause.
+
+- **How reproduced:** Three copies of `preview.test.js` next to three copies of `preview-proxy.test.js`, five rounds: **10 of the 15 `preview.test.js` runs failed**, nine in `refuses to start, and says why, when the origin is not a separate one` with `Missing expected rejection: nothing listens`, one with `no free port`.
+- **Cause (test):** `preview.test.js`, `preview-proxy.test.js`, `preview-e2e.test.js` and `automations.test.js` all take their ports from the fixed loopback range `19350..19399`, scanning upwards, and `node --test` runs the files at the same time. Both failing tests assert that nothing listens on a port this file had just probed as free (`freePort()`: bind, then close) or had just closed (the preview listener after `shutdown`). Any other process scanning the same range binds exactly that port next, so the request that must be refused is answered by a stranger. No timeout is involved.
+- **Fix (`server/test/preview.test.js`):** the API server, the preview listener, the probe and the dev servers all listen on port `0` and read the port the kernel assigned. Those ports are outside the shared range and are not handed to a scanning neighbour; the fixed range and the "first free port at or after" scan are gone from this file.
+- **Verification:** the same load, ten rounds: **0/30** `preview.test.js` failures.
+- **Left as it is:** `preview-proxy.test.js` still uses the shared range and hardcodes `19399` as "a port nobody listens on". It failed 1/30 in that run (`GET /abcd1234/19399/`), but only because copies of itself ran side by side, which a normal suite run does not do; it would need the same change if it is ever seen failing in the suite.
 
 ---
 
