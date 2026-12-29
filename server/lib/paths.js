@@ -55,6 +55,10 @@ function inside(root, abs, { platform = process.platform, sep = platform === 'wi
   return abs === root || abs.startsWith(root.endsWith(sep) ? root : root + sep);
 }
 
+// `abs` relative to `root`, in the form cleanRel() takes: "/" between segments on every
+// platform (path.relative answers with "\\" on Windows, which cleanRel refuses).
+const relIn = (root, abs, path = P) => path.relative(root, abs).split(path.sep).join('/');
+
 // Real path of `rel` (it, or its nearest existing ancestor, is resolved). Throws if outside.
 async function resolveIn(root, rel) {
   let cur = P.join(root, cleanRel(rel));
@@ -123,4 +127,4 @@ function safeName(n, { platform = process.platform } = {}) {
   return n;
 }
 
-module.exports = { cleanRel, inside, resolveIn, resolveEntry, resolveDir, confineDir, realpathSoft, realpathSync, lstatOrNull, safeName, WIN_DEVICE };
+module.exports = { cleanRel, inside, relIn, resolveIn, resolveEntry, resolveDir, confineDir, realpathSoft, realpathSync, lstatOrNull, safeName, WIN_DEVICE };

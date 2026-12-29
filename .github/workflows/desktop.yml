@@ -208,7 +208,7 @@ jobs:
           git --version
           node --version
           $tap = Join-Path $env:RUNNER_TEMP "server-tests.tap"
-          node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=$tap
+          node --test --test-timeout=180000 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=$tap
           $code = $LASTEXITCODE
           Write-Host "node --test exited with code $code"
           exit $code

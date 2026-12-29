@@ -257,3 +257,12 @@ test('git worktree paths are compared in the form path.join gives on Windows', (
   assert.strictEqual(nativePath('C:/Users/x/.ghostdev/worktrees/demo/task', 'win32'), 'C:\\Users\\x\\.ghostdev\\worktrees\\demo\\task');
   assert.strictEqual(nativePath('/home/x/demo', 'linux'), '/home/x/demo');
 });
+
+test('a path relative to the files root has the form the path checks take, on Windows too', () => {
+  const P = require('path');
+  const { relIn, cleanRel } = require('../lib/paths');
+  const rel = relIn('D:\\a\\home', 'D:\\a\\home\\.ghostdev\\worktrees\\demo', P.win32);
+  assert.strictEqual(rel, '.ghostdev/worktrees/demo');
+  assert.strictEqual(cleanRel(rel, { platform: 'win32' }), rel);
+  assert.strictEqual(relIn('/home/u', '/home/u/a/b', P.posix), 'a/b');
+});

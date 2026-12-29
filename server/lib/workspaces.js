@@ -4,7 +4,7 @@ const P = require('path');
 const fsp = require('fs').promises;
 const { HttpError } = require('./http');
 const { createMutex, newId, truncate, exists } = require('./util');
-const { confineDir, resolveIn, inside } = require('./paths');
+const { confineDir, resolveIn, inside, relIn } = require('./paths');
 const { cleanName, slug, firstFree } = require('./names');
 const { createWorktrees } = require('./worktree');
 const { createProvisioner, Cancelled } = require('./provision');
@@ -109,9 +109,9 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
     }
     const parent = P.join(cfg.worktreesDir, slug(project.name) || project.id);
     if (!inside(cfg.filesRoot, parent)) throw new HttpError(400, 'GHOSTDEV_WORKTREES_DIR must be inside GHOSTDEV_FILES_ROOT', { code: 'workspace.worktreesOutside', params: {} });
-    await resolveIn(cfg.filesRoot, P.relative(cfg.filesRoot, parent)); // no symlink out of the root
+    await resolveIn(cfg.filesRoot, relIn(cfg.filesRoot, parent)); // no symlink out of the root
     await fsp.mkdir(parent, { recursive: true });
-    const real = await resolveIn(cfg.filesRoot, P.relative(cfg.filesRoot, parent));
+    const real = await resolveIn(cfg.filesRoot, relIn(cfg.filesRoot, parent));
     const folder = await firstFree(slug(branch.replace(/\//g, '-')) || id, async (dir) => {
       const path = P.join(real, dir);
       return [...items.values()].some((w) => w.path === path) || exists(path);
