@@ -1,18 +1,21 @@
 // Right panel: the ports the dev servers of this workspace listen on, and opening one through
-// the preview origin. Always in a new tab, with a one-use ticket; never framed.
+// the preview origin: in the preview browser next to the terminal (preview-browser.js) or in a
+// new tab, each with a one-use ticket.
 import { h, reconcile, setAttr, setText } from '../core/dom.js';
 import { post as apiPost } from '../core/api.js';
-import { openExternal } from '../core/external.js';
 import { t } from '../i18n/index.js';
 import { toast } from '../ui/toast.js';
 import { button, isShown, stateBlock } from '../orch/ui.js';
 import { errorText, failText } from '../orch/text.js';
 import strings from '../i18n/orch.js';
+import { openBrowser, openInNewTab } from './preview-browser.js';
 
 const POLL_MS = 4000;
 
 function mount(container, ctx) {
   let ws = ctx.workspace;
+  // The newest ctx: its openTab opens the browser in the workspace on show.
+  let current = ctx;
   let data = null;
   let error = null;
   let timer = null;
@@ -27,21 +30,7 @@ function mount(container, ctx) {
   container.append(root);
 
   async function open(port) {
-    const id = ws.id;
-    const desktop = !!window.ghostdevShell?.openExternal;
-    // Opened inside the click, so a popup blocker lets it through; the address comes after.
-    const w = desktop ? null : window.open('', '_blank');
-    if (w) w.opener = null;
-    else if (!desktop) { toast(t('or_popupBlocked'), 'error'); return; }
-    try {
-      const { url } = await apiPost('preview/ticket', { ws: id, port }, { timeout: 15000 });
-      if (desktop) openExternal(url);
-      else w.location.replace(url);
-    } catch (e) {
-      w?.close();
-      failText(e);
-      load();
-    }
+    if (!(await openInNewTab(ws.id, port))) load();
   }
 
   function copy(text) {
@@ -53,7 +42,8 @@ function mount(container, ctx) {
     const port = h('span', { class: 'or-port-number' });
     const command = h('span', { class: 'or-port-command' });
     const address = h('span', { class: 'or-port-address muted' });
-    const openButton = button(t('open'), () => open(node.port), { kind: 'or-mini primary', icon: 'link' });
+    const showButton = button(t('or_browser'), () => openBrowser(current, node.port), { kind: 'or-mini primary', icon: 'eye' });
+    const openButton = button(t('or_newTab'), () => open(node.port), { kind: 'or-mini', icon: 'or-external' });
     const copyButton = button(t('or_copyAddress'), () => copy(node.local), { kind: 'or-mini', icon: 'copy' });
     const prefix = h('input', { type: 'checkbox' });
     const prefixLabel = h('label', { class: 'or-check or-port-prefix', title: t('or_keepPrefixHint') }, prefix, h('span', { text: t('or_keepPrefix') }));
@@ -71,9 +61,9 @@ function mount(container, ctx) {
     const el = h('li', { class: 'or-port' },
       h('div', { class: 'or-port-head' }, port, command),
       address,
-      h('div', { class: 'or-port-actions' }, openButton, copyButton),
+      h('div', { class: 'or-port-actions' }, showButton, openButton, copyButton),
       prefixLabel);
-    const node = { el, portEl: port, command, address, openButton, copyButton, prefix, prefixLabel, port: 0, local: '' };
+    const node = { el, portEl: port, command, address, showButton, openButton, copyButton, prefix, prefixLabel, port: 0, local: '' };
     return node;
   }
 
@@ -86,10 +76,12 @@ function mount(container, ctx) {
     setText(node.command, p.command || '');
     setAttr(node.command, 'title', (p.command || '') + ' (pid ' + p.pid + ')');
     setText(node.address, t('or_listensOn', { address: p.address }));
+    node.showButton.hidden = !proxy;
     node.openButton.hidden = !proxy;
     node.copyButton.hidden = proxy;
     node.prefixLabel.hidden = !proxy;
     if (document.activeElement !== node.prefix) node.prefix.checked = p.keepPrefix;
+    setAttr(node.showButton, 'aria-label', t('or_previewPort', { port: p.port }));
     setAttr(node.openButton, 'aria-label', t('or_openPort', { port: p.port }));
     setAttr(node.copyButton, 'aria-label', t('or_copyPort', { port: p.port }));
   }
@@ -156,6 +148,7 @@ function mount(container, ctx) {
     update(next) {
       const changed = next.workspace?.id !== ws?.id || next.workspace?.status !== ws?.status;
       ws = next.workspace;
+      current = next;
       if (changed) {
         data = null;
         error = null;

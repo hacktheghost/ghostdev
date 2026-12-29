@@ -12,6 +12,7 @@ ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-t
 - Projects and workspaces: one git worktree and branch per task, with archive, restore and delete, a setup command and `.worktreeinclude`.
 - Agents: Claude Code, Codex, Gemini CLI, opencode, shell and user-defined command lines. Claude Code sessions report their state, context, cost and usage limits through hooks and a status line wrapper.
 - New interface: sidebar, command palette, inbox, split tiles and floating windows, installable as a PWA, optional backgrounds.
+- Preview browser: a tab next to the terminal that shows what a dev server of the workspace answers on a local port, through the preview proxy, with a port list, an address bar, back, forward, reload, phone, tablet and desktop widths, and open in a new tab. `POST /preview/ticket` takes `path` and `embed`; the proxy answers with its own `frame-ancestors`, so only the app can frame a preview. See [docs/workspaces.md](docs/workspaces.md#the-preview-browser).
 - Changes panel and diff viewer: stage, unstage and discard by file, hunk and line; commit, push, pull, compare with base, history, pull requests through `gh`, generated commit messages, review notes sent to the agent.
 - Fan-out of one prompt to several agents, comparison and pick.
 - Task board with dependencies and human approval, messages between agents and the user, the `ghostdev` command and a Claude Code skill.

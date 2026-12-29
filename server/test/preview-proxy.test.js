@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const http = require('http');
 const net = require('net');
 const crypto = require('crypto');
-const { createProxy, rewriteLocation, rewriteCookie, previewCookies, splitTicket } = require('../modules/preview/proxy');
+const { createProxy, framePolicies, rewriteLocation, rewriteCookie, previewCookies, splitTicket } = require('../modules/preview/proxy');
 const { createAccess } = require('../modules/preview/access');
 
 const WS = 'abcd1234';
@@ -36,6 +36,7 @@ const allowed = new Map(); // port -> { host, keepPrefix }
 let upstreamHandler = (req, res) => res.end();
 let upstreamUpgrade = null;
 let upstreamPort, front, frontPort, proxy, deadPort;
+let framers = []; // the app origins that may frame a preview
 
 test.before(async () => {
   const upstream = http.createServer((req, res) => upstreamHandler(req, res));
@@ -45,7 +46,7 @@ test.before(async () => {
 
 
   proxy = createProxy({
-    access, origin: ORIGIN, headerTimeout: 400,
+    access, origin: ORIGIN, headerTimeout: 400, frameAncestors: () => framers,
     async resolve(ws, port) {
       const target = ws === WS && allowed.get(port);
       if (!target) throw Object.assign(new Error('not listening'), { status: 403, extra: { notListening: true } });
@@ -242,8 +243,9 @@ test('cookies are confined to the preview, origin-wide headers are removed', asy
     assert.strictEqual(reply.headers[name], undefined, name);
   }
   assert.strictEqual(reply.headers['x-app'], 'kept');
-  assert.strictEqual(reply.headers['x-frame-options'], 'DENY', 'SEC-14: the program decides who frames it');
-  assert.ok(reply.headers['content-security-policy']);
+  // SEC-14: who frames a preview is the proxy's decision, not the program's.
+  assert.strictEqual(reply.headers['x-frame-options'], undefined);
+  assert.strictEqual(reply.headers['content-security-policy'], "default-src 'self', frame-ancestors 'self'");
   assert.strictEqual(previewCookies(`x=1; ${prefix}a=1;${prefix}b=2`, prefix), 'a=1; b=2');
   assert.strictEqual(rewriteCookie('=x', prefix, base), null);
 });
@@ -528,11 +530,73 @@ test('tickets and cookies expire, and belong to one workspace and port', async (
   assert.strictEqual(await status(path(), cookie), 401, 'the session ends');
 });
 
-test('another site may link to a preview, but not call or frame into it', async () => {
+test('another site may link to a preview or load it in a frame, but not call into it', async () => {
   upstreamHandler = (req, res) => res.end();
   const from = async (headers, method = 'GET') => (await request(path(), { method, headers: Object.assign({ 'Sec-Fetch-Site': 'cross-site' }, headers) })).status;
   assert.strictEqual(await from({ 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' }), 200);
-  assert.strictEqual(await from({ 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'iframe' }), 403);
+  // The panel of the app, which may be another site. Whether a framer may show it: next test.
+  assert.strictEqual(await from({ 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'iframe' }), 200);
+  assert.strictEqual(await from({ 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'iframe' }, 'POST'), 403);
+  assert.strictEqual(await from({ 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'embed' }), 403);
+  assert.strictEqual(await from({ 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Dest': 'iframe' }), 403);
   assert.strictEqual(await from({ 'Sec-Fetch-Mode': 'no-cors', 'Sec-Fetch-Dest': 'script' }), 403);
   assert.strictEqual(await from({ 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' }, 'POST'), 403);
+});
+
+test('only the app may show a preview in a frame, whatever the program says', async () => {
+  const policy = async (sent) => {
+    upstreamHandler = (req, res) => { res.writeHead(200, sent); res.end(); };
+    const reply = await request(path());
+    assert.strictEqual(reply.headers['x-frame-options'], undefined);
+    return reply.headers['content-security-policy'];
+  };
+  framers = [];
+  assert.strictEqual(await policy({}), "frame-ancestors 'self'", 'nobody else by default');
+  assert.strictEqual(await policy({ 'X-Frame-Options': 'ALLOWALL', 'Content-Security-Policy': 'frame-ancestors *' }), "frame-ancestors 'self'");
+  framers = ['https://dev.example', 'http://127.0.0.1:7680'];
+  const ours = "frame-ancestors 'self' https://dev.example http://127.0.0.1:7680";
+  assert.strictEqual(await policy({}), ours);
+  // The program's other directives stay, each policy on its own; only its framing rule goes.
+  assert.strictEqual(await policy({ 'Content-Security-Policy': "default-src 'self'; Frame-Ancestors 'none'; img-src *" }),
+    `default-src 'self'; img-src *, ${ours}`);
+  assert.strictEqual(await policy({ 'Content-Security-Policy': ["frame-ancestors https://evil.example", "script-src 'self';frame-ancestors\t*"] }),
+    `script-src 'self', ${ours}`);
+  assert.strictEqual(await policy({ 'Content-Security-Policy-Report-Only': 'frame-ancestors *' }), ours);
+  framers = [];
+  assert.deepStrictEqual(framePolicies(undefined, []), ["frame-ancestors 'self'"]);
+  assert.deepStrictEqual(framePolicies('frame-ancestors-x a; frame-ancestors', ['https://a.example']),
+    ['frame-ancestors-x a', "frame-ancestors 'self' https://a.example"]);
+});
+
+test('a ticket for the panel gives a cookie that also works in a frame of another site (https only)', async () => {
+  upstreamHandler = (req, res) => res.end('in');
+  const enter = async (issuer, ticket) => {
+    const local = createProxy({ access: issuer, origin: ORIGIN, resolve: async () => ({ host: '127.0.0.1' }) });
+    const server = http.createServer((req, res) => local.request(req, res));
+    const port = await listen(server);
+    const reply = await new Promise((resolve, reject) => http.get({ host: '127.0.0.1', port, agent: false,
+      path: `${path('/')}?gdp_ticket=${ticket}`, headers: { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'iframe' } },
+    (res) => { res.resume(); resolve(res); }).on('error', reject));
+    return { status: reply.statusCode, cookie: (reply.headers['set-cookie'] || [])[0] };
+  };
+  const framed = await enter(access, access.ticket(WS, upstreamPort, { frame: true }));
+  assert.strictEqual(framed.status, 303);
+  assert.match(framed.cookie, /; HttpOnly; SameSite=None; Max-Age=43200; Secure; Partitioned$/);
+  // The same session as a tab's: the cookie value is accepted by the proxy.
+  assert.strictEqual((await request(path(), { anonymous: true, headers: { Cookie: framed.cookie.split(';')[0],
+    'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'iframe' } })).status, 200);
+  assert.match((await enter(access, access.ticket(WS, upstreamPort))).cookie, /; HttpOnly; SameSite=Lax; Max-Age=43200; Secure$/);
+  // Without https a browser would drop SameSite=None, so the cookie stays Lax (same-site frames only).
+  const plain = createAccess();
+  assert.match((await enter(plain, plain.ticket(WS, upstreamPort, { frame: true }))).cookie, /; HttpOnly; SameSite=Lax; Max-Age=43200$/);
+
+  // The kind is signed: neither ticket passes for the other, and each works once.
+  const tab = access.ticket(WS, upstreamPort), frame = access.ticket(WS, upstreamPort, { frame: true });
+  assert.match(frame, /^\d+\.[\w-]+\.[\w-]+\.f$/);
+  for (const forged of [`${tab}.f`, frame.slice(0, -2), `${frame}.f`, frame.replace(/\.f$/, '.x'), frame.replace(/\.f$/, '.')]) {
+    assert.strictEqual(access.redeem(WS, upstreamPort, forged), false, forged);
+  }
+  assert.strictEqual(access.redeem(WS, upstreamPort + 1, frame), false, 'another port');
+  assert.deepStrictEqual([access.redeem(WS, upstreamPort, frame), access.redeem(WS, upstreamPort, frame)], ['frame', false]);
+  assert.strictEqual(access.redeem(WS, upstreamPort, tab), true);
 });

@@ -46,7 +46,7 @@ test.after(() => {
 });
 
 // A gateway on its own port. The stand-in router answers with the URL it was given.
-async function boot({ enterKey = '', terminal } = {}) {
+async function boot({ enterKey = '', terminal, cfg = {} } = {}) {
   const seen = [];
   const dispatch = async (req, res) => {
     seen.push(`${req.method} ${req.url}`);
@@ -59,7 +59,7 @@ async function boot({ enterKey = '', terminal } = {}) {
   servers.push(server);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
-  gateway = createGateway({ cfg: {}, dispatch, terminal, webRoot: root, enterKey, port: () => port });
+  gateway = createGateway({ cfg, dispatch, terminal, webRoot: root, enterKey, port: () => port });
   // `path` goes out as written: no normalising of dots or escapes by the client.
   const request = (method, path, headers = {}, body) => new Promise((resolve, reject) => {
     const req = http.request({ host: '127.0.0.1', port, method, path, headers, agent: false }, (res) => {
@@ -119,7 +119,16 @@ test('security headers on every answer, with the CSP of each area', async () => 
   assert.strictEqual(ui, CSP_UI);
   // The same policy nginx sends for the interface.
   const template = fs.readFileSync(P.join(__dirname, '../../install/nginx-ghostdev.conf.tmpl'), 'utf8');
-  assert.ok(template.includes(`"${ui}"`));
+  assert.ok(template.replace('${GHOSTDEV_FRAME_SRC}', '').includes(`"${ui}"`));
+  // With previews configured the page may also frame the preview origin, for the preview panel.
+  const env = { GHOSTDEV_PREVIEW_PORT: '9091', GHOSTDEV_PREVIEW_ORIGIN: 'https://preview.example.net' };
+  const framing = await boot({ cfg: { env, port: 9090 } });
+  assert.strictEqual((await framing.get('/')).headers['content-security-policy'],
+    CSP_UI.replace("frame-src 'self';", "frame-src 'self' https://preview.example.net;"));
+  assert.ok(!(await framing.get('/api/stats')).headers['content-security-policy'].includes('preview.example.net'));
+  // A preview origin the server refuses (here: the app's own) is not added.
+  const refused = await boot({ cfg: { env: Object.assign({ GHOSTDEV_PUBLIC_ORIGIN: 'https://preview.example.net' }, env), port: 9090 } });
+  assert.strictEqual((await refused.get('/')).headers['content-security-policy'], CSP_UI);
   assert.ok(template.includes(`"${(await gw.get('/api/stats')).headers['content-security-policy']}"`));
   assert.strictEqual((await gw.get('/tty/')).headers['content-security-policy'],
     "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://127.0.0.1:4567; frame-ancestors 'self'");

@@ -34,6 +34,7 @@ check "the terminal page keeps only the framing rule" tty_csp "$site"
 same_csp() { diff <(sed -n '/^map \$uri \$ghostdev_csp/,/^}/p' "$repo/install/nginx-ghostdev.conf.tmpl") <(sed -n '/^map \$uri \$ghostdev_csp/,/^}/p' "$repo/docker/nginx.conf.tmpl"); }
 check "the Docker template has the same policies" same_csp
 check "one server block without previews" servers 1
+check "without previews the app frames only itself" grep -qF "frame-src 'self'; object-src" "$site"
 check "the app origin proxies no preview" absent api/preview "$site"
 check "CLI installed" test -x "$root/usr/local/bin/ghostdev"
 check "skill installed" cmp -s "$repo/agent-skill/ghostdev/SKILL.md" "$root/usr/local/share/ghostdev/skill/SKILL.md"
@@ -53,6 +54,7 @@ check "two server blocks" servers 2
 check "preview block has the allowlist" test "$(grep -c 'allow 192.0.2.10; deny all;' "$site")" = 2
 check "preview block proxies without a URI part" grep -qE 'proxy_pass http://127.0.0.1:[0-9]+;$' "$site"
 check "internal port written" grep -qE '^GHOSTDEV_PREVIEW_PORT="9[0-9]{3}"$' "$envf"
+check "the app may frame the preview origin, for the preview panel" grep -qF "frame-src 'self' https://p.example; object-src" "$site"
 check "origin written" grep -qx 'GHOSTDEV_PREVIEW_ORIGIN="https://p.example"' "$envf"
 check "public origin written" grep -qx 'GHOSTDEV_PUBLIC_ORIGIN="https://dev.example"' "$envf"
 check "other settings kept" grep -qx 'MINE="kept"' "$envf"
@@ -60,6 +62,7 @@ check "re-run remembers previews and changes nothing" unchanged
 check "still two server blocks" servers 2
 check "--no-preview" install_ --no-preview
 check "preview block gone" servers 1
+check "the app frames only itself again" grep -qF "frame-src 'self'; object-src" "$site"
 check "preview keys gone" absent PREVIEW_ "$envf"
 check "allowlist kept" grep -q 'allow 192.0.2.10; deny all;' "$site"
 check "--no-allow" install_ --no-allow

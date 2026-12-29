@@ -3,7 +3,8 @@
  * Preview: open a dev server that was started inside a workspace.
  * GET /preview/ports?ws= lists its ports. With GHOSTDEV_PREVIEW_PORT and GHOSTDEV_PREVIEW_ORIGIN
  * set, a second server proxies /<ws>/<port>/... to them on an origin of its own, and
- * POST /preview/ticket gives the address that lets a browser in.
+ * POST /preview/ticket gives the address that lets a browser in, in a tab or (`embed`) in the
+ * frame of the app's preview panel.
  */
 const { createProxy } = require('./preview/proxy');
 const { createAccess } = require('./preview/access');
@@ -13,6 +14,10 @@ const CACHE_MS = 3000;       // how long a detected port stays allowed without l
 const FRESH_MS = 500;        // a port that is not in the list is looked for again after this
 const LIST_MS = 1000;
 const MAX_OPTIONS = 500;
+const MAX_FRAMERS = 8;       // app origins learnt from the panel, besides GHOSTDEV_PUBLIC_ORIGIN
+const MAX_PATH = 2048;
+const PATH = /^(\/[^?#\s\\]*)(\?[^#\s]*)?$/;
+const DOTS = /^(\.|%2e){1,2}$/i;
 const WS_ID = /^[a-z0-9]{8}$/;
 
 // options (tests): headerTimeout, idleTimeout, cacheMs, maxSockets, now, ticketMs, sessionMs.
@@ -74,13 +79,30 @@ exports.register = (app, options = {}) => {
     return { host: found.host, keepPrefix: !!prefixed()[`${id}:${port}`] };
   }
 
+  // Who may show a preview in a frame: the app, at the addresses the configuration names and at
+  // those its own panel asked from. Such a request carries X-Ghostdev, which a page of another
+  // origin cannot send, so its Origin is an address of the app.
+  const framers = new Set();
+  for (const text of String(app.cfg.publicOrigin || app.cfg.env.GHOSTDEV_PUBLIC_ORIGIN || '').split(/[\s,]+/).filter(Boolean)) {
+    try { framers.add(new URL(text).origin); } catch (e) { /* readConfig has refused it */ }
+  }
+  const learnt = [];
+  function allowFramer(sent) {
+    let url = null;
+    try { url = new URL(sent); } catch (e) { return; }
+    if (!['http:', 'https:'].includes(url.protocol) || url.origin !== sent || framers.has(sent) || sent === origin) return;
+    framers.add(sent);
+    learnt.push(sent);
+    if (learnt.length > MAX_FRAMERS) framers.delete(learnt.shift());
+  }
+
   let access = null, listener = null;
   if (serve) {
     access = createAccess({
       secure: serve.origin.protocol === 'https:', now: options.now, ticketMs: options.ticketMs, sessionMs: options.sessionMs
     });
     const proxy = createProxy({
-      resolve, access, origin,
+      resolve, access, origin, frameAncestors: () => [...framers],
       headerTimeout: Number(app.cfg.env.GHOSTDEV_PREVIEW_TIMEOUT_MS) || options.headerTimeout,
       idleTimeout: options.idleTimeout, maxSockets: options.maxSockets
     });
@@ -116,8 +138,16 @@ exports.register = (app, options = {}) => {
       throw error(409, 'GHOSTDEV_PREVIEW_ORIGIN is the origin of the app itself; previews need a different one',
         'preview.sameOrigin', {}, { proxy: false, sameOrigin: true });
     }
+    const { embed, path = '/' } = body;
+    if (embed !== undefined && typeof embed !== 'boolean') throw error(400, 'embed must be true or false', 'preview.embed');
+    // Where in the previewed program to land; the proxy takes the ticket out again.
+    const at = typeof path === 'string' && path.length <= MAX_PATH ? PATH.exec(path) : null;
+    // A browser would resolve dot segments, out of the workspace and port the ticket is for.
+    if (!at || at[1].split('/').some((part) => DOTS.test(part))) throw error(400, 'path must start with / and have no spaces, dot segments or fragment', 'preview.path');
     await resolve(id, port);
-    return { url: `${origin}/${id}/${port}/?gdp_ticket=${access.ticket(id, port)}` };
+    if (embed && req.headers.origin) allowFramer(req.headers.origin);
+    const ticket = access.ticket(id, port, { frame: !!embed });
+    return { url: `${origin}/${id}/${port}${at[1]}${at[2] && at[2].length > 1 ? at[2] + '&' : '?'}gdp_ticket=${ticket}` };
   });
 
   // keepPrefix: forward the whole path, for apps started with /<ws>/<port>/ as their base path.

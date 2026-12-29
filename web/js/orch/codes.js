@@ -73,6 +73,8 @@ const RULES = {
   'preview.off': none,
   'preview.sameOrigin': none,
   'preview.keepPrefix': none,
+  'preview.path': none,
+  'preview.embed': none,
   // crews, missions, tasks and messages (every orchestration refusal has a code)
   'check.blocking': (p, x) => ({ checks: Array.isArray(p.checks) ? x.list(p.checks) : undefined }),
   'field.required': pick('field'), 'field.type': pick('field'), 'field.tooLong': pick('field', 'max'), 'field.ids': pick('field', 'max'),

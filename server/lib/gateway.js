@@ -11,13 +11,16 @@ const fs = require('fs');
 const P = require('path');
 const crypto = require('crypto');
 const { HttpError, sendError } = require('./http');
+const { readConfig: previewConfig } = require('../modules/preview/listener');
 
 const fsp = fs.promises;
 const COOKIE = 'gd_local';
 const DAY = 24 * 3600;
 
-const CSP_UI = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; " +
+// `frames`: the preview origin, which the preview panel shows in a frame.
+const cspUi = (frames = '') => `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'${frames && ' ' + frames}; ` +
   "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
+const CSP_UI = cspUi();
 const CSP_API = "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox";
 // xterm.js sets styles on its elements; the websocket is the session host's, on another port.
 const cspTerminal = (wsPort) => "default-src 'self'; style-src 'self' 'unsafe-inline'; " +
@@ -74,6 +77,8 @@ function createGateway({ cfg, dispatch, terminal = {}, webRoot, enterKey = '', p
   let keyLeft = enterKey; // spent by the first good request
 
   const hosts = () => { const p = port(); return [`127.0.0.1:${p}`, `localhost:${p}`, `[::1]:${p}`]; };
+  const preview = cfg && cfg.env ? previewConfig(cfg) : null;
+  const uiCsp = cspUi(preview && !preview.error ? preview.origin.origin : '');
   const refuse = (status, message, code) => new HttpError(status, message, { code, params: {} });
 
   function common(res, csp) {
@@ -136,7 +141,7 @@ function createGateway({ cfg, dispatch, terminal = {}, webRoot, enterKey = '', p
     const path = q < 0 ? req.url : req.url.slice(0, q);
     const query = new URLSearchParams(q < 0 ? '' : req.url.slice(q + 1));
     const csp = path === '/api' || path.startsWith('/api/') ? CSP_API
-      : path === '/tty' || path.startsWith('/tty/') ? cspTerminal(typeof terminal.wsPort === 'function' ? terminal.wsPort() : terminal.wsPort) : CSP_UI;
+      : path === '/tty' || path.startsWith('/tty/') ? cspTerminal(typeof terminal.wsPort === 'function' ? terminal.wsPort() : terminal.wsPort) : uiCsp;
     common(res, csp);
 
     // 1. A name that resolves here but is not ours is DNS rebinding; a page of another site

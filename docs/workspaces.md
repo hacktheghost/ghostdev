@@ -93,7 +93,35 @@ Opens a dev server that a workspace's process is listening on (ports 1024 and up
 sudo ./install/install.sh --preview-port 7690 --preview-origin https://preview.example.com
 ```
 
-In Docker, uncomment the 7690 port mapping in `docker-compose.yml` and set `GHOSTDEV_PREVIEW_ORIGIN`. The preview opens in a new window at `/<workspace>/<port>/` on that origin. An app that assumes it is served at `/` may need its base path set to that prefix, with "keep prefix" turned on so the whole path is forwarded. Read [SECURITY.md](SECURITY.md#preview-proxy) first.
+In Docker, uncomment the 7690 port mapping in `docker-compose.yml` and set `GHOSTDEV_PREVIEW_ORIGIN`. A preview is served at `/<workspace>/<port>/` on that origin, in the preview browser or in a new tab. An app that assumes it is served at `/` may need its base path set to that prefix, with "keep prefix" turned on so the whole path is forwarded. Read [SECURITY.md](SECURITY.md#preview-proxy) first.
+
+### The preview browser
+
+![The preview browser next to a terminal](qa/img/preview-browser-1440.png)
+
+1. Start a dev server in a terminal of the workspace (`npm run dev`, `python -m http.server 8000`, …). It does not have to be reachable from outside: listening on `localhost` is enough.
+2. Open the right panel, **Ports**. The port appears within a few seconds, with the command that owns it.
+3. **Preview** opens the browser as a tab next to the terminal (in a split when there is room, in a window in windows mode, full screen on a phone). **New tab** opens the same page in a browser tab instead.
+
+The bar of the browser:
+
+| Control | What it does |
+|---|---|
+| Back, forward | Walk the addresses opened from this bar |
+| Reload | Loads the address of the bar again |
+| Port list | The ports the workspace listens on, with the program behind each; picking one opens it |
+| Address | A path in the previewed app (`/docs?tab=2#intro`). `localhost:3000/x` or `http://127.0.0.1:3000/x` switches port as well. Addresses of other machines are refused |
+| Phone, tablet, desktop | Width of the page: 390 px, 768 px, or the whole panel |
+| Open in a new tab | The address of the bar in a browser tab |
+
+Hot reload works when the dev server's WebSocket is reached through an address relative to the page; see "keep prefix" above for apps that assume they are served at `/`.
+
+Limits, all of them because the page is framed from another origin on purpose:
+
+- ghostdev cannot see where the page goes when you click inside it. The bar keeps showing the last address opened from it, and back, forward and reload work on those addresses.
+- The browser must keep a cookie of the preview origin inside the frame. That always works when the app and the preview origin are the same site (`localhost:7680` and `localhost:7690`, `dev.example.com` and `preview.example.com`). When they are different sites it needs https and a browser that accepts partitioned third-party cookies; otherwise the frame says "Preview locked" and **Open in a new tab** is the way in.
+- An nginx site written by an earlier install, or a reverse proxy of your own that sets `Content-Security-Policy`, must allow the frame: `frame-src 'self' <preview origin>`. `install.sh` and the Docker image write it.
+- The page cannot navigate ghostdev itself away, and has no devtools, element picker or automation.
 
 ## Install as an app, backgrounds
 

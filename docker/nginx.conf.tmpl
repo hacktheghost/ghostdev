@@ -23,7 +23,7 @@ sendfile on;
 # only gets the framing restriction. The API answers with data and files, never with a page:
 # whatever it sends runs no script and loads nothing but an image shown by itself.
 map $uri $ghostdev_csp {
-    default          "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
+    default          "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'${GHOSTDEV_FRAME_SRC}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
     ~^/tty(/|$)      "frame-ancestors 'self'";
     ~^/api(/|$)      "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox";
 }

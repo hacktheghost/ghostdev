@@ -124,7 +124,7 @@ async function boot({ env, cfg = {}, state = 'state', options = {} } = {}) {
     };
     const call = (method, path, body, headers) => send(`http://127.0.0.1:${port}`, method, path, body, headers);
     const browse = (path, cookie, method = 'GET') => send(origin, method, path, undefined, cookie ? { Cookie: cookie } : {});
-    const ticket = (ws, devPort, headers) => call('POST', '/preview/ticket', { ws, port: devPort }, headers);
+    const ticket = (ws, devPort, headers, more) => call('POST', '/preview/ticket', Object.assign({ ws, port: devPort }, more), headers);
     const list = async (ws) => (await call('GET', `/preview/ports?ws=${ws}`)).json;
     // Open a preview as a browser does: ticket, redirect, cookie.
     const enter = async (ws, devPort) => {
@@ -357,4 +357,48 @@ test('refuses to start, and says why, when the origin is not a separate one', as
 test('nothing is detected when tmux belongs to another user', async () => {
   const app = await boot({ cfg: { canLaunch: false } });
   assert.deepStrictEqual((await app.list('aaaaaaaa')).ports, []);
+});
+
+test('a ticket for the embedded panel: where it lands, and who may then frame the preview', async () => {
+  const app = await boot({ env: undefined, cfg: { publicOrigin: 'https://dev.example.com' } });
+  const ws = 'aaaaaaaa';
+  const cookie = await app.enter(ws, one.port);
+  const framers = async () => (await app.browse(`/${ws}/${one.port}/`, cookie)).headers.get('content-security-policy');
+  assert.strictEqual(await framers(), "frame-ancestors 'self' https://dev.example.com", 'the configured address of the app');
+
+  // A tab ticket teaches nothing; a panel ticket adds the address the app was asked from.
+  await app.ticket(ws, one.port, { Origin: 'http://192.0.2.7:7680' });
+  assert.strictEqual(await framers(), "frame-ancestors 'self' https://dev.example.com");
+  const issued = await app.ticket(ws, one.port, { Origin: 'http://192.0.2.7:7680' }, { embed: true, path: '/docs/a%20b?x=1&y' });
+  assert.match(issued.json.url, new RegExp(`^${app.origin}/${ws}/${one.port}/docs/a%20b\\?x=1&y&gdp_ticket=\\d+\\.[\\w-]+\\.[\\w-]+\\.f$`));
+  assert.strictEqual(await framers(), "frame-ancestors 'self' https://dev.example.com http://192.0.2.7:7680");
+  const entry = await app.browse(issued.json.url.slice(app.origin.length));
+  assert.deepStrictEqual([entry.status, entry.headers.get('location')], [303, `/${ws}/${one.port}/docs/a%20b?x=1&y`]);
+  const landed = await app.browse(entry.headers.get('location'), entry.headers.get('set-cookie').split(';')[0]);
+  assert.deepStrictEqual([landed.status, landed.text], [200, 'one /docs/a%20b?x=1&y']);
+  assert.match((await app.ticket(ws, one.port, {}, { path: '/?' })).json.url, new RegExp(`/${one.port}/\\?gdp_ticket=`));
+
+  // Never the preview origin itself, nothing that is not an origin, and no request the API refuses.
+  assert.strictEqual((await app.ticket(ws, one.port, { Origin: app.origin }, { embed: true })).status, 409);
+  for (const origin of ['null', 'https://evil.example/path', 'javascript:alert(1)', 'https://a.example https://b.example']) {
+    assert.strictEqual((await app.ticket(ws, one.port, { Origin: origin }, { embed: true })).status, 200, origin);
+  }
+  assert.strictEqual((await app.ticket(ws, one.port, { Origin: 'https://evil.example', 'Sec-Fetch-Site': 'cross-site' }, { embed: true })).status, 403);
+  assert.strictEqual((await app.ticket(ws, one.port, { Origin: 'https://evil.example', 'X-Ghostdev': '0' }, { embed: true })).status, 403);
+  assert.strictEqual((await app.ticket(ws, two.port, { Origin: 'https://evil.example' }, { embed: true })).status, 403, 'a port of another workspace');
+  assert.strictEqual(await framers(), "frame-ancestors 'self' https://dev.example.com http://192.0.2.7:7680");
+
+  // The list of learnt addresses is bounded; the configured one stays.
+  for (let i = 0; i < 12; i++) await app.ticket(ws, one.port, { Origin: `https://app${i}.example` }, { embed: true });
+  const kept = (await framers()).split(' ');
+  assert.strictEqual(kept.length, 2 + 1 + 8);
+  assert.ok(kept.includes('https://dev.example.com') && kept.includes('https://app11.example') && !kept.includes('http://192.0.2.7:7680'));
+
+  // The path cannot leave the workspace and port, nor carry a fragment or another address.
+  for (const path of ['', 'x', 'http://evil.example/', '/a b', '/a#b', '/a\\b', '/a?b#c', '/../../zzzzzzzz/1/', '/a/./b', '/a/%2E%2e/b', '/..', 5, null, '/' + 'a'.repeat(2048)]) {
+    const refused = await app.ticket(ws, one.port, {}, { path });
+    assert.deepStrictEqual([refused.status, refused.json.code], [400, 'preview.path'], String(path).slice(0, 20));
+  }
+  assert.strictEqual((await app.ticket(ws, one.port, {}, { path: '/..a/.b/c..' })).status, 200);
+  assert.strictEqual((await app.ticket(ws, one.port, {}, { embed: 'yes' })).json.code, 'preview.embed');
 });

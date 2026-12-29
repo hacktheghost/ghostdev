@@ -774,10 +774,12 @@ fi
 
 listen_addr="$GHOSTDEV_BIND"
 [[ $listen_addr != *:* ]] || listen_addr="[$listen_addr]"
+# The app's page may show the preview origin in a frame (the preview panel), and nothing else.
 # shellcheck disable=SC2016  # envsubst takes the variable names literally
 GHOSTDEV_BIND="$listen_addr" GHOSTDEV_PORT="$GHOSTDEV_PORT" GHOSTDEV_STATS_PORT="$STATS_PORT" \
   GHOSTDEV_TTYD_PORT="$TTYD_PORT" GHOSTDEV_AUTH_DIRECTIVES="$AUTH_DIRECTIVES" \
-  envsubst '${GHOSTDEV_BIND} ${GHOSTDEV_PORT} ${GHOSTDEV_STATS_PORT} ${GHOSTDEV_TTYD_PORT} ${GHOSTDEV_AUTH_DIRECTIVES}' \
+  GHOSTDEV_FRAME_SRC="${PREVIEW_ORIGIN:+ $PREVIEW_ORIGIN}" \
+  envsubst '${GHOSTDEV_BIND} ${GHOSTDEV_PORT} ${GHOSTDEV_STATS_PORT} ${GHOSTDEV_TTYD_PORT} ${GHOSTDEV_AUTH_DIRECTIVES} ${GHOSTDEV_FRAME_SRC}' \
   < "$REPO/install/nginx-ghostdev.conf.tmpl" > "$STAGE/nginx.conf"
 if [ -n "$PREVIEW_PORT" ]; then
   # Same allowlist and password as the app.
