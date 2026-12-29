@@ -58,7 +58,7 @@ const CONTRACT = {
   'files.fetchDisabled': {}, 'server.internal': {}, 'request.aborted': {}, 'request.crossSite': {}, 'request.header': {},
   'request.notFound': {}, 'request.method': {}, 'request.tooManyStreams': {}, 'session.badName': {}, 'session.tmuxUnavailable': {}, 'session.backendUnavailable': {},
   'session.notFound': {}, 'session.tmuxFailed': {}, 'session.exists': {}, 'session.badText': {}, 'session.badKey': {},
-  'session.renameFailed': {}, 'session.workspaceRename': {}, 'session.startFailed': { detail: 'x' }, 'session.restoreFailed': { agent: 'x', message: 'x' }, 'agent.command': {}, 'agent.promptArg': {},
+  'session.renameFailed': {}, 'session.workspaceRename': {}, 'session.startFailed': { detail: 'x' }, 'session.restoreFailed': { agent: 'x', message: 'x' }, 'session.unregistered': {}, 'agent.command': {}, 'agent.promptArg': {},
   'agent.modelArg': {}, 'agent.detect': {}, 'agent.promptType': {}, 'agent.model': {}, 'agent.unknown': {}, 'agentSetup.action': {}, 'agentSetup.tooMany': {}, 'agentSetup.noCommand': { agent: 'x', action: 'install' },
   'agent.id': {}, 'agent.builtin': {}, 'agent.builtinRemove': {}, 'agent.list': { field: 'x', max: 3 }, 'agent.name': { max: 3 },
   'agent.promptTooLong': { maxKb: 64 }, 'agent.noPrompt': { agent: 'x' }, 'agent.noModel': { agent: 'x' }, 'agent.noResume': { agent: 'x' }, 'agent.noPermissionMode': { agent: 'x', permission: 'x' },

@@ -69,7 +69,9 @@ function createAgentAuth({ launches, workspaces }) {
     }
     const ws = found && workspaces.get(found.workspaceId);
     if (!ws || ws.status === 'archived') {
-      throw new HttpError(401, 'invalid or expired agent token', { auth: true, code: 'agent.auth', params: {} });
+      throw new HttpError(401, 'invalid or expired agent token: this session is not registered with the ghostdev server ' +
+        '(its workspace was archived, or the server lost its launch record); start the agent again from its workspace to use ghostdev commands',
+        { auth: true, code: 'agent.auth', params: {} });
     }
     return { workspaceId: found.workspaceId, session: found.session };
   };

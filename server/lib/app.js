@@ -13,7 +13,7 @@ const { createStats } = require('./stats');
 const { createNotices, createTracker, createWatching } = require('./notices');
 const { createChanges } = require('./changes');
 const { createHookSettings, loopbackBase } = require('./hook-settings');
-const { createLaunches } = require('./launches');
+const { createLaunches, SESSION_RE } = require('./launches');
 const { createLauncher } = require('./launch');
 const { createAgents } = require('./agents');
 const { createAgentVersions } = require('./agent-versions');
@@ -94,6 +94,14 @@ function createApp(cfg, version, options = {}) {
     launches,
     usage,
     onFilesChanged: (record) => fileChanges.changed(record.workspaceId),
+    // The agent keeps working, but nothing it reports can be used: say so once.
+    onOrphan(session) {
+      const workspaceId = SESSION_RE.exec(session)[1];
+      const ws = workspaces.get(workspaceId);
+      notices.add({ level: 'attention', workspaceId: ws ? workspaceId : null, session, title: ws ? ws.name : session,
+        body: 'This agent session is no longer registered with the server, so its live status, chat view and ghostdev commands do not work. Start the agent again in its workspace to restore them; it can resume its conversation.',
+        state: 'error', code: 'session.unregistered', params: { workspace: ws ? ws.name : null, session } });
+    },
     onState(record, next, quiet) {
       tracker.observe(record.session, {
         state: next.state, source: 'hooks', detail: next.detail, asked: !!next.asked, quiet, workspaceId: record.workspaceId

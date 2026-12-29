@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const { HttpError, readJson } = require('./http');
 const { applyEvent } = require('./hook-state');
 const { withTimeout } = require('./util');
+const { SESSION_RE } = require('./launches');
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const HOOK_BODY = 16 * 1024 * 1024; // PostToolUse carries the tool output
@@ -22,8 +23,9 @@ function isLocal(req) {
 const digest = (s) => crypto.createHash('sha256').update(String(s)).digest();
 
 // onState(record, state, quiet) after a hook changed a session's state; onFilesChanged(record)
-// after one that may follow a change to files.
-function createHooks({ launches, usage, onState, onFilesChanged = () => {} }) {
+// after one that may follow a change to files; onOrphan(session) the first time hooks arrive
+// for a session that has no launch record.
+function createHooks({ launches, usage, onState, onFilesChanged = () => {}, onOrphan = () => {} }) {
   const states = new Map(); // session -> state from hook-state.js
   const prompted = new Set(); // listeners for the start of a turn
   const watchers = new Set(); // modules: every hook event of every session
@@ -44,13 +46,31 @@ function createHooks({ launches, usage, onState, onFilesChanged = () => {} }) {
     return waits.length ? Promise.all(waits) : null;
   }
 
+  // Sessions whose hooks arrive although the server has no record of them (the record was
+  // lost): told once each, then ignored quietly.
+  const orphans = new Set();
+
+  // The record the request is for; null for a session this server no longer knows, whose
+  // events cannot be trusted or used and are answered with an empty 2xx: a 403 on every tool
+  // call would only fill the agent's screen with errors it can do nothing about.
   function authorize(req, query) {
     if (!isLocal(req)) throw new HttpError(403, 'hooks are accepted from this machine only');
-    const record = launches.get(query.get('s'));
+    const session = query.get('s');
+    const record = launches.get(session);
     const token = req.headers['x-ghostdev-hook'];
+    if (!record && typeof token === 'string' && token && SESSION_RE.test(session || '')) {
+      if (!orphans.has(session)) {
+        if (orphans.size >= 500) orphans.clear();
+        orphans.add(session);
+        console.error(`[hooks] ${session} sends hooks but has no launch record: its events are ignored until the agent is started again`);
+        onOrphan(session);
+      }
+      return null;
+    }
     if (!record || typeof token !== 'string' || !crypto.timingSafeEqual(digest(token), digest(record.token))) {
       throw new HttpError(403, 'bad hook token');
     }
+    orphans.delete(session);
     return record;
   }
 
@@ -90,12 +110,14 @@ function createHooks({ launches, usage, onState, onFilesChanged = () => {} }) {
     register(route) {
       route('POST', '/hooks/claude', async (req, res, query) => {
         const record = authorize(req, query);
+        if (!record) return done(res);
         const held = apply(record, await readJson(req, HOOK_BODY));
         if (held) await withTimeout(held, HOLD_MS).catch(() => {});
         done(res);
       }, { hook: true });
       route('POST', '/hooks/statusline', async (req, res, query) => {
         const record = authorize(req, query);
+        if (!record) return done(res);
         const data = await readJson(req, STATUS_BODY);
         usage.record(record, data);
         tell(meters, record, data);

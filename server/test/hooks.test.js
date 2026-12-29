@@ -114,7 +114,18 @@ test('hook endpoints need the session token and a direct local connection', asyn
 
   assert.strictEqual((await hook(session, {})).status, 403);
   assert.strictEqual((await hook(session, { 'X-Ghostdev-Hook': 'x'.repeat(32) })).status, 403);
-  assert.strictEqual((await hook('gw-00000000-1', headers)).status, 403);
+  // A session the server has no record of (the record was lost): its hooks are answered with an
+  // empty 2xx and ignored, told once, and still refused when they do not come from this machine.
+  for (let i = 0; i < 3; i++) {
+    const orphan = await hook('gw-00000000-1', headers);
+    assert.deepStrictEqual([orphan.status, orphan.text], [200, '']);
+  }
+  assert.strictEqual((await hook('gw-00000000-1', {})).status, 403);
+  assert.strictEqual((await hook('gw-00000000-1', Object.assign({}, headers, { 'X-Forwarded-For': '10.0.0.9' }))).status, 403);
+  assert.strictEqual((await hook('not-a-session', headers)).status, 403);
+  const told = (await app.get('/notices')).filter((n) => n.session === 'gw-00000000-1');
+  assert.deepStrictEqual(told.map((n) => n.code), ['session.unregistered']);
+  assert.strictEqual((await app.get('/sessions')).some((x) => x.name === 'gw-00000000-1'), false);
   for (const forwarded of [{ 'X-Forwarded-For': '10.0.0.9' }, { 'X-Real-IP': '10.0.0.9' }, { Forwarded: 'for=10.0.0.9' }]) {
     assert.strictEqual((await hook(session, Object.assign({}, headers, forwarded))).status, 403);
   }

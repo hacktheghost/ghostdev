@@ -7,9 +7,14 @@ const SESSION_RE = /^gw-([a-z0-9]{8})-([1-9]\d{0,5})$/;
 // A tmux session created this long after the record was written is somebody else's.
 const SAME_SESSION_MS = 15000;
 const GRACE_MS = 10000; // a record never seen in tmux is not dropped before this
+// A dropped record is kept aside this long, with its hook files, so that a session tmux lists
+// again (it was never gone: tmux did not answer for a while) gets its record and tokens back.
+const RETIRED_MS = 6 * 60 * 60 * 1000;
+const RETIRED_MAX = 200;
 
 function createLaunches({ cfg, store, hookSettings }) {
   const records = new Map(Object.entries(store.get('launches') || {}));
+  const retired = new Map(Object.entries(store.get('launchesRetired') || {})); // session -> { record, at }
   const seen = new Set(); // sessions tmux has listed at least once
   // session -> when a listing first came back without it. A session whose agent has not
   // reported its end is dropped only after it stayed missing for GRACE_MS: one listing that
@@ -19,6 +24,8 @@ function createLaunches({ cfg, store, hookSettings }) {
   let held = false; // while the records of a previous run are still being looked at
   const runDir = (session) => P.join(cfg.stateDir, 'run', session);
   const persist = () => store.set('launches', Object.fromEntries(records));
+  const persistRetired = () => store.set('launchesRetired', Object.fromEntries(retired));
+  const log = cfg.log || ((line) => console.error(line));
 
   async function readStatus(session, name) {
     try {
@@ -53,7 +60,12 @@ function createLaunches({ cfg, store, hookSettings }) {
       return `gw-${workspaceId}-${max + 1}`;
     },
 
+    // Sessions set aside by collect() that have not come back (for diagnostics and tests).
+    retired: () => [...retired.values()].map((r) => r.record),
+
     put(record) {
+      // The name is taken again: what was set aside under it can never come back.
+      if (retired.delete(record.session)) persistRetired();
       records.set(record.session, record);
       persist();
       return record;
@@ -68,6 +80,8 @@ function createLaunches({ cfg, store, hookSettings }) {
     },
     async remove(session) {
       seen.delete(session);
+      missing.delete(session);
+      if (retired.delete(session)) persistRetired();
       if (records.delete(session)) persist();
       await discard(session);
     },
@@ -97,13 +111,34 @@ function createLaunches({ cfg, store, hookSettings }) {
         seen.add(r.session);
         return created * 1000 > r.created + SAME_SESSION_MS;
       });
+      // A session that is listed again, and is the one the record was written for, was never
+      // closed: it gets its record back, tokens and all.
+      const back = [];
+      for (const [session, kept] of retired) {
+        const created = live.get(session);
+        if (created === undefined || created * 1000 > kept.record.created + SAME_SESSION_MS || records.has(session)) continue;
+        retired.delete(session);
+        records.set(session, kept.record);
+        seen.add(session);
+        back.push(session);
+      }
+      if (back.length) log(`[launches] ${back.length} session(s) listed by tmux again, records restored: ${back.join(', ')}`);
       for (const r of gone) {
         records.delete(r.session);
         seen.delete(r.session);
         missing.delete(r.session);
       }
-      if (gone.length) persist();
-      await Promise.all(gone.map((r) => discard(r.session)));
+      // An agent that reported its end is over; any other record is set aside, not destroyed.
+      const ended = gone.filter((r) => r.exitCode !== null);
+      const aside = gone.filter((r) => r.exitCode === null);
+      for (const r of aside) retired.set(r.session, { record: r, at: now });
+      if (aside.length > 1 && !live.size) log(`[launches] tmux lists no session while ${aside.length} were running: records set aside, not deleted (${aside.map((r) => r.session).join(', ')})`);
+      const expired = [...retired].filter(([, kept]) => now - kept.at >= RETIRED_MS).map(([session]) => session);
+      const over = [...retired.keys()].filter((s) => !expired.includes(s)).slice(0, Math.max(0, retired.size - expired.length - RETIRED_MAX));
+      for (const session of [...expired, ...over]) retired.delete(session);
+      if (gone.length || back.length) persist();
+      if (aside.length || back.length || expired.length || over.length) persistRetired();
+      await Promise.all([...ended.map((r) => r.session), ...expired, ...over].map((session) => discard(session)));
       return gone.map((r) => r.session);
     }
   };

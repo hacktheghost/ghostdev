@@ -42,7 +42,7 @@ test('one listing that comes back empty does not take the records of running ses
   assert.deepStrictEqual(await f.launches.collect(new Map(), t0 + 80000), []);
 });
 
-test('a session that stays missing is dropped after the grace period, an ended one at once', async (t) => {
+test('a session that stays missing is set aside after the grace period, an ended one is dropped at once', async (t) => {
   const t0 = 1_000_000_000_000;
   const f = fixture(t, {
     'gw-aaaaaaaa-1': record('gw-aaaaaaaa-1', t0),
@@ -54,8 +54,47 @@ test('a session that stays missing is dropped after the grace period, an ended o
   // The agent of b reported its end: its session going away is expected.
   assert.deepStrictEqual(await f.launches.collect(new Map(), t0 + 61000), ['gw-bbbbbbbb-1']);
   assert.deepStrictEqual(await f.launches.collect(new Map(), t0 + 65000), []);
-  // a has been missing for the whole grace period: closed for good.
+  // a has been missing for the whole grace period: no longer a session of its workspace. Its
+  // record and hook files are set aside, in case tmux lists it again.
   assert.deepStrictEqual(await f.launches.collect(new Map(), t0 + 71000), ['gw-aaaaaaaa-1']);
-  assert.deepStrictEqual(f.removed.sort(), ['gw-aaaaaaaa-1', 'gw-bbbbbbbb-1']);
+  assert.deepStrictEqual(f.removed, ['gw-bbbbbbbb-1']);
   assert.deepStrictEqual(f.saved.launches, {});
+  assert.deepStrictEqual(f.launches.retired().map((r) => r.session), ['gw-aaaaaaaa-1']);
+});
+
+test('a session that tmux lists again after a long silence gets its record and tokens back', async (t) => {
+  const t0 = 1_000_000_000_000;
+  const f = fixture(t, { 'gw-aaaaaaaa-1': record('gw-aaaaaaaa-1', t0, { token: 'hook-token', agentToken: 'agent-token' }) });
+  const live = new Map([['gw-aaaaaaaa-1', t0 / 1000]]);
+  await f.launches.collect(live, t0 + 60000);
+  await f.launches.collect(new Map(), t0 + 61000);
+  // tmux stays silent for longer than the grace period: the record is set aside, files kept.
+  assert.deepStrictEqual(await f.launches.collect(new Map(), t0 + 75000), ['gw-aaaaaaaa-1']);
+  assert.strictEqual(f.launches.get('gw-aaaaaaaa-1'), undefined);
+  assert.deepStrictEqual(f.removed, [], 'hook files are kept while the record is set aside');
+  assert.deepStrictEqual(f.launches.retired().map((r) => r.session), ['gw-aaaaaaaa-1']);
+
+  // The same tmux session is listed again: it was never closed.
+  assert.deepStrictEqual(await f.launches.collect(live, t0 + 90000), []);
+  assert.strictEqual(f.launches.get('gw-aaaaaaaa-1').token, 'hook-token');
+  assert.strictEqual(f.launches.get('gw-aaaaaaaa-1').agentToken, 'agent-token');
+  assert.deepStrictEqual(f.launches.retired(), []);
+  assert.deepStrictEqual(Object.keys(f.saved.launchesRetired), []);
+});
+
+test('a record set aside is not given to another session, and is destroyed when its time is over', async (t) => {
+  const t0 = 1_000_000_000_000;
+  const f = fixture(t, { 'gw-aaaaaaaa-1': record('gw-aaaaaaaa-1', t0, { token: 'hook-token' }) });
+  await f.launches.collect(new Map([['gw-aaaaaaaa-1', t0 / 1000]]), t0 + 60000);
+  await f.launches.collect(new Map(), t0 + 61000);
+  await f.launches.collect(new Map(), t0 + 75000);
+
+  // A session of that name created long after the record is somebody else's.
+  await f.launches.collect(new Map([['gw-aaaaaaaa-1', (t0 + 80000) / 1000]]), t0 + 90000);
+  assert.strictEqual(f.launches.get('gw-aaaaaaaa-1'), undefined);
+
+  // Six hours later nothing can come back: the hook files go.
+  await f.launches.collect(new Map(), t0 + 75000 + 6 * 60 * 60 * 1000);
+  assert.deepStrictEqual(f.launches.retired(), []);
+  assert.deepStrictEqual(f.removed, ['gw-aaaaaaaa-1']);
 });

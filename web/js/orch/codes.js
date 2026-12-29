@@ -136,6 +136,7 @@ const RULES = {
   'session.workspaceRename': none,
   'session.startFailed': pick('detail'),
   'session.restoreFailed': pick('agent', 'message'),
+  'session.unregistered': none,
   'agent.command': none,
   'agent.promptArg': none,
   'agent.modelArg': none,
