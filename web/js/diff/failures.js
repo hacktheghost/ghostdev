@@ -3,7 +3,7 @@
 
 const field = (e, key) => e?.[key] ?? e?.data?.[key];
 
-const FLAGS = ['notGit', 'missing', 'creating', 'noRemote', 'noUpstream', 'detached', 'diverged', 'conflicts',
+const FLAGS = ['notGit', 'insideRepo', 'gitDir', 'missing', 'creating', 'noRemote', 'noUpstream', 'detached', 'diverged', 'conflicts',
   'operation', 'dirty', 'stale', 'locked', 'nothingStaged', 'empty', 'checkedOutAt', 'auth', 'identity',
   'signing', 'network', 'noBase'];
 
@@ -28,10 +28,13 @@ export function readFailure(action, e) {
 
 const say = (key, actions = [], vars = {}) => ({ key, actions, vars });
 
+/** Which of the three ways of not being a repository the server reported. */
+export const notRepoKey = (flags) => (flags.insideRepo ? 'git_notRepoInside' : flags.gitDir ? 'git_notRepoGitDir' : 'git_notRepo');
+
 // `key` is null when the server's own wording is the best there is.
 export function explainFailure(f) {
   const { flags, status, action, raw } = f;
-  if (flags.notGit) return say('git_notRepo', ['retry']);
+  if (flags.notGit) return say(notRepoKey(flags), ['retry'], { repository: flags.insideRepo || '' });
   if (flags.missing) return say('git_eMissing', ['retry']);
   if (flags.creating) return say('git_creating', ['retry']);
   if (f.hook) return say('git_eHook', action === 'commit' ? ['noVerify'] : []);

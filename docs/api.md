@@ -218,6 +218,8 @@ Permission is `manual`, `auto` or `yolo`. Prompts are at most 64 KB.
 
 All take `ws=ID` (query for `GET`, field for `POST`); `fresh=1` skips caches.
 
+Every route answers 409 when the workspace folder cannot be used as a repository, and the error says which case it is: `{ notGit: true }` (no `.git` there or above), `{ notGit: true, insideRepo: "/path" }` (a folder inside the repository at that path, not its root), `{ notGit: true, gitDir: true }` (a folder inside a `.git` directory), `{ missing: true }` (the folder is gone) or `{ creating: true }`.
+
 | `GET` | Query |
 |---|---|
 | `/git/status` | |

@@ -19,6 +19,7 @@ import { conflictRegions } from '../diff/model.js';
 import { summarize } from '../diff/state.js';
 import { baseName, compareEntries, dirKey, fileKey, groupKey, visibleRows } from '../diff/tree.js';
 import { prTabSummary } from '../forge/model.js';
+import { notRepoKey } from '../diff/failures.js';
 import strings from './changes.i18n.js';
 
 let pendingView = null; // { wsId, view } requested before the panel mounted
@@ -409,7 +410,7 @@ function createPanelView(root, ctx) {
       changesList.el.hidden = true;
       if (error) {
         const notRepo = !!error.flags.notGit;
-        stateBlock(changesState, notRepo ? t('git_notRepo') : error.message,
+        stateBlock(changesState, notRepo ? t(notRepoKey(error.flags), { repository: error.flags.insideRepo || '' }) : error.message,
           [h('button', { type: 'button', class: 'btn', text: t('git_retry'), onclick: () => store.refresh() })], { error: !notRepo });
       } else stateBlock(changesState, t('git_loading'));
       return;
