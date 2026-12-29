@@ -24,10 +24,15 @@ function metaFile(args) {
 function readStdin() {
   return new Promise((resolve) => {
     const chunks = [];
-    let size = 0;
-    process.stdin.on('data', (c) => { if ((size += c.length) <= MAX_INPUT) chunks.push(c); });
-    process.stdin.on('end', () => resolve(size <= MAX_INPUT ? Buffer.concat(chunks) : null));
-    process.stdin.on('error', () => resolve(null));
+    let size = 0, done = false;
+    const finish = (value) => { if (!done) { done = true; resolve(value); } };
+    process.stdin.on('data', (c) => {
+      size += c.length;
+      if (size > MAX_INPUT) { process.stdin.destroy(); return finish(null); }
+      chunks.push(c);
+    });
+    process.stdin.on('end', () => finish(Buffer.concat(chunks)));
+    process.stdin.on('error', () => finish(null));
   });
 }
 
@@ -49,15 +54,20 @@ function post(meta, body) {
 
 async function main() {
   const file = metaFile(process.argv.slice(2));
-  const body = await readStdin();
-  if (!file || !body) return;
+  if (!file) return;
   let meta;
   try { meta = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return; }
   if (!meta || typeof meta.url !== 'string' || !/^http:\/\//.test(meta.url) || typeof meta.token !== 'string') return;
-  // The whole run is bounded, also when the server accepts the connection and then stalls.
+  // The whole run is bounded: an open stdin that never ends, or a server that accepts then stalls.
   const limit = setTimeout(() => process.exit(0), TIMEOUT_MS + 500);
-  await post(meta, body);
-  clearTimeout(limit);
+  limit.unref();
+  try {
+    const body = await readStdin();
+    if (!body) return;
+    await post(meta, body);
+  } finally {
+    clearTimeout(limit);
+  }
 }
 
 process.stdout.on('error', () => {});

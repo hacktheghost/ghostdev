@@ -102,6 +102,29 @@ test('ghostdev-hook gives up on a server that does not answer', async () => {
   assert.ok(took >= 2500 && took < 4800, `took ${took} ms: inside the 5 s the hook is given`);
 });
 
+test('ghostdev-hook does not hang when stdin stays open', async () => {
+  const openStdin = (args) => new Promise((resolve) => {
+    const began = Date.now();
+    const child = spawn(process.execPath, [P.join(BIN, 'ghostdev-hook'), ...args], { stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '';
+    child.stdout.on('data', (c) => { out += c; });
+    child.stderr.on('data', (c) => { out += c; });
+    child.on('close', (code) => resolve({ code, out, took: Date.now() - began }));
+    child.stdin.on('error', () => {});
+  });
+  // Missing or invalid args exit at once without waiting for stdin.
+  const noArgs = await openStdin([]);
+  assert.deepStrictEqual({ code: noArgs.code, out: noArgs.out }, { code: 0, out: '' });
+  assert.ok(noArgs.took < 1500, `expected immediate exit, took ${noArgs.took} ms`);
+
+  // Valid meta with an unclosed stdin hits the overall deadline instead of hanging forever.
+  const meta = P.join(tmp, 'open-stdin.json');
+  fs.writeFileSync(meta, JSON.stringify({ url, token: 't' }));
+  const stalled = await openStdin(['--meta', meta]);
+  assert.deepStrictEqual({ code: stalled.code, out: stalled.out }, { code: 0, out: '' });
+  assert.ok(stalled.took >= 3000 && stalled.took < 5000, `took ${stalled.took} ms: bounded by deadline`);
+});
+
 test('ghostdev-statusline SESSION reads the session\'s file from the state directory', async () => {
   const state = P.join(tmp, 'state');
   fs.writeFileSync(P.join(state, 'hooks', 'gw-1.statusline.json'), JSON.stringify({ url: url.replace('claude', 'statusline'), token: 'tok-s' }));

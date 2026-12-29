@@ -109,6 +109,7 @@
 - **What happens:** Confirmed by running `bin/ghostdev-hook`: after 4,000 ms (well past `TIMEOUT_MS + 500` = 3,500 ms), the process had still not exited. Line 51 computes `file = null`, yet line 52 still `await readStdin()` before checking `if (!file || !body)` on line 53, and the overall deadline `limit` is not armed until line 58 (after `readStdin()` finishes). In addition, `readStdin()` keeps reading until EOF even after `size > MAX_INPUT`. This directly contradicts line 57's comment: `// The whole run is bounded, also when the server accepts the connection and then stalls.`
 - **What should happen:** Invalid/missing arguments should exit immediately without waiting for stdin, and the overall timeout must bound `readStdin()` as well as `post()`.
 - **Suggested fix:** Check `if (!file) return;` before reading stdin, arm `const limit = setTimeout(() => process.exit(0), TIMEOUT_MS + 500); limit.unref();` at the very start of `main()`, and destroy/resolve `readStdin()` immediately once `size > MAX_INPUT`.
+- **Status:** fixed in `F9: bound stdin read and exit immediately on bad args in ghostdev-hook`
 
 ### F10. [Medium / Security & Correctness] `bin/ghostdev-hook` accepts Windows reserved device names as session IDs; `hook-settings.js` skips session validation and ignores override env vars on `win32`
 - **Location:** `bin/ghostdev-hook:15-21, 55` and `server/lib/hook-settings.js:104-125`
