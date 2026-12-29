@@ -98,6 +98,7 @@ Hardening of `ghostdev-stats.service` is **weaker than in 2.0**, because termina
 - `GHOSTDEV_FILES_ROOT` and `GHOSTDEV_FILES_READONLY` restrict the file panel and the harness manager, not terminals, agents or git operations. They are not a sandbox.
 - **No host name check.** nginx answers for any `Host`. A malicious web page could use DNS rebinding to reach an unauthenticated instance on localhost or your LAN. Turn on authentication if that matters to you.
 - **Outbound requests.** With `GHOSTDEV_SHOW_PUBLIC_IP=true` (default) the server asks api.ipify.org for the public IP. Git fetch, pull and push and `gh` contact your remotes. "Generate" for a commit message sends the staged diff to Claude. The optional Telegram bridge sends messages, and screen excerpts, to Telegram. Agents have their own network access.
+- **Push notifications.** For each subscribed device the server posts to the browser vendor's push service (Google, Mozilla, Apple, Microsoft) an encrypted message holding the kind of notice, the workspace or session name and ids, never screen text; the service sees the server's IP address and the timing. Nothing is sent until a device subscribes; `GHOSTDEV_PUSH=false` turns it off. See [push.md](push.md).
 - The Proxmox host stats provider does not verify the TLS certificate. See [host-stats.md](host-stats.md).
 
 ## Reporting
