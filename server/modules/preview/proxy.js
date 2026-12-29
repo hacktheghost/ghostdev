@@ -4,11 +4,13 @@
  * an origin of its own (see listener.js). It is an SSRF primitive: a request needs the session
  * cookie of that workspace and port (access.js) and `resolve()` must approve the port. What it
  * serves is somebody else's program, so ghostdev's credentials never reach it and it cannot set
- * host-wide headers or cookies. Bodies are not rewritten. Only ghostdev may frame it: every
+ * host-wide headers or cookies. Bodies are not rewritten, with one exception the user asks for:
+ * the element picker appended to a single document (pick.js). Only ghostdev may frame it: every
  * answer says so with `frame-ancestors`, which replaces what the program said about framing.
  */
 const http = require('http');
 const { pipeline } = require('stream');
+const { documentRequest, injectable, pickerTag, allowScript, append } = require('./pick');
 
 const PATH_RE = /^\/([a-z0-9]{8})\/([1-9]\d{0,4})(\/[^?#]*)?(\?.*)?$/;
 const TICKET = 'gdp_ticket';
@@ -151,8 +153,9 @@ function responseHeaders(req, upstream, target, origin, ancestors = []) {
  * resolve(ws, port) -> { host, keepPrefix } of an allowed target, or throws { status, message }.
  * access: see access.js. origin: the public origin of this proxy, e.g. https://preview.example.
  * frameAncestors() -> the origins, besides its own, that may show a preview in a frame.
+ * picks: see pick.js; without it no answer is ever changed.
  */
-function createProxy({ resolve, access, origin, frameAncestors = () => [], headerTimeout = HEADER_TIMEOUT, idleTimeout = IDLE_TIMEOUT, maxSockets = MAX_SOCKETS }) {
+function createProxy({ resolve, access, origin, frameAncestors = () => [], picks = null, headerTimeout = HEADER_TIMEOUT, idleTimeout = IDLE_TIMEOUT, maxSockets = MAX_SOCKETS }) {
   const sockets = new Set(); // client and upstream ends of upgraded connections
 
   const refuse = (status, message, extra) => Object.assign(new Error(message), { status, extra });
@@ -189,6 +192,8 @@ function createProxy({ resolve, access, origin, frameAncestors = () => [], heade
     const kind = access.redeem(at.ws, at.port, at.ticket);
     if (kind) headers['Set-Cookie'] = access.cookie(at.ws, at.port, { frame: kind === 'frame' });
     else if (!access.allows(req.headers.cookie, at.ws, at.port)) return locked(res);
+    // A ticket the app asked for with `pick`: the document this frame loads next gets the picker.
+    if (kind === 'frame' && picks) picks.redeemed(at.ticket);
     res.writeHead(303, headers);
     res.end();
   }
@@ -219,7 +224,7 @@ function createProxy({ resolve, access, origin, frameAncestors = () => [], heade
       req.resume();
       return admit(req, res, at);
     }
-    let target, upstream;
+    let target, upstream, pick = null;
     try {
       target = await route(req, !SAFE_METHODS.has(req.method));
       if (res.destroyed) return;
@@ -230,6 +235,12 @@ function createProxy({ resolve, access, origin, frameAncestors = () => [], heade
       }
       const headers = requestHeaders(req, target, origin);
       if (req.headers['transfer-encoding']) headers['transfer-encoding'] = 'chunked';
+      pick = picks && documentRequest(req) ? picks.take(target.ws, target.port) : null;
+      if (pick) {
+        // The whole page, as it is: not compressed, not "304 Not Modified", not a part of it.
+        headers['accept-encoding'] = 'identity';
+        for (const name of ['if-none-match', 'if-modified-since', 'if-range', 'range']) delete headers[name];
+      }
       upstream = http.request({ host: target.host, port: target.port, method: req.method, path: target.path, headers, agent: false });
     } catch (e) {
       req.resume();
@@ -257,16 +268,28 @@ function createProxy({ resolve, access, origin, frameAncestors = () => [], heade
       clearTimeout(timer);
       if (answered) return reply.destroy();
       answered = true;
+      let picker = null;
       try {
         const headers = responseHeaders(req, reply, target, origin, frameAncestors());
         headers['x-accel-buffering'] = 'no'; // nginx must not hold back a stream
+        if (pick && injectable(reply)) {
+          picker = pickerTag({ nonce: pick.nonce, origin: pick.origin, base: target.base });
+          // The answer is no longer the program's own bytes: its length and validators do not
+          // describe it, and no cache may show the picker again later.
+          for (const name of ['content-length', 'etag', 'last-modified', 'accept-ranges']) delete headers[name];
+          headers['cache-control'] = 'no-store';
+          headers['content-security-policy'] = allowScript(headers['content-security-policy'], picker.hash);
+        } else if (pick && reply.statusCode >= 300 && reply.statusCode < 400) {
+          picks.giveBack(target.ws, target.port, pick); // for the page the redirect leads to
+        }
         res.writeHead(reply.statusCode, headers);
       } catch (e) {
         reply.destroy();
         return sendError(res, 502, { error: 'the preview server sent an invalid answer' });
       }
       res.flushHeaders();
-      pipeline(reply, res, () => upstream.destroy());
+      if (picker) pipeline(reply, append(picker.html), res, () => upstream.destroy());
+      else pipeline(reply, res, () => upstream.destroy());
     });
     res.on('close', () => {
       clearTimeout(timer);

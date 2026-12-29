@@ -55,6 +55,7 @@ node scripts/ui-shot.mjs [URL] [options] [steps]
 |---|---|
 | `--wait SEL` | Until `SEL` is in the page and visible. The first one, when no other step comes before it, replaces the wait after loading: the top bar once the app has wired itself, `html[data-ready="true"] #topbar`. For a page that is not ghostdev give your own, `--wait body` |
 | `--click SEL` | Wait for `SEL`, scroll it into view, click its centre |
+| `--hover SEL` | Wait for `SEL`, move the pointer to its centre |
 | `--key Alt+C` | A key with `Ctrl`, `Alt`, `Shift`, `Meta`: letters, digits, `Enter`, `Escape`, `Tab`, arrows, `F1` to `F12` and the like |
 | `--type TEXT` | Insert text into the focused element |
 | `--eval JS` | Evaluate in the page, await a promise, report the value |
@@ -112,6 +113,12 @@ Search and replace, the three-way conflict view and the image diff: a workspace 
 scripts/ui-stack.sh --open --demo -- node scripts/ui-editor-check.mjs --out /tmp/ghostdev-editor
 ```
 
+"Pick element" in the preview browser, against a page that forges picks and sends a strict script policy: the highlight, the pick, the review and the message arriving in the agent's terminal:
+
+```sh
+scripts/ui-stack.sh --preview --fake-clis --open --demo -- node scripts/ui-pick-check.mjs --out /tmp/ghostdev-pick
+```
+
 Voice dictation in the chat view and on the key bar, with a stand-in for the browser's speech recognizer (headless Chromium has no microphone):
 
 ```sh
@@ -128,3 +135,4 @@ Against a ghostdev that is already running, give its address instead: `node scri
 - [`editor-tools.md`](editor-tools.md): search and replace, the three-way conflict view and the image diff, at 1440 and 390 px.
 - [`preview-browser.md`](preview-browser.md): the preview browser against a dev server, at 1440 and 390 px.
 - [`dictation.md`](dictation.md): voice dictation with a stand-in recognizer, at 1440 and 390 px.
+- [`preview-pick.md`](preview-pick.md): the element picker of the preview browser, at 1440 and 390 px.

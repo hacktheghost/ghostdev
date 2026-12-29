@@ -164,7 +164,7 @@ Status: **yes**, **partial**, **no**, **unknown** (no source found; not the same
 | Inbox and notifications | yes (inbox, favicon, browser notification, sound) | yes (system notification, sound, bell, dock badge, feed) [O-NOTIF], [O-FEED] | yes (inbox with snooze, push) [D-INBOX] |
 | Code editor | partial (text editor in the file panel) | yes (Monaco, markdown, PDF and image viewers) [O-README] | yes (Monaco, project search, replace) [D-EDITOR] |
 | File browser, upload, download | yes | yes [O-README] | yes [D-CANVAS] |
-| Embedded browser per workspace | partial (a preview browser tab next to the terminal for the workspace's local ports, with widths; no devtools) | yes (Chromium pane with devtools) [O-BROWSER] | yes [D-BROWSER] |
+| Embedded browser per workspace | partial (a preview browser tab next to the terminal for the workspace's local ports, with widths and an element picker that sends selector, text and HTML to the agent; no devtools) | yes (Chromium pane with devtools) [O-BROWSER] | yes [D-BROWSER] |
 | Pick a page element and send it to the agent | no | yes (Design Mode) [O-README] | yes [D-BROWSER] |
 | Agents drive a browser or desktop apps | no | yes (browser automation, computer use in beta, mobile emulator) [O-CLI], [O-CU], [O-README] | yes (browser panel with imported sign-ins) [D-BROWSER] |
 | Preview of a dev server | yes (proxy, off by default; framed in the preview browser or in a new tab) | yes (embedded browser) [O-BROWSER] | yes (browser panel; a tunnel from the phone) [D-TERM], [D-MOBILE] |

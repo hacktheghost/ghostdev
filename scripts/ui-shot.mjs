@@ -24,6 +24,7 @@
 //                      other step replaces the wait after loading (default: the top bar
 //                      once the app has wired itself, html[data-ready="true"] #topbar)
 //   --click SEL        wait for SEL, then click its centre
+//   --hover SEL        wait for SEL, then move the pointer to its centre
 //   --key Alt+C        press a key, with Ctrl, Alt, Shift or Meta
 //   --type TEXT        insert TEXT into the focused element
 //   --eval JS          evaluate JS in the page (promises are awaited); the value is reported
@@ -45,7 +46,7 @@ import path from 'node:path';
 
 // The top bar is in the static HTML: wait until main.js has attached its handlers too.
 const READY = 'html[data-ready="true"] #topbar';
-const STEP_FLAGS = new Set(['wait', 'click', 'key', 'type', 'eval', 'sleep', 'shot']);
+const STEP_FLAGS = new Set(['wait', 'click', 'hover', 'key', 'type', 'eval', 'sleep', 'shot']);
 const VALUE_FLAGS = new Set(['width', 'height', 'out', 'timeout', 'chromium', 'allow']);
 const BOOL_FLAGS = new Set(['full', 'no-sandbox', 'help']);
 
@@ -308,6 +309,9 @@ async function main() {
           const event = keyEvent(step.value);
           await send('Input.dispatchKeyEvent', { type: event.text ? 'keyDown' : 'rawKeyDown', ...event });
           await send('Input.dispatchKeyEvent', { type: 'keyUp', ...event, text: undefined, unmodifiedText: undefined });
+        } else if (step.do === 'hover') {
+          const { x, y } = await visible(step.value);
+          await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
         } else if (step.do === 'click') {
           await visible(step.value);
           await evaluate(`document.querySelector(${JSON.stringify(step.value)}).scrollIntoView({ block: 'nearest', inline: 'nearest' })`);

@@ -384,6 +384,36 @@ test('nothing is detected when tmux belongs to another user', async () => {
   assert.deepStrictEqual((await app.list('aaaaaaaa')).ports, []);
 });
 
+test('a ticket with pick: for the embedded panel only, from an address of the app, with the nonce of the picker', async () => {
+  const app = await boot();
+  const ws = 'aaaaaaaa';
+  const from = { Origin: 'http://192.0.2.7:7680' };
+  assert.strictEqual((await app.ticket(ws, one.port, from, { embed: true, pick: 'yes' })).json.code, 'preview.pick');
+  assert.strictEqual((await app.ticket(ws, one.port, from, { pick: true })).json.code, 'preview.pickEmbed');
+  assert.strictEqual((await app.ticket(ws, one.port, from, { embed: false, pick: true })).json.code, 'preview.pickEmbed');
+  // The picker is told one address to report to: a request that names none gets no picker.
+  assert.strictEqual((await app.ticket(ws, one.port, {}, { embed: true, pick: true })).json.code, 'preview.pickOrigin');
+  assert.strictEqual((await app.ticket(ws, one.port, { Origin: 'null' }, { embed: true, pick: true })).json.code, 'preview.pickOrigin');
+  assert.strictEqual((await app.ticket(ws, two.port, from, { embed: true, pick: true })).status, 403, 'a port of another workspace');
+  // Without pick the answer is as before.
+  assert.deepStrictEqual(Object.keys((await app.ticket(ws, one.port, from, { embed: true })).json), ['url']);
+  assert.deepStrictEqual(Object.keys((await app.ticket(ws, one.port, from, { embed: true, pick: false })).json), ['url']);
+
+  const issued = await app.ticket(ws, one.port, from, { embed: true, pick: true });
+  assert.strictEqual(issued.status, 200, issued.text);
+  assert.match(issued.json.pick, /^[\w-]{24}$/);
+  assert.notStrictEqual((await app.ticket(ws, one.port, from, { embed: true, pick: true })).json.pick, issued.json.pick, 'one nonce per pick');
+  assert.ok(!issued.json.url.includes(issued.json.pick), 'the nonce is not in the address the frame loads');
+  // This program answers with no content type, so there is nothing to add the picker to: the
+  // answer is its own, byte for byte (pages that do get it: preview-pick.test.js).
+  const entry = await app.browse(issued.json.url.slice(app.origin.length));
+  assert.strictEqual(entry.status, 303);
+  const landed = await fetch(`${app.origin}${entry.headers.get('location')}`, {
+    headers: { Cookie: entry.headers.get('set-cookie').split(';')[0], 'Sec-Fetch-Dest': 'iframe', Accept: 'text/html', Connection: 'close' }
+  });
+  assert.strictEqual(await landed.text(), 'one /');
+});
+
 test('a ticket for the embedded panel: where it lands, and who may then frame the preview', async () => {
   const app = await boot({ env: undefined, cfg: { publicOrigin: 'https://dev.example.com' } });
   const ws = 'aaaaaaaa';

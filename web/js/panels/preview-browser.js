@@ -1,18 +1,24 @@
 // The preview browser: a tab next to the terminal that shows what a dev server of the workspace
 // answers on a local port, framed from the preview origin. The frame is another origin, so
 // ghostdev cannot read where its page goes: the bar shows, and back/forward walk, the addresses
-// opened from the bar itself.
+// opened from the bar itself. "Pick element" does not change that: the proxy adds a script to
+// the page, which tells this panel what the user pointed at (docs/SECURITY.md, preview proxy).
 import { h, iconButton, setAttr, setText } from '../core/dom.js';
 import { get as apiGet, post as apiPost } from '../core/api.js';
 import { openExternal } from '../core/external.js';
 import * as store from '../core/store.js';
 import { t } from '../i18n/index.js';
 import { toast } from '../ui/toast.js';
+import { copyWithToast } from '../ui/clipboard.js';
+import { sendToAgent } from '../sessions/send.js';
+import { sessionLabel } from '../sessions/labels.js';
+import { pickPrompt, readPick } from '../orch/preview-pick.js';
 import { button, isShown, stateBlock } from '../orch/ui.js';
 import { errorText, failText } from '../orch/text.js';
 import { WIDTHS, addressText, commandLabel, createHistory, parseAddress } from '../orch/preview-address.js';
 
 const POLL_MS = 4000;
+const PICK_WAIT_MS = 12000; // for the picker to say it runs in the reloaded page
 // Scripts, forms and storage of its own origin, as in a tab; it cannot navigate ghostdev away.
 const SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads';
 const SIZE = { w: 980, h: 720, minW: 340, minH: 300 };
@@ -54,6 +60,8 @@ function mount(container, wsId, first) {
   let listSeq = 0;
   let timer = null;
   let dead = false;
+  // Picking an element: { stage: 'arming' | 'ready' | 'review', nonce, origin, frame, timer, found, port }.
+  let pick = null;
 
   const back = iconButton('left', t('or_browserBack'), () => step(-1));
   const forward = iconButton('right', t('or_browserForward'), () => step(1));
@@ -74,12 +82,15 @@ function mount(container, wsId, first) {
     const at = history.current();
     if (at) openInNewTab(wsId, at.port, at.path, at.hash);
   });
-  const bar = h('div', { class: 'or-browser-bar' }, h('div', { class: 'or-browser-nav' }, back, forward, reload), form, widths, external);
+  const picker = iconButton('or-pick', t('or_pick'), () => (pick ? dropPick() : startPick()), 'or-browser-pick');
+  picker.title = t('or_pickHint');
+  const bar = h('div', { class: 'or-browser-bar' }, h('div', { class: 'or-browser-nav' }, back, forward, reload), form, picker, widths, external);
   const note = h('p', { class: 'or-banner is-warn', role: 'status', hidden: true });
+  const pickBar = h('div', { class: 'or-pick', hidden: true });
   const fill = h('div', { class: 'or-fill', hidden: true });
   const device = h('div', { class: 'or-browser-device' });
   const stage = h('div', { class: 'or-browser-stage' }, device);
-  const root = h('div', { class: 'or-browser' }, bar, note, fill, stage);
+  const root = h('div', { class: 'or-browser' }, bar, note, pickBar, fill, stage);
   container.append(root);
 
   form.addEventListener('submit', (e) => {
@@ -116,15 +127,19 @@ function mount(container, wsId, first) {
 
   // Every load asks for a new ticket: the frame's cookie may have gone with a server restart.
   // A new frame each time, so the browser's own history does not fill with the old ones.
-  async function load() {
+  // `picking`: the page is loaded with the element picker in it.
+  async function load({ picking = false } = {}) {
     const at = history.current();
     if (!at) { render(); return; }
+    // The frame is about to be replaced: a pick that waits in it is over. One already under
+    // review stays, it no longer needs the page.
+    if (pick && !picking && pick.stage !== 'review') dropPick({ tell: false });
     const mine = ++seq;
     failure = null;
     loading = true;
     render();
     try {
-      const { url } = await apiPost('preview/ticket', { ws: wsId, port: at.port, path: at.path, embed: true }, { timeout: 15000 });
+      const { url, pick: nonce } = await apiPost('preview/ticket', { ws: wsId, port: at.port, path: at.path, embed: true, ...(picking ? { pick: true } : {}) }, { timeout: 15000 });
       if (dead || mine !== seq) return;
       const frame = h('iframe', {
         class: 'or-browser-frame', title: t('or_browserFrame', { port: at.port }), sandbox: SANDBOX,
@@ -136,14 +151,120 @@ function mount(container, wsId, first) {
         render();
       });
       device.replaceChildren(frame);
+      if (picking && pick) {
+        if (!nonce) failPick();
+        else Object.assign(pick, { nonce, origin: new URL(url).origin, frame, timer: setTimeout(failPick, PICK_WAIT_MS) });
+      }
     } catch (e) {
       if (dead || mine !== seq) return;
+      if (picking) dropPick({ tell: false });
       failure = e;
       loading = false;
       device.replaceChildren();
       refresh();
     }
     render();
+  }
+
+  // ---- pick element ----
+  function startPick() {
+    if (!history.current()) return;
+    pick = { stage: 'arming', nonce: null, origin: null, frame: null, timer: null, found: null, port: history.current().port };
+    load({ picking: true });
+  }
+
+  // Ends the pick; `tell` lets the picker in the page know, so that it lets go of the page.
+  function dropPick({ tell = true } = {}) {
+    if (!pick) return;
+    const { frame, nonce, origin, stage: at } = pick;
+    clearTimeout(pick.timer);
+    pick = null;
+    if (tell && at !== 'review' && nonce && frame?.contentWindow) {
+      try { frame.contentWindow.postMessage({ ghostdevPick: 1, nonce, type: 'stop' }, origin); } catch (e) { /* the frame is gone */ }
+    }
+    render();
+  }
+
+  function failPick() {
+    if (!pick || pick.stage !== 'arming') return;
+    toast(t('or_pickFailed'), 'error');
+    dropPick();
+  }
+
+  // What the frame says. Only while a pick waits, only from that frame, and never trusted for
+  // more than text to show (orch/preview-pick.js): the page's own scripts can send the same.
+  function onMessage(event) {
+    if (!pick || pick.stage === 'review' || !pick.frame) return;
+    const got = readPick(event, { origin: pick.origin, source: pick.frame.contentWindow, nonce: pick.nonce });
+    if (!got) return;
+    if (got.type === 'cancel') dropPick({ tell: false });
+    else if (got.type === 'ready' && pick.stage === 'arming') {
+      clearTimeout(pick.timer);
+      pick.stage = 'ready';
+      render();
+    } else if (got.type === 'picked' && pick.stage === 'ready') {
+      pick.stage = 'review';
+      pick.found = got.pick;
+      render();
+    }
+  }
+  window.addEventListener('message', onMessage);
+  root.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !pick) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dropPick();
+  });
+
+  // The picked element, as the agent would get it, with room for what to do about it. Nothing
+  // is sent before the button is pressed.
+  function reviewPick() {
+    const { found, port } = pick;
+    const noteBox = h('textarea', { class: 'or-pick-note', rows: '2', 'aria-label': t('or_pickNote'), placeholder: t('or_pickNote') });
+    const message = () => pickPrompt(found, { port, note: noteBox.value });
+    const send = button(t('or_pickSend'), async () => {
+      send.disabled = true;
+      try {
+        const name = await sendToAgent(wsId, message(), { enter: true });
+        toast(t('or_pickSent', { agent: sessionLabel(name) }));
+        dropPick();
+      } catch (e) {
+        toast(e.message, 'error');
+        send.disabled = false;
+      }
+    }, { kind: 'primary' });
+    noteBox.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send.click();
+    });
+    return [
+      h('div', { class: 'or-pick-head' }, h('h3', { text: t('or_pickTitle') }), h('span', { class: 'or-pick-warn', text: t('or_pickReview') })),
+      h('dl', { class: 'or-pick-facts' },
+        h('dt', { text: t('or_pickSelector') }), h('dd', {}, h('code', { text: found.selector })),
+        h('dt', { text: t('or_pickText') }), h('dd', { class: found.text ? null : 'muted', text: found.text || t('or_pickNoText') }),
+        found.html ? [h('dt', { text: t('or_pickHtml') }), h('dd', {}, h('pre', { class: 'or-pick-html', tabindex: '0', text: found.html }))] : null),
+      noteBox,
+      h('div', { class: 'or-pick-actions' },
+        button(t('cancel'), () => dropPick()),
+        button(t('or_pickCopy'), () => copyWithToast(message())),
+        send),
+    ];
+  }
+
+  function renderPick() {
+    setAttr(picker, 'aria-pressed', pick ? 'true' : 'false');
+    pickBar.hidden = !pick;
+    const shown = pick ? pick.stage : '';
+    if (pickBar.dataset.stage === shown) return;
+    pickBar.dataset.stage = shown;
+    if (!pick) pickBar.replaceChildren();
+    else if (pick.stage === 'review') {
+      pickBar.replaceChildren(...reviewPick().flat());
+      pickBar.querySelector('.or-pick-note').focus({ preventScroll: true });
+    } else {
+      pickBar.replaceChildren(
+        h('span', { class: 'or-pick-status', role: 'status', text: pick.stage === 'arming' ? t('or_pickArming') : t('or_pickReady') }),
+        button(t('cancel'), () => dropPick()));
+    }
   }
 
   function renderPorts(at) {
@@ -187,6 +308,8 @@ function mount(container, wsId, first) {
     forward.disabled = !history.canForward();
     reload.disabled = !usable;
     external.disabled = !usable;
+    picker.disabled = !usable && !pick;
+    renderPick();
     address.disabled = !proxy || (!at && !(ports && ports.length));
     renderPorts(at);
     if (document.activeElement !== address) address.value = addressText(at);
@@ -242,6 +365,8 @@ function mount(container, wsId, first) {
     destroy() {
       dead = true;
       clearTimeout(timer);
+      clearTimeout(pick?.timer);
+      window.removeEventListener('message', onMessage);
       if (views.get(wsId) === view) views.delete(wsId);
       root.remove();
     },
