@@ -7,6 +7,7 @@ const P = require('path');
 const http = require('http');
 const { execFileSync } = require('child_process');
 const { createServer } = require('../../index.js');
+const { resolveTmuxSocket, tmuxSocketArgs } = require('../../lib/config');
 
 const FAKE_AGENT = P.join(__dirname, '..', 'fake-agent.js');
 
@@ -39,10 +40,13 @@ function createHarness(prefix = 'gdws-') {
     GHOSTDEV_BASIC_AUTH: 'user:secret', TELEGRAM_BOT_TOKEN: '1:secret'
   });
   for (const name of Object.keys(env)) {
-    if (/^(TMUX$|TMUX_PANE$|GIT_(DIR|WORK_TREE|INDEX_FILE)$|GHOSTDEV_(TMUX_USER|HOST_STATS_MODULE|PROXMOX|WORKTREES_DIR|STATUSLINE))/.test(name)) delete env[name];
+    if (/^(TMUX$|TMUX_PANE$|GIT_(DIR|WORK_TREE|INDEX_FILE)$|GHOSTDEV_(TMUX_SOCKET|TMUX_USER|HOST_STATS_MODULE|PROXMOX|WORKTREES_DIR|STATUSLINE))/.test(name)) delete env[name];
   }
 
   const servers = new Set();
+  const baseSocket = resolveTmuxSocket(env, env.GHOSTDEV_STATE_DIR);
+  const baseSocketArgs = tmuxSocketArgs(baseSocket);
+  const sockets = new Set([baseSocket]);
 
   function request(port, method, path, { body, headers = {}, localAddress } = {}) {
     return new Promise((resolve, reject) => {
@@ -106,6 +110,7 @@ function createHarness(prefix = 'gdws-') {
     const merged = Object.assign({}, env, extraEnv);
     const server = createServer(Object.assign({ env: merged }, options));
     servers.add(server);
+    if (server.config && server.config.tmuxSocket) sockets.add(server.config.tmuxSocket);
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     const port = server.address().port;
     const api = (method, path, opts) => request(port, method, path, opts);
@@ -150,7 +155,7 @@ function createHarness(prefix = 'gdws-') {
     return dir;
   }
 
-  const tmux = (...args) => execFileSync('tmux', args, { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const tmux = (...args) => execFileSync('tmux', [...baseSocketArgs, ...args], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   // What the fake agent saw when it started in `session`.
   const fakeReport = (session) => waitFor(() => {
     try { return JSON.parse(fs.readFileSync(P.join(dirs.fake, `${session}.json`), 'utf8')); } catch (e) { return null; }
@@ -162,7 +167,9 @@ function createHarness(prefix = 'gdws-') {
       server.closeAllConnections();
     }
     servers.clear();
-    try { tmux('kill-server'); } catch (e) { /* none */ }
+    for (const sock of sockets) {
+      try { execFileSync('tmux', [...tmuxSocketArgs(sock), 'kill-server'], { env, stdio: 'ignore' }); } catch (e) { /* none */ }
+    }
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
   }
 

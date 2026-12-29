@@ -76,5 +76,28 @@ check "the environment was printed" grep -q '^PATH=' <<<"$out"
 # shellcheck disable=SC2016  # expanded by the inner bash
 check "secrets are not passed on" bash -c '! grep -qE "$2" <<<"$1"' _ "$out" "$secrets"
 
+# Non-default GHOSTDEV_STATE_DIR without GHOSTDEV_TMUX_SOCKET derives the same gd-<hash> socket as the server.
+repo="$(cd "$(dirname "$0")/../.." && pwd)"
+alt_state="$tmp/custom-state"
+mkdir -p "$alt_state"
+derived="$(node -e 'console.log(require(process.argv[1]).resolveTmuxSocket({}, process.argv[2]))' "$repo/server/lib/config.js" "$alt_state")"
+check "derived socket has gd-<hash> form" bash -c '[[ "$1" =~ ^gd-[0-9a-f]{12}$ ]]' _ "$derived"
+tmux -L "$derived" -f /dev/null new-session -d -s gw-derived1-1 'command sleep 60'
+derived_attached() {
+  local _ rc
+  T2 new-session -d -x 80 -y 24 "env -u TMUX -u GHOSTDEV_TMUX_SOCKET TMUX_TMPDIR='$tmp' GHOSTDEV_STATE_DIR='$alt_state' '$launcher' session gw-derived1-1"
+  for _ in $(seq 50); do
+    [ "$(tmux -L "$derived" display-message -p -t '=gw-derived1-1:' '#{session_attached}' 2>/dev/null)" = 1 ] && break
+    command sleep 0.1
+  done
+  [ "$(tmux -L "$derived" display-message -p -t '=gw-derived1-1:' '#{session_attached}' 2>/dev/null)" = 1 ]
+  rc=$?
+  T2 kill-server >/dev/null 2>&1
+  tmux -L "$derived" kill-server >/dev/null 2>&1
+  return "$rc"
+}
+check "non-default GHOSTDEV_STATE_DIR attaches to the server's derived gd-<hash> socket" derived_attached
+check "and did not start a default tmux server in TMUX_TMPDIR" bash -c "! tmux -L default has-session 2>/dev/null"
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
