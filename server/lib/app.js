@@ -19,6 +19,7 @@ const { createProjects } = require('./projects');
 const { createWorkspaces } = require('./workspaces');
 const { createGitStats } = require('./gitstat');
 const { createUsage } = require('./usage');
+const { createAntigravityUsage } = require('./usage-antigravity');
 const { createHooks } = require('./hooks');
 const { createSessions } = require('./sessions');
 const { createMonitor } = require('./monitor');
@@ -76,7 +77,14 @@ function createApp(cfg, version, options = {}) {
 
   let monitor = null;
   const poke = () => monitor.poke();
-  const usage = createUsage({ store, events, launches, onSession: poke });
+  let usage = null;
+  const antigravityUsage = createAntigravityUsage({
+    cfg,
+    resolvePath,
+    clients: events.clientCount,
+    onChange: () => { if (usage) events.emit('usage', usage.get()); }
+  });
+  usage = createUsage({ store, events, launches, onSession: poke, antigravity: antigravityUsage });
   const hooks = createHooks({
     launches,
     usage,
@@ -119,6 +127,7 @@ function createApp(cfg, version, options = {}) {
         events.emit('shutdown', { waitUntil: (promise) => flushing.push(promise) }); // modules drop their timers
         workspaces.stop();
         fileChanges.stop();
+        usage.stop();
         events.close();
         stopping = Promise.all([monitor.stop(), store.flush(), log.flush(), ...flushing]).catch((e) => console.error(`[stop] ${e.message}`));
       }

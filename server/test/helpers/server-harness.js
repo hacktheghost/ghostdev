@@ -34,6 +34,7 @@ function createHarness(prefix = 'gdws-') {
     HOME: dirs.home, SHELL: '/bin/sh', TMUX_TMPDIR: dirs.t, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1',
     GHOSTDEV_FILES_ROOT: dirs.root, GHOSTDEV_STATE_DIR: P.join(tmp, 'state'), GHOSTDEV_LOGIN_PATH: 'false',
     GHOSTDEV_SHOW_PUBLIC_IP: 'false', GHOSTDEV_FAKE_AGENT: '1', GHOSTDEV_FAKE_LOG_DIR: dirs.fake,
+    GHOSTDEV_ANTIGRAVITY_USAGE: 'off',
     // Secrets that must never reach a session.
     GHOSTDEV_BASIC_AUTH: 'user:secret', TELEGRAM_BOT_TOKEN: '1:secret'
   });

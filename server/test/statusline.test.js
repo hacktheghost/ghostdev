@@ -116,7 +116,7 @@ test('usage keeps per-session numbers and the latest account limits', () => {
     rate_limits: { five_hour: { used_percentage: 10, resets_at: later } }
   });
   assert.deepStrictEqual(patched, [['s', { contextPct: null, costUsd: 0.5, model: 'x' }]]);
-  assert.deepStrictEqual(usage.get(), { fiveHour: { pct: 10, resetsAt: later }, sevenDay: null });
+  assert.deepStrictEqual(usage.get(), { fiveHour: { pct: 10, resetsAt: later }, sevenDay: null, antigravity: null });
   usage.record(launch, { rate_limits: { seven_day: { used_percentage: 3, resets_at: later } } });
   assert.strictEqual(usage.get().fiveHour.pct, 10, 'a window that is not reported is kept');
   usage.record(launch, {});
