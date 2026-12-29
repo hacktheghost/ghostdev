@@ -6,12 +6,35 @@
 #   ghostdev-ttyd session [NAME]   what each browser tab runs (ttyd appends ?arg= values)
 #
 # Environment: GHOSTDEV_TTYD_PORT (7681), GHOSTDEV_BASIC_AUTH (user:pass),
-# GHOSTDEV_CHECK_ORIGIN (true), GHOSTDEV_SHELL (tmux new -A -s).
-# GHOSTDEV_TMUX_SOCKET (tests only): tmux socket path to use instead of the default server.
+# GHOSTDEV_CHECK_ORIGIN (true), GHOSTDEV_SHELL (tmux new -A -s),
+# GHOSTDEV_STATE_DIR (~/.ghostdev), GHOSTDEV_TMUX_SOCKET (tmux socket name or path; when unset,
+# ~/.ghostdev uses the default server and any other state directory gets gd-<sha256[:12]>).
 #
 # Names starting with "gw-" belong to agent workspaces: the ghostdev server creates those tmux
 # sessions, and this script only ever attaches to them.
 set -euo pipefail
+
+# Must match resolveTmuxSocket() in server/lib/config.js.
+tmux_socket() {
+  local sock="${GHOSTDEV_TMUX_SOCKET:-}"
+  sock="${sock#"${sock%%[![:space:]]*}"}"
+  sock="${sock%"${sock##*[![:space:]]}"}"
+  if [ -n "$sock" ]; then
+    printf '%s' "$sock"
+    return
+  fi
+  local user_home state_dir real_default real_state
+  user_home="$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6 || true)"
+  [ -n "$user_home" ] || user_home="${HOME:-}"
+  state_dir="${GHOSTDEV_STATE_DIR:-${HOME:-$user_home}/.ghostdev}"
+  real_default="$(readlink -m "$user_home/.ghostdev" 2>/dev/null || printf '%s' "$user_home/.ghostdev")"
+  real_state="$(readlink -m "$state_dir" 2>/dev/null || printf '%s' "$state_dir")"
+  if [ "$real_state" = "$real_default" ]; then
+    printf 'default'
+  else
+    printf 'gd-%s' "$(printf '%s' "$real_state" | sha256sum | cut -c1-12)"
+  fi
+}
 
 if [ "${1:-}" = "session" ]; then
   name="${2:-main}"
@@ -24,8 +47,14 @@ if [ "${1:-}" = "session" ]; then
   fi
   # Service secrets must not reach the shell, tmux or anything started from them.
   unset GHOSTDEV_BASIC_AUTH GHOSTDEV_TELEGRAM_TOKEN TELEGRAM_BOT_TOKEN GHOSTDEV_PROXMOX_TOKEN_SECRET
+  sock="$(tmux_socket)"
   tmux=(tmux)
-  [ -z "${GHOSTDEV_TMUX_SOCKET:-}" ] || tmux+=(-S "$GHOSTDEV_TMUX_SOCKET")
+  if [ "$sock" != default ]; then
+    case "$sock" in
+      */*) tmux+=(-S "$sock") ;;
+      *)   tmux+=(-L "$sock") ;;
+    esac
+  fi
   if [[ $name == gw-* ]]; then
     # A plain shell under a workspace name would pose as that workspace's agent, so attach
     # or stop. "=" asks tmux for this exact name, not a prefix of another one.

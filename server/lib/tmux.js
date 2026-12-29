@@ -6,6 +6,7 @@ const { execFile } = require('child_process');
 const { HttpError } = require('./http');
 const { cached, logLimited, sleep } = require('./util');
 const { cleanEnv } = require('./exec');
+const { resolveTmuxSocket, tmuxSocketName, tmuxSocketArgs } = require('./config');
 const { SESS_RE, PASTE_UNSAFE, stripAnsi, checkName, validateSend } = require('./terminal');
 
 const SEP = '|~|';
@@ -20,6 +21,11 @@ const noTarget = (e) => noServer(e) || /can't find|session not found|no such ses
 const escapeArg = (a) => (a.endsWith(';') ? a.slice(0, -1) + '\\;' : a);
 function createTmux(cfg) {
   const asUser = !cfg.canLaunch;
+  const socket = cfg.tmuxSocket || (cfg.stateDir
+    ? resolveTmuxSocket(cfg.env || {}, cfg.stateDir)
+    : String((cfg.env && cfg.env.GHOSTDEV_TMUX_SOCKET) || '').trim() || 'default');
+  const socketArgs = tmuxSocketArgs(socket);
+  const socketName = tmuxSocketName(socket);
   // A server started from here hands this environment to every session.
   const env = cleanEnv(cfg.env);
   if (!env.LANG && !env.LC_ALL && !env.LC_CTYPE) env.LANG = 'C.UTF-8';
@@ -27,7 +33,7 @@ function createTmux(cfg) {
 
   function run(args, options = {}) {
     // -u: without a UTF-8 locale tmux replaces tabs and "❯" with "_".
-    const argv = ['-u'].concat(args);
+    const argv = ['-u', ...socketArgs, ...args];
     return new Promise((resolve, reject) => {
       const child = execFile(asUser ? '/usr/sbin/runuser' : 'tmux',
         asUser ? ['-u', cfg.tmuxUser, '--', 'tmux'].concat(argv) : argv,
@@ -175,6 +181,8 @@ function createTmux(cfg) {
 
   return {
     kind: 'tmux',
+    socket,
+    socketName,
     list,
     panePids,
     capture,
@@ -230,4 +238,4 @@ function createTmux(cfg) {
   };
 }
 
-module.exports = { createTmux, checkName, SESS_RE };
+module.exports = { createTmux, checkName, SESS_RE, resolveTmuxSocket, tmuxSocketName, tmuxSocketArgs };

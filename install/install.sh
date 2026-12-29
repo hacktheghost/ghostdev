@@ -238,10 +238,14 @@ home_write() {
 # >>> session check (install/test sources this block)
 # Names of the terminal user's tmux sessions, one per line.
 tmux_sessions() {
+  local args=() sock="${TMUX_SOCKET:-}"
+  if [ -n "$sock" ] && [ "$sock" != default ]; then
+    case "$sock" in */*) args=(-S "$sock") ;; *) args=(-L "$sock") ;; esac
+  fi
   { if [ "$(id -un)" = "$GHOSTDEV_USER" ]; then
-      env -u TMUX tmux list-sessions -F '#{session_name}'
+      env -u TMUX tmux "${args[@]}" list-sessions -F '#{session_name}'
     else
-      runuser -u "$GHOSTDEV_USER" -- env -u TMUX tmux list-sessions -F '#{session_name}'
+      runuser -u "$GHOSTDEV_USER" -- env -u TMUX tmux "${args[@]}" list-sessions -F '#{session_name}'
     fi 2>/dev/null || true; } | sort
 }
 # check_sessions BEFORE: warn loudly about sessions in BEFORE that no longer exist.
@@ -622,6 +626,16 @@ fi
 # State directory: workspaces, events and hook tokens, private to the terminal user.
 STATE_DIR="$(pick "$(env_val GHOSTDEV_STATE_DIR)" "$GHOSTDEV_HOME/.ghostdev")"
 [[ $STATE_DIR == /* && $STATE_DIR != / ]] || die "GHOSTDEV_STATE_DIR must be an absolute path: $STATE_DIR"
+# An installed service owns the user's tmux sessions even when GHOSTDEV_STATE_DIR was moved
+# outside ~/.ghostdev: pin GHOSTDEV_TMUX_SOCKET=default unless one was set, so upgrading an
+# existing install keeps its sessions instead of switching to a derived gd-<hash> socket.
+default_state="$GHOSTDEV_HOME/.ghostdev"
+if [ "$(readlink -m "$ROOT$STATE_DIR" 2>/dev/null || printf '%s' "$STATE_DIR")" != \
+     "$(readlink -m "$ROOT$default_state" 2>/dev/null || printf '%s' "$default_state")" ] \
+   && [ -z "$(env_val GHOSTDEV_TMUX_SOCKET)" ]; then
+  env_set GHOSTDEV_TMUX_SOCKET default
+fi
+TMUX_SOCKET="$(env_val GHOSTDEV_TMUX_SOCKET)"
 state="$ROOT$STATE_DIR"
 if [ -L "$state" ]; then
   warn "$state is a symlink, leaving its permissions alone (it should be private: mode 0700)"
