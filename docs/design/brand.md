@@ -29,7 +29,6 @@ To export again: open the SVG in a browser at the wanted size and take a screens
 
 - A wordmark in outlines, with a chosen typeface.
 - Icons for macOS (`.icns`) and the Tauri bundle, when the desktop shell exists.
-- The README screenshots still show the previous green.
 
 ## Marks of other services (`web/brand/services/`)
 
