@@ -38,11 +38,23 @@ curl -X PUT -H 'X-Ghostdev: 1' --data-binary @notes.txt \
      'http://127.0.0.1:7680/api/fs/upload?path=&name=notes.txt'
 ```
 
+## Sign-in
+
+Only with `GHOSTDEV_AUTH=password` ([SECURITY.md](SECURITY.md#built-in-sign-in)). Every other route then answers `401` with `code: "auth.required"` until the browser has the session cookie; with the sign-in off these routes exist and change nothing.
+
+| Route | |
+|---|---|
+| `GET /auth/status` | `{ mode, authenticated }`; with the sign-in on also `configured` (a password is set), `proxiedTerminal`, and for a signed-in browser `user` and `expires` |
+| `POST /auth/login` | `{ user, password }`. Sets the session cookie (`gd_session`, or `__Host-gd_session` over https) and answers `{ ok, user, expires }`. `401 auth.invalid` for a wrong user or password alike, `429 auth.throttled` with `Retry-After` and `retryAfter` after too many attempts, `503 auth.notConfigured` when no password is set, `404 auth.off` when the sign-in is off |
+| `POST /auth/logout` | Ends the session of the cookie and clears it. Never an error |
+| `POST /auth/logout-all` | Ends every session. Needs a session |
+| `GET /auth/check` | `204` when the browser is signed in or the sign-in is off, else `401`; no body. For nginx's `auth_request` in front of the terminal |
+
 ## Status
 
 ### GET /healthz
 
-`{ "ok": true, "version": "3.0.0", "tmuxSocket": "default" }`. `tmuxSocket` is the socket name only (`"default"`, `"gd-<hash>"`, or the basename of a socket path; `null` when `GHOSTDEV_TERMINAL=host`). Not covered by basic auth.
+`{ "ok": true, "version": "3.0.0", "tmuxSocket": "default" }`. `tmuxSocket` is the socket name only (`"default"`, `"gd-<hash>"`, or the basename of a socket path; `null` when `GHOSTDEV_TERMINAL=host`). Not covered by basic auth nor by the built-in sign-in.
 
 ### GET /stats
 

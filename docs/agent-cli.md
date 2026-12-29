@@ -40,6 +40,10 @@ Reports arrive as messages when you are idle: do not wait or poll.
 | `ghostdev checks [NAME]` | The project's checks and last results, or one's output |
 | `ghostdev check [NAME] [--timeout S]` | Run one (or all) and wait; default wait 540 seconds |
 
+## Not for agents: the sign-in password
+
+`ghostdev auth set-password`, `ghostdev auth logout-all` and `ghostdev auth status` are for whoever runs the server. They work on the state directory with the server's own code and need neither a workspace nor a running server; see [configuration.md](configuration.md#built-in-sign-in). They are not among the commands agents may run without asking.
+
 ## Options and exit status
 
 `--json` gives machine-readable output, `--help` (or `-h`) the help text.

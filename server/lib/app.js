@@ -31,6 +31,7 @@ const { registerWork } = require('./routes-work');
 const { loadModules, createFlags } = require('./modules');
 const { createAgentAuth } = require('./agent-access');
 const { isBlockedAddress } = require('./fetchurl');
+const { createAuth } = require('./auth');
 
 // options: isBlockedAddress (SSRF policy), modulesDir, hookBase, events (limits): for tests.
 // options.terminal(cfg): the terminal backend (terminal.js) to use instead of tmux.
@@ -40,7 +41,8 @@ function createApp(cfg, version, options = {}) {
   const store = createStore(cfg.stateDir);
   const log = createEventLog(cfg.stateDir);
   const events = createEvents(options.events);
-  const router = createRouter();
+  const auth = createAuth({ cfg, now: options.authNow });
+  const router = createRouter({ gate: auth.gate });
   const resolvePath = pathResolver(cfg);
   const notices = createNotices({ log, events });
   // A turn that ends is not news when the session is on screen, or when a module says the
@@ -121,14 +123,17 @@ function createApp(cfg, version, options = {}) {
   const agentVersions = createAgentVersions({ cfg, agents, resolvePath, terminal: tmux });
   registerWork(router.route, { agents, agentVersions, projects, workspaces, gitStats, changed: () => { sessions.refresh(); poke(); } });
   hooks.register(router.route);
+  auth.routes(router.route);
   const modules = loadModules(options.modulesDir || P.join(__dirname, '..', 'modules'),
     { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, gitStats, notices, hooks, hookSettings, terminal: tmux, inspector,
-      quietFinish: quietTurns, keepStopped, agentAuth: createAgentAuth({ launches, workspaces }) });
+      quietFinish: quietTurns, keepStopped, auth, agentAuth: createAgentAuth({ launches, workspaces }) });
 
   let stopping = null;
   return {
     dispatch: router.dispatch,
     terminal: tmux,
+    auth,
+    routes: router.routes,
     modules,
     // Parts used by the tests.
     parts: { store, events, workspaces, projects, sessions, launches, tracker, hooks, monitor, tmux, restore },
@@ -150,6 +155,7 @@ function createApp(cfg, version, options = {}) {
         workspaces.stop();
         fileChanges.stop();
         usage.stop();
+        auth.stop();
         events.close();
         if (tmux.close) tmux.close();
         stopping = Promise.all([monitor.stop(), store.flush(), log.flush(), ...flushing]).catch((e) => console.error(`[stop] ${e.message}`));

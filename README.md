@@ -25,8 +25,8 @@ Open <http://127.0.0.1:7680>, run `claude` in the first tab and log in. The firs
 
 This is a remote shell. Anyone who can reach the app can run commands as the ghostdev user.
 
-- It listens on `127.0.0.1` only, both in Docker and in the native install. It has no authentication of its own.
-- To use it from another machine, keep it on a VPN, or put it behind a reverse proxy that requires a login and serves HTTPS. `GHOSTDEV_BASIC_AUTH=user:password` adds basic auth over the whole app, but over plain HTTP the password travels unencrypted.
+- It listens on `127.0.0.1` only, both in Docker and in the native install. It has no authentication until you turn one on.
+- To use it from another machine, keep it on a VPN, or put it behind a reverse proxy that requires a login and serves HTTPS. `GHOSTDEV_BASIC_AUTH=user:password` adds basic auth over the whole app, and `GHOSTDEV_AUTH=password` ghostdev's own sign-in page with sessions and a limit on attempts ([setup](docs/configuration.md#built-in-sign-in)); over plain HTTP either password travels unencrypted.
 - Never expose it directly.
 
 Read [docs/SECURITY.md](docs/SECURITY.md) before running agents unattended: approvals inside the app guide the work, they are not security boundaries. Proxy configuration: [docs/reverse-proxy.md](docs/reverse-proxy.md).

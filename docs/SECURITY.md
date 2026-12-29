@@ -2,13 +2,13 @@
 
 **ghostdev gives a shell to whoever reaches it**, and runs coding agents with whatever that user can do. Treat access to it like SSH access to that account.
 
-It must sit behind a reverse proxy that authenticates users and serves HTTPS, or be reachable only over a VPN or from the machine itself. Never expose it directly.
+It must sit behind a reverse proxy that authenticates users and serves HTTPS, or be reachable only over a VPN or from the machine itself. Never expose it directly. The [built-in sign-in](#built-in-sign-in) (`GHOSTDEV_AUTH=password`) is a login of ghostdev's own for when there is no such proxy; it still needs HTTPS in front.
 
 ## Defaults
 
 - Docker publishes the ports on `127.0.0.1` (`GHOSTDEV_HOST_ADDR`). The native install makes nginx listen on `127.0.0.1` (`--bind`).
 - ttyd and the server listen on `127.0.0.1` behind nginx.
-- There is **no authentication** until you add it.
+- There is **no authentication** until you add it (`GHOSTDEV_AUTH` is `off` by default).
 - The container runs as the unprivileged user `ghost` (uid 1000) with `no-new-privileges`. The native install runs as the user given with `--user`. Do not use root.
 
 ## Exposing it
@@ -16,6 +16,7 @@ It must sit behind a reverse proxy that authenticates users and serves HTTPS, or
 1. VPN or overlay network (WireGuard, Tailscale and similar). Nothing is public.
 2. A reverse proxy with TLS and a login (SSO, forward auth or basic auth). See [reverse-proxy.md](reverse-proxy.md).
 3. Built-in basic auth: `GHOSTDEV_BASIC_AUTH=user:password`. It covers the UI, the API and the terminal, and the preview port; only `/api/healthz` is open. Without TLS the password is sent in clear text. The password is stored for nginx as a SHA-512 crypt hash (`$6$`, 5000 rounds), which nginx computes on every request. There is no rate limiting or lockout, so use a long random password: nginx applies `limit_req` before it checks the password, so it can only slow every request of an address, logged in or not, and a preview loads hundreds of files at once. To lock out an address that keeps failing, run fail2ban with its `nginx-http-auth` jail on nginx's error log, or use a proxy with a login of its own. After changing it, run the installer again or recreate the container (`docker compose up -d`). To set it with the installer, use `--basic-auth-file` or the variable `GHOSTDEV_INSTALL_BASIC_AUTH`: the value of `--basic-auth` can be read in the process list while the installer runs, and stays in the shell history and the sudo log.
+4. The built-in sign-in: `GHOSTDEV_AUTH=password`. ghostdev's own sign-in page, a password kept as a scrypt hash, sessions that expire and can be ended, and a limit on attempts. See [Built-in sign-in](#built-in-sign-in). It needs TLS in front like everything else: without it the password and the session cookie travel in clear text.
 
 When the proxy is on another machine and nginx therefore listens on the network, `--allow ADDR[,ADDR]` makes the native install answer only those client addresses (and localhost). It limits who can connect; it does not identify anyone.
 
@@ -23,12 +24,12 @@ When the proxy is on another machine and nginx therefore listens on the network,
 
 | Who calls | How it is recognised |
 |---|---|
-| Browser routes (`/api/...`) | **Nothing.** Only the header `X-Ghostdev: 1` on requests that change something, and refusal of requests the browser marks as cross-site. This protects a logged-in browser against other web sites. It does not identify the caller |
+| Browser routes (`/api/...`) | **Nothing** by default; with `GHOSTDEV_AUTH=password`, the session cookie of the [built-in sign-in](#built-in-sign-in). In both cases there is also the header `X-Ghostdev: 1` on requests that change something, and refusal of requests the browser marks as cross-site, which protect a logged-in browser against other web sites and do not identify the caller |
 | Agent routes (`/api/agent/...`) | A secret token per session, accepted only from this machine and only while its workspace is not archived |
 | Claude Code hooks and status line | Another per-session token, accepted only from this machine |
 | Preview port | A single-use ticket, then a cookie for one workspace and port |
 
-**Any local process can call the browser routes**, including processes of other users on the machine and the agents themselves. Basic auth and the proxy's login do not apply to the server port (9090). Do not run the native install on a shared multi-user host.
+**Any local process can call the browser routes**, including processes of other users on the machine and the agents themselves. Basic auth and the proxy's login do not apply to the server port (9090). Do not run the native install on a shared multi-user host. The built-in sign-in does apply to that port: with it, a process of another user needs a session like anyone else, while processes of the same user can read the local token (see below).
 
 ### Agent tokens
 
@@ -90,12 +91,62 @@ The same holds for the GitHub triggers: pull request and issue descriptions, rev
 
 ### Receiving webhooks from the internet
 
-- Publish **only that path** on the public side of your proxy, without the login the rest has, and keep everything else behind the VPN or login. With nginx, an exact match does it: `location = /api/automations/webhook { proxy_pass http://127.0.0.1:7680; }` in the public server block, and nothing else there. Built-in basic auth (`GHOSTDEV_BASIC_AUTH`) covers this path too, and GitHub cannot send a password: use a proxy in front instead.
+- Publish **only that path** on the public side of your proxy, without the login the rest has, and keep everything else behind the VPN or login. With nginx, an exact match does it: `location = /api/automations/webhook { proxy_pass http://127.0.0.1:7680; }` in the public server block, and nothing else there. Built-in basic auth (`GHOSTDEV_BASIC_AUTH`) covers this path too, and GitHub cannot send a password: use a proxy in front instead. The built-in sign-in (`GHOSTDEV_AUTH=password`) leaves this path to its own secret.
 - Use TLS, and prefer `signature`.
 - The automation's id is in the address and so in proxy logs; it is not a secret. The secret is never part of the address.
 - The rate limits count per automation, not per sender address: behind a proxy every request comes from the proxy.
 
 If you do not need events pushed to you, use the GitHub triggers instead: they poll with `gh` and expose nothing.
+
+## Built-in sign-in
+
+Off by default (`GHOSTDEV_AUTH=off`): nothing below exists then, no route asks for anything new and no file is written. `GHOSTDEV_AUTH=password` turns it on; any other value stops the server at start instead of leaving it open. Setting it up: [configuration.md](configuration.md#built-in-sign-in).
+
+It is one user with one password, for a single person or a small team that shares the account. It does not separate people from each other and has no roles.
+
+### What it does
+
+- **Password.** Kept only as a scrypt hash (N=65536, r=8, p=1, a 16-byte random salt, 64 MB of memory per guess) in `<state>/auth.json`, mode 0600, written in one step. It is set with `ghostdev auth set-password`, which reads it from the terminal without echo, from standard input, or from the first line of a file, and refuses it as an argument: it never appears in the process list, the shell history or the sudo log. The server never logs it.
+- **Session.** Signing in makes a 256-bit random token. The browser gets it in a cookie that is `HttpOnly` (scripts cannot read it), `SameSite=Strict` (other sites cannot make the browser send it) and `Path=/`; over https it is also `Secure` and carries the `__Host-` prefix, which binds it to this exact host. "Over https" means `GHOSTDEV_PUBLIC_ORIGIN` starts with `https://`, or the proxy on this machine says so in `X-Forwarded-Proto`. The server keeps only the SHA-256 of the token (`<state>/auth-sessions.json`, 0600), so sessions survive a restart and the file is useless to whoever reads it later.
+- **Session fixation.** A token is only ever made by the server at a successful sign-in. A cookie the browser brings to the sign-in is never adopted, and a session it did have is ended and replaced.
+- **Expiry.** A session ends 30 days after signing in (`GHOSTDEV_AUTH_SESSION_HOURS`) or after 7 days without a request (`GHOSTDEV_AUTH_IDLE_HOURS`), whichever comes first.
+- **Revocation.** "Sign out" ends that session. "Sign out everywhere" (in the settings, or `ghostdev auth logout-all` on the server) ends all of them, and so does a new password. The running server notices a change of `auth.json` within a second. Ending a session closes its open event streams and downloads at once, and its previews stop being served.
+- **Comparisons** of the user name, the password hash and the local token take the same time whatever is sent. The hash is computed even when the user name is wrong, and the answer is the same `401 wrong user or password` whichever of the two was wrong.
+- **Attempts.** Failures are counted per client address (per /64 for IPv6). After 5, that address waits before the next attempt is even looked at: 5 seconds, doubling with every further failure up to 15 minutes; the count is forgotten after an hour of quiet or a successful sign-in. More than 60 failures a minute from all addresses together make every sign-in wait for the rest of that minute, and at most 4 attempts are hashed at a time. Refused attempts get `429` with `Retry-After`.
+- **Which address.** Behind nginx every request comes from 127.0.0.1, so the address is the last entry of `X-Forwarded-For`, which nginx wrote. What the client put further left is ignored. With another proxy of yours in front of nginx, set `GHOSTDEV_AUTH_PROXY_HOPS=2`, or every client shares that proxy's count. Never set it higher than the number of proxies you run: the extra entry would be the client's own word.
+
+### What needs a session, and what does not
+
+With the sign-in on, the router asks for the session before it says anything about a request, so an address that does not exist answers `401` like one that does. This covers every route of the API, the event stream (`/events`), file downloads and uploads, the terminal and the previews. The exceptions are a fixed list, and the test suite fails when a route joins it without being added here (`server/test/auth.test.js`):
+
+| Open without a session | Why |
+|---|---|
+| `GET /healthz` | Liveness probes of Docker, systemd and monitors cannot sign in. It answers `ok`, the version and the name of the tmux socket, as it did under basic auth |
+| `GET /auth/status`, `POST /auth/login`, `POST /auth/logout` | The sign-in itself. `status` says whether the sign-in is on, whether a password is set and whether this browser is signed in; it names the user only to a signed-in browser |
+| `GET /auth/check` | nginx's question before it serves the terminal: `204` or `401`, no body. It says nothing a request to any other route would not |
+| `POST /hooks/claude`, `POST /hooks/statusline` | Called by Claude Code inside a session, which has no browser cookie. Each checks a per-session secret (`X-Ghostdev-Hook`) and is accepted only from this machine |
+| `/agent/*` (the `ghostdev` command of agents) | Called from inside workspace sessions. Each checks the per-session token (`X-Ghostdev-Agent`), only from this machine and only while the workspace is not archived; see [Agent tokens](#agent-tokens) |
+| `POST /automations/webhook` | Called by outside systems (GitHub), which cannot sign in. It checks the automation's own 32-byte secret or signature on every request; see [Incoming webhooks](#incoming-webhooks) |
+| Any route, from this machine, with the header `X-Ghostdev-Local` | Programs of this machine and user that are not browsers: the Telegram bridge. The token is 32 random bytes made at every start, in `<state>/auth-local.token` (0600), removed at stop. It is accepted only on a connection from this machine that carries no forwarding header, and nginx always adds one, so it is worth nothing from outside |
+| The files of the interface (HTML, scripts, styles, pictures) | They are the same for everybody and are published with the source; the sign-in screen is made of them. Nothing of the machine is in them |
+
+The terminal and the previews are not served by the API, so each has its own link to the session:
+
+- **Terminal behind nginx.** `/tty`, the websocket handshake included, is ttyd's. The installer and the Docker image make nginx ask the server first (`auth_request` to `/auth/check`) when `GHOSTDEV_AUTH=password`. **This is in the nginx site, not in the server**: after turning the sign-in on, run the installer again (or recreate the container) so that the site is rendered again; if you keep a site of your own, merge the `auth_request` lines. The installer warns when the site lacks them, and the interface warns after signing in when `/tty/` answers without a cookie.
+- **Terminal in the desktop app** (the gateway). The websocket is opened with a ticket from `POST /api/tty/ticket`, which needs the session.
+- **Previews.** A preview is opened with a ticket from the API, which needs the session; the ticket and the cookie it buys name that session and stop working when it ends. A preview cookie of before the sign-in was turned on is refused.
+
+### What it does not do
+
+- **No TLS.** Over plain HTTP the password and the cookie can be read and replayed by anyone on the path. Use it behind a proxy that serves HTTPS, or over a VPN.
+- **It does not end a terminal that is already open.** The session is checked when a terminal connects. A terminal websocket that is open when its session ends (signing out on another device, expiry, a new password) stays connected until its page closes or ttyd restarts. Signing out reloads the page, and so does a page that learns its session ended, which closes that browser's own terminals. After a session was stolen, sign out everywhere and restart ttyd (`systemctl restart ttyd`; agents keep running in tmux).
+- **Processes of the same user are not kept out.** They can read `auth-local.token` and the state directory, and so can the agents ghostdev starts. What it adds on the machine itself is that processes of *other* users no longer reach the browser routes on the server port.
+- **A previewed page on the same host name** (another port only) is the same site to a browser: its requests to the app carry the cookie. They cannot read answers (no CORS) nor change anything (`X-Ghostdev` cannot be sent across origins), but use a separate host name, as [Preview proxy](#preview-proxy) already asks.
+- **Sign-ins can be held up.** Someone who keeps failing from many addresses can make everybody wait (60 failures a minute). That limit is what bounds guessing when addresses are plentiful; a long random password is what makes guessing pointless.
+- **One account.** Everyone who knows the password is the same user, and "sign out everywhere" signs everyone out.
+- **The webhook path stays open by design** (it has its own secret), unlike under basic auth. Publishing only that path is still the advice.
+
+It can be combined with basic auth or a proxy's login: both must then pass.
 
 ## The gateway
 
@@ -104,6 +155,7 @@ With `GHOSTDEV_WEB_ROOT` set (the desktop app), the server answers the browser i
 - **Loopback only.** The server refuses to start with the gateway on any other address. It is not a way to expose ghostdev: for that, use the proxy and a login.
 - **Host.** A request whose `Host` is not `127.0.0.1`, `localhost` or `[::1]` with the server's port gets 421. A page of another site that points a name at 127.0.0.1 (DNS rebinding) is stopped here.
 - **Origin.** A request that carries an `Origin` other than the server's own gets 403, before any route. The router's own guards (`Sec-Fetch-Site`, `X-Ghostdev: 1` on writes) apply after that, as they do behind nginx.
+- **Sign-in.** `GHOSTDEV_AUTH=password` works here too, on top of the access cookie: the API and the terminal ticket then need a session.
 - **Access cookie.** Other programs of the same machine can reach a loopback port. With `GHOSTDEV_ENTER_KEY`, the interface, `/api` and the terminal page require a cookie (`gd_local`, `HttpOnly`, `SameSite=Strict`) whose value is made at start and kept in memory. The key buys it once, at `GET /api/local/enter?k=<key>`; the second use is refused, so a key read later from a process list is worth nothing. The key is removed from the environment handed to agents. `/api/healthz` stays open; `/agent/…` and `/hooks/…` keep their per-session tokens. Without a key no cookie is asked for: any local process can then call the API, as it can on the bare server port of a server install.
 - **Headers.** The same `Content-Security-Policy`, `X-Frame-Options`, `nosniff` and `Referrer-Policy` as `install/nginx-ghostdev.conf.tmpl`. The terminal page has its own policy: scripts from the server only, connections to the server and to the terminal host's websocket on 127.0.0.1.
 - **Files.** Only regular files inside the web root, symbolic links resolved first; no dot files, no `..`, no backslashes. Under `/tty/` only the page's own files and `vendor/`.
@@ -177,7 +229,7 @@ The microphone button uses the browser's speech recognizer (Web Speech API). gho
 - The Telegram token, basic auth password and Proxmox token are removed from the environment of terminal sessions, agents, checks and Claude runs started by the bot, but processes of the same user can still read them from `/proc/<pid>/environ`. ttyd also receives the basic auth credential on its command line.
 - The harness manager replaces secrets with placeholders, and the timeline and checkpoint prompts are redacted. **Both work by patterns** (key names and well-known token formats) and will miss some. They keep secrets off the screen; they are not access control. The file panel, diffs and terminals show files as they are.
 - **Checkpoints contain your files.** They are commits under `refs/ghostdev/*` in the repository, including untracked files that are not ignored (up to 20 MB each), except those whose name looks like a secret unless the project opts in. A normal push does not send them, but **`git push --mirror` would publish them**, as would copying the repository. The name check will miss some: add secrets to `.gitignore`.
-- The state directory (`~/.ghostdev`, mode 0700) holds prompts, messages, notices, command summaries, check output and session tokens.
+- The state directory (`~/.ghostdev`, mode 0700) holds prompts, messages, notices, command summaries, check output and session tokens. With the built-in sign-in it also holds the password hash (`auth.json`), the hashes of the browser sessions (`auth-sessions.json`) and, while the server runs, the local token (`auth-local.token`), each mode 0600.
 
 ## systemd units (native install)
 
@@ -199,7 +251,7 @@ Hardening of `ghostdev-stats.service` is **weaker than in 2.0**, because termina
 ## Other limits
 
 - `GHOSTDEV_FILES_ROOT` and `GHOSTDEV_FILES_READONLY` restrict the file panel and the harness manager, not terminals, agents or git operations. They are not a sandbox.
-- **No host name check.** nginx answers for any `Host`. A malicious web page could use DNS rebinding to reach an unauthenticated instance on localhost or your LAN. Turn on authentication if that matters to you.
+- **No host name check.** nginx answers for any `Host`. A malicious web page could use DNS rebinding to reach an unauthenticated instance on localhost or your LAN. Turn on authentication if that matters to you: with `GHOSTDEV_AUTH=password` or basic auth such a page gets nothing without the cookie or the password.
 - **Outbound requests.** With `GHOSTDEV_SHOW_PUBLIC_IP=true` (default) the server asks api.ipify.org for the public IP. Git fetch, pull and push and `gh` contact your remotes. "Generate" for a commit message sends the staged diff to Claude. The optional Telegram bridge sends messages, and screen excerpts, to Telegram. Agents have their own network access.
 - **Push notifications.** For each subscribed device the server posts to the browser vendor's push service (Google, Mozilla, Apple, Microsoft) an encrypted message holding the kind of notice, the workspace or session name and ids, never screen text; the service sees the server's IP address and the timing. Nothing is sent until a device subscribes; `GHOSTDEV_PUSH=false` turns it off. See [push.md](push.md).
 - The Proxmox host stats provider does not verify the TLS certificate. See [host-stats.md](host-stats.md).

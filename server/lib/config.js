@@ -6,6 +6,7 @@ const os = require('os');
 const P = require('path');
 const { execFileSync } = require('child_process');
 const { inside, realpathSoft } = require('./paths');
+const { authConfig } = require('./auth');
 
 function realUserHome({ userHome } = {}) {
   const given = typeof userHome === 'function' ? userHome() : userHome;
@@ -94,6 +95,8 @@ function loadConfig(env, options = {}) {
     // The gateway (gateway.js): serve the interface from this folder, without nginx. Off when empty.
     webRoot: env.GHOSTDEV_WEB_ROOT ? P.resolve(env.GHOSTDEV_WEB_ROOT) : '',
     enterKey: env.GHOSTDEV_ENTER_KEY || '',
+    // Built-in sign-in (auth.js). Off unless GHOSTDEV_AUTH=password.
+    auth: authConfig(env),
     label: env.GHOSTDEV_NODE_LABEL || os.hostname(),
     showPublicIp: (env.GHOSTDEV_SHOW_PUBLIC_IP || 'true') !== 'false',
     tmuxUser,

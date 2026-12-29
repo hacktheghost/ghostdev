@@ -5,6 +5,7 @@
 // Self-contained on purpose (it is installed on its own); it talks to the local server with
 // GHOSTDEV_URL, GHOSTDEV_WS and GHOSTDEV_TOKEN, which ghostdev puts in workspace sessions.
 const http = require('http');
+const fs = require('fs');
 const P = require('path');
 
 const HELP = `usage: ghostdev <command> [options]
@@ -45,6 +46,15 @@ const HELP = `usage: ghostdev <command> [options]
 
   checks [NAME]                   the project's checks and their last result, or one's output
   check [NAME] [--timeout S]      run a check (or all) and wait for the result
+
+  for whoever runs the server, not for agents (needs the server's files on this machine):
+  auth set-password [--user NAME] [--file PATH] [--state-dir DIR]
+                                  set or change the password of the built-in sign-in
+                                  (GHOSTDEV_AUTH=password). It is typed twice on a terminal,
+                                  or read from standard input or from the first line of PATH;
+                                  never an argument. Signs every session out
+  auth logout-all                 sign every session out
+  auth status                     whether a password is set, and for which user
 
   --json    machine-readable output (every command)
   --help    this text
@@ -436,9 +446,38 @@ async function run(api, [command, ...words], flags) {
   }
 }
 
+// `ghostdev auth ...` works on the state directory itself, with the server's own code: the
+// file format lives in one place. No server has to be running, and no workspace is needed.
+async function auth(argv) {
+  const flags = {}, words = [];
+  for (let i = 0; i < argv.length; i++) {
+    const m = /^--(user|file|state-dir)(?:=([\s\S]*))?$/.exec(argv[i]);
+    if (!m) {
+      if (/^--/.test(argv[i])) throw usage(`unknown option ${argv[i]}`);
+      words.push(argv[i]);
+      continue;
+    }
+    const value = m[2] !== undefined ? m[2] : argv[++i];
+    if (value === undefined) throw usage(`--${m[1]} needs a value`);
+    flags[m[1]] = value;
+  }
+  let here = __dirname;
+  try { here = P.dirname(fs.realpathSync(__filename)); } catch (e) { /* as started */ }
+  const candidates = [process.env.GHOSTDEV_SERVER_DIR, P.join(here, '..', 'server'), '/opt/ghostdev-server'].filter(Boolean).map((dir) => P.join(dir, 'lib', 'auth.js'));
+  const file = candidates.find((path) => fs.existsSync(path));
+  if (!file) throw new Failure(EXIT.MISSING, `the ghostdev server is not installed here (looked for ${candidates.join(', ')}); set GHOSTDEV_SERVER_DIR`);
+  try {
+    process.stdout.write(await require(file).cli(words, flags));
+    return 0;
+  } catch (e) {
+    throw e.usage ? new Failure(EXIT.USAGE, e.message) : e;
+  }
+}
+
 async function main(argv) {
   let json = argv.includes('--json');
   try {
+    if (argv[0] === 'auth') return await auth(argv.slice(1));
     const { flags, words } = parse(argv);
     json = !!flags.json;
     if (flags.help || !words.length) {

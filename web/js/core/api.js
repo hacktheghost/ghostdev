@@ -31,6 +31,10 @@ export function apiUrl(path, query) {
   return url;
 }
 
+// The built-in sign-in: told when the server says there is no session (any request, any time).
+let unauthorized = null;
+export const onUnauthorized = (fn) => { unauthorized = fn; };
+
 const isRaw = (body) => typeof body === 'string' || body instanceof Blob || body instanceof ArrayBuffer || ArrayBuffer.isView(body);
 
 // expect: 'json' (default) rejects anything else, such as a login page served with 200.
@@ -62,6 +66,7 @@ export async function request(path, { method, body, query, timeout, signal, expe
   const json = type.includes('json');
   const data = json ? await res.json().catch(() => null) : await res.text().catch(() => '');
   if (!res.ok) {
+    if (res.status === 401 && json && data?.code === 'auth.required') unauthorized?.();
     // A gateway status without the server's own JSON means the proxy could not reach it.
     const gateway = !json && [502, 503, 504].includes(res.status);
     const message = json && data && typeof data.error === 'string' ? data.error : gateway ? t('networkError') : 'HTTP ' + res.status;

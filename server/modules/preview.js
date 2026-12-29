@@ -109,7 +109,9 @@ exports.register = (app, options = {}) => {
   const picks = createPicks({ now: options.now });
   if (serve) {
     access = createAccess({
-      secure: serve.origin.protocol === 'https:', now: options.now, ticketMs: options.ticketMs, sessionMs: options.sessionMs
+      secure: serve.origin.protocol === 'https:', now: options.now, ticketMs: options.ticketMs, sessionMs: options.sessionMs,
+      // With the built-in sign-in, a preview lasts as long as the session that opened it.
+      bound: !!(app.auth && app.auth.enabled), isAlive: (session) => app.auth.isAlive(session)
     });
     const proxy = createProxy({
       resolve, access, origin, frameAncestors: () => [...framers], picks,
@@ -162,7 +164,10 @@ exports.register = (app, options = {}) => {
     // The picker reports to one address only: the app's, as this very request names it.
     const appOrigin = pick && framers.has(req.headers.origin) ? req.headers.origin : null;
     if (pick && !appOrigin) throw error(400, 'the element picker needs the Origin header of the app', 'preview.pickOrigin');
-    const ticket = access.ticket(id, port, { frame: !!embed });
+    const session = app.auth ? app.auth.sessionOf(req) : '';
+    // A program of this machine with the local token has no session a preview could hang on.
+    if (app.auth && app.auth.enabled && !session) throw error(403, 'a preview needs a signed-in browser', 'preview.needsSession');
+    const ticket = access.ticket(id, port, { frame: !!embed, session });
     const answer = { url: `${origin}/${id}/${port}${at[1]}${at[2] && at[2].length > 1 ? at[2] + '&' : '?'}gdp_ticket=${ticket}` };
     // `pick` in the answer is what the picker will put in its messages, for the app to compare.
     if (pick) answer.pick = picks.issue(ticket, id, port, appOrigin, Number(ticket.split('.')[0]));

@@ -684,9 +684,13 @@ function createBot(cfg, deps = {}) {
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), 5000);
     try {
+      // With the server's own sign-in on (GHOSTDEV_AUTH=password), programs of this machine
+      // and user show the token it leaves in its state directory instead of a session.
+      const headers = {};
+      try { headers['X-Ghostdev-Local'] = fs.readFileSync(P.join(cfg.stateDir, 'auth-local.token'), 'utf8').trim(); } catch (e) { /* sign-in is off */ }
       const res = await fetchFn(cfg.statsUrl + path, body
-        ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ghostdev': '1' }, body: JSON.stringify(body), signal: abort.signal }
-        : { signal: abort.signal });
+        ? { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json', 'X-Ghostdev': '1' }, body: JSON.stringify(body), signal: abort.signal }
+        : { headers, signal: abort.signal });
       const j = await res.json();
       if (!res.ok) throw Object.assign(new Error(j.error || 'http ' + res.status), { status: res.status });
       return j;

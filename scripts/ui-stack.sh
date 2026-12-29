@@ -20,13 +20,15 @@
 #                  so the preview browser can show ports of a workspace
 #   --open         no entry key: any local program may open the address, any number of
 #                  times (several ui-shot runs against one stack)
+#   --auth         the built-in sign-in on (GHOSTDEV_AUTH=password), with a password made here:
+#                  UI_STACK_USER and UI_STACK_PASSWORD say what to type
 #   --keep         keep the temporary folder on exit
 #
 # Everything started here is stopped on exit: the server, the tmux server, the folder.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0
+FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --fake-usage) FAKE_USAGE=1 ;;
@@ -36,9 +38,10 @@ while [[ $# -gt 0 ]]; do
     --demo) DEMO=1 ;;
     --preview) PREVIEW=1 ;;
     --open) OPEN=1 ;;
+    --auth) AUTH=1 ;;
     --keep) KEEP=1 ;;
     --) shift; break ;;
-    -h|--help) sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "ui-stack: unknown option $1" >&2; exit 2 ;;
   esac
   shift
@@ -168,12 +171,21 @@ if [[ "$PREVIEW" -eq 1 ]]; then
 fi
 [[ "$OPEN" -eq 1 ]] || ENTER_KEY="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64url"))')"
 
+AUTH_MODE=off
+if [[ "$AUTH" -eq 1 ]]; then
+  AUTH_MODE=password
+  export UI_STACK_USER=ui UI_STACK_PASSWORD
+  UI_STACK_PASSWORD="$(node -e 'console.log(require("crypto").randomBytes(12).toString("base64url"))')"
+  # Through standard input, as the command wants it: never an argument.
+  printf '%s\n' "$UI_STACK_PASSWORD" | env HOME="$TMP_HOME" GHOSTDEV_STATE_DIR="$STATE_DIR" node "$ROOT/bin/ghostdev" auth set-password --user "$UI_STACK_USER" >/dev/null
+fi
+
 env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" "${AGENT_PATH_SET[@]}" \
   GHOSTDEV_AGENT_UPDATES="$AGENT_UPDATES" GHOSTDEV_AGENT_REGISTRY="$REGISTRY_URL" \
   GHOSTDEV_STATE_DIR="$STATE_DIR" GHOSTDEV_FILES_ROOT="$FILES_ROOT" \
   GHOSTDEV_WEB_ROOT="$ROOT/web" GHOSTDEV_STATS_BIND=127.0.0.1 GHOSTDEV_STATS_PORT="$PORT" \
   GHOSTDEV_ENTER_KEY="$ENTER_KEY" GHOSTDEV_NODE_LABEL=ui-stack GHOSTDEV_SHOW_PUBLIC_IP=false \
-  GHOSTDEV_PUSH=false GHOSTDEV_LOGIN_PATH=false \
+  GHOSTDEV_PUSH=false GHOSTDEV_LOGIN_PATH=false GHOSTDEV_AUTH="$AUTH_MODE" \
   $([[ "$FAKE_AGENT" -eq 1 ]] && echo GHOSTDEV_FAKE_AGENT=1) \
   $([[ "$PREVIEW" -eq 1 ]] && echo "GHOSTDEV_PREVIEW_PORT=$PREVIEW_PORT GHOSTDEV_PREVIEW_ORIGIN=$PREVIEW_ORIGIN") \
   node "$ROOT/server/index.js" >"$WORK/server.log" 2>&1 &

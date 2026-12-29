@@ -41,6 +41,28 @@ check "skill installed" cmp -s "$repo/agent-skill/ghostdev/SKILL.md" "$root/usr/
 check "re-run remembers --allow and changes nothing" unchanged
 check "--allow survives" grep -qx 'ALLOW=192.0.2.10' "$conf"
 
+# The built-in sign-in: off, the site is byte for byte what the template gives without it; on,
+# nginx asks the server before anything under /tty (the terminal is ttyd's, not the server's).
+cp "$site" "$tmp/site.off"
+check "without the sign-in nginx asks the server nothing" absent auth_request "$site"
+check "--auth takes password or off only" refused --auth basic
+check "sign-in on" install_ --auth password
+check "the mode is written for the server" grep -qx 'GHOSTDEV_AUTH="password"' "$envf"
+tty_asks() { grep -A1 -F 'location ^~ /tty {' "$site" | grep -qx ' *auth_request /_ghostdev_auth;'; }
+check "the terminal asks the server first" tty_asks
+auth_location() { sed -n '/location = \/_ghostdev_auth {/,/}/p' "$site" > "$tmp/authloc" && grep -qx ' *internal;' "$tmp/authloc" \
+  && grep -qE '^ +proxy_pass http://127\.0\.0\.1:[0-9]+/auth/check;$' "$tmp/authloc" && grep -qF 'proxy_set_header Upgrade "";' "$tmp/authloc" \
+  && grep -qF 'proxy_set_header X-Original-URI $request_uri;' "$tmp/authloc"; }
+check "the question goes to the server's /auth/check, from inside only" auth_location
+check "nothing else asks: the API answers for itself" test "$(grep -c 'auth_request' "$site")" = 1
+check "the installer says how to set the password" grep -q 'ghostdev auth set-password' "$tmp/out"
+check "re-run remembers the sign-in and changes nothing" unchanged
+check "sign-in off again" install_ --auth off
+check "the site is what it was before" cmp -s "$site" "$tmp/site.off"
+docker_placeholders() { grep -qF 'location ^~ /tty {${TTY_AUTH}' "$repo/docker/nginx.conf.tmpl" && grep -qF '}${AUTH_LOCATION}' "$repo/docker/nginx.conf.tmpl" \
+  && grep -qF 'auth_request /_ghostdev_auth;' "$repo/docker/entrypoint.sh" && grep -qF '/auth/check;' "$repo/docker/entrypoint.sh"; }
+check "the Docker image wires the same question" docker_placeholders
+
 check "preview port needs an origin" refused --preview-port 8090
 check "preview origin needs a port" refused --preview-origin http://p.example
 check "preview port equal to the app port is refused" refused --preview-port 8080 --preview-origin http://p.example

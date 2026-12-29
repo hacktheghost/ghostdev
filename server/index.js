@@ -2,9 +2,10 @@
 /*
  * ghostdev-server: the backend of the GHOST.dev web terminal and agent workspaces.
  *
- * Serves on 127.0.0.1:<port> (default 9090), proxied under /api/ by nginx. It has no
- * authentication of its own: the proxy does that. State-changing requests are POST/PUT and
- * must carry `X-Ghostdev: 1` (CSRF guard). See docs/api.md.
+ * Serves on 127.0.0.1:<port> (default 9090), proxied under /api/ by nginx. By default it has no
+ * authentication of its own: the proxy does that. GHOSTDEV_AUTH=password turns on its own
+ * sign-in (lib/auth.js). State-changing requests are POST/PUT and must carry `X-Ghostdev: 1`
+ * (CSRF guard). See docs/api.md.
  *
  * Node >= 20, no dependencies. Configured through environment variables (.env.example).
  */
@@ -37,7 +38,7 @@ function createServer(options = {}) {
     else app.dispatch(req, res).catch((e) => sendError(req, res, e));
   });
   if (cfg.webRoot) {
-    gateway = createGateway({ cfg, dispatch: app.dispatch, terminal: app.terminal, webRoot: cfg.webRoot, enterKey: cfg.enterKey, port: () => server.address().port });
+    gateway = createGateway({ cfg, dispatch: app.dispatch, terminal: app.terminal, webRoot: cfg.webRoot, enterKey: cfg.enterKey, port: () => server.address().port, auth: app.auth });
     server.gateway = gateway;
   }
   server.headersTimeout = 30 * 1000;
@@ -64,7 +65,7 @@ function main() {
   server.listen(cfg.port, cfg.bind, () => console.log(`ghostdev-server ${VERSION} on ${cfg.bind}:${cfg.port} ` +
     `(label=${cfg.label}, host=${cfg.hostModule ? 'module' : cfg.pve.enabled ? 'proxmox' : 'off'}, ` +
     `files=${cfg.filesEnabled ? (cfg.filesRw ? 'rw' : 'ro') + '@' + cfg.filesRoot : 'off'}, state=${cfg.stateDir}` +
-    `${cfg.tmuxSocketName ? `, tmux=${cfg.tmuxSocketName}` : ''}${cfg.webRoot ? `, gateway=${cfg.webRoot}` : ''})`));
+    `${cfg.auth.mode !== 'off' ? `, auth=${cfg.auth.mode}` : ''}${cfg.tmuxSocketName ? `, tmux=${cfg.tmuxSocketName}` : ''}${cfg.webRoot ? `, gateway=${cfg.webRoot}` : ''})`));
   process.on('exit', () => server.app.flushSync());
   let stopping = false;
   const stop = () => {
