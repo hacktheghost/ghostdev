@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  chosen, chosenIn, createSelection, dirOf, fileOff, matchOff, nameOf, replaceTargets, requestOf, sameQuery, segments,
+  chosen, chosenIn, createSelection, dirOf, fileOff, keepUnchanged, matchOff, nameOf, replaceTargets, requestOf, sameQuery, segments,
   toggleFile, toggleMatch,
 } from '../model.js';
 
@@ -49,6 +49,22 @@ test('a result line is cut around its match, with the replacement when previewin
   assert.equal(segments({ ...m, to: '' }, true).to, ''); // a deletion is still a preview
   assert.equal(segments({ ...m, to: undefined }, true).to, null);
   assert.equal(segments({ ...m, col: 300, at: 60 }, false).cutStart, true);
+  // Indentation goes, and a long lead keeps only its end.
+  assert.equal(segments({ ...m, text: '    needle', at: 4, col: 5 }, false).before, '');
+  const long = segments({ line: 1, col: 41, len: 6, text: 'a'.repeat(30) + ' call(x, needle)', at: 39 }, false);
+  assert.deepEqual([long.before, long.cutStart], ['a'.repeat(15) + ' call(x, ', true]);
+});
+
+test('new results keep what was left out only in files that did not change', () => {
+  const s = createSelection();
+  toggleFile(s, 'src/b.js');
+  toggleMatch(s, 'a.js', 1);
+  toggleMatch(s, 'big.txt', 0);
+  const after = files().filter((f) => f.path !== 'big.txt').map((f) => (f.path === 'a.js' ? { ...f, rev: 'other' } : f));
+  keepUnchanged(s, files(), after);
+  assert.equal(fileOff(s, 'src/b.js'), true);
+  assert.equal(matchOff(s, 'a.js', 1), false);
+  assert.equal(s.matches.has('big.txt'), false);
 });
 
 test('the request follows the fields', () => {

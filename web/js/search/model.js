@@ -19,6 +19,17 @@ export function toggleMatch(selection, path, index) {
   else selection.matches.delete(path);
 }
 
+// New results for the same search: what was left out stays so only in files that did not change,
+// since the indexes of a file's matches mean nothing once its content is another.
+export function keepUnchanged(selection, before, after) {
+  const revs = new Map(after.map((file) => [file.path, file.rev]));
+  for (const file of before) {
+    if (revs.get(file.path) === file.rev) continue;
+    selection.files.delete(file.path);
+    selection.matches.delete(file.path);
+  }
+}
+
 // Matches of one file that will be replaced. Matches the server counted but did not list
 // (file.count > file.matches.length) cannot be left out one by one, so they count as chosen.
 export function chosenIn(selection, file) {
@@ -47,17 +58,22 @@ export function replaceTargets(selection, files) {
   });
 }
 
+const LEAD = 24; // characters shown before a match
+
 // The pieces of a result line: text before the match, the match, what replaces it (when a
 // replacement is being previewed) and the text after it.
 export function segments(match, previewing) {
   const end = match.at + match.len;
+  // The panel is narrow: indentation is dropped and a long lead is cut, so the match is in sight.
+  const lead = match.text.slice(0, match.at).trimStart();
+  const cut = lead.length > LEAD;
   return {
-    before: match.text.slice(0, match.at),
+    before: cut ? lead.slice(-LEAD) : lead,
     hit: match.text.slice(match.at, end),
     to: previewing && typeof match.to === 'string' ? match.to : null,
     after: match.text.slice(end),
     // The server cut a long line: say so at the cut ends.
-    cutStart: match.col - 1 > match.at,
+    cutStart: cut || match.col - 1 > match.at,
   };
 }
 

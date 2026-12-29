@@ -6,7 +6,7 @@ import { addStrings } from '../i18n/index.js';
 import { relative } from '../panels/files/fs.js';
 import { diskChanged } from '../panels/files/viewer.js';
 import {
-  chosen, chosenIn, createSelection, dirOf, fileOff, matchOff, nameOf, replaceTargets, requestOf, sameQuery, segments,
+  chosen, chosenIn, createSelection, dirOf, fileOff, keepUnchanged, matchOff, nameOf, replaceTargets, requestOf, sameQuery, segments,
   toggleFile, toggleMatch,
 } from './model.js';
 import strings from './strings.js';
@@ -139,6 +139,7 @@ function mount(container, firstCtx) {
     failure = error;
     // A new preview of the same search keeps what was left out; another search starts over.
     if (!result || !data || ['query', 'regex', 'matchCase', 'word', 'include'].some((key) => result.asked[key] !== body[key])) selection = createSelection();
+    else keepUnchanged(selection, result.files, data.files);
     result = data ? { ...data, asked: body } : null;
     draw();
   }
@@ -200,7 +201,7 @@ function mount(container, firstCtx) {
       h('button', {
         type: 'button', class: 'sr-file-main', 'aria-expanded': String(open), 'aria-label': t(open ? 'sr_collapse' : 'sr_expand', { path: file.path }), title: file.path,
         onclick: () => { if (!collapsed.delete(file.path)) collapsed.add(file.path); draw(); },
-      }, icon(open ? 'down' : 'right'), h('span', { class: 'sr-name', text: nameOf(file.path) }), h('span', { class: 'sr-dir', text: dirOf(file.path) })),
+      }, icon(open ? 'down' : 'right'), h('span', { class: 'sr-name', text: nameOf(file.path) }), h('span', { class: 'sr-dir', text: dirOf(file.path).replace(/\/$/, '') })),
       h('span', { class: 'tab-badge', text: String(previewing() ? chosenIn(selection, file) : file.count) }),
       check);
     const block = h('div', { class: 'sr-group', role: 'listitem' }, head);
