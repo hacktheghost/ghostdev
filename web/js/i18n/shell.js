@@ -15,6 +15,7 @@ export default {
   hostIp: ['Host IP', 'IP del anfitrión', 'IP do host', 'IP de l’hôte'],
   publicIp: ['Public IP', 'IP pública', 'IP pública', 'IP publique'],
   claudeVersion: ['Claude Code', 'Claude Code', 'Claude Code', 'Claude Code'],
+  antigravityVersion: ['Antigravity CLI', 'Antigravity CLI', 'Antigravity CLI', 'Antigravity CLI'],
   appVersion: ['ghostdev', 'ghostdev', 'ghostdev', 'ghostdev'],
   usageTitle: ['Claude usage limits', 'Límites de uso de Claude', 'Limites de uso do Claude', 'Limites d’utilisation de Claude'],
   usageClaude: ['Claude', 'Claude', 'Claude', 'Claude'],

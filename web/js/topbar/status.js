@@ -61,6 +61,6 @@ export function renderDetails() {
       ? h('p', { class: 'muted', text: t('hostUnavailable') })
       : block(t('host') + (s.host.node ? ' · ' + s.host.node : ''), [...usage(s.host), [t('hostIp'), ips.host]]));
   }
-  blocks.push(block('', [[t('appVersion'), s.version], [t('claudeVersion'), s.claudeVersion]]));
+  blocks.push(block('', [[t('appVersion'), s.version], [t('claudeVersion'), s.claudeVersion], [t('antigravityVersion'), s.antigravityVersion]]));
   body.replaceChildren(...blocks);
 }

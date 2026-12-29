@@ -77,7 +77,7 @@ test('healthz and stats', async () => {
   assert.strictEqual(s.filesRw, true);
   assert.strictEqual(s.ct.load.length, 3);
   assert.ok(s.ct.uptime > 0 && s.ct.disk.total > 0 && s.ct.mem.total > 0);
-  assert.ok(!('host' in s) && !('public' in s.ips) && 'claudeVersion' in s);
+  assert.ok(!('host' in s) && !('public' in s.ips) && 'claudeVersion' in s && 'antigravityVersion' in s);
 });
 
 test('shells lists ids and names, never paths', async () => {

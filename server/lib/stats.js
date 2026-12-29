@@ -149,11 +149,12 @@ function publicIp() { // fire and forget; cached 5 min
   };
 }
 
-function claudeVersion(cfg, resolvePath) { // at startup, then hourly; never blocks a request
+// The version an agent CLI reports: at startup, then hourly; never blocks a request.
+function cliVersion(cfg, resolvePath, name) {
   let version = null, at = 0;
   const refresh = async () => {
     const path = await resolvePath();
-    const bin = await which('claude', path);
+    const bin = await which(name, path);
     if (!bin) { version = null; return; }
     execFile(bin, ['--version'], { timeout: 10000, env: cleanEnv(Object.assign({}, cfg.env, { PATH: path })) }, (err, out) => {
       version = err ? null : (String(out).match(/\d+\.\d+\.\d+\S*/) || [null])[0];
@@ -162,7 +163,7 @@ function claudeVersion(cfg, resolvePath) { // at startup, then hourly; never blo
   return () => {
     if (!at || Date.now() - at >= 3600 * 1000) {
       at = Date.now();
-      refresh().catch((e) => logLimited('claude-version', e));
+      refresh().catch((e) => logLimited(name + '-version', e));
     }
     return version;
   };
@@ -173,9 +174,11 @@ function createStats(cfg, { version, resolvePath }) {
   const cpu = cpuSampler();
   const disk = cached(30000, () => localDisk());
   const pubIp = publicIp();
-  const claude = claudeVersion(cfg, resolvePath);
+  const claude = cliVersion(cfg, resolvePath, 'claude');
+  const antigravity = cliVersion(cfg, resolvePath, 'agy');
   cpu();
   claude();
+  antigravity();
 
   return async function stats() {
     const ips = { ct: localIp() };
@@ -183,7 +186,7 @@ function createStats(cfg, { version, resolvePath }) {
     const [c, mem, d, lu, host] = await Promise.all([cpu(), localMem(), disk(), loadAndUptime(), hostSource && hostSource()]);
     const out = {
       label: cfg.label, version, files: cfg.filesEnabled, filesRw: cfg.filesEnabled && cfg.filesRw, fetchUrl: cfg.fetchUrl,
-      ct: Object.assign({ cpu: c, mem, disk: d }, lu), ips, claudeVersion: claude(), ts: Date.now()
+      ct: Object.assign({ cpu: c, mem, disk: d }, lu), ips, claudeVersion: claude(), antigravityVersion: antigravity(), ts: Date.now()
     };
     if (host) {
       const { ip, ...rest } = host;

@@ -63,6 +63,7 @@ curl -X PUT -H 'X-Ghostdev: 1' --data-binary @notes.txt \
   "host": { "cpu": 0, "mem": {}, "disk": {}, "node": "pve" },  // only with a host provider; { "error": true } if it fails
   "ips": { "ct": "192.0.2.5", "host": "192.0.2.10", "public": "203.0.113.7" },
   "claudeVersion": "2.1.358", // or null
+  "antigravityVersion": "1.6.5", // or null: the version `agy` reports, when it is installed
   "ts": 0                     // epoch ms
 }
 ```
