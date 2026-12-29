@@ -69,13 +69,18 @@ function createRestore({ cfg, store, events, launches, tmux, workspaces, agents,
     if (mode === 'off') pending.clear(); // and what is found lost now is only forgotten
     await launches.refreshExits();
     const live = new Map((await tmux.list()).map((s) => [s.name, s.created]));
+    // A reboot takes the tmux server with it. One that has been running since before a
+    // session was started did not lose that session: somebody closed it there while this
+    // server was not looking, and what the user closed is not started again.
+    const serverStarted = typeof tmux.serverStarted === 'function' ? await tmux.serverStarted() : null;
+    const closedThere = (r) => serverStarted !== null && !live.has(r.session) && serverStarted * 1000 <= r.created + SAME_SESSION_MS;
     const now = Date.now();
     for (const r of launches.all()) {
       if (!(r.argc > 0) || r.agent === 'shell' || pending.has(r.session)) continue;
       if (r.exitCode !== null && !KILLED.has(r.exitCode)) continue;
       const created = live.get(r.session);
       if (created !== undefined && created * 1000 <= r.created + SAME_SESSION_MS) continue; // still there
-      if (mode !== 'off') pending.set(r.session, {
+      if (mode !== 'off' && !closedThere(r)) pending.set(r.session, {
         session: r.session, workspaceId: r.workspaceId, agent: r.agent, permission: r.permission || null, model: r.model || null,
         conversation: r.claudeSessionId || null, created: r.created, lostAt: now
       });

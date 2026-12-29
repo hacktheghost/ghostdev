@@ -70,6 +70,9 @@ function validateSend({ s, text, keys }) {
  * @property {(name: string, to: string) => Promise<{ ok: true, name: string }>} rename
  * @property {(m: { s: string, text?: string, keys?: string[], enter?: boolean, paste?: boolean }) => Promise<{ ok: true }>} send
  * @property {() => Promise<Map<string, number[]>>} panePids  session name -> process ids of its panes
+ * @property {() => Promise<number|null>} [serverStarted]
+ *   tmux only: when the server that holds the sessions started (epoch seconds), null when none
+ *   runs. lib/restore.js tells a reboot from a session that was closed by it.
  * @property {(req: object, socket: object, head: Buffer, target: { name: string, shell?: string }) => void} [upgrade]
  *   pty only (on Linux ttyd attaches): takes over an authenticated websocket upgrade for a session
  */

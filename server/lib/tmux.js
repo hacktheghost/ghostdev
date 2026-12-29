@@ -179,12 +179,21 @@ function createTmux(cfg) {
     return pids;
   }
 
+  // When the tmux server started, in epoch seconds; null when there is none or it does not say.
+  async function serverStarted() {
+    try {
+      const at = Number((await run(['display-message', '-p', '#{start_time}'])).trim());
+      return Number.isFinite(at) && at > 0 ? at : null;
+    } catch (e) { return null; }
+  }
+
   return {
     kind: 'tmux',
     socket,
     socketName,
     list,
     panePids,
+    serverStarted,
     capture,
     captureStyled,
     typeInto,

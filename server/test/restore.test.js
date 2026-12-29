@@ -118,6 +118,23 @@ test('what the user closed, archived or finished on purpose does not come back',
   for (const ws of [killed, archived, exited, later]) assert.ok(!live.includes(ws.id), ws.name);
 });
 
+test('a session closed in tmux while the server was down was closed by the user, not lost in a reboot', async () => {
+  const closed = await ready({ name: 'closed meanwhile' });
+  const kept = await ready({ name: 'still running' });
+  await app.close();
+  // The tmux server lives on, as it does through an upgrade of ghostdev: no reboot happened.
+  box.tmux('kill-session', '-t', `=${closed.sessions[0]}`);
+  app = await box.boot({ GHOSTDEV_RESTORE_SESSIONS: 'auto' });
+  assert.deepStrictEqual(await app.get('/sessions/restore'), { mode: 'auto', pending: [] });
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.deepStrictEqual(await sessionsOf(closed.id), [], 'not started again');
+  assert.deepStrictEqual(await sessionsOf(kept.id), kept.sessions);
+
+  await app.close();
+  app = await box.boot();
+  assert.deepStrictEqual(await pending(), [], 'nor offered by the next server');
+});
+
 test('two sessions of one agent in a workspace resume one conversation: only the latest comes back', async () => {
   const ws = await ready({ name: 'twice' });
   const second = (await app.post('/workspaces/terminal', { id: ws.id, agent: 'fake', permission: 'yolo' })).json.session;
@@ -196,4 +213,25 @@ test('Claude Code resumes the conversation of the lost session when it is known'
   assert.deepStrictEqual(argv(claude, { conversation: id }), ['/bin/claude'], 'only when resuming');
   const codex = Object.assign({}, claude, { id: 'codex', resumeArgs: ['resume', '--last'], resumeSessionArgs: undefined });
   assert.deepStrictEqual(argv(codex, { resume: true, conversation: id }), ['/bin/claude', 'resume', '--last']);
+});
+
+test('tmux not answering at startup drops no record and offers nothing', async () => {
+  const { createRestore } = require('../lib/restore');
+  const records = new Map([['gw-aaaaaaaa-1', { session: 'gw-aaaaaaaa-1', workspaceId: 'aaaaaaaa', agent: 'fake', argc: 1, exitCode: null, created: Date.now() - 60000 }]]);
+  const removed = [];
+  const saved = new Map();
+  const restore = createRestore({
+    cfg: { canLaunch: true, restoreSessions: 'auto' },
+    store: { get: (key) => saved.get(key), set: (key, value) => saved.set(key, value) },
+    events: { emit() {} },
+    launches: { refreshExits: async () => {}, all: () => [...records.values()], ofWorkspace: () => [], remove: async (name) => { removed.push(name); records.delete(name); } },
+    tmux: { list: async () => { throw new Error('tmux unavailable'); }, serverStarted: async () => null },
+    workspaces: { get: () => ({ status: 'ready', name: 'w' }), terminal: async () => { throw new Error('nothing may be started'); } },
+    agents: { get: () => ({ name: 'Fake agent', resumeArgs: ['--resume'] }) },
+    notices: { add() {} }
+  });
+  await assert.rejects(restore.scan(), /tmux unavailable/);
+  assert.deepStrictEqual([removed, records.size], [[], 1], 'the record of a session that may well be alive stays');
+  assert.deepStrictEqual((await restore.view()).pending, []);
+  assert.deepStrictEqual(await restore.run({}), { restored: [], failed: [], pending: [] });
 });

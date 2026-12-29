@@ -168,6 +168,7 @@ A restored session is a new tmux session in the same workspace folder, with the 
 Never restored:
 
 - sessions closed from ghostdev, sessions whose agent had exited, and plain shells;
+- sessions closed in tmux itself while the server was not running (`tmux kill-session`, a closed pane): the tmux server that held them is still the one that was running when they started, so no reboot took them. On Windows, where there is no tmux, this case is not told apart;
 - workspaces that are archived, deleted, still being created or failed, and those where the same agent was started again meanwhile;
 - workspaces whose crew missions are all finished, failed or stopped;
 - more than one session per workspace and agent when they would resume the same conversation (the latest one comes back).
