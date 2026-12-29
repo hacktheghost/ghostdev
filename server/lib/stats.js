@@ -3,6 +3,7 @@
 const https = require('https');
 const fsp = require('fs').promises;
 const os = require('os');
+const P = require('path');
 const { execFile } = require('child_process');
 const { cached, logLimited, withTimeout, readText } = require('./util');
 const { cleanEnv, which } = require('./exec');
@@ -14,14 +15,24 @@ function localIp() {
   return '127.0.0.1';
 }
 
-function cpuSampler() {
+// Busy share of all cores between two readings, from os.cpus(): where there is no /proc/stat.
+function osCpuTimes(cpus) {
+  let idle = 0, total = 0;
+  for (const { times } of cpus) {
+    idle += times.idle;
+    total += times.user + times.nice + times.sys + times.idle + times.irq;
+  }
+  return { idle, total };
+}
+
+function cpuSampler({ read = readText, cpus = os.cpus } = {}) {
   let prev = null, at = 0, pct = 0;
   return async () => {
     if (prev && Date.now() - at < 1000) return pct; // short windows are just noise
     at = Date.now();
-    const line = (await readText('/proc/stat')).split('\n')[0];
+    const line = (await read('/proc/stat')).split('\n')[0];
     const p = line.trim().split(/\s+/).slice(1).map(Number);
-    const cur = { idle: (p[3] || 0) + (p[4] || 0), total: p.reduce((a, b) => a + b, 0) };
+    const cur = line ? { idle: (p[3] || 0) + (p[4] || 0), total: p.reduce((a, b) => a + b, 0) } : osCpuTimes(cpus());
     if (prev && cur.total > prev.total) {
       pct = Math.round(Math.max(0, Math.min(100, (1 - (cur.idle - prev.idle) / (cur.total - prev.total)) * 100)));
     }
@@ -30,20 +41,23 @@ function cpuSampler() {
   };
 }
 
-async function localMem() { // cgroup v2 if limited, else /proc/meminfo
-  const cur = parseInt(await readText('/sys/fs/cgroup/memory.current'), 10);
-  const max = parseInt(await readText('/sys/fs/cgroup/memory.max'), 10);
+async function localMem({ read = readText } = {}) { // cgroup v2 if limited, else /proc/meminfo, else what Node knows
+  const cur = parseInt(await read('/sys/fs/cgroup/memory.current'), 10);
+  const max = parseInt(await read('/sys/fs/cgroup/memory.max'), 10);
   if (max && !isNaN(cur)) return { used: cur, total: max };
-  const mi = await readText('/proc/meminfo');
+  const mi = await read('/proc/meminfo');
   const tot = (mi.match(/MemTotal:\s+(\d+)/) || [])[1] * 1024;
   const av = (mi.match(/MemAvailable:\s+(\d+)/) || [])[1] * 1024;
   return tot ? { used: tot - av, total: tot } : { used: os.totalmem() - os.freemem(), total: os.totalmem() };
 }
 
-async function localDisk() {
+// The volume of "/"; on Windows, where there are several, the one of the home directory.
+const diskRoot = (platform = process.platform, home = os.homedir()) => (platform === 'win32' ? P.win32.parse(home).root || 'C:\\' : '/');
+
+async function localDisk({ platform = process.platform, statfs = fsp.statfs && fsp.statfs.bind(fsp) } = {}) {
   try {
-    if (fsp.statfs) {
-      const s = await fsp.statfs('/');
+    if (statfs) {
+      const s = await statfs(diskRoot(platform));
       return { used: (s.blocks - s.bfree) * s.bsize, total: s.blocks * s.bsize };
     }
     const out = await new Promise((res, rej) => execFile('df', ['-kP', '/'], (e, o) => (e ? rej(e) : res(o))));
@@ -52,10 +66,13 @@ async function localDisk() {
   } catch (e) { return { used: 0, total: 0 }; }
 }
 
-async function loadAndUptime() {
-  const l = (await readText('/proc/loadavg')).split(' ').slice(0, 3).map(Number);
-  const up = parseFloat(await readText('/proc/uptime'));
-  return { load: l.length === 3 ? l : os.loadavg(), uptime: Math.round(up || os.uptime()) };
+// Windows has no load average (os.loadavg() is all zeros there): it is left out.
+async function loadAndUptime({ platform = process.platform, read = readText } = {}) {
+  const up = parseFloat(await read('/proc/uptime'));
+  const uptime = Math.round(up || os.uptime());
+  if (platform === 'win32') return { uptime };
+  const l = (await read('/proc/loadavg')).split(' ').slice(0, 3).map(Number);
+  return { load: l.length === 3 ? l : os.loadavg(), uptime };
 }
 
 // Built-in Proxmox host provider (READ-ONLY API token).
@@ -154,7 +171,7 @@ function claudeVersion(cfg, resolvePath) { // at startup, then hourly; never blo
 function createStats(cfg, { version, resolvePath }) {
   const hostSource = hostStatsSource(cfg);
   const cpu = cpuSampler();
-  const disk = cached(30000, localDisk);
+  const disk = cached(30000, () => localDisk());
   const pubIp = publicIp();
   const claude = claudeVersion(cfg, resolvePath);
   cpu();
@@ -177,4 +194,4 @@ function createStats(cfg, { version, resolvePath }) {
   };
 }
 
-module.exports = { createStats };
+module.exports = { createStats, cpuSampler, localMem, localDisk, loadAndUptime, diskRoot };

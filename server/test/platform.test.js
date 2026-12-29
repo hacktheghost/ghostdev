@@ -1,0 +1,148 @@
+'use strict';
+// What lib/stats.js, lib/config.js and lib/worktreeinclude.js do where Linux's files and
+// permissions are missing, with made-up inputs: none of this ran on Windows.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const P = require('path');
+const { execFileSync } = require('child_process');
+const { cpuSampler, localMem, localDisk, loadAndUptime, diskRoot } = require('../lib/stats');
+const { loadConfig } = require('../lib/config');
+const { copyIncluded } = require('../lib/worktreeinclude');
+const { run } = require('../lib/exec');
+
+const tmp = fs.mkdtempSync(P.join(os.tmpdir(), 'gd-platform-'));
+test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+const noProc = async () => ''; // what readText gives for a file that cannot be read
+const cpu = (user, idle) => ({ times: { user, nice: 0, sys: 0, idle, irq: 0 } });
+
+test('cpu falls back to os.cpus() deltas without /proc/stat', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const readings = [[cpu(100, 900), cpu(100, 900)], [cpu(400, 1100), cpu(200, 1300)], [cpu(400, 1100), cpu(200, 1300)]];
+  const sample = cpuSampler({ read: noProc, cpus: () => readings.shift() });
+  assert.strictEqual(await sample(), 0, 'nothing to compare with yet');
+  t.mock.timers.tick(2000);
+  assert.strictEqual(await sample(), 40, '400 busy of 1000 across both cores');
+  t.mock.timers.tick(2000);
+  assert.strictEqual(await sample(), 40, 'no time passed on the counters: the last value stays');
+});
+
+test('cpu still reads /proc/stat where it exists', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const lines = ['cpu  100 0 0 900 0 0 0 0 0 0\ncpu0 1 1 1 1\n', 'cpu  350 0 0 1100 50 0 0 0 0 0\n'];
+  const sample = cpuSampler({ read: async () => lines.shift(), cpus: () => { throw new Error('not used'); } });
+  await sample();
+  t.mock.timers.tick(2000);
+  assert.strictEqual(await sample(), 50);
+});
+
+test('memory, disk and uptime come from Node when /proc and cgroups are missing', async () => {
+  const mem = await localMem({ read: noProc });
+  assert.strictEqual(mem.total, os.totalmem());
+  assert.ok(mem.used > 0 && mem.used < mem.total);
+
+  const asked = [];
+  const disk = await localDisk({ platform: 'win32', statfs: async (path) => { asked.push(path); return { blocks: 1000, bfree: 250, bsize: 4096 }; } });
+  assert.deepStrictEqual(disk, { used: 750 * 4096, total: 1000 * 4096 });
+  assert.strictEqual(asked.length, 1);
+  assert.strictEqual(diskRoot('win32', 'D:\\Users\\x'), 'D:\\');
+  assert.strictEqual(diskRoot('win32', '\\\\server\\share\\home'), '\\\\server\\share\\');
+  assert.strictEqual(diskRoot('linux', '/home/x'), '/');
+  assert.deepStrictEqual(await localDisk({ platform: 'win32', statfs: async () => { throw new Error('EINVAL'); } }), { used: 0, total: 0 });
+
+  const win = await loadAndUptime({ platform: 'win32', read: noProc });
+  assert.deepStrictEqual(Object.keys(win), ['uptime'], 'no load average on Windows');
+  assert.ok(win.uptime > 0);
+  const other = await loadAndUptime({ platform: 'darwin', read: noProc });
+  assert.strictEqual(other.load.length, 3);
+  assert.ok(other.uptime > 0);
+  const linux = await loadAndUptime({ platform: 'linux', read: async (f) => (f === '/proc/loadavg' ? '0.50 0.25 0.10 1/100 999\n' : '1234.56 99.0\n') });
+  assert.deepStrictEqual(linux, { load: [0.5, 0.25, 0.1], uptime: 1235 });
+});
+
+test('canLaunch: only root watching another user\'s tmux cannot; no getuid (Windows) can', (t) => {
+  const env = (extra) => Object.assign({ GHOSTDEV_FILES_ROOT: tmp, GHOSTDEV_STATE_DIR: P.join(tmp, 'state') }, extra);
+  const original = process.getuid;
+  t.after(() => { process.getuid = original; });
+
+  process.getuid = undefined; // as on win32
+  assert.strictEqual(loadConfig(env({})).canLaunch, true);
+  assert.strictEqual(loadConfig(env({ GHOSTDEV_TMUX_USER: 'ghost' })).canLaunch, true);
+
+  process.getuid = () => 0;
+  assert.strictEqual(loadConfig(env({ GHOSTDEV_TMUX_USER: 'ghost' })).canLaunch, false);
+  assert.strictEqual(loadConfig(env({ GHOSTDEV_TMUX_USER: 'root' })).canLaunch, true);
+  assert.strictEqual(loadConfig(env({})).canLaunch, true);
+
+  process.getuid = () => 1000;
+  assert.strictEqual(loadConfig(env({ GHOSTDEV_TMUX_USER: 'ghost' })).canLaunch, true);
+  // The default state directory is the same on every platform.
+  assert.strictEqual(loadConfig({ GHOSTDEV_FILES_ROOT: tmp }).stateDir, P.join(os.homedir(), '.ghostdev'));
+});
+
+function includeFixture(name) {
+  const source = P.join(tmp, name, 'source'), target = P.join(tmp, name, 'target');
+  fs.mkdirSync(P.join(source, 'local', 'cache'), { recursive: true });
+  fs.mkdirSync(target, { recursive: true });
+  execFileSync('git', ['init', '-q', source]);
+  fs.writeFileSync(P.join(source, '.gitignore'), '.env*\nlocal/\n');
+  fs.writeFileSync(P.join(source, '.worktreeinclude'), '.env*\nlocal/\n');
+  fs.writeFileSync(P.join(source, '.env'), 'A=1\n');
+  fs.writeFileSync(P.join(source, 'local', 'real.txt'), 'the real file\n');
+  fs.symlinkSync('real.txt', P.join(source, 'local', 'to-file'));
+  fs.symlinkSync('cache', P.join(source, 'local', 'to-dir'));
+  fs.symlinkSync('nowhere', P.join(source, 'local', 'to-nothing'));
+  const git = {
+    text: async (cwd, args, options) => (await run('git', args, Object.assign({ cwd }, options))).stdout,
+    raw: (cwd, args, options) => run('git', args, Object.assign({ cwd }, options))
+  };
+  return { source, target, git };
+}
+
+test('.worktreeinclude keeps symlinks as links where they can be made', async () => {
+  const { source, target, git } = includeFixture('links');
+  const totals = await copyIncluded(git, source, target);
+  assert.deepStrictEqual(totals, { copied: 5, skipped: 0, unlinked: [] });
+  assert.strictEqual(fs.readlinkSync(P.join(target, 'local', 'to-file')), 'real.txt');
+  assert.strictEqual(fs.readlinkSync(P.join(target, 'local', 'to-dir')), 'cache');
+});
+
+test('.worktreeinclude copies a link\'s file when links are refused (EPERM), and names it', async () => {
+  const { source, target, git } = includeFixture('eperm');
+  const symlink = async () => { throw Object.assign(new Error('EPERM: operation not permitted, symlink'), { code: 'EPERM' }); };
+  const totals = await copyIncluded(git, source, target, { symlink });
+  assert.strictEqual(totals.copied, 3, '.env, real.txt and the copy that stands in for the link');
+  assert.strictEqual(totals.skipped, 2);
+  assert.deepStrictEqual(totals.unlinked.sort((a, b) => a.path.localeCompare(b.path)), [
+    { path: 'local/to-dir', action: 'skipped' },
+    { path: 'local/to-file', action: 'copied' },
+    { path: 'local/to-nothing', action: 'skipped' }
+  ]);
+  assert.strictEqual(fs.lstatSync(P.join(target, 'local', 'to-file')).isFile(), true);
+  assert.strictEqual(fs.readFileSync(P.join(target, 'local', 'to-file'), 'utf8'), 'the real file\n');
+  assert.strictEqual(fs.existsSync(P.join(target, 'local', 'to-dir')), false);
+  assert.strictEqual(fs.readFileSync(P.join(target, '.env'), 'utf8'), 'A=1\n');
+});
+
+test('.worktreeinclude: another symlink error is a skip, not a copy', async () => {
+  const { source, target, git } = includeFixture('eio');
+  const symlink = async () => { throw Object.assign(new Error('EIO'), { code: 'EIO' }); };
+  const totals = await copyIncluded(git, source, target, { symlink });
+  assert.deepStrictEqual([totals.copied, totals.skipped, totals.unlinked], [2, 3, []]);
+  assert.strictEqual(fs.existsSync(P.join(target, 'local', 'to-file')), false);
+});
+
+test('.gitattributes pins the line endings of scripts', (t) => {
+  const root = P.join(__dirname, '..', '..');
+  if (!fs.existsSync(P.join(root, '.git'))) return t.skip('not a git checkout');
+  const attr = (file) => execFileSync('git', ['check-attr', 'eol', '--', file], { cwd: root, encoding: 'utf8' }).trim().split(': ').pop();
+  assert.strictEqual(attr('bin/ghostdev'), 'lf');
+  assert.strictEqual(attr('bin/ghostdev-hook'), 'lf');
+  assert.strictEqual(attr('server/lib/run-agent.sh'), 'lf');
+  assert.strictEqual(attr('install/install.sh'), 'lf');
+  assert.strictEqual(attr('desktop/host/win/launchers/ghostdev'), 'lf');
+  assert.strictEqual(attr('desktop/host/win/launchers/ghostdev.cmd'), 'crlf');
+  assert.strictEqual(attr('server/index.js'), 'unspecified');
+});

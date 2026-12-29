@@ -17,7 +17,8 @@ const CONFIG = [
   'diff.suppressBlankEmpty=false', // would print blank context lines without their leading space
   'status.renames=true', 'status.submodulesummary=false', 'log.showSignature=false',
   'apply.ignoreWhitespace=no', 'advice.statusHints=false'
-].flatMap((setting) => ['-c', setting]);
+// Windows: worktrees of deep projects pass the 260 character limit that git otherwise keeps to.
+].concat(process.platform === 'win32' ? ['core.longpaths=true'] : []).flatMap((setting) => ['-c', setting]);
 
 // Whether pull requests can work: a GitHub remote and the GitHub CLI.
 function isGithub(env, remotes) {

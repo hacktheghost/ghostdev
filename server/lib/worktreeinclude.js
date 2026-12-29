@@ -17,7 +17,9 @@ async function includedFiles(git, source) {
   return result.stdout.split('\0').filter((rel) => rel && !rel.endsWith('/'));
 }
 
-async function copyOne(source, target, rel, budget) {
+// Returns false (not copied), true, or 'file' when a link could not be made and the file it
+// points at was copied in its place.
+async function copyOne(source, target, rel, budget, symlink) {
   const from = P.join(source, rel);
   const stat = await fsp.lstat(from);
   const size = stat.isSymbolicLink() ? 0 : stat.size;
@@ -26,28 +28,47 @@ async function copyOne(source, target, rel, budget) {
   const dir = await resolveIn(target, P.dirname(rel));
   await fsp.mkdir(dir, { recursive: true });
   const to = P.join(dir, P.basename(rel));
+  let done = true, used = size;
   try {
-    if (stat.isSymbolicLink()) await fsp.symlink(await fsp.readlink(from), to);
-    else await fsp.copyFile(from, to, fs.constants.COPYFILE_EXCL);
+    if (stat.isSymbolicLink()) {
+      try { await symlink(await fsp.readlink(from), to); }
+      catch (e) {
+        // Windows without developer mode or elevation: links cannot be created.
+        if (e.code !== 'EPERM') throw e;
+        const real = await fsp.stat(from).catch(() => null);
+        if (!real || !real.isFile() || real.size > LIMITS.fileBytes || real.size > budget.bytes) return false;
+        await fsp.copyFile(from, to, fs.constants.COPYFILE_EXCL);
+        done = 'file';
+        used = real.size;
+      }
+    } else await fsp.copyFile(from, to, fs.constants.COPYFILE_EXCL);
   } catch (e) {
     if (e.code === 'EEXIST') return false; // already part of the branch
     throw e;
   }
-  budget.bytes -= size;
-  return true;
+  budget.bytes -= used;
+  return done;
 }
 
-// Returns { copied, skipped }.
-async function copyIncluded(git, source, target) {
-  const totals = { copied: 0, skipped: 0 };
+// Returns { copied, skipped, unlinked }. `unlinked` lists the symlinks that could not be made
+// as links: { path, action: 'copied' (the file it points at) | 'skipped' (a folder, or nothing) }.
+async function copyIncluded(git, source, target, { symlink = fsp.symlink } = {}) {
+  const totals = { copied: 0, skipped: 0, unlinked: [] };
   try { await fsp.access(P.join(source, '.worktreeinclude')); } catch (e) { return totals; }
   const files = await includedFiles(git, source);
   const budget = { bytes: LIMITS.totalBytes };
+  let denied = false;
+  const link = async (...args) => {
+    try { return await symlink(...args); } catch (e) { denied = e.code === 'EPERM'; throw e; }
+  };
   for (const rel of files) {
     if (totals.copied >= LIMITS.files) { totals.skipped++; continue; }
+    denied = false;
     try {
-      if (await copyOne(source, target, rel, budget)) totals.copied++;
+      const result = await copyOne(source, target, rel, budget, link);
+      if (result) totals.copied++;
       else totals.skipped++;
+      if (denied) totals.unlinked.push({ path: rel, action: result === 'file' ? 'copied' : 'skipped' });
     } catch (e) {
       totals.skipped++;
       logLimited('worktreeinclude', e);
