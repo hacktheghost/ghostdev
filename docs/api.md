@@ -165,7 +165,7 @@ Images pasted or dropped on a terminal. Refused for agent tokens (403 `pastes.ag
 
 ## Events and notices
 
-`GET /events` is a server-sent event stream (at most 64 clients, a ping every 20 s). Event names: `sessions`, `usage`, `workspace`, `workspace-removed`, `project`, `project-removed`, `notice`, `git`, `task`, `task-removed`, `message`, `fanout`, `fanout-removed`, `automation`, `automation-removed`, `automation-run`, `crew`, `crew-removed`, `mission`, `mission-removed`, `mission-activity`, `check-run`, `checks`, `checkpoint`, `timeline`, `harness`.
+`GET /events` is a server-sent event stream (at most 64 clients, a ping every 20 s). Event names: `sessions`, `usage`, `workspace`, `workspace-removed`, `project`, `project-removed`, `notice`, `git`, `task`, `task-removed`, `message`, `fanout`, `fanout-removed`, `automation`, `automation-removed`, `automation-run`, `crew`, `crew-removed`, `mission`, `mission-removed`, `mission-activity`, `check-run`, `checks`, `checkpoint`, `timeline`, `chat`, `harness`.
 
 | Path | Notes |
 |---|---|
@@ -391,6 +391,18 @@ See [checks-and-history.md](checks-and-history.md#checks).
 | `GET /timeline/overview` | `project` (an id or `all`) |
 
 `waitingNow` and `waitingMs.reply` count only when the user is the one to act. A crew member at its prompt is not; its idle time is in `idleMs`. `waitingFor` is `human`, `none` (idle, nothing owed) or `null`.
+
+## Chat
+
+A session's turns as structured steps, read from the agent's transcript (Claude Code only for now). The step model, the cursor and the limits are in [chat.md](chat.md).
+
+| Endpoint | Query |
+|---|---|
+| `GET /chat/sessions` | `ws`. The sessions of a workspace that have a transcript: `[{ s, agent, adapter, available, size, updated, pending }]` |
+| `GET /chat/steps` | `s`; `limit` (100, max 500), `types`; `before=SEQ` for older steps or `after=CURSOR` for what changed since. Returns `{ cursor, reset, steps, more, total, first, pending, usage, meta, transcript }` |
+| `GET /chat/step` | `s`, `id`; `max` (characters per field: 65536, max 524288). The step with `detail`: whole `input`, `output`, `diff`, `stderr`, `text` or `raw` |
+
+The `chat` event is `{ s, ws, cursor, changed, pending }`, at most one per session every 400 ms; `cursor` is `null` for a session nobody has asked about lately. The transcript path is never taken from the request, reads are confined to the agent's transcript directory, and all text is redacted. 404 codes: `chat.noTranscript`, `chat.transcriptMissing`, `chat.stepNotFound`.
 
 ## Harness
 
