@@ -1,10 +1,11 @@
-// The settings popover: language, terminal font, alerts, key bar, files, shortcuts.
+// The settings popover: language, terminal font, alerts (push in push.js), key bar, files, shortcuts.
 import { $, h } from '../core/dom.js';
 import { settings, saveSetting } from '../core/settings.js';
 import { lang, setLang, t } from '../i18n/index.js';
 import { keybarVisible, updateKeybar } from '../terminal/keybar.js';
 import { audioContext, beep, notificationsSupported } from '../app/attention.js';
 import { openAgents } from './agents.js';
+import { initPush, syncPush } from './push.js';
 import { closePopovers } from '../ui/menu.js';
 import { BACKGROUNDS, contrastForced, currentBackground, dimming, glassState, reducedByDefault, translucency } from '../core/background.js';
 import { IS_MAC } from '../core/platform.js';
@@ -57,6 +58,7 @@ export function syncSettings() {
   $('notif-note').textContent = note ? t(note) : '';
   $('set-sound').checked = settings.sound;
   $('set-notif-finished').checked = !!settings.notifyFinished;
+  syncPush();
   $('set-keybar').checked = keybarVisible();
   $('set-hidden').checked = settings.showHidden;
   $('set-ctrlk').checked = settings.passCtrlK;
@@ -94,4 +96,5 @@ export function init({ shortcutList, onFontSize }) {
     syncGlass();
   });
   $('set-agents').addEventListener('click', () => { closePopovers(); openAgents(); });
+  initPush($('set-notif-finished').closest('label'));
 }

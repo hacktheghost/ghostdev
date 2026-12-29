@@ -292,6 +292,19 @@ See [checks-and-history.md](checks-and-history.md#checks).
 | `GET /checkpoints/settings` | `project`; returns `{ project, includeSecrets }` |
 | `POST /checkpoints/settings` | `{ project, includeSecrets }`: whether untracked files that look like secrets are saved |
 
+## Push notifications
+
+Web Push to the browser's push service; see [push.md](push.md) for what is sent. `GHOSTDEV_PUSH=false` turns it off (`enabled: false`, and subscribing answers `403`, `push.disabled`).
+
+| Endpoint | Body | Notes |
+|---|---|---|
+| `GET /push/key` | | `{enabled, publicKey, subscriptions}`: the VAPID public key (base64url, the `applicationServerKey` for `pushManager.subscribe`) and how many devices are subscribed |
+| `POST /push/subscribe` | `{subscription, info?, lang?}` | `subscription` is `PushSubscription.toJSON()` (`endpoint`, `keys.p256dh`, `keys.auth`). `info: true` also pushes `info` notices; `lang` is `en`, `es`, `pt` or `fr`. Idempotent per endpoint; at most 20 devices, the oldest is dropped. `400` `push.badEndpoint` (not https, credentials, too long), `push.notAllowed` (an internal address) or `push.badSubscription` (keys) |
+| `POST /push/unsubscribe` | `{endpoint}` | `{ok, removed}` |
+| `POST /push/test` | `{endpoint?}` | Pushes a test to that device, or to all, and waits for the push services: `{ok, sent, failed, removed, results: [{id, ok, status, error}]}`. `404` `push.notSubscribed` |
+
+A push is sent for every notice of level `attention` or `error`, and for `info` to the devices that asked, grouped per session. Subscriptions a service reports as gone (`404`, `410`) are deleted. Keys and endpoints are never returned by the API.
+
 ## Timeline
 
 | Endpoint | Query |
