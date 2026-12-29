@@ -7,6 +7,7 @@ const os = require('os');
 const P = require('path');
 const { loadConfig, resolveTmuxSocket, tmuxSocketName, tmuxSocketArgs } = require('../lib/config');
 const { createHarness } = require('./helpers/server-harness');
+const { needsTmux } = require('./helpers/platform');
 
 test('resolveTmuxSocket: default directory uses default server, other directories get a stable gd-<hash>, explicit variable wins', (t) => {
   const tmp = fs.realpathSync(fs.mkdtempSync(P.join(os.tmpdir(), 'gdsock-')));
@@ -108,7 +109,7 @@ test('resolveTmuxSocket: the home of the tmux user comes from the system\'s user
   assert.strictEqual(got, me.username === 'root' ? resolveTmuxSocket({ HOME: elsewhereHome }, state, { userHome: elsewhereHome }) : 'default');
 });
 
-test('two servers with different state directories use isolated tmux servers and never see each other\'s sessions', async (t) => {
+test('two servers with different state directories use isolated tmux servers and never see each other\'s sessions', { skip: needsTmux }, async (t) => {
   // Both servers share the same TMUX_TMPDIR and have no GHOSTDEV_TMUX_SOCKET set: only their
   // state directories differ, so without derived socket names they would share one tmux server.
   const box = createHarness('gdiso-');

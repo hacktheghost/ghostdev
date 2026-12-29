@@ -142,8 +142,9 @@ test('.gitattributes pins the line endings of scripts', (t) => {
   assert.strictEqual(attr('bin/ghostdev-hook'), 'lf');
   assert.strictEqual(attr('server/lib/run-agent.sh'), 'lf');
   assert.strictEqual(attr('install/install.sh'), 'lf');
-  assert.strictEqual(attr('desktop/host/win/launchers/ghostdev'), 'lf');
-  assert.strictEqual(attr('desktop/host/win/launchers/ghostdev.cmd'), 'crlf');
+  assert.strictEqual(attr('bin/win/ghostdev'), 'lf');
+  assert.strictEqual(attr('bin/win/ghostdev-hook'), 'lf');
+  assert.strictEqual(attr('bin/win/ghostdev.cmd'), 'crlf');
   assert.strictEqual(attr('server/index.js'), 'unspecified');
 });
 
@@ -208,4 +209,51 @@ test('.worktreeinclude passes dir/file symlink type based on the source target',
     { linkTarget: 'real.txt', dest: 'local/to-file', type: 'file' },
     { linkTarget: 'nowhere', dest: 'local/to-nothing', type: 'file' }
   ]);
+});
+
+// The Windows side of starting an agent, with the platform given: none of this ran on Windows.
+test('Windows sessions get the launchers of bin/win and the runtime to start them with', async () => {
+  const { findAgentFiles, agentEnv } = require('../lib/agent-access');
+  const repo = P.join(__dirname, '..', '..');
+  const files = await findAgentFiles({}, { platform: 'win32' });
+  assert.strictEqual(files.cli, P.join(repo, 'bin', 'win', 'ghostdev.cmd'));
+  for (const name of ['ghostdev', 'ghostdev-hook', 'ghostdev-statusline']) {
+    // A batch file for cmd.exe and PowerShell, a shell script for Git Bash, both for bin/<name>.
+    assert.match(fs.readFileSync(P.join(repo, 'bin', 'win', `${name}.cmd`), 'utf8'), new RegExp(`"%GD_NODE%" "%~dp0\\.\\.\\\\${name}" %\\*`));
+    assert.match(fs.readFileSync(P.join(repo, 'bin', 'win', name), 'utf8'), new RegExp(`^#!/bin/sh\\n[^]*exec "\\$\\{GHOSTDEV_NODE:-node\\}" "\\$\\(dirname "\\$0"\\)/\\.\\./${name}" "\\$@"\\n$`));
+    assert.ok(fs.existsSync(P.join(repo, 'bin', name)));
+  }
+  assert.strictEqual((await findAgentFiles({}, { platform: 'linux' })).cli, P.join(repo, 'bin', 'ghostdev'));
+
+  const base = { url: 'u', workspaceId: 'w', token: 'k', files: { cli: 'C:\\app\\bin\\win\\ghostdev.cmd', skillDir: null } };
+  const env = agentEnv(Object.assign({ path: 'C:\\Windows', platform: 'win32', node: 'C:\\app\\node.exe' }, base));
+  assert.strictEqual(env.GHOSTDEV_NODE, 'C:\\app\\node.exe');
+  assert.ok(!('GHOSTDEV_NODE' in agentEnv(Object.assign({ path: '/usr/bin', platform: 'linux' }, base))));
+});
+
+test('Windows: an agent the session host cannot start is refused with a reason', () => {
+  const { assertWindowsLaunch } = require('../lib/launch');
+  const agent = { name: 'Codex' };
+  const refused = (argv, stdin, status, code) => assert.throws(() => assertWindowsLaunch(agent, argv, stdin), (e) => {
+    assert.deepStrictEqual([e.status, e.extra.code, e.extra.params.agent], [status, code, 'Codex'], e.message);
+    return true;
+  });
+  const cmd = 'C:\\Users\\x\\AppData\\Roaming\\npm\\codex.cmd';
+  // An executable takes any argument: the host quotes it for the C runtime and nothing reads it again.
+  assertWindowsLaunch(agent, ['C:\\bin\\claude.exe', '--', 'say "hi" & 100% | <now>!\nplease'], null);
+  assertWindowsLaunch(agent, [], null); // a plain shell
+  // A batch file: plain options and a prompt of plain words.
+  assertWindowsLaunch(agent, [cmd, '--model', 'gpt-5', '--settings', 'C:\\Users\\x\\.ghostdev\\hooks\\gw-1.json', 'fix the tests & run them'], null);
+  for (const prompt of ['say "hi"', '100% sure', 'now!', 'two\nlines', 'a&b', 'a|b', 'a>b', 'a<b', 'a^b', 'tab\there']) {
+    refused([cmd, prompt], null, 400, 'agent.batchArgument');
+  }
+  refused(['C:\\tools\\agent.BAT ', 'a&b'], null, 400, 'agent.batchArgument');
+  // The prompt on standard input: not on Windows yet, whatever the program is.
+  refused(['C:\\bin\\agent.exe'], 'the prompt', 501, 'agent.stdinUnsupported');
+});
+
+test('git worktree paths are compared in the form path.join gives on Windows', () => {
+  const { nativePath } = require('../lib/git');
+  assert.strictEqual(nativePath('C:/Users/x/.ghostdev/worktrees/demo/task', 'win32'), 'C:\\Users\\x\\.ghostdev\\worktrees\\demo\\task');
+  assert.strictEqual(nativePath('/home/x/demo', 'linux'), '/home/x/demo');
 });

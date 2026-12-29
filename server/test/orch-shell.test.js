@@ -6,6 +6,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const P = require('path');
 const { createHarness, waitFor } = require('./helpers/server-harness');
+const { HOST_BACKEND } = require('./helpers/platform');
 
 const CLI = P.join(__dirname, '..', '..', 'bin', 'ghostdev');
 const box = createHarness('gdosh-');
@@ -19,8 +20,14 @@ async function probe(app, session, name) {
   return waitFor(() => { try { return fs.readFileSync(`${out}.done`, 'utf8').split('\n'); } catch (e) { return null; } }, { what: `probe ${name}` });
 }
 
+// On tmux the shells are started by lib/run-agent.sh, which keeps a login shell's profile from
+// dropping the command. The session host starts them itself, as login shells, and on Linux the
+// profile then decides what "ghostdev" is: a gap of the host on Linux, where it is not shipped.
+// On Windows nothing rebuilds PATH; desktop/shell/supervisor/tests/stack.rs asks a session there.
+const hostShells = HOST_BACKEND && 'asserts what run-agent.sh does for /bin/sh and /bin/bash login shells; the session host does not use it';
+
 for (const shell of ['/bin/sh', '/bin/bash']) {
-  test(`shell workspaces, extra terminals and the shell an agent leaves behind (${shell})`, async () => {
+  test(`shell workspaces, extra terminals and the shell an agent leaves behind (${shell})`, { skip: hostShells }, async () => {
     const tag = P.basename(shell);
     const app = await box.boot({ SHELL: shell, GHOSTDEV_STATE_DIR: P.join(box.tmp, `state-${tag}`) });
     fs.mkdirSync(P.join(box.root, tag));

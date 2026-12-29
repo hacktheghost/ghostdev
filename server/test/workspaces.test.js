@@ -186,7 +186,7 @@ test('a terminal opens more sessions in a workspace; numbers are not reused', as
   assert.strictEqual((await app.post('/sessions/rename', { s: first, to: 'mine' })).status, 409);
   assert.strictEqual((await app.post('/workspaces/terminal', { id: ws.id, agent: 'shell', prompt: 'x' })).status, 400);
   // A session that ends on its own disappears from the workspace too.
-  box.tmux('kill-session', '-t', `=${third}`);
+  await box.terminal.kill(third);
   await stream.wait('workspace', (w) => w.id === ws.id && w.sessions.length === 1, { timeout: 5000 });
   stream.close();
 });

@@ -56,7 +56,11 @@ function post(hook, body) {
 
 function sh(command, input) {
   return new Promise((resolve) => {
-    const child = spawn('/bin/sh', ['-c', command], { stdio: ['pipe', 'pipe', 'inherit'] });
+    // Windows: through cmd.exe, as a program without Git Bash would run a hook command.
+    const child = process.platform === 'win32'
+      ? spawn(command, { shell: true, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] })
+      : spawn('/bin/sh', ['-c', command], { stdio: ['pipe', 'pipe', 'inherit'] });
+    child.on('error', () => resolve(''));
     let out = '';
     child.stdout.on('data', (c) => { out += c; });
     child.on('close', () => resolve(out));

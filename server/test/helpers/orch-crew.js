@@ -50,7 +50,7 @@ async function createCrewBox(prefix, env = {}) {
   t.message = (who, code) => waitFor(async () => (await t.get('/messages?limit=500')).find((m) => m.code === code &&
     m.recipients.some((r) => r.id === who.id)), { what: `message ${code}` });
   // Close the agent's program; the session's shell stays.
-  t.quit = (who) => t.box.tmux('send-keys', '-t', `=${who.session}:`, 'quit', 'Enter');
+  t.quit = (who) => t.box.terminal.type(who.session, 'quit');
   return t;
 }
 

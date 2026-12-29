@@ -11,19 +11,30 @@ const { createHostDriver } = require('../lib/host-driver');
 const { runContract } = require('./terminal-contract');
 
 const BIN = process.env.GHOSTDEV_HOST_BIN;
-const SHELL = ['bash', '--norc', '-i'];
 // The shell table the contract suite runs its cases with (the same as tmux's).
 const bash = {
-  argv: SHELL,
+  argv: ['bash', '--norc', '-i'],
   arith: (a, b) => `$((${a}+${b}))`,
   echo: (text) => `echo ${text}`,
   sleep: (n) => `sleep ${n}`,
   setVar: (name, value) => `export ${name}=${value}`,
   printVar: (name) => `echo "${name}=$${name}."`
 };
+// Windows: Windows PowerShell, which every Windows has. Written without a Windows machine; the
+// first run in CI is its first run.
+const powershell = {
+  argv: ['powershell.exe', '-NoLogo', '-NoProfile'],
+  arith: (a, b) => `$(${a}+${b})`,
+  echo: (text) => `echo "${text}"`,
+  sleep: (n) => `Start-Sleep ${n}`,
+  setVar: (name, value) => `$env:${name}='${value}'`,
+  printVar: (name) => `echo "${name}=$env:${name}."`
+};
+const shellTable = process.platform === 'win32' ? powershell : bash;
+const SHELL = shellTable.argv;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function waitForHostInfo(infoPath, child, getStderr, timeout = 5000) {
+async function waitForHostInfo(infoPath, child, getStderr, timeout = 20000) {
   const deadline = Date.now() + timeout;
   for (;;) {
     if (child.exitCode !== null) {
@@ -85,7 +96,7 @@ async function make() {
 if (!BIN) {
   test('host: skipped (set GHOSTDEV_HOST_BIN to run against ghostdev-host)', { skip: true }, () => {});
 } else {
-  runContract('host', { make, shell: bash });
+  runContract('host', { make, shell: shellTable });
 
   test('host: a dot in a new name becomes an underscore', async (t) => {
     const { backend, cleanup } = await make();

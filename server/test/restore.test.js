@@ -1,11 +1,13 @@
 'use strict';
-// Sessions that survive a reboot: the server stops, the private tmux server is killed (what a
-// reboot does to every session), and the next server finds the agents gone.
+// Sessions that survive a reboot: the server stops, the private tmux server (or the session
+// host) is killed, which is what a reboot does to every session, and the next server finds the
+// agents gone.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const P = require('path');
 const { createHarness, waitFor, FAKE_AGENT } = require('./helpers/server-harness');
+const { needsTmux } = require('./helpers/platform');
 const { buildCommand, checkOptions } = require('../lib/agents');
 
 const box = createHarness('gdrestore-');
@@ -37,7 +39,7 @@ const forget = () => app.post('/sessions/restore/dismiss', {});
 // Everything in tmux dies, as in a reboot, and a new server starts on the same state.
 async function reboot(env) {
   await app.close();
-  try { box.tmux('kill-server'); } catch (e) { /* no session left */ }
+  await box.terminal.killAll();
   app = await box.boot(env);
 }
 
@@ -118,12 +120,15 @@ test('what the user closed, archived or finished on purpose does not come back',
   for (const ws of [killed, archived, exited, later]) assert.ok(!live.includes(ws.id), ws.name);
 });
 
-test('a session closed in tmux while the server was down was closed by the user, not lost in a reboot', async () => {
+// tmux says when its server started, and a session missing from a server older than the session
+// was closed there. The session host has no such answer (lib/restore.js, serverStarted): after a
+// server restart it offers that session again.
+test('a session closed in tmux while the server was down was closed by the user, not lost in a reboot', { skip: needsTmux }, async () => {
   const closed = await ready({ name: 'closed meanwhile' });
   const kept = await ready({ name: 'still running' });
   await app.close();
   // The tmux server lives on, as it does through an upgrade of ghostdev: no reboot happened.
-  box.tmux('kill-session', '-t', `=${closed.sessions[0]}`);
+  await box.terminal.kill(closed.sessions[0]);
   app = await box.boot({ GHOSTDEV_RESTORE_SESSIONS: 'auto' });
   assert.deepStrictEqual(await app.get('/sessions/restore'), { mode: 'auto', pending: [] });
   await new Promise((resolve) => setTimeout(resolve, 300));
@@ -196,7 +201,7 @@ test('a module can keep the agents of a workspace stopped (a finished mission)',
   const over = await ready({ name: 'mission over' });
   const open = await ready({ name: 'mission open' });
   await app.close();
-  box.tmux('kill-server');
+  await box.terminal.killAll();
   app = await box.boot({}, { modulesDir });
   assert.deepStrictEqual((await pending()).map((p) => p.workspaceId), [open.id]);
   assert.deepStrictEqual(await sessionsOf(over.id), []);

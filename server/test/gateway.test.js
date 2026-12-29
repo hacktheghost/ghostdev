@@ -11,6 +11,7 @@ const http = require('http');
 const { createGateway, CSP_UI } = require('../lib/gateway');
 const { HttpError } = require('../lib/http');
 const { createHarness } = require('./helpers/server-harness');
+const { HOST_BACKEND } = require('./helpers/platform');
 
 const tmp = fs.realpathSync(fs.mkdtempSync(P.join(os.tmpdir(), 'gdgw-')));
 const root = P.join(tmp, 'web');
@@ -279,9 +280,10 @@ test('in front of the real server: the interface, the API with its own guards, l
     assert.deepStrictEqual([noHeader.status, noHeader.json.code], [403, 'request.header']);
     assert.strictEqual((await call('GET', '/api/stats', { Cookie, 'Sec-Fetch-Site': 'cross-site' })).status, 403);
     assert.strictEqual((await call('GET', '/api/nope', { Cookie })).status, 404);
-    // tmux has no websocket of its own: the page is told so.
+    // tmux has no websocket of its own: the page is told so. The session host has one.
     const ticket = await call('POST', '/api/tty/ticket', { Cookie, 'X-Ghostdev': '1' });
-    assert.deepStrictEqual([ticket.status, ticket.json.code], [501, 'gateway.noTerminal']);
+    if (HOST_BACKEND) assert.deepStrictEqual([ticket.status, typeof ticket.json.ticket], [200, 'string']);
+    else assert.deepStrictEqual([ticket.status, ticket.json.code], [501, 'gateway.noTerminal']);
     assert.strictEqual((await call('GET', '/', { Cookie, Host: 'evil.test' })).status, 421);
 
     const { createServer } = require('../index');

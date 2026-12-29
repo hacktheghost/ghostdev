@@ -213,7 +213,7 @@ test('removed on request, after a week, and with the workspace', async () => {
 });
 
 test('a session without a workspace uses the state directory; a symlink cannot lead outside', async () => {
-  ctx.box.tmux('new-session', '-d', '-s', 'loose', '-x', '80', '-y', '24', 'sh');
+  await ctx.box.terminal.start('loose');
   await app.session('loose', () => true);
   const image = await uploaded('s=loose');
   assert.strictEqual(image.path, P.join(app.server.config.stateDir, 'pastes', 'loose', image.name));

@@ -1,15 +1,15 @@
 //! The supervisor against the real `ghostdev-host` binary and the real Node server.
-//! Needs `cargo build -p ghostdev-host` (a plain `cargo test` in the workspace does it)
-//! and `node` in PATH. Unix only: it signals processes with kill(1), and it runs the Node
-//! server, which nobody has run on Windows with a host yet. `control.rs` next to this file is
-//! the part that runs on Windows too: the control client against the real host.
-#![cfg(unix)]
+//! Needs `cargo build -p ghostdev-host` (a plain `cargo test` in the workspace does it),
+//! `node` and `git` in PATH. Written for Unix and Windows: this is what the installed
+//! application does at start, and the last test goes on to do what its window does (a
+//! workspace, a shell, an agent with its hooks). On Windows it has run nowhere but in CI.
+//! When a test fails, the end of the server's and the host's logs is printed.
 
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -17,10 +17,19 @@ use ghostdev_supervisor::{
     find_in_path, http_status, read_host_json, server_env, Config, Error, Event, HostClient, HostOrigin, Layout, QuitDecision, QuitMode,
     QuitPolicy, Supervisor,
 };
-use serde_json::json;
+use serde_json::{json, Value};
+
+/// `canonicalize` on Windows answers `\\?\C:\...`, and node would get that as the path
+/// of its script. The plain form names the same file.
+fn plain(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        Some(rest) if !rest.starts_with(r"UNC\") => PathBuf::from(rest),
+        _ => path,
+    }
+}
 
 fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap()
+    plain(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap())
 }
 
 fn layout() -> Layout {
@@ -28,6 +37,13 @@ fn layout() -> Layout {
     let layout = Layout::checkout(&repo_root(), &target, std::env::var_os("PATH").as_deref());
     layout.check().expect("build the host first (cargo build -p ghostdev-host) and have node in PATH");
     layout
+}
+
+/// The end of a log file, for a failed test.
+fn tail(path: &Path) -> String {
+    let text = fs::read_to_string(path).unwrap_or_else(|e| format!("(cannot read {}: {e})", path.display()));
+    let from = text.len().saturating_sub(6000);
+    text[text.ceil_char_boundary(from)..].to_string()
 }
 
 /// A throwaway state directory and home; whatever host is left in it dies with it.
@@ -43,33 +59,75 @@ impl Scratch {
     fn state(&self) -> PathBuf {
         self.0.join("state")
     }
+    fn home(&self) -> PathBuf {
+        self.0.join("home")
+    }
     fn config(&self) -> Config {
         let mut cfg = Config::new(layout(), self.state());
-        cfg.home = Some(self.0.join("home"));
-        cfg.files_root = Some(self.0.join("home"));
+        cfg.home = Some(self.home());
+        cfg.files_root = Some(self.home());
+        // The application's own limits are 10 and 15 seconds. A first start on a CI machine
+        // (a cold disk, a virus scanner reading every file) is no measure of them.
+        cfg.timeouts.host_ready = Duration::from_secs(30);
+        cfg.timeouts.server_ready = Duration::from_secs(45);
         cfg
     }
 }
 
 impl Drop for Scratch {
     fn drop(&mut self) {
+        if std::thread::panicking() {
+            for name in ["server.log", "host.log"] {
+                eprintln!("---- end of {name} ----\n{}\n----", tail(&self.state().join("logs").join(name)));
+            }
+        }
         if let Ok(info) = read_host_json(&self.state()) {
-            signal("-KILL", info.pid);
+            kill_hard(info.pid);
         }
         let _ = fs::remove_dir_all(&self.0);
     }
 }
 
-fn signal(how: &str, pid: u32) -> bool {
-    Command::new("kill").args([how, &pid.to_string()]).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success())
+/// End a process at once, as a crash would.
+#[cfg(unix)]
+fn kill_hard(pid: u32) -> bool {
+    Command::new("kill").args(["-KILL", &pid.to_string()]).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 
+#[cfg(unix)]
 fn alive(pid: u32) -> bool {
-    signal("-0", pid)
+    Command::new("kill").args(["-0", &pid.to_string()]).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+}
+
+#[cfg(windows)]
+fn kill_hard(pid: u32) -> bool {
+    Command::new("taskkill")
+        .args(["/F", "/PID", &pid.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// tasklist prints the line of the process, its id in quotes, or a sentence that says
+/// nothing matches.
+#[cfg(windows)]
+fn alive(pid: u32) -> bool {
+    let out = Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]).output().expect("tasklist");
+    String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\""))
+}
+
+/// A command that stays for a few minutes without a terminal.
+fn idle_argv() -> Value {
+    if cfg!(windows) {
+        json!(["ping", "-n", "300", "127.0.0.1"])
+    } else {
+        json!(["sleep", "300"])
+    }
 }
 
 fn until(what: &str, mut done: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while !done() {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
         sleep(Duration::from_millis(50));
@@ -87,6 +145,106 @@ fn get(port: u16, path: &str, cookie: Option<&str>) -> (u16, String) {
     let head = text.split("\r\n\r\n").next().unwrap_or("").to_string();
     let status = head.split(' ').nth(1).and_then(|code| code.parse().ok()).unwrap_or(0);
     (status, head)
+}
+
+/// One request, answered whole: (status, body). HTTP/1.0, so that the body is not chunked.
+fn call(port: u16, method: &str, path: &str, cookie: &str, body: Option<&Value>) -> (u16, String) {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+    let payload = body.map(Value::to_string).unwrap_or_default();
+    let mut request = format!("{method} {path} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nCookie: {cookie}\r\n");
+    if body.is_some() {
+        request += &format!("Content-Type: application/json\r\nX-Ghostdev: 1\r\nContent-Length: {}\r\n", payload.len());
+    }
+    stream.write_all(format!("{request}\r\n{payload}").as_bytes()).unwrap();
+    let mut bytes = Vec::new();
+    let _ = stream.read_to_end(&mut bytes);
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+    let status = head.split(' ').nth(1).and_then(|code| code.parse().ok()).unwrap_or(0);
+    (status, body.to_string())
+}
+
+/// The API as the application's window uses it: through the gateway, with the access cookie.
+struct Api {
+    port: u16,
+    cookie: String,
+}
+
+impl Api {
+    /// Trade the supervisor's one-time key for the cookie, as the window's first request does.
+    fn enter(sup: &Supervisor) -> Api {
+        let path = sup.url().strip_prefix(&sup.origin()).unwrap().to_string();
+        let (status, head) = get(sup.port(), &path, None);
+        assert_eq!(status, 302, "{head}");
+        let cookie = head.lines().find_map(|line| line.strip_prefix("Set-Cookie: ")).unwrap().split(';').next().unwrap().to_string();
+        Api { port: sup.port(), cookie }
+    }
+
+    fn get(&self, path: &str) -> Value {
+        let (status, body) = call(self.port, "GET", path, &self.cookie, None);
+        assert_eq!(status, 200, "GET {path}: {body}");
+        serde_json::from_str(&body).unwrap_or_else(|e| panic!("GET {path}: {e}: {body}"))
+    }
+
+    fn try_post(&self, path: &str, body: Value) -> (u16, Value) {
+        let (status, text) = call(self.port, "POST", path, &self.cookie, Some(&body));
+        (status, serde_json::from_str(&text).unwrap_or(Value::String(text)))
+    }
+
+    fn post(&self, path: &str, body: Value) -> Value {
+        let (status, answer) = self.try_post(path, body);
+        assert_eq!(status, 200, "POST {path}: {answer}");
+        answer
+    }
+
+    /// Wait for a workspace to be ready and return it; a failed creation says why.
+    fn ready(&self, id: &str) -> Value {
+        let mut found = Value::Null;
+        until(&format!("workspace {id} to be ready"), || {
+            let list = self.get("/api/workspaces");
+            found = list.as_array().unwrap().iter().find(|w| w["id"] == id).cloned().unwrap_or(Value::Null);
+            assert_ne!(found["status"], "error", "the workspace failed: {found}");
+            found["status"] == "ready"
+        });
+        found
+    }
+
+    fn session(&self, name: &str) -> Value {
+        let list = self.get("/api/sessions");
+        list.as_array().unwrap().iter().find(|s| s["name"] == name).cloned().unwrap_or(Value::Null)
+    }
+
+    fn screen(&self, session: &str) -> String {
+        self.get(&format!("/api/sessions/peek?s={session}&lines=60"))["text"].as_str().unwrap_or("").to_string()
+    }
+
+    /// Wait for `text` on the screen of a session; on a timeout the screen is in the message.
+    fn shows(&self, session: &str, text: &str) {
+        let deadline = Instant::now() + Duration::from_secs(40);
+        loop {
+            let screen = self.screen(session);
+            if screen.contains(text) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "timed out waiting for {text:?} in {session}; its screen:\n{screen}\n(end of screen)");
+            sleep(Duration::from_millis(100));
+        }
+    }
+
+    fn send(&self, session: &str, text: &str) {
+        self.post("/api/sessions/send", json!({ "s": session, "text": text, "enter": true }));
+    }
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .current_dir(dir)
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"])
+        .args(args)
+        .output()
+        .expect("git in PATH");
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 
 fn healthy(port: u16) -> bool {
@@ -148,9 +306,10 @@ fn restarts_the_server_with_a_new_key() {
     let (old_url, old_pid, host_pid) = (sup.url(), sup.server_pid().unwrap(), sup.host_pid());
     assert!(sup.poll().is_empty());
 
-    assert!(signal("-KILL", old_pid));
+    assert!(kill_hard(old_pid));
     let events = poll_until(&mut sup, "the server to come back", |e| matches!(e, Event::ServerRestarted { .. }));
-    assert!(matches!(events[0], Event::ServerExited { code: None }), "{events:?}");
+    // Killed by a signal there is no exit code; a process Windows terminates has one.
+    assert!(matches!(events[0], Event::ServerExited { code } if cfg!(windows) || code.is_none()), "{events:?}");
     assert_eq!(events.last(), Some(&Event::ServerRestarted { url: sup.url() }));
     assert_ne!(sup.url(), old_url);
     assert_ne!(sup.server_pid().unwrap(), old_pid);
@@ -167,7 +326,7 @@ fn restarts_the_host_and_the_server_finds_it_again() {
     let mut sup = Supervisor::start(scratch.config()).unwrap();
     let (old_pid, server_pid) = (sup.host_pid(), sup.server_pid().unwrap());
 
-    assert!(signal("-KILL", old_pid));
+    assert!(kill_hard(old_pid));
     let events = poll_until(&mut sup, "the host to come back", |e| *e == Event::HostRestarted);
     assert_eq!(events, [Event::HostExited, Event::HostRestarted]);
     assert_ne!(sup.host_pid(), old_pid);
@@ -190,9 +349,9 @@ fn keep_agents_leaves_the_host_and_the_next_start_adopts_it() {
     let scratch = Scratch::new("keep");
     let sup = Supervisor::start(scratch.config()).unwrap();
     let info = read_host_json(&scratch.state()).unwrap();
-    let home = scratch.0.join("home");
+    let home = scratch.home();
     let mut client = HostClient::connect(&info, Duration::from_secs(2)).unwrap();
-    client.call("create", json!({ "name": "gd-keep", "argv": ["sleep", "300"], "cwd": home })).unwrap();
+    client.call("create", json!({ "name": "gd-keep", "argv": idle_argv(), "cwd": home })).unwrap();
     drop(client);
 
     assert_eq!(sup.live_sessions().unwrap(), 1);
@@ -223,7 +382,13 @@ fn keep_agents_leaves_the_host_and_the_next_start_adopts_it() {
 fn a_server_that_cannot_start_leaves_nothing_running() {
     let scratch = Scratch::new("fail");
     let mut cfg = scratch.config();
-    cfg.layout.node = find_in_path("false", std::env::var_os("PATH").as_deref()).expect("false(1)");
+    // Something that is not node and exits at once with an error: false(1), and on Windows
+    // the host itself, which refuses the script's path as an argument.
+    cfg.layout.node = if cfg!(windows) {
+        cfg.layout.host_bin.clone()
+    } else {
+        find_in_path("false", std::env::var_os("PATH").as_deref()).expect("false(1)")
+    };
     let error = Supervisor::start(cfg).err().expect("start must fail");
     assert!(matches!(error, Error::Server(_)), "{error}");
     let host_pid = read_host_json(&scratch.state()).unwrap().pid;
@@ -260,7 +425,7 @@ fn server_environment_is_the_dev_script_plus_stop_on_stdin() {
     assert_eq!(get("GHOSTDEV_STOP_ON_STDIN").as_deref(), Some("1"));
     assert_eq!(get("GHOSTDEV_STATE_DIR"), Some(scratch.state().to_string_lossy().into_owned()));
     assert_eq!(get("GHOSTDEV_WEB_ROOT"), Some(repo_root().join("web").to_string_lossy().into_owned()));
-    assert_eq!(get("GHOSTDEV_FILES_ROOT"), Some(scratch.0.join("home").to_string_lossy().into_owned()));
+    assert_eq!(get("GHOSTDEV_FILES_ROOT"), Some(scratch.home().to_string_lossy().into_owned()));
     // Every variable set here but the stop flag is one the script sets for the server.
     let script = fs::read_to_string(repo_root().join("scripts/dev-host-stack.sh")).unwrap();
     for (name, _) in &env {
@@ -276,4 +441,114 @@ fn server_environment_is_the_dev_script_plus_stop_on_stdin() {
         .filter(|word| *word != "unset" && *word != "\\")
         .collect();
     assert_eq!(unset, ghostdev_supervisor::SCRUBBED_ENV, "SCRUBBED_ENV must follow the script's unset list");
+}
+
+/// What the window does after the start, through the same gateway: a workspace on a plain
+/// folder with the user's shell, a project and a worktree workspace with an agent that
+/// reports through Claude Code's hooks, a prompt given as an argument, and closing a session.
+/// The agent is the tests' stand-in (`server/test/fake-agent.js`), started by the session host
+/// like any agent; it runs the hook and status line commands of its settings file through
+/// the system's shell, as Claude Code does.
+#[test]
+fn a_workspace_a_shell_and_an_agent_with_its_hooks_through_the_api() {
+    let scratch = Scratch::new("work");
+    let home = scratch.home();
+    let (folder, repo) = (home.join("plain"), home.join("demo"));
+    fs::create_dir_all(&folder).unwrap();
+    fs::create_dir_all(&repo).unwrap();
+    fs::write(repo.join("README.md"), "# demo\n").unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "initial"]);
+
+    let started = Instant::now();
+    let sup = Supervisor::start(scratch.config()).unwrap();
+    eprintln!("[stack] host and server ready after {} ms", started.elapsed().as_millis());
+    let api = Api::enter(&sup);
+    assert_eq!(api.get("/api/healthz")["ok"], true);
+    assert_eq!(api.get("/api/sessions"), json!([]));
+    assert_eq!(api.get("/api/stats")["tmuxSocket"], Value::Null, "the backend is the session host");
+
+    // A folder, and the shell new terminals get: PowerShell on Windows, the login shell elsewhere.
+    let made = api.post("/api/workspaces/create", json!({ "kind": "dir", "path": folder, "agent": "shell" }));
+    let plain = api.ready(made["id"].as_str().unwrap());
+    let shell = plain["sessions"][0].as_str().expect("a session in the workspace").to_string();
+    // The typed line does not have the text that is waited for: only its result does.
+    api.send(&shell, if cfg!(windows) { "echo \"gd-$(40+2)\"" } else { "echo gd-$((40+2))" });
+    api.shows(&shell, "gd-42");
+    // The ghostdev command in a terminal, through the launcher of bin/win. Not asked on Unix:
+    // there the host's shell is a login shell whose profile decides what PATH is.
+    if cfg!(windows) {
+        api.send(&shell, "ghostdev status");
+        api.shows(&shell, &format!("workspace {}", plain["id"].as_str().unwrap()));
+    }
+
+    // An agent that is told about its hooks, as Claude Code is, in a worktree of a project.
+    let node = scratch.config().layout.node;
+    let fake = repo_root().join("server").join("test").join("fake-agent.js");
+    api.post(
+        "/api/agents/save",
+        json!({ "id": "claudish", "name": "Claudish", "command": node, "args": [fake, "--agent"], "detect": "claude-hooks" }),
+    );
+    let project = api.post("/api/projects/add", json!({ "path": repo }));
+    let made = api.post("/api/workspaces/create", json!({ "projectId": project["id"], "name": "smoke", "agent": "claudish" }));
+    let work = api.ready(made["id"].as_str().unwrap());
+    assert_eq!(work["branch"], "smoke");
+    let agent = work["sessions"][0].as_str().expect("a session in the workspace").to_string();
+    api.shows(&agent, "fake agent ready");
+    // No turn has run, so no http hook has been sent: what the server knows of this session it
+    // knows from the two commands, ghostdev-hook (SessionStart) and ghostdev-statusline.
+    let mut seen = Value::Null;
+    until("the hook command and the status line command to reach the server", || {
+        seen = api.session(&agent);
+        seen["source"] == "hooks" && seen["state"] == "input" && !seen["usage"].is_null()
+    });
+    assert_eq!(seen["workspaceId"], work["id"], "{seen}");
+    // A turn: typed into the agent, reported by its http hooks.
+    api.send(&agent, "hello");
+    api.shows(&agent, "done.");
+
+    // A prompt as an argument, with what a command line could trip over.
+    let prompt = "say \"hi\" & 100% of <it> | now!";
+    let second = api.post("/api/workspaces/terminal", json!({ "id": work["id"], "agent": "claudish", "prompt": prompt }));
+    let second = second["session"].as_str().unwrap().to_string();
+    api.shows(&second, &format!("> {prompt}"));
+    api.shows(&second, "done.");
+
+    // Closing a session.
+    api.post("/api/sessions/kill", json!({ "s": second }));
+    until("the closed session to leave the list", || api.session(&second).is_null());
+    assert!(!api.session(&agent).is_null() && !api.session(&shell).is_null());
+
+    let report = sup.shutdown(QuitMode::StopAll);
+    assert!(report.server_clean, "the server had to be killed");
+    assert!(report.host_stopped);
+}
+
+/// An agent installed by npm is a batch file on Windows. The host starts it, its arguments
+/// arrive, and a prompt cmd.exe would read as a command is refused before anything starts.
+#[cfg(windows)]
+#[test]
+fn a_batch_file_agent_starts_and_an_unsafe_prompt_is_refused() {
+    let scratch = Scratch::new("batch");
+    let home = scratch.home();
+    let folder = home.join("plain");
+    fs::create_dir_all(&folder).unwrap();
+    let node = scratch.config().layout.node;
+    let fake = repo_root().join("server").join("test").join("fake-agent.js");
+    let batch = home.join("agent.cmd");
+    fs::write(&batch, format!("@\"{}\" \"{}\" --agent %*\r\n", node.display(), fake.display())).unwrap();
+
+    let sup = Supervisor::start(scratch.config()).unwrap();
+    let api = Api::enter(&sup);
+    api.post("/api/agents/save", json!({ "id": "batch", "name": "Batch", "command": batch }));
+    let made = api.post("/api/workspaces/create", json!({ "kind": "dir", "path": folder, "agent": "batch", "prompt": "two words" }));
+    let work = api.ready(made["id"].as_str().unwrap());
+    let session = work["sessions"][0].as_str().expect("a session in the workspace").to_string();
+    api.shows(&session, "> two words");
+    api.shows(&session, "done.");
+
+    let (status, answer) = api.try_post("/api/workspaces/terminal", json!({ "id": work["id"], "agent": "batch", "prompt": "a&b" }));
+    assert_eq!((status, answer["code"].as_str()), (400, Some("agent.batchArgument")), "{answer}");
+    assert!(sup.shutdown(QuitMode::StopAll).host_stopped);
 }

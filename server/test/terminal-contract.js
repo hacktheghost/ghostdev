@@ -1,6 +1,6 @@
 'use strict';
 // The TerminalBackend contract (lib/terminal.js) as tests, for any backend (no tests here):
-//   runContract(label, { make, shell, supports })
+//   runContract(label, { make, shell, supports, skip })
 // make()      -> { backend, cleanup } on an isolated instance; called once per test
 // shell       how to say things in the shell the sessions run, so that the same cases run
 //             under bash, PowerShell and cmd. Each function returns a command line:
@@ -13,6 +13,7 @@
 // supports    { copyMode, launch }: for cases a backend may lack (none here uses them yet;
 //             case 16, launch, is not written). { firstEnv: false }: `env` does not reach
 //             the first process of a session, only what is started in it later (tmux).
+// skip        a reason to skip every case (the backend does not exist on this system), or false
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -38,10 +39,10 @@ const alive = (pid) => {
   try { process.kill(Number(pid), 0); return true; } catch (e) { return e.code === 'EPERM'; }
 };
 
-function runContract(label, { make, shell: sh, supports = {} }) {
+function runContract(label, { make, shell: sh, supports = {}, skip: skipAll = false }) {
   const shellArgv = sh.argv;
   // Each case gets its own backend, a directory, and helpers bound to them.
-  const contract = (name, fn, skip = false) => test(`${label}: ${name}`, { skip }, async (t) => {
+  const contract = (name, fn, skip = false) => test(`${label}: ${name}`, { skip: skipAll || skip }, async (t) => {
     const { backend, cleanup } = await make();
     const dir = fs.realpathSync(fs.mkdtempSync(P.join(os.tmpdir(), 'gdterm-')));
     t.after(async () => {

@@ -5,6 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const P = require('path');
 const { createHarness, waitFor } = require('./helpers/server-harness');
+const { HOST_BACKEND } = require('./helpers/platform');
 
 const box = createHarness('gdsnd-');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -51,7 +52,7 @@ test('an escape sequence cannot close the paste early, and no buffer is left beh
   await send({ text: 'true\u001b[201~\ntouch escaped\n' });
   await sleep(700);
   assert.ok(!fs.existsSync(file('escaped')));
-  assert.strictEqual(box.tmux('list-buffers').trim(), '');
+  if (!HOST_BACKEND) assert.strictEqual(box.tmux('list-buffers').trim(), ''); // tmux pastes through a buffer; the host has none
   await send({ keys: ['C-c'] });
 });
 

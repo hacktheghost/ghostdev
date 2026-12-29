@@ -182,7 +182,7 @@ test('a lead whose program ended is noticed, and resume starts it again', async 
   const crew = await squad();
   const { mission, lead } = await t.assign(crew);
   await t.prompt(lead);
-  t.quit(lead);
+  await t.quit(lead);
   await waitFor(async () => (await t.mission(mission.id)).leadGone, { what: 'lead gone', timeout: 30000 });
   assert.strictEqual((await t.row(mission.id, 'lead')).state, 'ended');
   assert.ok((await t.get('/notices')).some((n) => n.code === 'mission.leadGone' && n.params.mission === mission.id));
@@ -201,7 +201,7 @@ test('a member that will not finish: task blocked, delegator told; a lost lead f
   const builder = await t.hand(lead, 'builder', 'a piece');
   const tester = await t.hand(lead, 'tester', 'another piece');
   await t.prompt(builder.who);
-  t.quit(builder.who);
+  await t.quit(builder.who);
   await waitFor(async () => (await stateOf(mission.id, builder.task.id)) === 'failed', { what: 'exited member', timeout: 30000 });
   const task = await t.get(`/tasks/get?id=${builder.task.id}`);
   assert.deepStrictEqual([task.status, task.assignee], ['blocked', null]);
@@ -229,7 +229,7 @@ test('a member that will not finish: task blocked, delegator told; a lost lead f
 test('a queued message is undeliverable while its workspace is archived', async () => {
   const who = await t.make('parked');
   await ok(t.agent(who, 'POST', '/agent/msg/send', { to: 'human', body: 'x' }));
-  t.quit(who); // no agent: what is sent now stays queued
+  await t.quit(who); // no agent: what is sent now stays queued
   await new Promise((r) => setTimeout(r, 1000));
   const note = await ok(t.post('/messages/send', { to: who.id, body: 'wait for me' }));
   const find = async () => (await t.get('/messages?limit=500')).find((m) => m.id === note.id);

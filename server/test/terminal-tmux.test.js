@@ -8,6 +8,7 @@ const P = require('path');
 const { execFileSync } = require('child_process');
 const { createTmux } = require('../lib/tmux');
 const { runContract } = require('./terminal-contract');
+const { noTmux } = require('./helpers/platform');
 
 function make() {
   const tmp = fs.realpathSync(fs.mkdtempSync(P.join(os.tmpdir(), 'gdtmux-')));
@@ -37,11 +38,11 @@ const bash = {
   printVar: (name) => `echo "${name}=$${name}."`
 };
 
-runContract('tmux', { make, shell: bash, supports: { copyMode: true, launch: false, firstEnv: false } });
+runContract('tmux', { make, shell: bash, supports: { copyMode: true, launch: false, firstEnv: false }, skip: noTmux });
 
 // What tmux does where it differs from the contract's wording.
 
-test('tmux: env is set on the session, for the windows opened later', async (t) => {
+test('tmux: env is set on the session, for the windows opened later', { skip: noTmux }, async (t) => {
   const { backend, tmux, cleanup } = make();
   t.after(cleanup);
   await backend.newSession('one', SHELL, { cwd: os.tmpdir(), env: { GD_T: 'x', GD_END: 'semi;' } });
@@ -49,7 +50,7 @@ test('tmux: env is set on the session, for the windows opened later', async (t) 
   assert.strictEqual(tmux('show-environment', '-t', '=one:', 'GD_END').trim(), 'GD_END=semi;');
 });
 
-test('tmux: nothing is sent to a pane the user is scrolling, and send leaves copy mode', async (t) => {
+test('tmux: nothing is sent to a pane the user is scrolling, and send leaves copy mode', { skip: noTmux }, async (t) => {
   const { backend, tmux, cleanup } = make();
   t.after(cleanup);
   const pane = await backend.newSession('one', SHELL, { cwd: os.tmpdir() });

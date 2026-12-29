@@ -8,6 +8,7 @@ const http = require('http');
 const os = require('os');
 const { spawn, execFileSync } = require('child_process');
 const { createProjectBox, waitFor, FAKE_AGENT } = require('./helpers/orch-harness');
+const { WIN, HOST_BACKEND } = require('./helpers/platform');
 
 const REPO = P.join(__dirname, '..', '..');
 const CLI = P.join(REPO, 'bin', 'ghostdev');
@@ -47,18 +48,20 @@ test.after(() => t.cleanup());
 
 test('sessions get the command on PATH and their own secret, outside the tmux command line', async () => {
   const report = await t.box.fakeReport(a.session);
-  assert.strictEqual(report.env.PATH.split(':')[0], P.join(REPO, 'bin'));
+  // Windows: the launchers of bin/win, which cmd.exe, PowerShell and Git Bash can all start.
+  assert.strictEqual(report.env.PATH.split(P.delimiter)[0], WIN ? P.join(REPO, 'bin', 'win') : P.join(REPO, 'bin'));
   const env = envOf(a);
   assert.strictEqual(env.GHOSTDEV_WS, a.id);
   assert.strictEqual(t.envFile(a.session, 'GHOSTDEV_URL'), `http://127.0.0.1:${t.app().port}`);
   assert.match(env.GHOSTDEV_TOKEN, /^[A-Za-z0-9_-]{32}$/);
   assert.notStrictEqual(env.GHOSTDEV_TOKEN, b.token);
-  assert.strictEqual(t.envFile(a.session, 'GHOSTDEV_CLI'), CLI);
+  assert.strictEqual(t.envFile(a.session, 'GHOSTDEV_CLI'), WIN ? P.join(REPO, 'bin', 'win', 'ghostdev.cmd') : CLI);
   assert.strictEqual(t.envFile(a.session, 'GHOSTDEV_SKILL'), P.join(SKILL, 'SKILL.md'));
   assert.ok(t.envFile(a.session, 'GHOSTDEV_AGENT_HINT').includes('ghostdev --help'));
-  assert.strictEqual(fs.statSync(P.join(t.app().server.config.stateDir, 'run', a.session, 'env', 'GHOSTDEV_TOKEN')).mode & 0o777, 0o600);
-  assert.ok(!t.box.tmux('show-environment', '-t', `=${a.session}:`).includes('GHOSTDEV_TOKEN'));
-  assert.ok(!execFileSync('ps', ['-eo', 'args'], { encoding: 'utf8' }).includes(env.GHOSTDEV_TOKEN));
+  // Windows has no file modes (the state directory's access list is the user's) and no ps(1).
+  if (!WIN) assert.strictEqual(fs.statSync(P.join(t.app().server.config.stateDir, 'run', a.session, 'env', 'GHOSTDEV_TOKEN')).mode & 0o777, 0o600);
+  if (!HOST_BACKEND) assert.ok(!t.box.tmux('show-environment', '-t', `=${a.session}:`).includes('GHOSTDEV_TOKEN'));
+  if (!WIN) assert.ok(!execFileSync('ps', ['-eo', 'args'], { encoding: 'utf8' }).includes(env.GHOSTDEV_TOKEN));
   // Nothing in any API answer carries it either.
   for (const path of ['/workspaces', '/sessions', '/messages', '/tasks', '/fanout']) {
     assert.ok(!(await t.app().api('GET', path)).text.includes(env.GHOSTDEV_TOKEN), path);

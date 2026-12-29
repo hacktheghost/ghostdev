@@ -189,10 +189,8 @@ test('POST /agents/setup types the command in a visible terminal and does not ru
   const r = await app.post('/agents/setup', { id: 'claude', action: 'update' });
   assert.strictEqual(r.status, 200);
   assert.deepStrictEqual(r.json, { session: 'g-setup-claude', command: 'claude update', action: 'update', agent: 'claude' });
-  const tmuxArgs = require('../lib/config').tmuxSocketArgs(app.server.config.tmuxSocket);
-  const tmux = (...args) => require('child_process').execFileSync('tmux', [...tmuxArgs, ...args], { env: app.env, encoding: 'utf8' });
   // The line is on the prompt of a shell the user can open...
-  await waitFor(() => tmux('capture-pane', '-p', '-t', 'g-setup-claude').includes('claude update'), { what: 'the typed command' });
+  await waitFor(async () => String((await app.get('/sessions/peek?s=g-setup-claude&lines=40')).text).includes('claude update'), { what: 'the typed command' });
   assert.ok((await app.get('/sessions')).some((s) => s.name === 'g-setup-claude'));
   // ...and it has not run: the stand-in CLI records every call, and none came.
   await new Promise((resolve) => setTimeout(resolve, 600));

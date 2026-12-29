@@ -32,7 +32,7 @@ test('archive stops the sessions and keeps the folder; restore brings the folder
   assert.deepStrictEqual(archived.sessions, []);
   assert.strictEqual(archived.git, null);
   assert.ok(fs.existsSync(ws.path));
-  assert.throws(() => box.tmux('has-session', '-t', `=${ws.sessions[0]}`));
+  assert.strictEqual(await box.terminal.has(ws.sessions[0]), false);
   assert.strictEqual((await app.post('/workspaces/terminal', { id: ws.id })).status, 409);
 
   box.git(repo, 'worktree', 'remove', '--force', ws.path);
@@ -144,7 +144,11 @@ test('counters follow commits made right after a listing, and the branch follows
 
 test('a restart during setup resumes it; if the session is gone, the creation fails and can be retried', async () => {
   const flag = P.join(box.tmp, 'go');
-  await app.post('/projects/update', { id: project.id, setup: `while [ ! -f '${flag}' ]; do sleep 0.1; done` });
+  // The setup text runs in the user's shell: bash, and on Windows PowerShell (desktop/host/README.md).
+  const waitForFlag = process.platform === 'win32'
+    ? `while (-not (Test-Path -LiteralPath '${flag}')) { Start-Sleep -Milliseconds 100 }`
+    : `while [ ! -f '${flag}' ]; do sleep 0.1; done`;
+  await app.post('/projects/update', { id: project.id, setup: waitForFlag });
   const create = async (name) => {
     const r = await app.post('/workspaces/create', { projectId: project.id, name, agent: 'fake', prompt: 'later' });
     return waitFor(async () => {
@@ -155,7 +159,7 @@ test('a restart during setup resumes it; if the session is gone, the creation fa
   const resumed = await create('resumed');
   const lost = await create('lost');
   await app.close();
-  box.tmux('kill-session', '-t', `=${lost.sessions[0]}`);
+  await box.terminal.kill(lost.sessions[0]);
 
   app = await box.boot();
   const failed = await app.status(lost.id, 'error');
