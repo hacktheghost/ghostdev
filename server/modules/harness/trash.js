@@ -3,6 +3,7 @@
 const fs = require('fs');
 const P = require('path');
 const crypto = require('crypto');
+const { renameRetry } = require('../../lib/util');
 const files = require('./files');
 const { lstatOrNull } = require('../../lib/paths');
 
@@ -15,7 +16,7 @@ const rootOf = (ctx) => P.join(ctx.stateDir, 'harness-trash');
 
 // Across filesystems a rename is not possible: copy (links stay links), then drop the original.
 async function move(from, to) {
-  try { await fsp.rename(from, to); }
+  try { await renameRetry(from, to); }
   catch (e) {
     if (e.code !== 'EXDEV') throw e;
     await fsp.cp(from, to, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true, errorOnExist: true, force: false });

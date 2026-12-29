@@ -6,6 +6,8 @@ const P = require('path');
 const MAX_PATHS = 10000;
 
 const inside = (root, abs) => abs === root || abs.startsWith(root.endsWith(P.sep) ? root : root + P.sep);
+// What git stores for a symbolic link. Windows keeps the target with "\\"; git writes "/".
+const linkText = (target, platform = process.platform) => (platform === 'win32' ? target.replace(/\\/g, '/') : target);
 const literal = (path) => `:(literal)${path}`;
 
 // Returns `value` (relative to the repository root, "/" separated) or throws.
@@ -70,4 +72,4 @@ async function whilePresent(fail, abs, work) {
   }
 }
 
-module.exports = { inside, literal, cleanPath, confine, clientPath, clientPaths, lstatOrNull, whilePresent };
+module.exports = { inside, linkText, literal, cleanPath, confine, clientPath, clientPaths, lstatOrNull, whilePresent };

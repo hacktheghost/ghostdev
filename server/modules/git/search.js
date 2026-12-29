@@ -5,6 +5,7 @@
 const fs = require('fs');
 const P = require('path');
 const crypto = require('crypto');
+const { renameRetry } = require('../../lib/util');
 const { Worker } = require('worker_threads');
 const { compile, checkReplacement } = require('./search-core');
 const { clientPath, confine, lstatOrNull } = require('./paths');
@@ -133,7 +134,7 @@ async function writeFile(abs, content, existing) {
   try {
     await fsp.writeFile(temporary, content, { flag: 'wx', mode: 0o600 });
     await fsp.chmod(temporary, existing.mode & 0o777);
-    await fsp.rename(temporary, abs);
+    await renameRetry(temporary, abs);
   } finally {
     await fsp.rm(temporary, { force: true });
   }

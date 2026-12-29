@@ -5,6 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const P = require('path');
 const crypto = require('crypto');
+const { renameRetry } = require('../../lib/util');
 const { literal, clientPath, confine, lstatOrNull } = require('./paths');
 const { readStatus, detectOperation } = require('./status');
 
@@ -127,7 +128,7 @@ async function resolve(repo, body) {
   try {
     await fsp.writeFile(temporary, content, { flag: 'wx', mode: existing ? 0o600 : 0o666 });
     if (existing) await fsp.chmod(temporary, existing.mode & 0o777);
-    await fsp.rename(temporary, abs);
+    await renameRetry(temporary, abs);
   } finally {
     await fsp.rm(temporary, { force: true });
   }

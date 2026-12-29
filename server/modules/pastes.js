@@ -60,8 +60,12 @@ function sniff(b) {
   return null;
 }
 
-// As a terminal does for a dropped file: backslashes before what a shell would read.
-const escapePath = (path) => path.replace(/[\s'"\\$`!&;()<>|*?[\]{}#~]/g, '\\$&');
+// As a terminal does for a dropped file: backslashes before what a shell would read. On Windows
+// "\\" is the separator, not an escape: there the path goes in as it is, in double quotes (which no
+// path can contain) when a shell would read something in it.
+const escapePath = (path, platform = process.platform) => (platform === 'win32'
+  ? (/[\s'$`!&;()^%=,@[\]{}#~]/.test(path) ? `"${path}"` : path)
+  : path.replace(/[\s'"\\$`!&;()<>|*?[\]{}#~]/g, '\\$&'));
 
 exports.register = (app) => {
   const { cfg, HttpError } = app;

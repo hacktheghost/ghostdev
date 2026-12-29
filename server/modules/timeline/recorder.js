@@ -3,6 +3,7 @@
 // turn, tool, permission, subagent, session, usage (and span, for agents without hooks).
 const P = require('path');
 const crypto = require('crypto');
+const { relBelow } = require('../../lib/paths');
 const { summaryLine } = require('../shared/redact');
 
 const SUMMARY = 120;
@@ -18,10 +19,7 @@ const text = (value) => (typeof value === 'string' ? value : '');
 const number = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 
 // A file below the root is shown relative to it, with "/" on every system.
-const inside = (root, file) => {
-  const rel = root && P.isAbsolute(file) ? P.relative(root, file) : '';
-  return rel && !rel.startsWith('..') && !P.isAbsolute(rel) ? rel.split(P.sep).join('/') : file;
-};
+const inside = (root, file) => relBelow(root, file) || file;
 
 // What a tool call is about, without file contents or output: { summary, file }.
 function describe(name, input, root) {

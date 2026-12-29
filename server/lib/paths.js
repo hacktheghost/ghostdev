@@ -59,6 +59,13 @@ function inside(root, abs, { platform = process.platform, sep = platform === 'wi
 // platform (path.relative answers with "\\" on Windows, which cleanRel refuses).
 const relIn = (root, abs, path = P) => path.relative(root, abs).split(path.sep).join('/');
 
+// What the interface shows for a file a tool names: relative to `root`, with "/" on every platform,
+// when `file` is an absolute path below it; else null.
+function relBelow(root, file, path = P) {
+  const rel = root && path.isAbsolute(file) ? path.relative(root, file) : '';
+  return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel.split(path.sep).join('/') : null;
+}
+
 // Real path of `rel` (it, or its nearest existing ancestor, is resolved). Throws if outside.
 async function resolveIn(root, rel) {
   let cur = P.join(root, cleanRel(rel));
@@ -127,4 +134,4 @@ function safeName(n, { platform = process.platform } = {}) {
   return n;
 }
 
-module.exports = { cleanRel, inside, relIn, resolveIn, resolveEntry, resolveDir, confineDir, realpathSoft, realpathSync, lstatOrNull, safeName, WIN_DEVICE };
+module.exports = { cleanRel, inside, relIn, relBelow, resolveIn, resolveEntry, resolveDir, confineDir, realpathSoft, realpathSync, lstatOrNull, safeName, WIN_DEVICE };

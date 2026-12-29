@@ -3,6 +3,7 @@
 // under the same id replaces the earlier one. A file is read on first use and rewritten once it
 // holds much more than what is kept.
 const fsp = require('fs').promises;
+const { renameRetry } = require('../../lib/util');
 const P = require('path');
 const crypto = require('crypto');
 
@@ -12,7 +13,7 @@ async function writeAtomic(file, text) {
   const tmp = `${file}.tmp-${crypto.randomBytes(4).toString('hex')}`;
   try {
     await fsp.writeFile(tmp, text, { mode: 0o600, flag: 'wx' });
-    await fsp.rename(tmp, file);
+    await renameRetry(tmp, file);
   } catch (e) {
     await fsp.rm(tmp, { force: true }).catch(() => {});
     throw e;

@@ -233,7 +233,8 @@ async function move(cfg, { path, toDir }) {
 async function remove(cfg, { path }) {
   const abs = await resolveEntry(cfg.filesRoot, path);
   await fsp.lstat(abs);
-  await fsp.rm(abs, { recursive: true }); // removes symlinks, never follows them
+  // Tried again for a moment: Windows refuses while an antivirus or an editor has a file open.
+  await fsp.rm(abs, { recursive: true, maxRetries: 5, retryDelay: 100 }); // removes symlinks, never follows them
   return { ok: true };
 }
 

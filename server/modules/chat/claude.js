@@ -8,6 +8,7 @@
 const os = require('os');
 const P = require('path');
 const crypto = require('crypto');
+const { relBelow } = require('../../lib/paths');
 const { REF } = require('./log');
 const { clip, line, brief, scrub, str, num, obj } = require('./text');
 
@@ -42,19 +43,14 @@ const subject = (i) => str(i.command) || str(i.file_path) || str(i.notebook_path
 const callKey = (name, input) => crypto.createHash('sha1')
   .update(`${name}\n${QUESTION_TOOLS[name] ? '' : subject(obj(input))}`).digest('base64').slice(0, 12);
 
-// The path of a file below the root, relative to it and with "/" on every system, else null.
-const inside = (root, file) => {
-  const rel = root && P.isAbsolute(file) ? P.relative(root, file) : '';
-  return rel && !rel.startsWith('..') && !P.isAbsolute(rel) ? rel.split(P.sep).join('/') : null;
-};
 
 function titleOf(name, input, cwd) {
   const i = obj(input);
   const file = str(i.file_path) || str(i.notebook_path);
-  if (file) return line(inside(cwd, file) || file, TITLE);
+  if (file) return line(relBelow(cwd, file) || file, TITLE);
   switch (name) {
     case 'Bash': case 'PowerShell': return line(str(i.description) || str(i.command), TITLE);
-    case 'Glob': case 'Grep': return line([str(i.pattern), str(i.path) && `in ${inside(cwd, str(i.path)) || str(i.path)}`].filter(Boolean).join(' '), TITLE);
+    case 'Glob': case 'Grep': return line([str(i.pattern), str(i.path) && `in ${relBelow(cwd, str(i.path)) || str(i.path)}`].filter(Boolean).join(' '), TITLE);
     case 'WebFetch': return line(str(i.url).replace(/[?#].*$/, ''), TITLE);
     case 'Task': case 'Agent': return line([str(i.subagent_type), str(i.description)].filter(Boolean).join(': '), TITLE);
     case 'Skill': return line(str(i.skill), TITLE);
@@ -173,7 +169,7 @@ function createParser() {
             startedAt: time(o.timestamp), endedAt: null, durationMs: null, output: null
           });
           const file = str(input.file_path) || str(input.notebook_path);
-          if (FILE_TOOLS[name] && file) step.file = { path: line(file, 400), rel: inside(str(o.cwd), file), op: FILE_TOOLS[name], added: null, removed: null };
+          if (FILE_TOOLS[name] && file) step.file = { path: line(file, 400), rel: relBelow(str(o.cwd), file), op: FILE_TOOLS[name], added: null, removed: null };
         }
       } else {
         return unknown(log, ref, 'unknown-block', { id, at: time(o.timestamp), lineType: 'assistant', blockType: line(obj(b).type, 40) });

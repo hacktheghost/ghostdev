@@ -3,6 +3,7 @@
 const fs = require('fs');
 const P = require('path');
 const crypto = require('crypto');
+const { renameRetry } = require('../../lib/util');
 const { HUNK_RE } = require('./parse');
 const { literal, clientPath, clientPaths, confine, lstatOrNull, whilePresent } = require('./paths');
 const { readStatus, isStaged, isUnstaged } = require('./status');
@@ -225,7 +226,7 @@ async function writeContent(repo, abs, content, existing, executable) {
     // An agent or an editor may have written or deleted it while the new text was worked out.
     const now = await lstatOrNull(abs);
     if (!now || ['ino', 'size', 'mtimeMs'].some((key) => now[key] !== existing[key])) throw await movedOn(repo, abs);
-    await fsp.rename(temporary, abs);
+    await renameRetry(temporary, abs);
   } finally {
     await fsp.rm(temporary, { force: true });
   }

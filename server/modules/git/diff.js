@@ -4,7 +4,7 @@ const fs = require('fs');
 const P = require('path');
 const crypto = require('crypto');
 const { parseDiff, parseNameStatus, parseNumstat } = require('./parse');
-const { literal, clientPath, lstatOrNull, whilePresent } = require('./paths');
+const { linkText, literal, clientPath, lstatOrNull, whilePresent } = require('./paths');
 const { readStatus, untrackedStat, COUNT_BUDGET } = require('./status');
 const { commitRange } = require('./history');
 const fsp = fs.promises;
@@ -220,8 +220,7 @@ function readWorktree(repo, path) {
 async function worktreeBytes(repo, abs) {
   const st = await lstatOrNull(abs);
   if (!st) throw repo.fail(404, 'no such file');
-  // What git stores; never followed. Windows keeps the target of a link with backslashes, git with "/".
-  if (st.isSymbolicLink()) return Buffer.from(process.platform === 'win32' ? (await fsp.readlink(abs)).replace(/\\/g, '/') : await fsp.readlink(abs));
+  if (st.isSymbolicLink()) return Buffer.from(linkText(await fsp.readlink(abs))); // what git stores; never followed
   if (!st.isFile()) throw repo.fail(400, 'not a file');
   if (st.size > MAX_FILE_BYTES) throw repo.fail(413, 'file too large');
   return fsp.readFile(abs, { flag: fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK });

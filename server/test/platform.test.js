@@ -11,6 +11,7 @@ const { cpuSampler, localMem, localDisk, loadAndUptime, diskRoot } = require('..
 const { loadConfig } = require('../lib/config');
 const { copyIncluded } = require('../lib/worktreeinclude');
 const { run } = require('../lib/exec');
+const { gitPath } = require('./helpers/platform');
 
 const tmp = fs.mkdtempSync(P.join(os.tmpdir(), 'gd-platform-'));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -199,7 +200,7 @@ test('.worktreeinclude passes dir/file symlink type based on the source target',
   const { source, target, git } = includeFixture('link-types');
   const calls = [];
   const symlink = async (linkTarget, dest, type) => {
-    calls.push({ linkTarget, dest: P.relative(target, dest), type });
+    calls.push({ linkTarget, dest: gitPath(P.relative(target, dest)), type });
     return fs.promises.symlink(linkTarget, dest, type);
   };
   await copyIncluded(git, source, target, { symlink });
@@ -269,4 +270,81 @@ test('a path relative to the files root has the form the path checks take, on Wi
   assert.strictEqual(rel, '.ghostdev/worktrees/demo');
   assert.strictEqual(cleanRel(rel, { platform: 'win32' }), rel);
   assert.strictEqual(relIn('/home/u', '/home/u/a/b', P.posix), 'a/b');
+});
+
+test('a file a tool names is shown relative to its folder with "/", on Windows too', () => {
+  const { relBelow } = require('../lib/paths');
+  assert.strictEqual(relBelow('D:\\work\\demo', 'D:\\work\\demo\\src\\ok.js', P.win32), 'src/ok.js');
+  for (const other of ['D:\\work\\demo', 'D:\\work\\other\\x', 'C:\\work\\demo\\x', 'src\\ok.js', '']) {
+    assert.strictEqual(relBelow('D:\\work\\demo', other, P.win32), null, other);
+  }
+  assert.strictEqual(relBelow('/work/demo', '/work/demo/src/ok.js', P.posix), 'src/ok.js');
+  assert.strictEqual(relBelow('/work/demo', '/work/demo/odd\\name', P.posix), 'odd\\name', 'a backslash is part of a name there');
+});
+
+test('repository paths: what only Windows reads as a way out is refused there', () => {
+  const { cleanPath, linkText } = require('../modules/git/paths');
+  const fail = (status) => Object.assign(new Error('refused'), { status });
+  const win = (path) => cleanPath(fail, path, { platform: 'win32' });
+  for (const path of ['\\etc', '..\\outside\\secret', 'sub\\..\\..\\x', 'C:\\Windows\\win.ini', 'C:a.txt', 'a.txt::$DATA', '.git\\config']) {
+    assert.throws(() => win(path), { status: 403 }, path);
+    if (path !== '.git\\config') assert.strictEqual(cleanPath(fail, path, { platform: 'linux' }), path, 'an ordinary name elsewhere');
+  }
+  assert.strictEqual(win('src/a b.txt'), 'src/a b.txt');
+  // The target of a symbolic link as git stores it.
+  assert.strictEqual(linkText('..\\lib\\x', 'win32'), '../lib/x');
+  assert.strictEqual(linkText('odd\\name', 'linux'), 'odd\\name');
+});
+
+test('harness paths with a backslash or a drive name nothing on Windows', () => {
+  const { classify } = require('../modules/harness/files');
+  assert.ok(classify('.claude/settings.json', { platform: 'win32' }));
+  assert.ok(classify('.claude/skills/a/x.md', { platform: 'win32' }));
+  for (const path of ['.claude/skills/..\\..\\..\\x/SKILL.md', '.claude/agents/C:x.md', '.claude\\settings.json']) {
+    assert.strictEqual(classify(path, { platform: 'win32' }), null, path);
+  }
+});
+
+test('a new file is never created through a symbolic link that leads nowhere (Windows follows one)', async () => {
+  const { createNew } = require('../lib/fsapi');
+  const opened = [];
+  const open = async (path, flags) => { opened.push([path, flags]); return { close: async () => {} }; };
+  await assert.rejects(createNew('C:\\x\\link', { lstat: async () => ({ isSymbolicLink: () => true }), open }), { code: 'EEXIST' });
+  assert.deepStrictEqual(opened, []);
+  await createNew('C:\\x\\new', { lstat: async () => null, open });
+  assert.deepStrictEqual(opened, [['C:\\x\\new', 'wx']]);
+});
+
+test('without O_NOFOLLOW (Windows) a symbolic link is still not opened', async () => {
+  const { openNoFollow } = require('../lib/util');
+  const opened = [];
+  const io = (link) => ({ constants: { O_RDONLY: 0 }, lstat: async () => ({ isSymbolicLink: () => link }), open: async (file, flags) => { opened.push(flags); return file; } });
+  await assert.rejects(openNoFollow('C:\\t\\link.jsonl', io(true)), { code: 'ELOOP' });
+  assert.deepStrictEqual(opened, []);
+  assert.strictEqual(await openNoFollow('C:\\t\\log.jsonl', io(false)), 'C:\\t\\log.jsonl');
+  // With the flag, the system refuses in one step and nothing is looked at first.
+  await openNoFollow('/t/log', { constants: { O_RDONLY: 0, O_NOFOLLOW: 0x20000 }, lstat: async () => { throw new Error('not needed'); }, open: async (file, flags) => { opened.push(flags); } });
+  assert.deepStrictEqual(opened, [0, 0x20000]);
+});
+
+test('Windows: the status line of the user runs in Git Bash, as Claude Code runs it', () => {
+  const { userSpawn, gitBash } = require('../../bin/ghostdev-statusline');
+  const at = (...files) => (file) => files.includes(file);
+  const git = 'C:\\Program Files\\Git';
+  const bash = `${git}\\bin\\bash.exe`;
+  // Next to the git on PATH, whichever of its folders is there.
+  for (const dir of ['cmd', 'bin', 'mingw64\\bin']) {
+    assert.strictEqual(gitBash({ Path: `C:\\Windows;${git}\\${dir}` }, at(`${git}\\${dir}\\git.exe`, bash)), bash, dir);
+  }
+  assert.strictEqual(gitBash({ PATH: '', ProgramFiles: 'C:\\Program Files' }, at(bash)), bash, 'where Git for Windows installs');
+  const own = 'D:\\tools\\bash.exe';
+  assert.strictEqual(gitBash({ CLAUDE_CODE_GIT_BASH_PATH: own, ProgramFiles: 'C:\\Program Files' }, at(own, bash)), own, 'the one Claude Code is told to use');
+  // Never the bash of WSL, which is another system.
+  assert.strictEqual(gitBash({ PATH: 'C:\\Windows\\System32' }, at('C:\\Windows\\System32\\bash.exe')), null);
+
+  const command = 'read -r line; echo "$line"';
+  const win = (exists) => userSpawn(command, { platform: 'win32', env: { ProgramFiles: 'C:\\Program Files', ComSpec: 'C:\\cmd.exe' }, exists });
+  assert.deepStrictEqual(win(at(bash)), { file: bash, args: ['-c', command], options: { windowsHide: true } });
+  assert.deepStrictEqual([win(at()).file, win(at()).args.slice(0, 3)], ['C:\\cmd.exe', ['/d', '/s', '/c']], 'cmd.exe when there is no Git Bash');
+  assert.strictEqual(userSpawn(command, { platform: 'linux' }).file, '/bin/sh');
 });

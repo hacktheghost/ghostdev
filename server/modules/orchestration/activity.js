@@ -3,6 +3,7 @@
 // <stateDir>/crews/<mission>.jsonl. `seq` orders the entries of a mission.
 const fs = require('fs');
 const P = require('path');
+const { renameRetrySync } = require('../../lib/util');
 
 const KEEP = 2000;
 const SLACK = 500;
@@ -39,7 +40,7 @@ function createActivity(app) {
     if (excess > 0) log.entries.splice(0, excess);
     const tmp = `${file(mission)}.tmp-${process.pid}`;
     fs.writeFileSync(tmp, lines(log.entries), { mode: 0o600 });
-    fs.renameSync(tmp, file(mission));
+    renameRetrySync(tmp, file(mission));
     log.torn = false;
   }
 

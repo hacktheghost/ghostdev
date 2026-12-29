@@ -18,6 +18,7 @@ const P = require('path');
 const crypto = require('crypto');
 const { HttpError, readJson } = require('./http');
 const { isLocal } = require('./hooks');
+const { renameRetrySync } = require('./util');
 
 const MODES = ['off', 'password'];
 const FILE = 'auth.json';
@@ -102,7 +103,7 @@ function writePrivate(file, text) {
   try {
     fs.writeFileSync(tmp, text, { mode: 0o600, flag: 'wx' });
     fs.chmodSync(tmp, 0o600); // whatever the umask
-    fs.renameSync(tmp, file);
+    renameRetrySync(tmp, file);
   } catch (e) {
     try { fs.unlinkSync(tmp); } catch (e2) { /* never made */ }
     throw e;
