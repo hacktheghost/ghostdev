@@ -72,14 +72,15 @@ async function blocker(root, path) {
 
 // Make the files (all, or those at or below `paths`) as they are in `target`, given the work tree
 // is `current`. Files that `current` does not hold (ignored ones, very large new ones) are never
-// overwritten or deleted.
-async function restoreFiles({ git, root, tmpDir, current, target, paths }) {
+// overwritten or deleted, and neither are the paths in `keep`: what `target` left out on purpose.
+async function restoreFiles({ git, root, tmpDir, current, target, paths, keep = new Set() }) {
   const wanted = (path) => !paths || paths.some((p) => path === p || path.startsWith(`${p}/`));
   const changes = (await treeChanges(git, current, target))
     .filter((c) => wanted(c.path) && c.oldMode !== '160000' && c.newMode !== '160000' && safe(c.path));
   const deleted = [], restored = [], skipped = [];
 
   for (const change of changes.filter((c) => c.status === 'D')) {
+    if (keep.has(change.path)) { skipped.push({ path: change.path, reason: 'notSaved' }); continue; }
     if (await blocker(root, change.path)) continue;
     const file = P.join(root, change.path);
     const st = await fsp.lstat(file).catch(() => null);

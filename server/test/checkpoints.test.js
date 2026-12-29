@@ -330,6 +330,18 @@ test('untracked files that look like secrets are left out unless the project say
   const all = (await create(ws)).checkpoint;
   assert.deepStrictEqual(files.filter((f) => !saved(all.commit).includes(f)), []);
   assert.strictEqual(all.skipped, undefined);
+
+  // SEC-09: going back to the checkpoint that left the secrets out does not delete them.
+  const secret = files.filter((f) => !names.includes(f));
+  const older = await ok(app.post('/checkpoints/restore', { ws, id: first.id }));
+  assert.deepStrictEqual(older.deleted, []);
+  assert.deepStrictEqual(older.skipped.map((s) => [s.path, s.reason]).sort(), secret.map((f) => [f, 'notSaved']).sort());
+  for (const file of secret) assert.ok(fs.existsSync(P.join(dir, file)), file);
+  assert.strictEqual(fs.readFileSync(P.join(dir, 'notes.md'), 'utf8'), 'notes.md\n');
+  // A file that only looks like nothing special is still removed when the checkpoint did not have it.
+  write(dir, 'later.txt', 'x\n');
+  await create(ws);
+  assert.deepStrictEqual((await ok(app.post('/checkpoints/restore', { ws, id: first.id }))).deleted, ['later.txt']);
 });
 
 test('a change that keeps the size, in the second of the last commit, is captured', async () => {

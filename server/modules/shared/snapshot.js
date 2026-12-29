@@ -103,4 +103,4 @@ async function snapshotTree({ git, root, gitDir, tmpDir, secrets = false, includ
   }
 }
 
-module.exports = { gitIn, gitDirOf, snapshotTree };
+module.exports = { gitIn, gitDirOf, snapshotTree, leftOut };
