@@ -201,6 +201,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ghostdev-supervisor"
+version = "0.1.0"
+dependencies = [
+ "getrandom",
+ "ghostdev-proto",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "http"
 version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
