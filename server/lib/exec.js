@@ -137,6 +137,17 @@ const DEFAULT_PATHEXT = '.COM;.EXE;.BAT;.CMD';
 // Only extensions CreateProcessW or spawnPlan() can execute; Windows' default PATHEXT also lists
 // script/MMC extensions (.js, .vbs, .wsf, .msc) that fail spawn().
 const WIN_RUNNABLE = new Set(['.com', '.exe', '.bat', '.cmd']);
+// Drive-qualified or UNC paths: path.win32.isAbsolute() also accepts drive-relative "\bin" and "/bin".
+const isWinAbsolute = (p) => /^([A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/.test(p);
+const unquoteWin = (d) => String(d).trim().replace(/^"(.*)"$/, '$1');
+
+function envGet(env, name) {
+  if (!env) return undefined;
+  if (env[name]) return env[name];
+  const want = name.toLowerCase();
+  for (const key of Object.keys(env)) if (key.toLowerCase() === want && env[key]) return env[key];
+  return undefined;
+}
 
 // Every file that could be `command`, best first. posix: one per PATH directory. win32: a name
 // is tried as written when it already ends in a runnable PATHEXT entry, then with each of them
@@ -147,14 +158,16 @@ function whichCandidates(command, pathVar, { platform = process.platform, pathEx
   const win = platform === 'win32';
   let names = [command];
   if (win) {
-    const exts = [...new Set(String(pathExt || DEFAULT_PATHEXT).split(';').map((e) => e.trim().toLowerCase()).filter((e) => WIN_RUNNABLE.has(e)))];
+    const parsed = [...new Set(String(pathExt || DEFAULT_PATHEXT).split(';').map((e) => e.trim().toLowerCase()).filter((e) => WIN_RUNNABLE.has(e)))];
+    const exts = parsed.length ? parsed : DEFAULT_PATHEXT.toLowerCase().split(';');
     const has = exts.includes(path.extname(command).toLowerCase());
     names = (has ? [command] : []).concat(exts.map((ext) => command + ext));
   }
-  if (command.includes('/') || (win && command.includes('\\'))) return path.isAbsolute(command) ? names : [];
+  if (command.includes('/') || (win && /[\\:]/.test(command))) return (win ? isWinAbsolute(command) : path.isAbsolute(command)) ? names : [];
   const out = [];
-  for (const dir of String(pathVar || '').split(path.delimiter)) {
-    if (path.isAbsolute(dir)) for (const name of names) out.push(path.join(dir, name)); // never "." or relative entries
+  for (const rawDir of String(pathVar || '').split(path.delimiter)) {
+    const dir = win ? unquoteWin(rawDir) : rawDir;
+    if (win ? isWinAbsolute(dir) : path.isAbsolute(dir)) for (const name of names) out.push(path.join(dir, name)); // never "." or relative entries
   }
   return out;
 }
@@ -174,17 +187,19 @@ function whichSync(command, pathVar, { platform = process.platform, pathExt = pr
 // agents' installers put their commands, when they exist.
 async function windowsPath(env, isDir) {
   const W = P.win32;
-  const home = env.USERPROFILE || os.homedir();
+  const home = envGet(env, 'USERPROFILE') || os.homedir();
+  const appdata = envGet(env, 'APPDATA');
+  const localappdata = envGet(env, 'LOCALAPPDATA');
   const extra = [
     W.join(home, '.local', 'bin'),
-    env.APPDATA && W.join(env.APPDATA, 'npm'),
-    env.LOCALAPPDATA && W.join(env.LOCALAPPDATA, 'Programs', 'claude')
+    appdata && W.join(appdata, 'npm'),
+    localappdata && W.join(localappdata, 'Programs', 'claude')
   ];
-  const dirs = String(env.PATH || env.Path || '').split(W.delimiter).filter((d) => W.isAbsolute(d));
-  for (const dir of extra) if (dir && W.isAbsolute(dir) && await isDir(dir)) dirs.push(dir);
+  const dirs = String(envGet(env, 'PATH') || '').split(W.delimiter).map(unquoteWin).filter(isWinAbsolute);
+  for (const dir of extra) if (dir && isWinAbsolute(dir) && await isDir(dir)) dirs.push(dir);
   const seen = new Set();
-  return dirs.filter((d) => { // the same folder is often listed twice, in another case or with a trailing "\"
-    const key = d.replace(/[\\/]+$/, '').toLowerCase();
+  return dirs.filter((d) => { // the same folder is often listed twice, in another case, slash style or trailing "\"
+    const key = d.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
     return !seen.has(key) && !!seen.add(key);
   }).join(W.delimiter);
 }

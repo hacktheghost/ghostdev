@@ -50,6 +50,15 @@ test('which on win32 skips PATHEXT entries that CreateProcessW and spawnPlan can
   assert.strictEqual(whichSync('app', 'C:\\bin', { platform: 'win32', pathExt: '.CMD;.EXE', isFile: both }), 'C:\\bin\\app.cmd');
 });
 
+test('which on win32 handles quoted PATH entries, rejects drive-relative paths and empty PATHEXT', () => {
+  const isFile = files('C:\\Program Files\\Git\\cmd\\git.exe', 'C:\\Windows\\System32\\C:git.exe', '\\bin\\git.exe', '/usr/bin/git.exe', '\\\\server\\share\\bin\\tool.exe');
+  assert.strictEqual(whichSync('git', '"C:\\Program Files\\Git\\cmd"', { platform: 'win32', pathExt: '.EXE', isFile }), 'C:\\Program Files\\Git\\cmd\\git.exe');
+  assert.strictEqual(whichSync('C:git', 'C:\\Windows\\System32', { platform: 'win32', pathExt: '.EXE', isFile }), null, 'drive-relative command is refused');
+  assert.strictEqual(whichSync('git', '\\bin;/usr/bin', { platform: 'win32', pathExt: '.EXE', isFile }), null, 'drive-relative PATH dirs are ignored');
+  assert.strictEqual(whichSync('git', 'C:\\Program Files\\Git\\cmd', { platform: 'win32', pathExt: ';', isFile }), 'C:\\Program Files\\Git\\cmd\\git.exe', 'empty-after-filter PATHEXT falls back');
+  assert.strictEqual(whichSync('tool', '\\\\server\\share\\bin', { platform: 'win32', pathExt: '.EXE', isFile }), '\\\\server\\share\\bin\\tool.exe');
+});
+
 test('which on posix is unchanged: no extensions, ":" as the delimiter', async () => {
   const isFile = files('/usr/bin/git', '/opt/x/claude');
   const find = (command) => which(command, 'rel:/usr/bin:/opt/x', { platform: 'linux', isFile });
@@ -144,4 +153,11 @@ test('the Windows PATH is the server\'s, plus the installers\' folders that exis
   // pathResolver on win32 never starts a login shell (SHELL names nothing that exists).
   const resolve = pathResolver({ env: Object.assign({ SHELL: '/nonexistent' }, env), loginPath: true }, { platform: 'win32', isDir: async () => false });
   assert.strictEqual(await resolve(), 'C:\\Windows;C:\\Users\\x\\.local\\bin;C:\\Git\\cmd');
+  // Quoted PATH entries, lowercase env keys, drive-relative dirs, and mixed slashes in deduplication.
+  const mixed = {
+    path: '"C:\\Program Files\\Git\\cmd";C:/Program Files/Git/cmd/;\\bin;/usr/bin;C:\\Windows',
+    userprofile: 'C:\\Users\\x', appdata: 'C:\\Users\\x\\AppData\\Roaming', localappdata: 'C:\\Users\\x\\AppData\\Local'
+  };
+  assert.strictEqual(await windowsPath(mixed, async (d) => d === 'C:\\Users\\x\\AppData\\Roaming\\npm'),
+    'C:\\Program Files\\Git\\cmd;C:\\Windows;C:\\Users\\x\\AppData\\Roaming\\npm');
 });

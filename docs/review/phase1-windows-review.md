@@ -101,6 +101,7 @@
   5. `windowsPath()` returns `''` when a plain env object uses lowercase `path` (and similarly misses alternate casings of `USERPROFILE`/`APPDATA`/`LOCALAPPDATA`, and does not normalize `/` to `\` in its deduplication key at line 174).
 - **What should happen:** Strip surrounding `"` from Windows `PATH` entries; reject `:` in bare command names on `win32` (`if (command.includes('/') || (win && /[\\:]/.test(command)))`); require drive-qualified or UNC paths (`/^([A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/`) instead of `P.win32.isAbsolute`; fall back to `DEFAULT_PATHEXT` when `exts.length === 0`; read env keys case-insensitively in `windowsPath()` and normalize `/` to `\` before deduplicating.
 - **Suggested fix:** Add small helpers `isWinAbsolute(p)` (checks drive-letter or UNC root), `unquotePathEntry(d)` (strips `"` on `win32`), `envGet(env, name)` (case-insensitive lookup), and fall back to `DEFAULT_PATHEXT` after filtering `exts`.
+- **Status:** fixed in `F8: handle quoted PATH, drive-relative paths, empty PATHEXT and env casing`
 
 ### F9. [Medium / Reliability] `bin/ghostdev-hook` hangs forever when stdin does not close, even with invalid/missing arguments
 - **Location:** `bin/ghostdev-hook:24-31, 51-59`
