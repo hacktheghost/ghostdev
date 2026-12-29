@@ -9,7 +9,7 @@ const JWT_SECONDS = 12 * 3600; // RFC 8292 allows at most 24 h
 const PAD_TO = 128;
 
 const b64u = (data) => Buffer.from(data).toString('base64url');
-const fromB64u = (text) => (typeof text === 'string' && /^[A-Za-z0-9_-]+={0,2}$/.test(text) ? Buffer.from(text, 'base64url') : Buffer.alloc(0));
+const fromB64u = (text) => (typeof text === 'string' && /^[A-Za-z0-9_-]+$/.test(text) ? Buffer.from(text, 'base64url') : Buffer.alloc(0));
 const hkdf = (salt, ikm, info, length) => Buffer.from(crypto.hkdfSync('sha256', ikm, salt, info, length));
 
 // The browser's half of a subscription: `p256dh` (an uncompressed P-256 point) and `auth`
@@ -38,6 +38,8 @@ function encrypt(plaintext, { p256dh, auth }, { salt = crypto.randomBytes(16), p
   const key = hkdf(salt, ikm, Buffer.from('Content-Encoding: aes128gcm\0'), 16);
   const nonce = hkdf(salt, ikm, Buffer.from('Content-Encoding: nonce\0'), 12);
   const padding = pad > 0 ? (pad - ((text.length + 1) % pad)) % pad : 0;
+  // One record: text, the delimiter, padding and the tag have to fit in it (RFC 8188, section 2).
+  if (text.length + 1 + padding + 16 > RECORD_SIZE) throw new Error('push payload too large');
   const cipher = crypto.createCipheriv('aes-128-gcm', key, nonce);
   // 0x02 ends the last (here the only) record; zeros after it are padding.
   const sealed = Buffer.concat([cipher.update(text), cipher.update(Buffer.from([2])), cipher.update(Buffer.alloc(padding)), cipher.final(), cipher.getAuthTag()]);

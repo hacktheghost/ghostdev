@@ -26,6 +26,13 @@ function checkEndpoint(endpoint, { blocked, insecure = false }) {
   return url;
 }
 
+// Retry-After is a number of seconds or an HTTP date (RFC 9110, section 10.2.3). At most an hour.
+function retryAfter(value, now = Date.now()) {
+  if (typeof value !== 'string' || !value.trim()) return 0;
+  const ms = /^\d+$/.test(value.trim()) ? Number(value) * 1000 : Date.parse(value) - now;
+  return ms > 0 ? Math.min(ms, 3600 * 1000) : 0;
+}
+
 // One POST. Resolves { status, retryAfterMs }; rejects on network errors, timeouts and refused
 // addresses. Redirects are not followed, and the name is checked as it is resolved, so a host
 // that later points inwards is refused too.
@@ -41,10 +48,13 @@ function post(url, { headers, body, blocked, timeout = TIMEOUT_MS }) {
     const req = (url.protocol === 'https:' ? https : http).request(url, {
       method: 'POST', lookup, agent: false, headers: Object.assign({ 'Content-Length': body.length }, headers)
     }, (res) => {
-      const seconds = Number(res.headers['retry-after']);
+      const retryAfterMs = retryAfter(res.headers['retry-after']);
       res.resume(); // whatever the service says is not kept
-      res.on('end', () => { clearTimeout(timer); resolve({ status: res.statusCode, retryAfterMs: seconds > 0 ? seconds * 1000 : 0 }); });
+      res.on('end', () => { clearTimeout(timer); resolve({ status: res.statusCode, retryAfterMs }); });
+      // A connection cut after the headers ends in 'error' and 'close' without 'end', and the
+      // request, already sent, reports nothing: without this the promise would never settle.
       res.on('error', () => {});
+      res.on('close', () => { clearTimeout(timer); reject(fail('push.network', 'push service closed the connection')); });
     });
     const timer = setTimeout(() => req.destroy(fail('push.timeout', 'push service timed out')), timeout);
     req.on('error', (e) => { clearTimeout(timer); reject(e); });
@@ -77,4 +87,4 @@ async function deliver(url, attempt, { blocked, timeout, retryDelays = RETRY_DEL
   }
 }
 
-module.exports = { checkEndpoint, post, deliver, TIMEOUT_MS, RETRY_DELAYS };
+module.exports = { checkEndpoint, post, deliver, retryAfter, TIMEOUT_MS, RETRY_DELAYS };
