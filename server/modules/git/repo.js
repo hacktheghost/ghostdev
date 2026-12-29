@@ -41,14 +41,17 @@ function firstError(text) {
 }
 
 // The HttpError for a git run that failed in a way no caller expected.
-function failure(fail, result, what) {
+function failure(fail, result, what, root) {
   const text = String(result.stderr.length ? result.stderr : result.stdout);
   if (result.timedOut) return fail(504, `git ${what} timed out`);
   if (result.truncated) return fail(413, `git ${what} produced too much output`);
   const lock = /Unable to create '([^'\n]+\.lock)': File exists/.exec(text);
   if (lock) return fail(409, `another git process holds ${lock[1]}. If none is running, delete that file.`, { locked: true });
-  // git started, and the directory went away before it could read it.
-  if (/Unable to read current working directory/.test(text)) return fail(409, 'the workspace directory is missing', { missing: true });
+  // The directory or its .git went away while git was starting or running.
+  if (/unable to (?:read|get) current working directory/i.test(text) || /not a git repository \(or any /i.test(text) ||
+      (root && !fs.existsSync(root))) {
+    return fail(409, 'the workspace directory is missing', { missing: true });
+  }
   if (/detected dubious ownership/.test(text)) return fail(403, 'git refuses this repository because another user owns it (see safe.directory)');
   return fail(500, `git ${what} failed: ${firstError(text)}`, { output: tidy(text) });
 }
@@ -68,7 +71,7 @@ function createRepo(ctx, ws, root, env) {
     ctx, ws, root, env, id: ws.id, fail: ctx.fail,
     gitDir: '', commonDir: '',
     networkTimeout: Number(env.GHOSTDEV_GIT_TIMEOUT_MS) || NETWORK_MS,
-    failure: (result, what) => failure(ctx.fail, result, what),
+    failure: (result, what) => failure(ctx.fail, result, what, root),
 
     // Reads never take index.lock, so a status refresh cannot make a commit fail.
     read: (args, options) => git(['--no-optional-locks', ...CONFIG, ...args], Object.assign({ timeout: READ_MS }, options)),
@@ -162,6 +165,9 @@ async function openRepo(ctx, id, since = 0) {
   if (found.code !== 0 && /dubious ownership/.test(found.stderr)) throw repo.failure(found, 'rev-parse');
   // A directory inside some other repository (say, a dotfiles repo in $HOME) is not this one.
   if (found.code !== 0 || (await fsp.realpath(top).catch(() => null)) !== root) {
+    if (!fs.existsSync(root) || /unable to (?:read|get) current working directory/i.test(found.stderr)) {
+      throw fail(409, 'the workspace directory is missing', { missing: true });
+    }
     throw fail(409, 'not a git repository: the workspace directory is not the root of a work tree', { notGit: true });
   }
   repo.gitDir = gitDir;

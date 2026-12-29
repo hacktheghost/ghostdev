@@ -169,13 +169,17 @@ function createDispatch(ctx) {
       if (usable(entry)) {
         const ws = app.workspaces.get(entry.ws);
         const restarted = ws.status === 'ready' && !live.has(entry.ws);
-        Object.assign(d, { ws: entry.ws, state: 'open', updatedAt: Date.now() });
-        board.assign(d.task, entry.ws, restarted ? 'doing' : 'todo', d.from);
         if (restarted) {
           d.base = ws.base;
+          d.ws = entry.ws;
+          // Keep state as 'starting' until the session exists, so presence cannot mark it exited mid-start.
           await app.workspaces.terminal(entry.ws, Object.assign(options(spec), { prompt: memberBriefing(m, crew, d, spec, true) }));
+          Object.assign(d, { state: 'open', updatedAt: Date.now() });
+          board.assign(d.task, entry.ws, 'doing', d.from);
           log(m, 'started', { member: ref(m, entry.ws), ws: entry.ws, depth: entry.depth, restarted: true, task: d.task });
         } else {
+          Object.assign(d, { ws: entry.ws, state: 'open', updatedAt: Date.now() });
+          board.assign(d.task, entry.ws, 'todo', d.from);
           const from = ref(m, d.from).name;
           const branches = [...new Set(builtOn(m, d).map((b) => b.branch).filter((b) => b && b !== ws.branch))];
           send(m, d.from, entry.ws, briefings.messages.task(taskOf(d.task), from, branches), 'crew.task', { task: d.task, title: d.title, from });
@@ -216,12 +220,14 @@ function createDispatch(ctx) {
     const entry = entryOf(m, ws);
     const spec = entry && specOf(crew, entry);
     if (!spec) return;
-    const d = m.delegations.find((x) => x.ws === ws && x.state === 'open');
+    const open = m.delegations.filter((x) => x.ws === ws && x.state === 'open');
+    const d = open[0];
     const prompt = ws === m.lead ? missions.leadBriefing(m, crew, spec, true) : d && memberBriefing(m, crew, d, spec, true);
     if (!prompt) return;
     await app.workspaces.terminal(ws, Object.assign(options(spec), { prompt }));
-    if (ws === m.lead) m.leadSince = Date.now();
-    if (d) d.updatedAt = Date.now();
+    const now = Date.now();
+    if (ws === m.lead) m.leadSince = now;
+    for (const item of open) item.updatedAt = now;
     log(m, 'started', { member: ref(m, ws), ws, depth: entry.depth, restarted: true, task: d ? d.task : m.rootTask });
   }
 
@@ -342,6 +348,7 @@ function createDispatch(ctx) {
       for (const d of m.delegations.filter((x) => x.state === 'queued')) {
         if (stopped) return;
         const live = await liveAgents();
+        if (stopped) return;
         // Looked at only now: all of this may have changed while waiting.
         const crew = crews.peek(m.crew);
         if (!crew || crew.paused || !isOpen(m)) break;
@@ -425,7 +432,7 @@ function createDispatch(ctx) {
     d.reported = true;
     const task = taskOf(d.task);
     const info = await branchInfo(d.ws);
-    if (!task || !missions.peek(m.id)) return;
+    if (stopped || !task || !missions.peek(m.id)) return;
     const to = receiver(m, d);
     const branch = info.branch;
     log(m, 'reported', {

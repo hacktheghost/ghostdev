@@ -25,7 +25,7 @@ function createPresence(ctx) {
   const hooked = new Map(); // session -> { at, tool, toolAt }
   let running = null, again = false, soon = null, stopped = false;
 
-  function observe(id, list, alive, checkedAt) {
+  function observe(id, list, alive, checkedAt, statusBefore) {
     const ws = app.workspaces.get(id);
     const own = list.filter((s) => s.workspaceId === id && s.agent && s.agent !== 'shell');
     const live = alive.filter((r) => r.workspaceId === id);
@@ -37,7 +37,11 @@ function createPresence(ctx) {
     if (ws.status === 'archived') return Object.assign(facts, { state: 'archived', stateSource: 'workspace', session: null });
     if (ws.status === 'creating') return Object.assign(facts, { state: 'starting', stateSource: 'workspace' });
     if (ws.status === 'error') return Object.assign(facts, { state: 'error', stateSource: 'workspace', detail: ws.error || '' });
-    if (!live.length) return Object.assign(facts, { state: 'ended', stateSource: 'process' });
+    if (!live.length) {
+      // The workspace finished creating while the process snapshot was in flight: do not call it ended.
+      if (statusBefore === 'creating') return Object.assign(facts, { state: 'starting', stateSource: 'workspace' });
+      return Object.assign(facts, { state: 'ended', stateSource: 'process' });
+    }
     const s = list.find((x) => x.name === facts.session);
     if (!s) return facts;
     const hooks = hooked.get(s.name);
@@ -52,10 +56,14 @@ function createPresence(ctx) {
     const checkedAt = Date.now();
     const ids = ctx.tracked();
     if (!ids.size) return;
+    const statusBefore = new Map([...ids].map((id) => [id, (app.workspaces.get(id) || {}).status || null]));
     const [list, alive] = await Promise.all([app.sessions.list(), app.sessions.running()]);
+    if (stopped) return;
     const changed = [];
     for (const id of ids) {
-      const facts = observe(id, list, alive, checkedAt);
+      const was = statusBefore.get(id);
+      const facts = observe(id, list, alive, checkedAt, was);
+      if (was === 'creating' && facts.state === 'starting' && (app.workspaces.get(id) || {}).status === 'ready') again = true;
       const before = known.get(id);
       known.set(id, facts);
       if (!before || before.state !== facts.state || before.session !== facts.session) changed.push(id);
@@ -82,7 +90,7 @@ function createPresence(ctx) {
   }
 
   app.hooks.on(({ session, workspaceId }, event) => {
-    if (!ctx.tracked().has(workspaceId)) return;
+    if (stopped || !ctx.tracked().has(workspaceId)) return;
     const entry = hooked.get(session) || { tool: null };
     entry.at = Date.now();
     hooked.set(session, entry);

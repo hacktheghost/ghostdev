@@ -15,7 +15,10 @@ fs.mkdirSync(dir);
 fs.writeFileSync(P.join(dir, 'push.js'), `
 const push = require(${JSON.stringify(P.join(__dirname, '..', 'modules', 'push.js'))});
 exports.register = (app) => {
-  app.route('POST', '/probe/notify', async (req) => app.notify(await app.readJson(req)));
+  app.route('POST', '/probe/notify', async (req) => {
+    const body = await app.readJson(req);
+    return Array.isArray(body.batch) ? body.batch.map((n) => app.notify(n)) : app.notify(body);
+  });
   return push.register(app, { blocked: () => false, insecure: true, timeout: 400, retryDelays: [20, 20], windowMs: 40, gapMs: 400, maxKeys: 3 });
 };
 `);
@@ -112,11 +115,13 @@ test('a notice becomes one push that names its kind and not its text', async () 
   await unsubscribe(dev);
 });
 
-test('a burst is one push with a count, and the next one waits for the gap', async () => {
+test('a burst is one push with a count, and the next one waits for the gap', async (t) => {
   const dev = device();
   await subscribe(dev);
+  t.after(() => unsubscribe(dev));
   await sleep(450); // the gap of the notice before
-  for (let i = 0; i < 4; i++) await notify({ level: i === 1 ? 'attention' : 'error', title: `n${i}` });
+  // Deliver the burst in one request so all four notices enter the same 40 ms window even under CPU load.
+  await notify({ batch: [0, 1, 2, 3].map((i) => ({ level: i === 1 ? 'attention' : 'error', title: `n${i}` })) });
   const [first] = await arrived(dev);
   const one = JSON.parse(dev.read(first.body).text);
   assert.equal(one.count, 4);
@@ -130,7 +135,6 @@ test('a burst is one push with a count, and the next one waits for the gap', asy
   assert.ok(Date.now() - at >= 200);
   assert.equal(JSON.parse(dev.read(second.body).text).level, 'error');
   assert.equal(second.headers.topic, first.headers.topic);
-  await unsubscribe(dev);
 });
 
 test('finished work is pushed only to devices that asked for it', async () => {

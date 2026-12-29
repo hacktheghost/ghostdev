@@ -18,6 +18,12 @@ function createMissions(ctx) {
   const { HttpError } = app;
   const parts = {};
   const missions = new Map((app.store.get('missions') || []).map((m) => [m.id, m]));
+  const restarting = new Map(); // workspace id -> restarts currently in flight
+  const beginRestart = (id) => restarting.set(id, (restarting.get(id) || 0) + 1);
+  const endRestart = (id) => {
+    const left = (restarting.get(id) || 1) - 1;
+    if (left > 0) restarting.set(id, left); else restarting.delete(id);
+  };
   const persist = () => app.store.set('missions', [...missions.values()]);
   const configured = app.cfg.env.GHOSTDEV_CREW_MAX;
   const globalMax = configured !== undefined && configured !== '' && Number.isInteger(Number(configured)) && Number(configured) >= 0
@@ -308,15 +314,23 @@ function createMissions(ctx) {
     const live = await parts.dispatch.liveAgents();
     const { crew, root } = state();
     if (!isOpen(m)) needSlot(crew);
-    m.leadGone = false;
-    setStatus(m, root.status === 'review' ? 'review' : m.delegations.length ? 'running' : 'planning', 'human');
-    log(m, 'resumed', { by: 'human' });
-    if (root.assignee !== m.lead) board.assign(m.rootTask, m.lead, 'doing', 'human');
+    const wanted = [...new Set([m.lead, ...m.delegations.filter((d) => d.state === 'open').map((d) => d.ws)])];
+    const toRestart = wanted.filter((id) => !live.has(id));
+    // Hold exit checks while resume brings stopped sessions back, so a concurrent presence poll
+    // cannot flip leadGone back on or fail an open delegation mid-restart.
+    for (const id of toRestart) beginRestart(id);
+    try {
+      m.leadGone = false;
+      setStatus(m, root.status === 'review' ? 'review' : m.delegations.length ? 'running' : 'planning', 'human');
+      log(m, 'resumed', { by: 'human' });
+      if (root.assignee !== m.lead) board.assign(m.rootTask, m.lead, 'doing', 'human');
 
-    const wanted = [m.lead, ...m.delegations.filter((d) => d.state === 'open').map((d) => d.ws)];
-    for (const id of new Set(wanted)) {
-      if (live.has(id)) send(m, 'human', id, briefings.messages.resume(m.title), 'crew.resume', { title: m.title });
-      else await parts.dispatch.restart(m, id);
+      for (const id of wanted) {
+        if (live.has(id)) send(m, 'human', id, briefings.messages.resume(m.title), 'crew.resume', { title: m.title });
+        else await parts.dispatch.restart(m, id);
+      }
+    } finally {
+      for (const id of toRestart) endRestart(id);
     }
     touch(m);
     parts.dispatch.kick();
@@ -439,7 +453,7 @@ function createMissions(ctx) {
       if (isOpen(m)) {
         const facts = m.lead && parts.presence.of(m.lead);
         const ready = (id) => (app.workspaces.get(id) || {}).status === 'ready';
-        if (facts && facts.state === 'ended' && facts.observedAt > m.leadSince && !m.leadGone && ready(m.lead)) {
+        if (facts && facts.state === 'ended' && facts.observedAt > m.leadSince && !m.leadGone && !restarting.has(m.lead) && ready(m.lead)) {
           m.leadGone = true;
           changed = true;
           log(m, 'lead-gone', { member: ref(m, m.lead) });
@@ -452,7 +466,7 @@ function createMissions(ctx) {
           changed = true;
         }
         for (const d of m.delegations) {
-          if (d.state !== 'open') continue;
+          if (d.state !== 'open' || restarting.has(d.ws)) continue;
           const own = parts.presence.of(d.ws);
           if (own.state !== 'ended' || !(own.observedAt > d.updatedAt) || !ready(d.ws)) continue;
           lost(m, d, 'exited');
