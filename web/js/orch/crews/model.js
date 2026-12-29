@@ -29,6 +29,12 @@ export const toolView = (row) => (row?.toolSource === 'hooks' && row.tool?.name 
 export const activityView = (row) => (row?.lastActivityAt && row.lastActivitySource
   ? { at: row.lastActivityAt, weak: row.lastActivitySource === 'terminal' } : null);
 
+/** What a card shows of the latest message to its member: the first line that says something, cut to fit. */
+export function messagePreview(entry, max = 160) {
+  const line = String(entry?.text || '').split('\n').map((l) => l.trim()).find(Boolean) || '';
+  return line.length > max ? line.slice(0, max - 1).trimEnd() + '…' : line;
+}
+
 export const rowKey = (row) => row.ws || 'm:' + row.member;
 
 const WAITING = ['pending', 'queued', 'starting'];

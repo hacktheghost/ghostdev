@@ -46,7 +46,7 @@ Read [docs/SECURITY.md](docs/SECURITY.md) before running agents unattended: appr
 
 ## Status of the features
 
-"UI + API" means the feature has screens in the app. "API only" means the server side is complete, the interface is still in progress and nothing in the app's menus should be relied on for it.
+"UI + API" means the feature has screens in the app. For the last five rows, the screens were walked once in a browser with a stand-in agent, not with real Claude Code; [docs/qa/ui-smoke-v3.md](docs/qa/ui-smoke-v3.md) says what was run on each and what was not.
 
 | Feature | Status | Documentation |
 |---|---|---|
@@ -58,11 +58,11 @@ Read [docs/SECURITY.md](docs/SECURITY.md) before running agents unattended: appr
 | Automations | UI + API | [workspaces.md](docs/workspaces.md#automations) |
 | Preview of dev servers | UI + API, off by default | [workspaces.md](docs/workspaces.md#preview) |
 | File panel, peek, inbox, PWA, backgrounds | UI | [file-explorer.md](docs/file-explorer.md), [workspaces.md](docs/workspaces.md) |
-| Crews | API and agent CLI only for now | [crews.md](docs/crews.md) |
-| Checks (definition of done) | API and agent CLI only for now | [checks-and-history.md](docs/checks-and-history.md#checks) |
-| Checkpoints and rewind | API only for now | [checks-and-history.md](docs/checks-and-history.md#checkpoints) |
-| Activity timeline | API only for now | [checks-and-history.md](docs/checks-and-history.md#timeline) |
-| Harness manager (Claude Code configuration) | API only for now | [harness.md](docs/harness.md) |
+| Crews | UI + API, agent CLI. Seen working: crew from a template, editing, assigning a mission, the mission view. Not run: approvals, helpers, stopping, review | [crews.md](docs/crews.md) |
+| Checks (definition of done) | UI + API, agent CLI. Seen working: define, run, output, history. Not run: automatic triggers, the task gate | [checks-and-history.md](docs/checks-and-history.md#checks) |
+| Checkpoints and rewind | UI + API. Seen working: save, compare, restore all, undo. Not run: restoring some files, the secrets option | [checks-and-history.md](docs/checks-and-history.md#checkpoints) |
+| Activity timeline | UI + API. Seen working: a workspace's activity and the project overview | [checks-and-history.md](docs/checks-and-history.md#timeline) |
+| Harness manager (Claude Code configuration) | UI + API. Seen working: project memory, permission rules, history. Not run: skills, subagents, commands, hooks, MCP servers, trash | [harness.md](docs/harness.md) |
 
 Not tested: real phones and tablets (only narrow browser windows), Safari, Firefox, and building the Docker image. There is no desktop app.
 

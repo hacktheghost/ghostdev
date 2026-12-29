@@ -3,7 +3,7 @@
 import { h, setText } from '../../core/dom.js';
 import { t } from '../../i18n/index.js';
 import { durationText, when } from '../ui.js';
-import { activityView, buildTree, flattenTree, toolView } from './model.js';
+import { activityView, buildTree, flattenTree, messagePreview, toolView } from './model.js';
 import { ago, portrait, roleName, rowView, stateText } from './ui.js';
 import { refName } from './sentences.js';
 
@@ -56,6 +56,7 @@ function content(node, incoming, api) {
       h('span', { class: 'muted cr-since', dataset: { since: tool.since }, text: durationText(Math.max(0, Date.now() - tool.since)) })) : null,
     incoming ? h('div', { class: 'cr-line cr-incoming' },
       h('span', { class: 'muted', text: t('or_crFrom', { from: refName(incoming.entry.from, { t }) }) }),
+      messagePreview(incoming.entry) ? h('span', { class: 'cr-clip', title: incoming.entry.text, text: messagePreview(incoming.entry) }) : null,
       mark(incoming.entry.state, incoming.times[incoming.entry.state])) : null,
     h('div', { class: 'cr-line cr-meta muted' },
       row.unread > 0 ? h('span', { text: t('or_crUnread', { n: row.unread }) }) : null,

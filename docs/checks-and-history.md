@@ -1,6 +1,6 @@
 # Checks, checkpoints and timeline
 
-**Status: the server side of all three is complete; the interface is still in progress.** Use the [API](api.md) until then. Checks also have [agent commands](agent-cli.md#checks), and the app's task board tells you when a check blocks a task and lets you finish it anyway.
+**Status: the server side of all three is complete and each has a screen**, opened from the command palette or a workspace's menu (the overview also from the sidebar). Seen working in a browser with a stand-in agent: defining and running checks with their output and history; saving a checkpoint, comparing it with the files, restoring all of it and undoing; a workspace's activity and the project overview. Not run from the interface: the automatic check triggers, restoring only some files, the secrets option. Details: [qa/ui-smoke-v3.md](qa/ui-smoke-v3.md). Checks also have [agent commands](agent-cli.md#checks), and the app's task board tells you when a check blocks a task and lets you finish it anyway.
 
 ## Checks
 
