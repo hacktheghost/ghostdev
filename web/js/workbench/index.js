@@ -99,6 +99,10 @@ export function visibleSessions() {
     : renderer.visibleGroups().map((r) => r.node.active);
   return shown.map((id) => layout.tabs.get(id)).filter((x) => x?.kind === 'terminal').map((x) => x.session);
 }
+// The terminal tabs of the layout on screen, and what other modules add to a tab's menu
+// (the chat view: the other face of a session's tab).
+export const terminalTabs = () => [...layoutOf(current).tabs.values()].filter((x) => x.kind === 'terminal').map((x) => ({ id: x.id, kind: x.kind, session: x.session }));
+export const tabMenuItems = [];
 // Open loose tabs, in order; these are what ghostdev 2 called "tabs".
 export function looseTabs() {
   const layout = layoutOf(SESSIONS);
@@ -727,6 +731,7 @@ function tabMenu(id, ...at) {
     loose && { label: t('rename'), icon: 'edit', action: () => renameTab(id) },
     terminal && { label: t('peek'), icon: 'eye', action: () => actions.peek(tab.session) },
     terminal && attachItem(tab.session),
+    ...tabMenuItems.map((item) => item(tab)),
     '-',
     wideEnough && { label: t('splitRight'), icon: 'split-right', hint: keyLabel('Alt+Backslash'), action: () => split('right', { tabId: id }) },
     wideEnough && { label: t('splitDown'), icon: 'split-down', hint: keyLabel('Alt+Minus'), action: () => split('bottom', { tabId: id }) },

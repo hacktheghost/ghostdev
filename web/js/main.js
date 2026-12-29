@@ -10,6 +10,7 @@ import { closeMenu, closePopovers, initMenus, releaseFrame, setTerminalFocus } f
 import { fail } from './ui/toast.js';
 import { initKeybar, onStickyInput, onStickyKey, showKeybarFor } from './terminal/keybar.js';
 import * as wb from './workbench/index.js';
+import { covered } from './terminal/frames.js';
 import * as sidebar from './sidebar/index.js';
 import * as sideTools from './sidebar/tools.js';
 import * as topbar from './topbar/index.js';
@@ -89,7 +90,7 @@ for (const type of ['dragover', 'drop']) {
   window.addEventListener(type, (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
 }
 
-for (const event of ['rendered', 'select', 'focus']) wb.onWorkbench(event, () => showKeybarFor(!!wb.activeSession()));
+for (const event of ['rendered', 'select', 'focus']) wb.onWorkbench(event, () => showKeybarFor(!!wb.activeSession() && !covered(wb.activeTab().id)));
 
 // Remember where the user goes, so the palette lists it first.
 wb.onWorkbench('select', (key) => { if (key !== wb.SESSIONS) remember('ws:' + key); });

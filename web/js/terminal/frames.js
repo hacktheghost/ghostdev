@@ -16,6 +16,12 @@ export const typing = (el) => !!el?.matches?.('input:not([type="checkbox"], [typ
 // disableResizeOverlay: xterm's "143x51" readout would flash in every pane on each refit.
 const frameUrl = (session) => 'tty/?arg=' + encodeURIComponent(session) + '&disableResizeOverlay=true' + (settings.fontSize ? '&fontSize=' + settings.fontSize : '');
 
+// Something can stand in front of a terminal (the chat view of its session): it then takes
+// the focus meant for that terminal. `cover(tabId, focus)` says whether it does.
+let cover = null;
+export const setCover = (fn) => { cover = fn; };
+export const covered = (tabId) => !!cover?.(tabId, false);
+
 export function createContentLayer(root, hooks) {
   const items = new Map();
   let clock = 0;
@@ -196,6 +202,7 @@ export function createContentLayer(root, hooks) {
       else item.el.focus({ preventScroll: true });
       return;
     }
+    if (cover?.(tabId, true)) return;
     const term = termOf(tabId);
     // Not item.el.focus(): Chrome then keeps naming that frame as the focused one after a
     // click in another terminal, and a dialog closed later would give the keyboard back to it.
