@@ -618,14 +618,24 @@ function createBot(cfg, deps = {}) {
   }
 
   // ---- Attachments ----
+  // Only what saveAttachment made: regular files named "<time>-<name>".
   function pruneInbox(dir) {
     for (const name of fs.readdirSync(dir)) {
-      if (name === '.gitignore') continue;
+      if (!/^\d+-/.test(name)) continue;
       try {
         const file = P.join(dir, name);
-        if (Date.now() - fs.statSync(file).mtimeMs > INBOX_TTL_MS) fs.unlinkSync(file);
+        const stat = fs.lstatSync(file);
+        if (stat.isFile() && Date.now() - stat.mtimeMs > INBOX_TTL_MS) fs.unlinkSync(file);
       } catch (e) { /* removed meanwhile */ }
     }
+  }
+  // The inbox is a folder of the working directory itself. A repository can ship that name as a
+  // link to any other folder, where pruning would delete files and the attachment would land.
+  function inboxDir(workdir) {
+    const dir = P.join(workdir, INBOX);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    if (!fs.lstatSync(dir).isDirectory()) throw new Error(`${INBOX} is a link, not a folder`);
+    return dir;
   }
   async function saveAttachment(chatId, file, name) {
     const info = await api('getFile', { file_id: file.file_id });
@@ -638,8 +648,7 @@ function createBot(cfg, deps = {}) {
       data = Buffer.from(await res.arrayBuffer());
     } finally { clearTimeout(timer); }
     // Inside the working directory, so Claude may read it in the default permission mode.
-    const dir = P.join(chatState(chatId).workdir, INBOX);
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const dir = inboxDir(chatState(chatId).workdir);
     try { fs.writeFileSync(P.join(dir, '.gitignore'), '*\n', { flag: 'wx' }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
     pruneInbox(dir);
     const dest = P.join(dir, `${Date.now()}-${safeFileName(name || info.file_path)}`);

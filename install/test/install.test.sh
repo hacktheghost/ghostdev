@@ -26,6 +26,13 @@ absent() { ! grep -q -- "$1" "$2"; }
 
 check "fresh install" install_ --port 8080 --bind 0.0.0.0 --allow 192.0.2.10
 check "allowlist rendered" grep -q 'allow 127.0.0.1; allow ::1; allow 192.0.2.10; deny all;' "$site"
+# SEC-21: the API never answers with a page, so nothing it sends may run script; /tty keeps ttyd's inline page.
+api_csp() { grep -qE "^ +~\^/api\(/\|\\\$\) +\"default-src 'none'; [^\"]*frame-ancestors 'self'; sandbox\";\$" "$1" && ! grep -E '^ +~\^/api' "$1" | grep -qE "script-src|unsafe-eval"; }
+tty_csp() { grep -qE "^ +~\^/tty\(/\|\\\$\) +\"frame-ancestors 'self'\";\$" "$1"; }
+check "the API gets a policy that runs nothing" api_csp "$site"
+check "the terminal page keeps only the framing rule" tty_csp "$site"
+same_csp() { diff <(sed -n '/^map \$uri \$ghostdev_csp/,/^}/p' "$repo/install/nginx-ghostdev.conf.tmpl") <(sed -n '/^map \$uri \$ghostdev_csp/,/^}/p' "$repo/docker/nginx.conf.tmpl"); }
+check "the Docker template has the same policies" same_csp
 check "one server block without previews" servers 1
 check "the app origin proxies no preview" absent api/preview "$site"
 check "CLI installed" test -x "$root/usr/local/bin/ghostdev"
@@ -137,6 +144,16 @@ export GHOSTDEV_USER="$user"   # read by the sourced functions
 # shellcheck disable=SC1090  # the block is cut out of install.sh
 source <(sed -n '/^# >>> session check/,/^# <<< session check/p' "$repo/install/install.sh")
 check "no tmux server: nothing to report" check_sessions "$(tmux_sessions)"
+# SEC-16: a site the user edited is kept; when it lacks X-Forwarded-For the installer says so.
+cp "$site" "$tmp/site.good"
+sed -i '/X-Forwarded-For/d' "$site"
+warned() { install_ && grep -q "does not send 'proxy_set_header X-Forwarded-For'" "$tmp/out" && [ -e "$site.ghostdev-new" ] && ! grep -q X-Forwarded-For "$site"; }
+check "an edited site without X-Forwarded-For is kept, with a warning" warned
+echo '# mine' >> "$tmp/site.good"; cp "$tmp/site.good" "$site"
+quiet() { install_ && ! grep -q "X-Forwarded-For" "$tmp/out"; }
+check "an edited site that sends it gets no such warning" quiet
+install_ --force; rm -f "$site.ghostdev-new"
+
 # Both end on their own: "doomed" first, "kept" a few seconds later.
 tmux -f /dev/null new-session -d -s kept 'sleep 8'
 tmux new-session -d -s doomed 'sleep 2'

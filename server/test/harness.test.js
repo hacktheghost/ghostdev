@@ -502,3 +502,65 @@ test('a project that is the home folder cannot reach the user configuration as i
   assert.strictEqual((await server.post('/harness/item/create', { project: id, kind: 'agent', name: 'x' })).status, 403);
   await server.close();
 });
+
+test('a placeholder moved to where its value would show is refused (SEC-06)', async () => {
+  const path = '.claude/settings.local.json';
+  const before = read(file(dir, path));
+  const shown = await getFile(path);
+  const doc = JSON.parse(shown.json.content);
+  const placeholder = doc.env.API_TOKEN;
+  assert.match(placeholder, /^__ghostdev_secret_/);
+
+  // Saved as text: under a name that is not secret, or inside a permission rule.
+  for (const moved of [{ ...doc, note: placeholder }, { ...doc, permissions: { allow: [`Read(${placeholder})`] } }]) {
+    const reply = await save(path, json(moved), shown.json.hash);
+    assert.deepStrictEqual([reply.status, reply.json.code], [400, 'harness.secret'], reply.text);
+    noSecrets(reply.text);
+  }
+  // Patched: the same rule as an operation.
+  for (const list of ['allow', 'deny']) {
+    const reply = await patch(path, [{ op: 'permission.add', list, rule: `Read(${placeholder})` }], shown.json.hash);
+    assert.deepStrictEqual([reply.status, reply.json.code], [400, 'harness.secret'], reply.text);
+  }
+  assert.strictEqual(read(file(dir, path)), before, 'nothing was written');
+  noSecrets((await getFile(path)).text);
+
+  // Left where it is, or moved to another place that is hidden, it still means the value.
+  const kept = await save(path, json({ ...doc, env: { ...doc.env, OTHER_TOKEN: placeholder, EDITOR: 'nano' } }), shown.json.hash);
+  assert.strictEqual(kept.status, 200, kept.text);
+  const now = JSON.parse(read(file(dir, path)));
+  assert.deepStrictEqual([now.env.API_TOKEN, now.env.OTHER_TOKEN, now.env.EDITOR], [SECRETS[0], SECRETS[0], 'nano']);
+  noSecrets((await getFile(path)).text);
+});
+
+test('the tool lists of a subagent are shown with their secrets hidden (SEC-07)', async () => {
+  const path = '.claude/agents/caller.md';
+  write(file(dir, path), md(['name: caller', 'description: Calls.',
+    `tools: Read, Bash(curl -H "Authorization: Bearer ${SECRETS[3]}" *)`, `disallowedTools: Bash(deploy --token ${SECRETS[2]} *)`]));
+  const reply = await app.api('GET', `/harness?project=${project.id}`);
+  const agent = by(reply.json.agents, 'path', path);
+  assert.deepStrictEqual([agent.tools.length, agent.tools[0], agent.disallowedTools.length], [2, 'Read', 1]);
+  assert.match(agent.tools[1], /^Bash\(curl -H "Authorization: Bearer __ghostdev_secret_[0-9a-f]{12}__" \*\)$/);
+  noSecrets(reply.text);
+  fs.rmSync(file(dir, path));
+});
+
+test('deleting through a linked folder does not reach another folder (SEC-08)', async () => {
+  write(file(dir, 'src/app.js'), 'code\n');
+  write(file(dir, '.claude/skills/linked/SKILL.md'), md(['name: linked', 'description: Has a link.']));
+  fs.symlinkSync('../../src', file(dir, '.claude/hooks/l'));
+  fs.symlinkSync('../../../src', file(dir, '.claude/skills/linked/docs'));
+  for (const path of ['.claude/hooks/l/app.js', '.claude/skills/linked/docs/app.js']) {
+    const reply = await remove(path);
+    assert.deepStrictEqual([reply.status, reply.json.code], [403, 'harness.outside'], `${path}: ${reply.text}`);
+  }
+  assert.strictEqual(read(file(dir, 'src/app.js')), 'code\n');
+  // A file that is in the folder is still deleted, and comes back.
+  write(file(dir, '.claude/hooks/old.sh'), '#!/bin/sh\n');
+  const gone = await remove('.claude/hooks/old.sh');
+  assert.strictEqual(gone.status, 200, gone.text);
+  assert.ok(!fs.existsSync(file(dir, '.claude/hooks/old.sh')));
+  assert.strictEqual((await restore(gone.json.trashed.id)).status, 200);
+  assert.ok(fs.existsSync(file(dir, '.claude/hooks/old.sh')));
+  for (const path of ['.claude/hooks/l', '.claude/skills/linked', '.claude/hooks/old.sh', 'src']) fs.rmSync(file(dir, path), { recursive: true });
+});

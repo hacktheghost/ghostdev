@@ -320,6 +320,11 @@ test('refuses to start, and says why, when the origin is not a separate one', as
     [{ ...base, GHOSTDEV_PREVIEW_ORIGIN: 'http://host:9090' }, {}, /port of the API server/],
     [{ ...base, GHOSTDEV_PREVIEW_ORIGIN: 'https://Dev.Example.com:443', GHOSTDEV_PUBLIC_ORIGIN: 'https://dev.example.com' }, {}, /origin of the app itself/],
     [{ ...base, GHOSTDEV_PREVIEW_ORIGIN: 'http://host:7680' }, { publicOrigin: 'http://other:1 http://host:7680' }, /origin of the app itself/],
+    // SEC-15: an app origin written with a path or a user is still the app's origin, and one that cannot be read is not "different".
+    [{ ...base, GHOSTDEV_PREVIEW_ORIGIN: 'https://dev.example.com', GHOSTDEV_PUBLIC_ORIGIN: 'https://dev.example.com/ghost/' }, {}, /origin of the app itself/],
+    [{ ...base, GHOSTDEV_PREVIEW_ORIGIN: 'https://dev.example.com', GHOSTDEV_PUBLIC_ORIGIN: 'https://me@dev.example.com' }, {}, /origin of the app itself/],
+    [{ ...base, GHOSTDEV_PREVIEW_ORIGIN: 'https://dev.example.com', GHOSTDEV_PUBLIC_ORIGIN: 'dev.example.com' }, {}, /GHOSTDEV_PUBLIC_ORIGIN has "dev.example.com", which is not an origin/],
+    [{ ...base, GHOSTDEV_PREVIEW_ORIGIN: 'https://dev.example.com', GHOSTDEV_PUBLIC_ORIGIN: 'https://other.example.com, //dev.example.com' }, {}, /which is not an origin/],
     [{ GHOSTDEV_PREVIEW_PORT: '9090', GHOSTDEV_PREVIEW_ORIGIN: 'http://host:7690' }, {}, /port of the API server/],
     [{ GHOSTDEV_PREVIEW_PORT: 'x', GHOSTDEV_PREVIEW_ORIGIN: 'http://host:7690' }, {}, /is not a port/]
   ];

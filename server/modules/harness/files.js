@@ -93,6 +93,13 @@ async function realTarget(abs) {
   catch (e) { return null; }
 }
 
+// Where the folder of a script ("hooks") or of a supporting file (its skill) really is, or null.
+function ownFolder(ctx, info) {
+  const parts = info.rest.split('/');
+  const top = info.scope === 'user' ? 0 : parts.indexOf('.claude') + 1; // of "hooks" or "skills"
+  return realTarget(P.join(baseOf(ctx, info), ...parts.slice(0, top + (info.kind === 'script' ? 1 : 2))));
+}
+
 // { abs, real, external }: `external` means the file must not be read or written.
 async function resolve(ctx, info) {
   const abs = P.join(baseOf(ctx, info), info.rest);
@@ -103,10 +110,7 @@ async function resolve(ctx, info) {
     external = P.extname(real) !== P.extname(abs); // a link may not turn a document into another file
   } else if (!external) {
     // Scripts and supporting files stay inside their own folder.
-    const parts = info.rest.split('/');
-    const top = info.scope === 'user' ? 0 : parts.indexOf('.claude') + 1; // of "hooks" or "skills"
-    const own = parts.slice(0, top + (info.kind === 'script' ? 1 : 2));
-    const dir = await realTarget(P.join(baseOf(ctx, info), ...own));
+    const dir = await ownFolder(ctx, info);
     external = !dir || !inside(allowed, dir) || !inside(dir, real);
   }
   return { abs, real, external };
@@ -117,8 +121,13 @@ async function entryOf(ctx, info, rest = info.rest) {
   const abs = P.join(baseOf(ctx, info), rest);
   const parent = await realTarget(P.dirname(abs));
   const real = parent && P.join(parent, P.basename(abs));
-  const external = !real || !inside(allowedOf(ctx, info), real) || real.split(P.sep).includes('.git') ||
+  let external = !real || !inside(allowedOf(ctx, info), real) || real.split(P.sep).includes('.git') ||
     (info.scope !== 'user' && isUsers(ctx, real));
+  if (!external && (info.kind === 'script' || info.kind === 'skill-file')) {
+    // As in resolve: a folder that is a link must not lead a script's path to another folder's file.
+    const dir = await ownFolder(ctx, info);
+    external = !dir || !inside(allowedOf(ctx, info), dir) || !inside(dir, real);
+  }
   return { abs, real, external };
 }
 

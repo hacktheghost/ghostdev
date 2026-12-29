@@ -202,6 +202,24 @@ test('interruptions, questions, errors and waiting on the user', async () => {
   }
 });
 
+test('the path and the agent type of a tool call are bounded and hold no secret (SEC-10)', async () => {
+  const ws = await make('bounded');
+  const hook = await claude(ws.session);
+  const since = Date.now() - 1;
+  const token = 'ghp_abcdefghij0123456789abcdefghij012345';
+  await hook('UserPromptSubmit', { prompt: 'go' });
+  await hook('PreToolUse', { tool_name: 'Write', tool_input: { file_path: P.join(ws.dir, `out/token=${token}.txt`) }, tool_use_id: 'b1' });
+  await hook('PreToolUse', { tool_name: 'Write', tool_input: { file_path: P.join(ws.dir, 'x'.repeat(200000)) }, tool_use_id: 'b2' });
+  await hook('PreToolUse', { tool_name: 'Write', tool_input: { file_path: P.join(ws.dir, 'src/ok.js') }, tool_use_id: 'b3',
+    agent_id: 'i'.repeat(5000), agent_type: `Bearer ${token} ${'t'.repeat(200000)}` });
+  await hook('Stop', { last_assistant_message: 'done', background_tasks: [] });
+  const tools = (await entries(ws.id, `&since=${since}`)).filter((e) => e.type === 'tool');
+  assert.deepStrictEqual(tools.map((e) => [e.id, e.file]), [['b1', null], ['b2', null], ['b3', 'src/ok.js']]);
+  assert.ok(!JSON.stringify(tools).includes(token));
+  assert.ok(JSON.stringify(tools).length < 2000, 'nothing long is kept');
+  assert.deepStrictEqual([tools[2].agentId.length, tools[2].agentType.length <= 60, tools[0].agentId, tools[0].agentType], [80, true, null, null]);
+});
+
 test('agents without hooks get busy spans, and the timeline survives restarts and goes with its workspace', async () => {
   const ws = await ctx.make('screen', { agent: 'fake' });
   await prompted(ws.session);

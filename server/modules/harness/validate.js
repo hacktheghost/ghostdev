@@ -129,13 +129,28 @@ function agent(doc) {
 function rule(doc) {
   const out = [...doc.problems, ...fieldChecks('rule', doc.fields)];
   for (const glob of globs(doc.fields.paths)) {
-    if (/\[(?![^\]]*\])/.test(glob.replace(/\\\[/g, ''))) out.push(warning('glob', `"${glob}" has a "[" that never closes and matches nothing`, { glob }));
+    const plain = glob.replace(/\\\[/g, '');
+    if (plain.lastIndexOf('[') > plain.lastIndexOf(']')) out.push(warning('glob', `"${glob}" has a "[" that never closes and matches nothing`, { glob }));
   }
   return out;
 }
 
+// Split at the commas that are not inside braces: those whose next brace is not a "}". One pass
+// from the end, since a lookahead for that brace takes quadratic time on a line of commas.
+function splitList(text) {
+  const parts = [];
+  let closes = false, end = text.length;
+  for (let i = text.length - 1; i >= 0; i--) {
+    const c = text[i];
+    if (c === '}') closes = true;
+    else if (c === '{') closes = false;
+    else if (c === ',' && !closes) { parts.push(text.slice(i + 1, end)); end = i; }
+  }
+  parts.push(text.slice(0, end));
+  return parts.reverse();
+}
 const globs = (value) => (Array.isArray(value) ? value.map(String)
-  : typeof value === 'string' ? value.split(/,(?![^{]*\})/).map((s) => s.trim()).filter(Boolean) : []);
+  : typeof value === 'string' ? splitList(value).map((s) => s.trim()).filter(Boolean) : []);
 
 // "@docs/git.md" outside code: what a memory file pulls in.
 function imports(text) {

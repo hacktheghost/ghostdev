@@ -3,11 +3,13 @@
 # with authentication in front before exposing it (docs/reverse-proxy.md).
 # Keep the server block in step with docker/nginx.conf.tmpl.
 
-# Full CSP for the static shell. ttyd's own page relies on inline scripts and styles, so
-# /tty (and the API) only get the framing restriction.
+# Full CSP for the static shell. ttyd's own page relies on inline scripts and styles, so /tty
+# only gets the framing restriction. The API answers with data and files, never with a page:
+# whatever it sends runs no script and loads nothing but an image shown by itself.
 map $uri $ghostdev_csp {
     default          "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
-    ~^/(tty|api)(/|$) "frame-ancestors 'self'";
+    ~^/tty(/|$)      "frame-ancestors 'self'";
+    ~^/api(/|$)      "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox";
 }
 # Keep the scheme reported by an outer TLS proxy, if there is one.
 map $http_x_forwarded_proto $ghostdev_proto {

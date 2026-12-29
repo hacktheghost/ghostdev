@@ -5,6 +5,7 @@ const fsp = require('fs').promises;
 const P = require('path');
 const { createStore } = require('./checkpoints/store');
 const { listFiles, fileDiff, restoreFiles, cleanPaths } = require('./checkpoints/changes');
+const { leftOut } = require('./shared/snapshot');
 const { summaryLine } = require('./shared/redact');
 
 const BODY = 256 * 1024;
@@ -106,7 +107,12 @@ exports.register = (app, options = {}) => {
       if (operation && !force) throw fail(409, `a ${operation} is in progress`, 'checkpoint.inProgress', { inProgress: operation }, { operation });
       // The present state first, so a restore can always be undone.
       const undo = await store.takeLocked(ws, { trigger: 'restore', target: item.id });
-      const result = await restoreFiles({ git: work.git, root: work.root, tmpDir, current: undo.tree, target: item.tree, paths });
+      // A checkpoint that left secret files out says nothing about them: with "include secrets"
+      // switched on since, the present state holds them, and they must not be deleted as "new".
+      const keep = new Set(item.skipped
+        ? (await leftOut(work.git, work.root, { secrets: false, include: work.include })).filter((s) => s.reason === 'secret').map((s) => s.path)
+        : []);
+      const result = await restoreFiles({ git: work.git, root: work.root, tmpDir, current: undo.tree, target: item.tree, paths, keep });
       app.events.emit('git', { ws });
       const cut = (list) => list.slice(0, MAX_REPORTED);
       return {

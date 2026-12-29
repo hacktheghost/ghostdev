@@ -37,8 +37,16 @@ function readConfig(cfg) {
     return { error: 'GHOSTDEV_PREVIEW_ORIGIN uses the port of the API server' };
   }
   const app = String(cfg.publicOrigin || env.GHOSTDEV_PUBLIC_ORIGIN || '').split(/[\s,]+/).filter(Boolean);
-  if (app.some((text) => { const o = originOf(text); return o && o.origin === origin.origin; })) {
-    return { error: 'GHOSTDEV_PREVIEW_ORIGIN is the origin of the app itself; previews need a different one' };
+  // An entry that cannot be compared must not pass for "a different origin".
+  for (const text of app) {
+    let url = null;
+    try { url = new URL(text); } catch (e) { /* not a URL */ }
+    if (!url || !['http:', 'https:'].includes(url.protocol)) {
+      return { error: `GHOSTDEV_PUBLIC_ORIGIN has "${text}", which is not an origin such as https://dev.example.com` };
+    }
+    if (url.origin === origin.origin) {
+      return { error: 'GHOSTDEV_PREVIEW_ORIGIN is the origin of the app itself; previews need a different one' };
+    }
   }
   return { port, bind: env.GHOSTDEV_PREVIEW_BIND || '127.0.0.1', origin };
 }

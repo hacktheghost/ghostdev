@@ -56,6 +56,8 @@ Off by default. A previewed program runs whatever scripts it likes, so it is ser
 - Opening a preview takes a ticket that works once, for 60 seconds, and sets a cookie limited to that workspace and port for 12 hours. A server restart revokes both.
 - Only ports that a process of that workspace is listening on are forwarded. Cookies, `Authorization` and common proxy identity headers are removed before the request reaches the program.
 - Use a separate host name rather than only another port. Browsers share cookies between ports of one host, so scripts of a previewed program could read non-`HttpOnly` cookies of the app's host.
+- Prefer a host name under a different registrable domain than the app's and than your single sign-on's (`preview.example.net` for an app at `dev.example.com`). A script on `preview.example.com` may set cookies for all of `example.com`. It cannot read the app's `HttpOnly` cookies, but it can add its own or push the browser's cookies out, which is enough to log you out of, or into another account at, a sibling site. ghostdev removes `Domain` from the cookies a previewed program sets through response headers; it cannot stop what a script sets.
+- A previewed program's `X-Frame-Options` and `Content-Security-Policy` reach the browser as sent. Reporting headers (`NEL`, `Report-To`, `Reporting-Endpoints`) do not: they would apply to every preview of the origin.
 - Keep `GHOSTDEV_CHECK_ORIGIN` on; without it a previewed page could open the terminal websocket.
 - The preview origin needs the same authentication as the app.
 
@@ -66,8 +68,8 @@ Off by default. A previewed program runs whatever scripts it likes, so it is ser
 - Only the first `?arg=` of a terminal URL is used, and it must be a valid session name. Names starting with `gw-` only attach to an existing workspace session.
 - File paths are resolved, symlinks included, and must stay inside `GHOSTDEV_FILES_ROOT`.
 - Files are served with `nosniff`. HTML, JavaScript and other text are sent as plain text, SVG is sandboxed, unknown types are downloads.
-- "Download from URL" refuses loopback, link-local, unspecified, multicast and NAT64 addresses and the machine's own addresses, on each redirect. Private LAN addresses are **allowed**, so it can reach services on your network. Set `GHOSTDEV_FETCH_URL=false` to turn it off.
-- nginx sends a same-origin Content Security Policy for the UI, `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy: no-referrer`.
+- "Download from URL" refuses loopback, link-local, unspecified, multicast and NAT64 addresses, the cloud metadata addresses outside the link-local range (`fd00:ec2::254`, `100.100.100.200`, `192.0.0.192`) and the machine's own addresses, on each redirect. Private LAN addresses are **allowed**, so it can reach services on your network. Set `GHOSTDEV_FETCH_URL=false` to turn it off.
+- nginx sends a same-origin Content Security Policy for the UI, `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy: no-referrer`. API responses get a policy that runs no script and loads nothing (`default-src 'none'`, `sandbox`); only ttyd's own page under `/tty` is left with the framing rule alone.
 
 ## Secrets
 

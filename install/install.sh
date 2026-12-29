@@ -786,6 +786,9 @@ if ! put_config "$STAGE/nginx.conf" "$NGINX_SITE" 0644 "" "$V1_NGINX_SHA" "$cur"
   # shellcheck disable=SC2016  # literal nginx variable
   grep -q 'proxy_set_header Host \$http_host' "$NGINX_SITE" || [ "$GHOSTDEV_PORT" = 80 ] || [ "$GHOSTDEV_PORT" = 443 ] \
     || warn "your nginx site must send 'proxy_set_header Host \$http_host' to /tty, or the terminal will not connect"
+  # Without it the server cannot tell a proxied request from one made on this machine.
+  grep -q 'proxy_set_header X-Forwarded-For' "$NGINX_SITE" \
+    || warn "your nginx site does not send 'proxy_set_header X-Forwarded-For' to /api/: remote clients would pass for local ones. Merge $NGINX_SITE.ghostdev-new"
   [ -z "$BASIC_AUTH" ] || grep -q auth_basic "$NGINX_SITE" \
     || warn "your nginx site has no auth_basic: /api/ is NOT password protected. Merge $NGINX_SITE.ghostdev-new"
 fi

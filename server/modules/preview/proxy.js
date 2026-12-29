@@ -15,12 +15,18 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const HOP = ['connection', 'keep-alive', 'proxy-connection', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer',
   'transfer-encoding', 'upgrade'];
 // Credentials and identity meant for ghostdev (or the proxy in front of it), never for a preview.
-const DROP_REQUEST = /^(cookie|authorization|expect|referer|host|forwarded|x-real-ip|x-forwarded-.*|x-ghostdev.*|x-authentik-.*|x-auth-.*|remote-.*|cf-access-.*|cf-authorization)$/;
-// Response headers that would act on the whole host or every preview, let other origins read with
-// the user's cookie, or stop the preview from being framed.
+// The second line is what the usual auth proxies add about the person: names, and tokens that are theirs.
+const DROP_REQUEST = new RegExp('^(cookie|authorization|expect|referer|host|forwarded|x-real-ip|x-forwarded-.*|x-ghostdev.*|' +
+  'x-authentik-.*|x-auth-.*|remote-.*|cf-access-.*|cf-authorization|cf-connecting-ip|true-client-ip|' +
+  'x-remote-.*|x-webauth-.*|x-goog-(iap|authenticated)-.*|x-amzn-oidc-.*|tailscale-.*|x-pomerium-.*|x-vouch-.*|' +
+  'x-ms-(client-principal|token)-.*|x-ms-client-principal|x-original-.*|x-authenticated-.*|x-token-.*|' +
+  'x-(id|access|identity)-token|x-user|x-email|x-groups|x-user-.*)$');
+// Response headers that would act on the whole host or every preview, or let other origins read
+// with the user's cookie. X-Frame-Options passes: ghostdev never frames a preview, and without it
+// a page of a sibling origin could frame one the user is logged into.
 const DROP_RESPONSE = new Set(['set-cookie', 'clear-site-data', 'service-worker-allowed', 'strict-transport-security',
-  'public-key-pins', 'public-key-pins-report-only', 'alt-svc', 'www-authenticate', 'x-frame-options',
-  'access-control-allow-credentials']);
+  'public-key-pins', 'public-key-pins-report-only', 'alt-svc', 'www-authenticate',
+  'access-control-allow-credentials', 'nel', 'report-to', 'reporting-endpoints']);
 
 const HEADER_TIMEOUT = 60 * 1000;
 const IDLE_TIMEOUT = 15 * 60 * 1000; // quiet event streams and long polls

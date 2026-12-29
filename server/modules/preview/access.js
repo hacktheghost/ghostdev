@@ -35,8 +35,9 @@ function createAccess({ secure = false, now = Date.now, ticketMs = TICKET_MS, se
       const [expires, nonce, signature, rest] = String(ticket).split('.');
       if (!signature || rest !== undefined || !(Number(expires) > now())) return false;
       if (!equal(signature, sign('ticket', ws, port, expires, nonce))) return false;
-      for (const [key, until] of used) if (until <= now() || used.size >= MAX_USED) used.delete(key);
-      if (used.has(signature)) return false;
+      for (const [key, until] of used) if (until <= now()) used.delete(key);
+      // Full of tickets that are still good: forgetting one would let it be used again.
+      if (used.has(signature) || used.size >= MAX_USED) return false;
       used.set(signature, Number(expires));
       return true;
     },

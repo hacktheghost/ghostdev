@@ -20,8 +20,18 @@ const broken = (problems) => problems.some((p) => p.severity === 'error');
 const writable = (ctx, scope) => ctx.writable && scope !== 'parent' && (scope !== 'user' || ctx.userWrite);
 const userPrefix = '~/.claude/';
 
+// `text` without the blanks (and `extra` characters) at its end. A loop, because a regular
+// expression ending in "[ \t#]*$" takes quadratic time on a long run of blanks inside a line.
+function trimEnd(text, extra = '') {
+  let end = text.length;
+  while (end > 0 && (text[end - 1] === ' ' || text[end - 1] === '\t' || extra.includes(text[end - 1]))) end--;
+  return text.slice(0, end);
+}
+
 function titleOf(body) {
-  const line = (/^#{1,6}[ \t]+(.+?)[ \t#]*$/m.exec(body) || /^[ \t]*([^\s<`-].*?)[ \t]*$/m.exec(body) || [])[1];
+  const heading = /^#{1,6}[ \t]+(.+)$/m.exec(body);
+  const first = heading ? null : /^[ \t]*([^\s<`-].*)$/m.exec(body);
+  const line = heading ? trimEnd(heading[1], '#') || heading[1][0] : first ? trimEnd(first[1]) : null;
   return line ? secrets.maskString(line).slice(0, 120) : null;
 }
 
@@ -201,7 +211,7 @@ async function agents(ctx, walk, warnings) {
       const name = typeof f.name === 'string' && f.name ? f.name : null;
       const item = Object.assign(read.item, {
         name: name || P.basename(path, '.md'), description: describe(read.doc), model: f.model === undefined ? null : String(f.model),
-        tools: f.tools === undefined ? null : toolList(f.tools), disallowedTools: toolList(f.disallowedTools),
+        tools: f.tools === undefined ? null : toolList(f.tools).map(mask), disallowedTools: toolList(f.disallowedTools).map(mask),
         permissionMode: f.permissionMode || null, color: f.color || null,
         definesHooks: !!read.doc && read.doc.entries.some((e) => e.key === 'hooks')
       });
@@ -515,4 +525,4 @@ async function inventory(ctx) {
   };
 }
 
-module.exports = { inventory };
+module.exports = { inventory, titleOf };

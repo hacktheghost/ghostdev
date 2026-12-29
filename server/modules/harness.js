@@ -104,6 +104,7 @@ function register(app) {
   }
 
   const masked = (info, text) => secrets.maskDocument(text, JSON_KINDS.includes(info.kind));
+  const MOVED = 'a secret placeholder was moved to where its value would be shown: leave it where it was, or type the value';
 
   // Optimistic concurrency: the caller names what it last saw (null: no file).
   function unchanged(info, now, hash) {
@@ -163,8 +164,11 @@ function register(app) {
       const now = await current(ctx, info);
       unchanged(info, now, body.hash);
       let text;
-      try { text = (now ? masked(info, now.text).vault : secrets.createVault()).restoreText(body.content); }
-      catch (e) { throw e.secret ? bad('content', e.message, 'harness.secret') : e; }
+      try {
+        const restored = (now ? masked(info, now.text).vault : secrets.createVault()).restoreSpans(body.content);
+        text = restored.text;
+        if (!secrets.staysHidden(text, JSON_KINDS.includes(info.kind), restored.spans)) throw Object.assign(new Error(MOVED), { secret: true });
+      } catch (e) { throw e.secret ? bad('content', e.message, 'harness.secret') : e; }
       // Editors in a browser turn CRLF into LF: keep the endings the file has.
       if (now && now.text.includes('\r\n') && !text.includes('\r')) text = text.replace(/\n/g, '\r\n');
       if (JSON_KINDS.includes(info.kind)) {
@@ -262,7 +266,13 @@ function register(app) {
       const now = await current(ctx, info);
       unchanged(info, now, body.hash);
       const before = now ? now.text : '{}\n';
-      const text = settings.patch(before, body.ops, { kind: info.kind, vault: masked(info, before).vault, fail });
+      const shown = masked(info, before);
+      const text = settings.patch(before, body.ops, { kind: info.kind, vault: shown.vault, fail });
+      // A placeholder put where its value is not hidden would show the secret on the next read.
+      const after = masked(info, text).text;
+      if (shown.vault.secretsIn(JSON.stringify(body.ops)).some((secret) => after.includes(secret) && !shown.text.includes(secret))) {
+        throw fail(400, MOVED, { code: 'harness.secret' });
+      }
       if (now && text === before) {
         return { path: info.path, scope: info.scope, hash: now.hash, mtime: now.mtime, size: now.size, changed: false,
           problems: validate.check(info.kind, text, { scope: info.scope }) };

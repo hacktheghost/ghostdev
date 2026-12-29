@@ -201,6 +201,22 @@ test('redirects stay below the preview prefix', async () => {
   assert.strictEqual(reply.headers.refresh, `3; url=/${WS}/${upstreamPort}/later`);
 });
 
+test('what an auth proxy says about the person does not reach the preview (SEC-04)', async () => {
+  let seen;
+  upstreamHandler = (req, res) => { seen = req.headers; res.end('ok'); };
+  const identity = ['X-Remote-User', 'X-Remote-Groups', 'X-WebAuth-User', 'X-Goog-IAP-JWT-Assertion', 'X-Goog-Authenticated-User-Email',
+    'X-Amzn-Oidc-Accesstoken', 'X-Amzn-Oidc-Data', 'X-Amzn-Oidc-Identity', 'Tailscale-User-Login', 'Tailscale-User-Name',
+    'X-Pomerium-Jwt-Assertion', 'X-Pomerium-Claim-Email', 'X-Vouch-User', 'X-Vouch-IdP-AccessToken', 'X-MS-Client-Principal',
+    'X-MS-Client-Principal-Name', 'X-MS-Token-AAD-Id-Token', 'X-MS-Token-AAD-Access-Token', 'X-Original-User', 'X-Original-URL',
+    'X-Authenticated-User', 'X-Token-User-Email', 'X-Id-Token', 'X-Access-Token', 'X-Identity-Token', 'X-User', 'X-User-Email', 'X-Email',
+    'X-Groups', 'CF-Connecting-IP', 'True-Client-IP', 'X-Auth-Request-Email', 'X-Authentik-Username', 'Remote-Email'];
+  const headers = { 'X-App': 'kept', 'X-Goog-Api-Key': 'kept', 'X-Requested-With': 'kept', 'X-MS-Blob-Type': 'kept', 'X-Username-Hint': 'kept' };
+  for (const name of identity) headers[name] = 'someone';
+  assert.strictEqual((await request(path('/'), { headers })).status, 200);
+  for (const name of identity) assert.strictEqual(seen[name.toLowerCase()], undefined, name);
+  for (const name of ['x-app', 'x-goog-api-key', 'x-requested-with', 'x-ms-blob-type', 'x-username-hint']) assert.strictEqual(seen[name], 'kept', name);
+});
+
 test('cookies are confined to the preview, origin-wide headers are removed', async () => {
   const prefix = `gdp_${WS}_${upstreamPort}_`;
   const base = `/${WS}/${upstreamPort}`;
@@ -208,7 +224,10 @@ test('cookies are confined to the preview, origin-wide headers are removed', asy
     res.writeHead(200, {
       'Set-Cookie': ['authentik_session=fixed; Domain=.example.com; Path=/; HttpOnly; Secure', 'a=1', `b=2; path=${base}/x; SameSite=Lax`, 'nonsense'],
       'Clear-Site-Data': '"*"', 'Service-Worker-Allowed': '/', 'Strict-Transport-Security': 'max-age=9', 'Alt-Svc': 'h3=":443"',
-      'WWW-Authenticate': 'Basic realm="x"', 'Access-Control-Allow-Credentials': 'true', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "default-src 'self'", 'X-App': 'kept'
+      'WWW-Authenticate': 'Basic realm="x"', 'Access-Control-Allow-Credentials': 'true', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "default-src 'self'", 'X-App': 'kept',
+      // SEC-13: these last, and report every preview of the origin to whoever set them.
+      NEL: '{"report_to":"x","max_age":99999}', 'Report-To': '{"group":"x","max_age":99999,"endpoints":[{"url":"https://evil.example/"}]}',
+      'Reporting-Endpoints': 'x="https://evil.example/"'
     });
     res.end();
   };
@@ -218,10 +237,12 @@ test('cookies are confined to the preview, origin-wide headers are removed', asy
     `${prefix}a=1; Path=${base}/`,
     `${prefix}b=2; Path=${base}/x; SameSite=Lax`
   ]);
-  for (const name of ['clear-site-data', 'service-worker-allowed', 'strict-transport-security', 'alt-svc', 'www-authenticate', 'x-frame-options', 'access-control-allow-credentials']) {
+  for (const name of ['clear-site-data', 'service-worker-allowed', 'strict-transport-security', 'alt-svc', 'www-authenticate', 'access-control-allow-credentials',
+    'nel', 'report-to', 'reporting-endpoints']) {
     assert.strictEqual(reply.headers[name], undefined, name);
   }
   assert.strictEqual(reply.headers['x-app'], 'kept');
+  assert.strictEqual(reply.headers['x-frame-options'], 'DENY', 'SEC-14: the program decides who frames it');
   assert.ok(reply.headers['content-security-policy']);
   assert.strictEqual(previewCookies(`x=1; ${prefix}a=1;${prefix}b=2`, prefix), 'a=1; b=2');
   assert.strictEqual(rewriteCookie('=x', prefix, base), null);
@@ -455,6 +476,20 @@ test('a ticket is traded once for a cookie and leaves the address', async () => 
   assert.deepStrictEqual([reload.status, reload.headers['set-cookie']], [303, undefined]);
   assert.deepStrictEqual(splitTicket('?gdp_ticket=x'), ['x', '']);
   assert.deepStrictEqual(splitTicket('?q=gdp_ticket&gdp_ticketed=1'), [null, '?q=gdp_ticket&gdp_ticketed=1']);
+});
+
+test('a used ticket stays used however many others are redeemed (SEC-11)', () => {
+  let time = 1000;
+  const fresh = createAccess({ now: () => time });
+  const first = fresh.ticket(WS, 3000);
+  assert.strictEqual(fresh.redeem(WS, 3000, first), true);
+  for (let i = 0; i < 1500; i++) fresh.redeem(WS, 3000, fresh.ticket(WS, 3000));
+  assert.strictEqual(fresh.redeem(WS, 3000, first), false, 'replayed after 1500 others');
+  assert.strictEqual(fresh.redeem(WS, 3000, fresh.ticket(WS, 3000)), false, 'full: refused rather than forgetting one');
+  time += 60001; // the remembered ones have expired by themselves
+  assert.strictEqual(fresh.redeem(WS, 3000, first), false);
+  const next = fresh.ticket(WS, 3000);
+  assert.deepStrictEqual([fresh.redeem(WS, 3000, next), fresh.redeem(WS, 3000, next)], [true, false]);
 });
 
 test('tickets and cookies expire, and belong to one workspace and port', async () => {

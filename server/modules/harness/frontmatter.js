@@ -3,7 +3,37 @@
 // block scalars, flow and block lists. Anything else (nested maps) is kept as written and not
 // interpreted, and rewriting one field leaves every other byte alone.
 
-const KEY_LINE = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s:#'"\[\]{}&*!|>%@`?,-][^:]*?|-[^\s:][^:]*?)[ \t]*:(?:[ \t]+(.*?))?[ \t]*$/;
+// A "key: value" line -> [line, key, value or undefined], or null. Written out by hand: as one
+// regular expression its lazy parts take quadratic time on a long run of blanks.
+const QUOTED_KEY = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')/;
+const PLAIN_KEY = /^(?:[^\s:#'"\[\]{}&*!|>%@`?,-]|-[^\s:])/;
+const blank = (c) => c === ' ' || c === '\t';
+function trimBlanks(text) {
+  let from = 0, to = text.length;
+  while (from < to && blank(text[from])) from++;
+  while (to > from && blank(text[to - 1])) to--;
+  return text.slice(from, to);
+}
+function keyLine(line) {
+  const quotedKey = QUOTED_KEY.exec(line);
+  let key, colon;
+  if (quotedKey) {
+    key = quotedKey[0];
+    colon = key.length;
+    while (blank(line[colon])) colon++;
+    if (line[colon] !== ':') return null;
+  } else {
+    if (!PLAIN_KEY.test(line)) return null;
+    colon = line.indexOf(':');
+    if (colon < 0) return null;
+    key = line.slice(0, colon);
+    while (key.length > 1 && blank(key[key.length - 1])) key = key.slice(0, -1);
+  }
+  const rest = line.slice(colon + 1);
+  if (trimBlanks(rest) === '') return [line, key, rest === '' ? undefined : ''];
+  if (!blank(rest[0]) || /[\n\r\u2028\u2029]/.test(rest)) return null;
+  return [line, key, trimBlanks(rest)];
+}
 const ESCAPES = { n: '\n', t: '\t', r: '\r', '"': '"', '\\': '\\', '/': '/', 0: '\0' };
 
 const problem = (severity, code, message, line, params) => Object.assign({ severity, code, message, line }, params && { params });
@@ -164,7 +194,7 @@ function parse(source) {
       else problems.push(problem('error', 'yaml-line', 'expected "key: value"', i + 1));
       continue;
     }
-    const match = KEY_LINE.exec(l);
+    const match = keyLine(l);
     if (!match) {
       problems.push(problem('error', 'yaml-line', 'expected "key: value"', i + 1));
       continue;
@@ -199,4 +229,4 @@ function setField(source, key, value) {
   return lines.join('\n');
 }
 
-module.exports = { parse, setField };
+module.exports = { parse, setField, keyLine };
