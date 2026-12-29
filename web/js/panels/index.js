@@ -46,3 +46,9 @@ import('../orch/index.js')
   .then((module) => module.init((panel) => register(panel, panels.length)))
   .then(renderTools)
   .catch((error) => console.warn('Orchestration not loaded:', error.message));
+
+// Issues and pull requests browser (through the configured forge provider).
+import('../forge/index.js')
+  .then((module) => module.init())
+  .then(renderTools)
+  .catch((error) => console.warn('Forge browser not loaded:', error.message));

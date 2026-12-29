@@ -44,6 +44,7 @@ export default {
   toolsNav: ['Views', 'Vistas', 'Vistas', 'Vues'],
   toolCrews: ['Crews', 'Equipos', 'Equipes', 'Équipes'],
   toolBoard: ['Tasks', 'Tareas', 'Tarefas', 'Tâches'],
+  toolIssues: ['Issues', 'Issues', 'Issues', 'Issues'],
   toolOverview: ['Overview', 'Resumen', 'Visão geral', 'Vue d’ensemble'],
   toolAutomations: ['Automations', 'Automatizaciones', 'Automações', 'Automatisations'],
   toolAgentSetup: ['Agent setup', 'Configuración de agentes', 'Configuração dos agentes', 'Configuration des agents'],
@@ -230,6 +231,8 @@ export default {
   sc_sidebar: ['Show or hide the sidebar', 'Mostrar u ocultar la barra lateral', 'Mostrar ou ocultar a barra lateral', 'Afficher ou masquer la barre latérale'],
   sc_files: ['Show or hide files', 'Mostrar u ocultar archivos', 'Mostrar ou ocultar arquivos', 'Afficher ou masquer les fichiers'],
   sc_changes: ['Show changes', 'Mostrar cambios', 'Mostrar alterações', 'Afficher les modifications'],
+  sc_pr: ['Show the pull request', 'Mostrar el pull request', 'Mostrar o pull request', 'Afficher la pull request'],
+  sc_issues: ['Browse issues', 'Explorar issues', 'Explorar issues', 'Parcourir les issues'],
   sc_attention: ['Peek the next waiting session', 'Vistazo a la siguiente sesión en espera', 'Espiar a próxima sessão em espera', 'Aperçu de la prochaine session en attente'],
   sc_workspace: ['New workspace', 'Nuevo espacio de trabajo', 'Novo espaço de trabalho', 'Nouvel espace de travail'],
 

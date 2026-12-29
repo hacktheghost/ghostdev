@@ -1,5 +1,5 @@
 // New workspace: project, name, base, branch, agent, permissions and a first prompt.
-import { h, setText } from '../core/dom.js';
+import { h, icon, setText } from '../core/dom.js';
 import * as store from '../core/store.js';
 import { get } from '../core/api.js';
 import { refresh } from '../core/live.js';
@@ -26,6 +26,13 @@ export const validBranch = (b) => /^[^\s~^:?*[\\\x00-\x1f\x7f]+$/.test(b) && !/\
 
 let addProjectDialog = null;
 export const setAddProject = (fn) => { addProjectDialog = fn; };
+
+let issuePicker = null;
+let hasIssuePicker = () => false;
+export function setIssuePicker(openFn, availableFn) {
+  issuePicker = openFn;
+  hasIssuePicker = availableFn || (() => !!openFn);
+}
 
 function defaults(preset) {
   const projects = store.projects();
@@ -56,10 +63,12 @@ export const newWorkspaceActions = [];
 
 export function openNewWorkspace(preset = {}, error = null) {
   if (dialogShowing('new-workspace')) return;
-  const state = defaults(preset.name === undefined && !preset.parentId && draft ? { ...draft, ...preset } : preset);
+  const state = defaults(preset.name === undefined && !preset.parentId && !preset.source && draft ? { ...draft, ...preset } : preset);
   state.agent = pickAgent(state.agent);
   let refs = null;
-  let branchEdited = !!state.branch && state.branch !== branchSlug(state.name);
+  let source = state.source || null;
+  let prCheckout = state.source?.type === 'pr' ? { fetch: state.fetch, start: state.start, upstream: state.upstream, reuseBranch: state.reuseBranch } : null;
+  let branchEdited = (!!state.branch && state.branch !== branchSlug(state.name)) || (state.source?.type === 'pr' && !!state.branch);
   let baseEdited = !!state.base;
   let submitted = false;
 
@@ -78,6 +87,37 @@ export function openNewWorkspace(preset = {}, error = null) {
   const model = h('input', { type: 'text', id: 'nw-model', class: 'mono', spellcheck: 'false', autocapitalize: 'off', placeholder: t('modelDefault') });
   const prompt = h('textarea', { id: 'nw-prompt', rows: '4', spellcheck: 'true' });
   const promptHint = h('span', { class: 'field-hint', text: t(IS_MAC ? 'submitHintMac' : 'submitHint', { key: keyLabel('Mod+Enter') }) });
+  const authorNote = source && state.author ? h('p', { class: 'field-hint', text: t('fg_authorNote', { author: state.author }) }) : null;
+  const promptCutNote = source && state.promptTruncated ? h('p', { class: 'field-hint warn', text: t('fg_promptCut') }) : null;
+  const prNote = source && state.prNoteKey ? h('p', { class: 'field-hint', text: t(state.prNoteKey) }) : null;
+  const sourceBanner = source ? (() => {
+    const label = source.type === 'pr'
+      ? t('fg_fromPrBanner', { n: source.id, title: source.title || '' })
+      : t('fg_fromIssueBanner', { key: source.key || '#' + source.id, title: source.title || '' });
+    const ext = /^https?:\/\//i.test(source.url || '')
+      ? h('a', { class: 'iconbtn', href: source.url, target: '_blank', rel: 'noopener noreferrer', 'aria-label': label, title: source.url }, icon('link'))
+      : null;
+    const clearBtn = h('button', {
+      type: 'button',
+      class: 'iconbtn',
+      'aria-label': t('fg_removeSource'),
+      title: t('fg_removeSource'),
+      onclick: () => {
+        source = null;
+        prCheckout = null;
+        bannerEl.hidden = true;
+        if (authorNote) authorNote.hidden = true;
+        if (promptCutNote) promptCutNote.hidden = true;
+        if (prNote) prNote.hidden = true;
+      },
+    }, icon('x'));
+    const bannerEl = h('div', { class: 'fg-source-banner' },
+      icon('info'),
+      h('span', { class: 'fg-source-banner-text', text: label, title: label }),
+      ext,
+      clearBtn);
+    return bannerEl;
+  })() : null;
   const alert = h('p', { class: 'form-error', role: 'alert', hidden: true });
   const submit = h('button', { type: 'submit', class: 'btn primary', id: 'nw-create', text: t('createWorkspaceButton') });
 
@@ -85,10 +125,27 @@ export function openNewWorkspace(preset = {}, error = null) {
   const pathField = field(t('folderPath'), path, h('span', { class: 'field-hint', text: t('folderPathHint') }));
   const agentRow = h('div', { class: 'field-row' }, field(t('agent'), agent), field(t('permissions'), permission), field(t('model'), model));
   const promptField = field(t('firstPrompt'), prompt, promptHint);
+  const fromIssueBtn = !source && issuePicker && hasIssuePicker()
+    ? h('button', {
+      type: 'button',
+      class: 'linklike fg-source-link',
+      text: t('fg_fromLink'),
+      onclick: () => {
+        submitted = true;
+        draft = null;
+        dialog.close();
+        issuePicker({ projectId: project.value && project.value !== FOLDER && project.value !== ADD ? project.value : undefined });
+      },
+    })
+    : null;
+  if (authorNote) promptField.append(authorNote);
+  if (promptCutNote) promptField.append(promptCutNote);
+  if (prNote) promptField.append(prNote);
+  if (fromIssueBtn) promptField.append(fromIssueBtn);
 
   const form = h('form', { class: 'form', novalidate: true },
     h('div', { class: 'form-body' },
-      field(t('project'), project), kindBox, kindHint, field(t('workspaceName'), name), pathField, gitFields, agentRow, permissionNote, promptField, alert),
+      sourceBanner, field(t('project'), project), kindBox, kindHint, field(t('workspaceName'), name), pathField, gitFields, agentRow, permissionNote, promptField, alert),
     h('div', { class: 'form-actions' },
       // Other ways to start from what was typed; closing this way keeps no draft.
       newWorkspaceActions.map((make) => make({ current: () => current(), close: () => { submitted = true; draft = null; dialog.close(); } })),
@@ -193,6 +250,7 @@ export function openNewWorkspace(preset = {}, error = null) {
   function current() {
     const kind = kindValue();
     const def = agentDef();
+    const keepPrCheckout = !!prCheckout && kind === 'worktree' && project.value === state.projectId;
     return {
       projectId: isFolder() ? null : project.value || null,
       name: name.value.trim(),
@@ -206,6 +264,10 @@ export function openNewWorkspace(preset = {}, error = null) {
       model: model.parentElement.hidden ? '' : model.value.trim(),
       prompt: promptField.hidden ? '' : prompt.value,
       parentId: state.parentId || undefined,
+      ...(keepPrCheckout && prCheckout.fetch ? { fetch: prCheckout.fetch } : {}),
+      ...(keepPrCheckout && prCheckout.start ? { start: prCheckout.start } : {}),
+      ...(keepPrCheckout && prCheckout.upstream ? { upstream: prCheckout.upstream } : {}),
+      ...(keepPrCheckout && prCheckout.reuseBranch ? { reuseBranch: prCheckout.reuseBranch } : {}),
     };
   }
 

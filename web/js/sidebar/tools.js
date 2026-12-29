@@ -10,6 +10,7 @@ import * as wb from '../workbench/index.js';
 const TOOLS = [
   ['or.crews', 'toolCrews'],
   ['or.board', 'toolBoard'],
+  ['fg.issues', 'toolIssues'],
   ['in.overview', 'toolOverview'],
   ['or.automations', 'toolAutomations'],
   ['harness.open', 'toolAgentSetup'],

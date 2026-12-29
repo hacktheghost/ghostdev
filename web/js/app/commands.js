@@ -57,6 +57,7 @@ export const shortcutList = () => [
   [keyLabel('Alt+1–9'), t('sc_tab')], [keys('Alt+[', 'Alt+]'), t('sc_cycle')], [keys('Alt+N'), t('sc_new')], [keys('Alt+W'), t('sc_close')],
   [keys('Alt+Backslash', 'Alt+Minus'), t('sc_split')], [keyLabel('Alt+←↑↓→'), t('sc_focus')], [keys('Alt+Z'), t('sc_max')],
   [keys('Alt+B'), t('sc_sidebar')], [keys('Alt+E'), t('sc_files')], [keys('Alt+G'), t('sc_changes')],
+  [keys('Alt+Shift+P'), t('sc_pr')], [keys('Alt+Shift+I'), t('sc_issues')],
   [keys('Alt+A'), t('sc_attention')], [keys('Alt+Shift+N'), t('sc_workspace')],
   [keys('Alt+Shift+W'), t('sc_winMode')],
   [keyLabel('Ctrl+Alt+←↑↓→'), t('sc_winSnap')],
