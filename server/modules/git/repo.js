@@ -46,6 +46,8 @@ function failure(fail, result, what) {
   if (result.truncated) return fail(413, `git ${what} produced too much output`);
   const lock = /Unable to create '([^'\n]+\.lock)': File exists/.exec(text);
   if (lock) return fail(409, `another git process holds ${lock[1]}. If none is running, delete that file.`, { locked: true });
+  // git started, and the directory went away before it could read it.
+  if (/Unable to read current working directory/.test(text)) return fail(409, 'the workspace directory is missing', { missing: true });
   if (/detected dubious ownership/.test(text)) return fail(403, 'git refuses this repository because another user owns it (see safe.directory)');
   return fail(500, `git ${what} failed: ${firstError(text)}`, { output: tidy(text) });
 }
