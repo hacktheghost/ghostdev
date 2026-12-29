@@ -186,6 +186,7 @@ export default {
   rightPanel: ['Side panel', 'Panel lateral', 'Painel lateral', 'Panneau latéral'],
   toggleFiles: ['Show or hide files', 'Mostrar u ocultar archivos', 'Mostrar ou ocultar arquivos', 'Afficher ou masquer les fichiers'],
   showChanges: ['Show changes', 'Mostrar cambios', 'Mostrar alterações', 'Afficher les modifications'],
+  searchInFiles: ['Search in files', 'Buscar en archivos', 'Buscar nos arquivos', 'Rechercher dans les fichiers'],
   showInfo: ['Show workspace details', 'Mostrar detalles del espacio', 'Mostrar detalhes do espaço', 'Afficher les détails de l’espace'],
   openInbox: ['Open inbox', 'Abrir la bandeja', 'Abrir a caixa de entrada', 'Ouvrir la boîte de réception'],
   openSettings: ['Open settings', 'Abrir ajustes', 'Abrir configurações', 'Ouvrir les réglages'],

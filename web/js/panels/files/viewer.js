@@ -15,6 +15,14 @@ const editors = new Map(); // path -> the mounted editor showing it
 export const editorDirty = () => [...editors.values()].some((e) => e.dirty());
 window.addEventListener('beforeunload', (e) => { if (editorDirty()) e.preventDefault(); });
 
+// Something else rewrote the file (a project-wide replacement): an open editor without unsaved
+// work shows the new text. Answers 'reloaded', 'unsaved' (left alone) or null (not open).
+export async function diskChanged(rel) {
+  const editor = editors.get(rel);
+  if (!editor) return null;
+  return (await editor.reload()) ? 'reloaded' : 'unsaved';
+}
+
 export function openFile(rel, entry, options) {
   if (IMAGE_EXT.test(entry.name)) showImage(rel, entry);
   else if (BINARY_EXT.test(entry.name)) download(rel, entry);
@@ -131,6 +139,20 @@ function mountEditor(container, { rel, name, text, within, onDirty }) {
       area.scrollTop = Math.max(0, (line - 5) * parseFloat(getComputedStyle(area).lineHeight));
     },
     focus: () => area.focus({ preventScroll: true }),
+    async reload() {
+      if (doc.dirty()) return false;
+      let fresh;
+      try { fresh = await readText(rel); } catch (e) { return true; } // gone: nothing to protect
+      if (fresh === null || doc.dirty()) return !doc.dirty();
+      const { scrollTop, selectionStart } = area;
+      area.value = fresh;
+      doc.original = area.value;
+      doc.crlf = fresh.includes('\r\n');
+      area.setSelectionRange(selectionStart, selectionStart);
+      area.scrollTop = scrollTop;
+      update();
+      return true;
+    },
     // Asked before the tab closes.
     canClose: () => !doc.dirty() || askDialog({ title: t('discardTitle'), body: t('discardBody', { name }), okLabel: t('discard'), danger: true }),
     destroy: () => { if (editors.get(rel) === editor) editors.delete(rel); },

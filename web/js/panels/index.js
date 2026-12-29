@@ -5,9 +5,10 @@
 import { addStrings } from '../i18n/index.js';
 import files from './files/index.js';
 import info from './info.js';
+import search from '../search/index.js';
 import { render as renderTools } from '../sidebar/tools.js';
 
-export const panels = [files, info];
+export const panels = [files, search, info];
 
 const register = (panel, index) => {
   if (!panel?.id || panels.some((p) => p.id === panel.id)) return null;
