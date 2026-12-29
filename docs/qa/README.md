@@ -14,8 +14,8 @@ Neither needs anything installed beyond Node, tmux, git and Chromium (`chromium`
 A server with a temporary `HOME`, state directory and files root, acting as its own gateway ([`GHOSTDEV_WEB_ROOT` and `GHOSTDEV_ENTER_KEY`](../configuration.md#app-and-ports)) on a free loopback port. tmux runs on a socket inside the temporary folder (`TMUX_TMPDIR`), so the sessions of a real ghostdev on the same machine are neither seen nor touched. On exit the server and that tmux server are stopped and the folder is removed.
 
 ```
-scripts/ui-stack.sh [--fake-usage] [--fake-agent] [--demo] [--keep]             # stays up until Ctrl-C
-scripts/ui-stack.sh [--fake-usage] [--fake-agent] [--demo] [--keep] -- CMD...   # runs CMD, then stops
+scripts/ui-stack.sh [--fake-usage] [--fake-agent] [--demo] [--open] [--keep]             # stays up until Ctrl-C
+scripts/ui-stack.sh [--fake-usage] [--fake-agent] [--demo] [--open] [--keep] -- CMD...   # runs CMD, then stops
 ```
 
 | Option | Effect |
@@ -23,6 +23,7 @@ scripts/ui-stack.sh [--fake-usage] [--fake-agent] [--demo] [--keep] -- CMD...   
 | `--fake-usage` | Both usage meters have values: a Claude record in the state (five hours 88%, week 41%) and a stand-in `agy` on `PATH` that prints the lines `server/lib/usage-antigravity.js` reads (Gemini: five hours 72% used, week 9% used) and answers `agy --version` with 1.4.2 |
 | `--fake-agent` | `GHOSTDEV_FAKE_AGENT=1`: the stand-in agent of the test suite can be chosen for a workspace |
 | `--demo` | A git repository `demo/` in the files root, with one modified and one untracked file |
+| `--open` | No entry key: the address is `http://127.0.0.1:PORT/` and can be opened any number of times, by any local program. For several `ui-shot` runs against one stack; the key is otherwise spent by the first one |
 | `--keep` | Keep the temporary folder (state, `server.log`) |
 
 `CMD` gets `UI_STACK_URL` (the entry address with the one-time key: open it first, it sets the access cookie and lands on the app), `UI_STACK_ORIGIN`, `UI_STACK_WORK` and `UI_STACK_FILES`.
