@@ -19,16 +19,20 @@ const PS_INIT = [
   '[Console]::OutputEncoding = [Text.UTF8Encoding]::new()',
   // The prompt the user's profile defined (or the built-in one) keeps drawing itself.
   '$__gd = $function:prompt',
-  // ESC ] 9 ; 9 ; "path" ESC \ in front of it; ProviderPath is the plain file system path.
-  'function prompt { "$([char]27)]9;9;`"$($PWD.ProviderPath)`"$([char]27)\\" + (& $__gd) }'
+  // Call $__gd first so $? is intact for prompts like Starship/posh-git; emit OSC 9;9 only for FileSystem.
+  'function prompt { $out = & $__gd; $osc = if ($PWD.Provider.Name -eq \'FileSystem\') { "$([char]27)]9;9;`"$($PWD.ProviderPath)`"$([char]27)\\" } else { \'\' }; "$osc$out" }'
 ].join('\n');
 
 // The same for cmd.exe: UTF-8 code page, and a prompt that starts with the OSC sequence
 // ($E is ESC, $P the current folder, $G is ">").
-const CMD_INIT = 'chcp 65001>nul & prompt $E]9;9;$P$E\\$P$G';
+const CMD_INIT = 'chcp 65001>nul & prompt $E]9;9;"$P"$E\\$P$G';
 
-// Git Bash: report the folder with OSC 7 before each prompt.
-const BASH_PROMPT_COMMAND = 'printf \'\\033]7;file://%s%s\\033\\\\\' "$HOSTNAME" "$PWD"';
+// Git Bash: report the folder with OSC 7 before each prompt, percent-encoding $PWD in pure bash
+// (no subprocess per prompt; LC_ALL=C iterates bytes so spaces, #, %, ? and UTF-8 encode cleanly).
+const BASH_PROMPT_COMMAND =
+  '__gd_osc7() { local LC_ALL=C p=$PWD o="" i c; for ((i=0;i<${#p};i++)); do c=${p:i:1}; ' +
+  'case $c in [A-Za-z0-9._~/-]) o+=$c;; *) printf -v c "%%%02X" "\'$c"; o+=$c;; esac; done; ' +
+  'printf \'\\033]7;file://%s%s\\033\\\\\' "$HOSTNAME" "$o"; }; __gd_osc7';
 
 // PowerShell takes a script as base64 of its UTF-16LE text: no quoting rule of any caller applies.
 const base64utf16le = (text) => Buffer.from(String(text), 'utf16le').toString('base64');
@@ -73,6 +77,8 @@ async function detectShells({ platform = process.platform, env = process.env, wh
   return found;
 }
 
+const isWinAbsolute = (p) => /^([A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/.test(p);
+
 // The shell new terminals get. `setting` is GHOSTDEV_DEFAULT_SHELL: 'auto', an id, or the
 // absolute path of any shell. Something that is not installed falls back to 'auto':
 // win32 pwsh, else powershell; posix $SHELL when it is bash or zsh, else bash.
@@ -82,8 +88,9 @@ function defaultShell(shells, setting, { platform = process.platform, env = proc
   const want = String(setting || 'auto').trim();
   if (want && want !== 'auto') {
     if (byId(want)) return byId(want);
-    if ((win ? P.win32 : P.posix).isAbsolute(want)) {
-      return shells.find((s) => s.file === want) || { id: 'custom', name: want.replace(/^.*[\\/]/, ''), file: want };
+    if (win ? isWinAbsolute(want) : P.posix.isAbsolute(want)) {
+      const key = (p) => (win ? P.win32.normalize(p).toLowerCase() : P.posix.normalize(p));
+      return shells.find((s) => key(s.file) === key(want)) || { id: 'custom', name: want.replace(/^.*[\\/]/, ''), file: want };
     }
   }
   if (win) return byId('pwsh') || byId('powershell') || shell('powershell', 'powershell.exe');
@@ -109,11 +116,24 @@ function interactiveArgv(sh, { init = initEnabled() } = {}) {
 }
 
 // Extra environment variables of an interactive session.
-function shellEnv(sh) {
+function shellEnv(sh, { init = initEnabled() } = {}) {
   // CHERE_INVOKING keeps the login shell in the folder it was started in.
-  if (family(sh) === 'gitbash') return { CHERE_INVOKING: '1', PROMPT_COMMAND: BASH_PROMPT_COMMAND };
+  if (family(sh) === 'gitbash') return init ? { CHERE_INVOKING: '1', PROMPT_COMMAND: BASH_PROMPT_COMMAND } : { CHERE_INVOKING: '1' };
   return {};
 }
+
+// Runs user text in PowerShell with UTF-8 pipe output and non-zero exit on both cmdlet/missing-
+// command errors ($?) and native tool failures ($LASTEXITCODE). The blank line isolates a trailing `.
+const psCommand = (text) => [
+  'try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new() } catch {}',
+  '$global:LASTEXITCODE = 0',
+  '& {',
+  String(text),
+  '',
+  '}',
+  'if (-not $?) { exit $(if ($LASTEXITCODE) { $LASTEXITCODE } else { 1 }) }',
+  'exit $(if ($LASTEXITCODE) { $LASTEXITCODE } else { 0 })'
+].join('\n');
 
 // Runs text the user wrote (a check, a setup command) and exits with its status.
 // For cmd the last element is a whole command line: start it through commandSpawn().
@@ -121,8 +141,15 @@ function commandShell(sh, text) {
   switch (family(sh)) {
     case 'pwsh':
     case 'powershell':
-      return [sh.file, '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', base64utf16le(text + '\nexit $LASTEXITCODE')];
-    case 'cmd': return [sh.file, '/d', '/s', '/c', text];
+      return [sh.file, '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', base64utf16le(psCommand(text))];
+    case 'cmd': {
+      // cmd.exe stops parsing /c at the first line break, silently dropping subsequent lines.
+      const single = String(text).replace(/(?:\r?\n)+$/, '');
+      if (/[\r\n]/.test(single)) {
+        throw Object.assign(new Error('cmd.exe cannot run multiline commands; join lines with && or use PowerShell'), { code: 'EARGUNSAFE' });
+      }
+      return [sh.file, '/d', '/s', '/c', single];
+    }
     default: return [sh.file, '-c', text];
   }
 }
@@ -133,8 +160,11 @@ function commandShell(sh, text) {
 function commandSpawn(sh, text) {
   const [file, ...args] = commandShell(sh, text);
   if (family(sh) !== 'cmd') return { file, args, options: {} };
-  args[args.length - 1] = `"${text}"`;
-  return { file, args, options: { windowsVerbatimArguments: true } };
+  args[args.length - 1] = `"${args[args.length - 1]}"`;
+  const options = { windowsVerbatimArguments: true };
+  // With windowsVerbatimArguments, libuv leaves argv[0] unquoted in GetCommandLineW().
+  if (/\s/.test(file)) options.argv0 = `"${file}"`;
+  return { file, args, options };
 }
 
 const RUN_AGENT_SH = P.join(__dirname, 'run-agent.sh');

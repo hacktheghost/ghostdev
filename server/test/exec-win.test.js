@@ -40,6 +40,25 @@ test('which uses the default PATHEXT when the variable is missing', async () => 
   assert.strictEqual(await which('x', PATH, { platform: 'win32', pathExt: '', isFile }), 'C:\\Windows\\System32\\x.bat');
 });
 
+test('which on win32 skips PATHEXT entries that CreateProcessW and spawnPlan cannot run', () => {
+  const fullPathExt = '.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC';
+  const isFile = files('C:\\first\\tool.js', 'C:\\first\\tool.vbs', 'C:\\first\\tool.msc', 'C:\\second\\tool.exe');
+  assert.strictEqual(whichSync('tool', 'C:\\first;C:\\second', { platform: 'win32', pathExt: fullPathExt, isFile }), 'C:\\second\\tool.exe');
+  assert.strictEqual(whichSync('C:\\first\\tool.js', 'C:\\first', { platform: 'win32', pathExt: fullPathExt, isFile }), null);
+  // Ordering among runnable extensions from PATHEXT is still preserved.
+  const both = files('C:\\bin\\app.exe', 'C:\\bin\\app.cmd');
+  assert.strictEqual(whichSync('app', 'C:\\bin', { platform: 'win32', pathExt: '.CMD;.EXE', isFile: both }), 'C:\\bin\\app.cmd');
+});
+
+test('which on win32 handles quoted PATH entries, rejects drive-relative paths and empty PATHEXT', () => {
+  const isFile = files('C:\\Program Files\\Git\\cmd\\git.exe', 'C:\\Windows\\System32\\C:git.exe', '\\bin\\git.exe', '/usr/bin/git.exe', '\\\\server\\share\\bin\\tool.exe');
+  assert.strictEqual(whichSync('git', '"C:\\Program Files\\Git\\cmd"', { platform: 'win32', pathExt: '.EXE', isFile }), 'C:\\Program Files\\Git\\cmd\\git.exe');
+  assert.strictEqual(whichSync('C:git', 'C:\\Windows\\System32', { platform: 'win32', pathExt: '.EXE', isFile }), null, 'drive-relative command is refused');
+  assert.strictEqual(whichSync('git', '\\bin;/usr/bin', { platform: 'win32', pathExt: '.EXE', isFile }), null, 'drive-relative PATH dirs are ignored');
+  assert.strictEqual(whichSync('git', 'C:\\Program Files\\Git\\cmd', { platform: 'win32', pathExt: ';', isFile }), 'C:\\Program Files\\Git\\cmd\\git.exe', 'empty-after-filter PATHEXT falls back');
+  assert.strictEqual(whichSync('tool', '\\\\server\\share\\bin', { platform: 'win32', pathExt: '.EXE', isFile }), '\\\\server\\share\\bin\\tool.exe');
+});
+
 test('which on posix is unchanged: no extensions, ":" as the delimiter', async () => {
   const isFile = files('/usr/bin/git', '/opt/x/claude');
   const find = (command) => which(command, 'rel:/usr/bin:/opt/x', { platform: 'linux', isFile });
@@ -60,20 +79,25 @@ test('spawnPlan leaves programs alone and wraps batch files in cmd.exe', () => {
   const plan = spawnPlan('C:\\Users\\x y\\npm\\claude.CMD', ['--model', 'a b', 'x&y|z>out^', '', 'C:\\dir\\'], win);
   assert.strictEqual(plan.file, 'C:\\Windows\\System32\\cmd.exe');
   assert.deepStrictEqual(plan.options, { windowsVerbatimArguments: true });
-  assert.deepStrictEqual(plan.args.slice(0, 3), ['/d', '/s', '/c']);
+  assert.deepStrictEqual(plan.args.slice(0, 4), ['/d', '/v:off', '/s', '/c']);
   // One outer pair for "/s" to drop; inside it every word is quoted, so & | > ^ are plain text.
-  assert.strictEqual(plan.args[3], '""C:\\Users\\x y\\npm\\claude.CMD" "--model" "a b" "x&y|z>out^" "" "C:\\dir\\\\""');
+  assert.strictEqual(plan.args[4], '""C:\\Users\\x y\\npm\\claude.CMD" "--model" "a b" "x&y|z>out^" "" "C:\\dir\\\\""');
   assert.strictEqual(spawnPlan('x.bat', [], { platform: 'win32', comspec: '' }).file, 'cmd.exe');
+  // Win32 strips trailing dots/spaces, so .cmd. and .bat  are still batch files.
+  assert.strictEqual(spawnPlan('C:\\npm\\claude.cmd.', ['ok'], win).file, 'C:\\Windows\\System32\\cmd.exe');
+  assert.strictEqual(spawnPlan('C:\\npm\\claude.bat ', ['ok'], win).file, 'C:\\Windows\\System32\\cmd.exe');
 });
 
 test('spawnPlan refuses what cmd.exe cannot be made to take literally', () => {
   const win = { platform: 'win32', comspec: 'cmd.exe' };
-  for (const bad of ['100%', '%PATH%', 'say "hi"', 'a\rb', 'a\nb', 'a\0b', 'tab\there', 'esc\x1b[0m', 'del\x7f']) {
+  for (const bad of ['100%', '%PATH%', '!PATH!', 'a!b', 'say "hi"', 'a\rb', 'a\nb', 'a\0b', 'tab\there', 'esc\x1b[0m', 'del\x7f']) {
     assert.throws(() => spawnPlan('C:\\npm\\claude.cmd', ['ok', bad], win), (e) => e.code === 'EARGUNSAFE', JSON.stringify(bad));
   }
   assert.throws(() => spawnPlan('C:\\100%\\claude.cmd', [], win), { code: 'EARGUNSAFE' });
+  assert.throws(() => spawnPlan('C:\\npm\\claude.cmd.', ['%PATH%'], win), { code: 'EARGUNSAFE' });
+  assert.throws(() => spawnPlan('C:\\npm\\claude.bat .', ['!PATH!'], win), { code: 'EARGUNSAFE' });
   // The same arguments are fine for a real program: no shell reads them.
-  assert.deepStrictEqual(spawnPlan('C:\\x\\claude.exe', ['100%', 'say "hi"'], win).args, ['100%', 'say "hi"']);
+  assert.deepStrictEqual(spawnPlan('C:\\x\\claude.exe', ['100%', '!PATH!', 'say "hi"'], win).args, ['100%', '!PATH!', 'say "hi"']);
 });
 
 function fakeChild(pid) {
@@ -85,14 +109,31 @@ test('killTree on win32 runs taskkill on the whole tree, with no grace period', 
   const calls = [];
   const spawn = (file, args, options) => { calls.push({ file, args, options }); return new EventEmitter(); };
   const child = fakeChild(4321);
-  assert.strictEqual(killTree(child, { platform: 'win32', spawn, grace: 3000 }), null);
-  assert.deepStrictEqual(calls, [{ file: 'taskkill', args: ['/pid', '4321', '/T', '/F'], options: { stdio: 'ignore', windowsHide: true } }]);
+  assert.strictEqual(killTree(child, { platform: 'win32', spawn, grace: 3000, env: {} }), null);
+  assert.deepStrictEqual(calls, [{ file: 'C:\\Windows\\System32\\taskkill.exe', args: ['/pid', '4321', '/T', '/F'], options: { stdio: 'ignore', windowsHide: true } }]);
   assert.deepStrictEqual(child.signals, [], 'no signal is sent as well');
 
-  killTree(fakeChild(undefined), { platform: 'win32', spawn }); // a child that never started
-  killTree(null, { platform: 'win32', spawn });
-  assert.strictEqual(calls.length, 1);
-  killTree(child, { platform: 'win32', spawn: () => { throw new Error('ENOENT'); } }); // taskkill missing: not our caller's problem
+  // Honors SystemRoot / windir (case-insensitively) instead of bare taskkill.
+  killTree(child, { platform: 'win32', spawn, env: { systemroot: 'D:\\Windows' } });
+  killTree(child, { platform: 'win32', spawn, env: { windir: 'E:\\WINNT' } });
+  assert.strictEqual(calls[1].file, 'D:\\Windows\\System32\\taskkill.exe');
+  assert.strictEqual(calls[2].file, 'E:\\WINNT\\System32\\taskkill.exe');
+
+  killTree(fakeChild(undefined), { platform: 'win32', spawn, env: {} }); // a child that never started
+  killTree(null, { platform: 'win32', spawn, env: {} });
+  assert.strictEqual(calls.length, 3);
+
+  // When taskkill cannot be started (sync throw or async error), fall back to child.kill().
+  const syncChild = fakeChild(100);
+  killTree(syncChild, { platform: 'win32', env: {}, spawn: () => { throw new Error('ENOENT'); } });
+  assert.strictEqual(syncChild.signals.length, 1);
+
+  const asyncChild = fakeChild(101);
+  const proc = new EventEmitter();
+  killTree(asyncChild, { platform: 'win32', env: {}, spawn: () => proc });
+  assert.strictEqual(asyncChild.signals.length, 0);
+  proc.emit('error', new Error('ENOENT'));
+  assert.strictEqual(asyncChild.signals.length, 1);
 });
 
 test('killTree on posix signals the group, politely first when asked', async () => {
@@ -129,4 +170,11 @@ test('the Windows PATH is the server\'s, plus the installers\' folders that exis
   // pathResolver on win32 never starts a login shell (SHELL names nothing that exists).
   const resolve = pathResolver({ env: Object.assign({ SHELL: '/nonexistent' }, env), loginPath: true }, { platform: 'win32', isDir: async () => false });
   assert.strictEqual(await resolve(), 'C:\\Windows;C:\\Users\\x\\.local\\bin;C:\\Git\\cmd');
+  // Quoted PATH entries, lowercase env keys, drive-relative dirs, and mixed slashes in deduplication.
+  const mixed = {
+    path: '"C:\\Program Files\\Git\\cmd";C:/Program Files/Git/cmd/;\\bin;/usr/bin;C:\\Windows',
+    userprofile: 'C:\\Users\\x', appdata: 'C:\\Users\\x\\AppData\\Roaming', localappdata: 'C:\\Users\\x\\AppData\\Local'
+  };
+  assert.strictEqual(await windowsPath(mixed, async (d) => d === 'C:\\Users\\x\\AppData\\Roaming\\npm'),
+    'C:\\Program Files\\Git\\cmd;C:\\Windows;C:\\Users\\x\\AppData\\Roaming\\npm');
 });

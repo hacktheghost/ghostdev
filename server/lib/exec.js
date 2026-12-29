@@ -32,9 +32,9 @@ function cleanEnv(env, { platform = process.platform } = {}) {
 
 const pathOf = (platform) => (platform === 'win32' ? P.win32 : P.posix);
 
-// Characters no quoting protects on a cmd.exe command line: "%" expands inside quotes, a quote
-// ends them, and a line break ends the command.
-const CMD_UNSAFE = /[%"\x00-\x1f\x7f]/;
+// Characters no quoting protects on a cmd.exe command line: "%" (and "!" under delayed expansion)
+// expand inside quotes, a quote ends them, and a line break ends the command.
+const CMD_UNSAFE = /[%!"\x00-\x1f\x7f]/;
 // What the batch file's own program reads back: a backslash before the closing quote would escape it.
 const cmdQuote = (s) => `"${String(s).replace(/\\+$/, '$&$&')}"`;
 
@@ -42,26 +42,31 @@ const cmdQuote = (s) => `"${String(s).replace(/\\+$/, '$&$&')}"`;
 // more than the two as given: it runs through cmd.exe, which takes one command line.
 // Throws an Error with code 'EARGUNSAFE' when an argument cannot be passed to it safely.
 function spawnPlan(file, args = [], { platform = process.platform, comspec = process.env.ComSpec } = {}) {
-  if (platform !== 'win32' || !/\.(cmd|bat)$/i.test(file)) return { file, args, options: {} };
+  // Win32 strips trailing dots and spaces from filenames before resolving the target.
+  if (platform !== 'win32' || !/\.(cmd|bat)[. ]*$/i.test(file)) return { file, args, options: {} };
   for (const value of [file, ...args]) {
     if (CMD_UNSAFE.test(String(value))) {
-      throw Object.assign(new Error(`${P.win32.basename(file)}: an argument has a character that cmd.exe cannot take (%, ", a line break or a control character)`), { code: 'EARGUNSAFE' });
+      throw Object.assign(new Error(`${P.win32.basename(file)}: an argument has a character that cmd.exe cannot take (%, !, ", a line break or a control character)`), { code: 'EARGUNSAFE' });
     }
   }
-  // "/s" makes cmd drop exactly the outer pair of quotes; "/d" skips the AutoRun commands.
+  // "/s" drops the outer pair of quotes; "/d" skips AutoRun; "/v:off" disables delayed expansion.
   const line = `"${[file, ...args].map(cmdQuote).join(' ')}"`;
-  return { file: comspec || 'cmd.exe', args: ['/d', '/s', '/c', line], options: { windowsVerbatimArguments: true } };
+  return { file: comspec || 'cmd.exe', args: ['/d', '/v:off', '/s', '/c', line], options: { windowsVerbatimArguments: true } };
 }
 
 // End a child and everything it started. posix: the child must have been spawned `detached`
 // (its own process group); SIGKILL at once, or SIGTERM first when `grace` (ms) is given.
 // win32: taskkill /T /F, which has no polite form. Returns the timer of the pending SIGKILL, if any.
-function killTree(child, { grace = 0, platform = process.platform, spawn: start = spawn } = {}) {
+function killTree(child, { grace = 0, platform = process.platform, spawn: start = spawn, env = process.env } = {}) {
   if (!child || !child.pid) return null;
   if (platform === 'win32') {
+    // Full path avoids searching cwd or a stripped PATH; child.kill() still stops the direct child on failure.
+    const root = envGet(env, 'SystemRoot') || envGet(env, 'windir') || 'C:\\Windows';
+    const taskkill = P.win32.join(root, 'System32', 'taskkill.exe');
+    const fallback = () => { try { child.kill(); } catch (e) { /* already gone */ } };
     try {
-      start('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => {});
-    } catch (e) { /* nothing more to try */ }
+      start(taskkill, ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', fallback);
+    } catch (e) { fallback(); }
     return null;
   }
   const signal = (name) => {
@@ -133,24 +138,40 @@ function isExecutableSync(file) {
 }
 
 const DEFAULT_PATHEXT = '.COM;.EXE;.BAT;.CMD';
+// Only extensions CreateProcessW or spawnPlan() can execute; Windows' default PATHEXT also lists
+// script/MMC extensions (.js, .vbs, .wsf, .msc) that fail spawn().
+const WIN_RUNNABLE = new Set(['.com', '.exe', '.bat', '.cmd']);
+// Drive-qualified or UNC paths: path.win32.isAbsolute() also accepts drive-relative "\bin" and "/bin".
+const isWinAbsolute = (p) => /^([A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/.test(p);
+const unquoteWin = (d) => String(d).trim().replace(/^"(.*)"$/, '$1');
+
+function envGet(env, name) {
+  if (!env) return undefined;
+  if (env[name]) return env[name];
+  const want = name.toLowerCase();
+  for (const key of Object.keys(env)) if (key.toLowerCase() === want && env[key]) return env[key];
+  return undefined;
+}
 
 // Every file that could be `command`, best first. posix: one per PATH directory. win32: a name
-// is tried as written when it already ends in one of PATHEXT, then with each of them added;
-// the comparison ignores case, as the file system does.
+// is tried as written when it already ends in a runnable PATHEXT entry, then with each of them
+// added; the comparison ignores case, as the file system does.
 function whichCandidates(command, pathVar, { platform = process.platform, pathExt = process.env.PATHEXT } = {}) {
   if (!command) return [];
   const path = pathOf(platform);
   const win = platform === 'win32';
   let names = [command];
   if (win) {
-    const exts = String(pathExt || DEFAULT_PATHEXT).split(';').map((e) => e.trim().toLowerCase()).filter((e) => /^\.[^.\\/]+$/.test(e));
+    const parsed = [...new Set(String(pathExt || DEFAULT_PATHEXT).split(';').map((e) => e.trim().toLowerCase()).filter((e) => WIN_RUNNABLE.has(e)))];
+    const exts = parsed.length ? parsed : DEFAULT_PATHEXT.toLowerCase().split(';');
     const has = exts.includes(path.extname(command).toLowerCase());
     names = (has ? [command] : []).concat(exts.map((ext) => command + ext));
   }
-  if (command.includes('/') || (win && command.includes('\\'))) return path.isAbsolute(command) ? names : [];
+  if (command.includes('/') || (win && /[\\:]/.test(command))) return (win ? isWinAbsolute(command) : path.isAbsolute(command)) ? names : [];
   const out = [];
-  for (const dir of String(pathVar || '').split(path.delimiter)) {
-    if (path.isAbsolute(dir)) for (const name of names) out.push(path.join(dir, name)); // never "." or relative entries
+  for (const rawDir of String(pathVar || '').split(path.delimiter)) {
+    const dir = win ? unquoteWin(rawDir) : rawDir;
+    if (win ? isWinAbsolute(dir) : path.isAbsolute(dir)) for (const name of names) out.push(path.join(dir, name)); // never "." or relative entries
   }
   return out;
 }
@@ -170,17 +191,19 @@ function whichSync(command, pathVar, { platform = process.platform, pathExt = pr
 // agents' installers put their commands, when they exist.
 async function windowsPath(env, isDir) {
   const W = P.win32;
-  const home = env.USERPROFILE || os.homedir();
+  const home = envGet(env, 'USERPROFILE') || os.homedir();
+  const appdata = envGet(env, 'APPDATA');
+  const localappdata = envGet(env, 'LOCALAPPDATA');
   const extra = [
     W.join(home, '.local', 'bin'),
-    env.APPDATA && W.join(env.APPDATA, 'npm'),
-    env.LOCALAPPDATA && W.join(env.LOCALAPPDATA, 'Programs', 'claude')
+    appdata && W.join(appdata, 'npm'),
+    localappdata && W.join(localappdata, 'Programs', 'claude')
   ];
-  const dirs = String(env.PATH || env.Path || '').split(W.delimiter).filter((d) => W.isAbsolute(d));
-  for (const dir of extra) if (dir && W.isAbsolute(dir) && await isDir(dir)) dirs.push(dir);
+  const dirs = String(envGet(env, 'PATH') || '').split(W.delimiter).map(unquoteWin).filter(isWinAbsolute);
+  for (const dir of extra) if (dir && isWinAbsolute(dir) && await isDir(dir)) dirs.push(dir);
   const seen = new Set();
-  return dirs.filter((d) => { // the same folder is often listed twice, in another case or with a trailing "\"
-    const key = d.replace(/[\\/]+$/, '').toLowerCase();
+  return dirs.filter((d) => { // the same folder is often listed twice, in another case, slash style or trailing "\"
+    const key = d.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
     return !seen.has(key) && !!seen.add(key);
   }).join(W.delimiter);
 }

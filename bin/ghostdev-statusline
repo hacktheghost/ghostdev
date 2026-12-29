@@ -13,10 +13,12 @@ const { spawn } = require('child_process');
 const MAX_INPUT = 1 << 20;
 const USER_TIMEOUT_MS = 10000;
 const SESSION = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$/; // SESS_RE of the server
+const WIN_DEVICE = /^(con|prn|aux|nul|com[1-9\u00b2\u00b3\u00b9]|lpt[1-9\u00b2\u00b3\u00b9]|conin\$|conout\$) *(\.|$)/i;
 
 // The bare form is for Windows, where a path in a hook command would need quoting rules of its own.
 function metaFile(arg) {
-  if (!arg || !SESSION.test(arg) || fs.existsSync(arg)) return arg;
+  if (!arg || WIN_DEVICE.test(arg)) return null;
+  if (!SESSION.test(arg) || fs.existsSync(arg)) return arg;
   return P.join(process.env.GHOSTDEV_STATE_DIR || P.join(os.homedir(), '.ghostdev'), 'hooks', `${arg}.statusline.json`);
 }
 
@@ -75,10 +77,14 @@ function runUser(command, input) {
         { stdio: ['pipe', 'inherit', 'inherit'], windowsVerbatimArguments: true, windowsHide: true, env })
       : spawn('/bin/sh', ['-c', command], { stdio: ['pipe', 'inherit', 'inherit'], detached: true, env });
     const kill = () => {
-      try {
-        if (win) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => {});
-        else process.kill(-child.pid, 'SIGKILL');
-      } catch (e) { /* gone */ }
+      if (win) {
+        const taskkill = P.win32.join(process.env.SystemRoot || process.env.windir || 'C:\\Windows', 'System32', 'taskkill.exe');
+        const fallback = () => { try { child.kill(); } catch (e) { /* gone */ } };
+        try { spawn(taskkill, ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', fallback); }
+        catch (e) { fallback(); }
+        return;
+      }
+      try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { /* gone */ }
     };
     const timer = setTimeout(kill, USER_TIMEOUT_MS);
     // Claude cancels a status line that is still running when a newer update arrives.

@@ -16,6 +16,7 @@
 - **What happens:** Confirmed by running `copyIncluded(git, source, target, { symlink: epermStub })`. `copyOne()` catches `EPERM`, calls `fsp.stat(from)` (which follows the link to any readable file on the host), and calls `fsp.copyFile(from, to, fs.constants.COPYFILE_EXCL)`. `target/leak` is created as a regular file (`lstatSync(copiedPath).isFile() === true`) containing `"TOP_SECRET_OUTSIDE_REPO\n"`, and `totals` reports `{ copied: 1, skipped: 0, unlinked: [{ path: 'leak', action: 'copied' }] }`. Once materialized as a regular file inside `target`, `resolveIn()` and `fsapi.js` no longer treat it as an external symlink, bypassing symlink confinement.
 - **What should happen:** Before copying a symlink's target under the `EPERM` fallback, the resolved real path of `from` must be verified to remain inside `source` (using `inside(realSource, await fsp.realpath(from))`). Links pointing outside `source` must be skipped, not materialized into `target`.
 - **Suggested fix:** Resolve `realSource = await fsp.realpath(source)` once in `copyIncluded()`, and in the `EPERM` catch branch resolve `const realPath = await fsp.realpath(from).catch(() => null);` and return `false` if `!realPath || !inside(realSource, realPath)`.
+- **Status:** fixed in `Phase 1 review fixes: outside links are never copied, secrets dropped without case on Windows, one kill on overflow`
 
 ### F2. [High / Security & Availability] `WIN_DEVICE` misses DOS device names with spaces before the dot and superscript `COM`/`LPT` digits
 - **Location:** `server/lib/paths.js:13-14, 18-26, 99-105`
@@ -26,6 +27,7 @@
   ```js
   const WIN_DEVICE = /^(con|prn|aux|nul|com[1-9\u00b2\u00b3\u00b9]|lpt[1-9\u00b2\u00b3\u00b9]|conin\$|conout\$) *(\.|$)/i;
   ```
+- **Status:** fixed in `F2: reject spaced and superscript Windows DOS device names`
 
 ### F3. [High / Confinement & Correctness] `inside()` fails on `\\?\` / `\\?\UNC\` prefixes, trailing-slash roots, duplicate slashes, and unnormalized `..`
 - **Location:** `server/lib/paths.js:30-37`
@@ -41,6 +43,7 @@
   - Case 6 returns **`true`** even though `..` escapes `root`. While the comment states "both are absolute, real paths", `inside()` is exported and also called on un-realpathed inputs in other modules.
 - **What should happen:** Cases 1–5 should return `true`; Case 6 should return `false`.
 - **Suggested fix:** Normalize both `root` and `abs` before comparison: on `win32`, normalize `\\?\UNC\` to `\\` and strip `\\?\` (for drive paths like `\\?\C:\...`), run `P.win32.normalize()`, strip trailing `\` unless at a drive/UNC root, and lowercase. On POSIX, run `P.posix.normalize()` and strip trailing `/` unless `root === '/'`.
+- **Status:** fixed in `F3: normalize prefixes, slashes and dot-segments in inside()`
 
 ### F4. [High / Availability] `run()` invokes `killTree()` on every stdout/stderr chunk after `maxBuffer` is exceeded (Windows `taskkill` spawn storm)
 - **Location:** `server/lib/exec.js:89-98`
@@ -55,6 +58,7 @@
     killTree(child, { platform });
   };
   ```
+- **Status:** fixed in `Phase 1 review fixes: outside links are never copied, secrets dropped without case on Windows, one kill on overflow`
 
 ### F5. [High / Security] `cleanEnv()` deletes secret and parent env vars case-sensitively, leaking mixed-case secrets on Windows
 - **Location:** `server/lib/exec.js:23-27, 85`
@@ -62,6 +66,7 @@
 - **What happens:** Confirmed in Node: `cleanEnv()` returns `{ Ghostdev_Basic_Auth: 'topsecret', ghostdev_token: 'tok123', Path: 'C:\\Old' }`. On Windows, `process.env` is a case-insensitive proxy, but `Object.assign({}, env)` materializes a plain case-sensitive object preserving whatever casing the host environment used. `delete out[name]` then misses any key whose casing differs from the uppercase list in `SECRET_ENV` / `PARENT_ENV`. Additionally, in `run()` line 85, `Object.assign({}, baseEnv, env)` creates duplicate keys (`Path` and `PATH`) when `baseEnv` has Windows' default `Path` and `env` passes `{ PATH: ... }`.
 - **What should happen:** On Windows (or unconditionally for these known ASCII env var names), `cleanEnv()` should strip matching keys case-insensitively, and env merging in `run()` should replace existing keys case-insensitively on `win32`.
 - **Suggested fix:** Build a lowercase `Set` of `SECRET_ENV.concat(PARENT_ENV)` and delete any key in `out` whose `.toLowerCase()` is in the set (or do so when `platform === 'win32'`). For `run()`, write a small `mergeEnv(baseEnv, env, platform)` helper that removes case-colliding keys on `win32` before assigning overrides.
+- **Status:** fixed in `Phase 1 review fixes: outside links are never copied, secrets dropped without case on Windows, one kill on overflow` (case-insensitive `cleanEnv()`; `mergeEnv()` in `run()` can still be verified on Windows if `Path`/`PATH` collisions arise)
 
 ### F6. [High / Correctness] `which()` / `whichCandidates()` returns non-directly-executable `PATHEXT` files (`.JS`, `.VBS`, `.WSF`, `.MSC`) on real Windows
 - **Location:** `server/lib/exec.js:113-126, 134-150`
@@ -69,6 +74,7 @@
 - **What happens:** Confirmed in Node: `whichSync()` returns `'C:\\first\\tool.js'` instead of `'C:\\second\\tool.exe'`. On real Windows, the default `PATHEXT` includes `.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC`, and `fs.access(file, fs.constants.X_OK)` in `isExecutable()` / `isExecutableSync()` succeeds for **every** readable regular file (libuv maps `X_OK` to existence on Windows). Because `whichCandidates()` iterates directories in the outer loop and `PATHEXT` in the inner loop, `C:\first\tool.js` beats `C:\second\tool.exe`. Then `spawnPlan()` only wraps `.cmd`/`.bat`, and `CreateProcessW` cannot launch `.js`/`.vbs`/`.wsf`/`.msc`, causing `spawn()` to fail.
 - **What should happen:** `which()` on Windows should only return files that `spawnPlan()` + `CreateProcessW` can actually execute (`.exe`, `.com`, `.bat`, `.cmd`), intersecting `PATHEXT` with the runnable extensions (or preserving `PATHEXT` ordering among runnable extensions).
 - **Suggested fix:** Filter `exts` to the extensions `spawnPlan` + `CreateProcessW` support (`const RUNNABLE = new Set(['.com', '.exe', '.bat', '.cmd']);`) before building candidates.
+- **Status:** fixed in `F6: limit Windows PATHEXT lookup to runnable extensions`
 
 ### F7. [Medium / Security] `spawnPlan()` omits `/v:off` / `!` rejection (delayed expansion) and misses trailing dots/spaces on `.cmd`/`.bat` filenames
 - **Location:** `server/lib/exec.js:33, 40-50`
@@ -80,6 +86,7 @@
   2. Returns `{ file: 'C:\\npm\\claude.cmd.', args: ['%PATH%'], options: {} }` without throwing `EARGUNSAFE` or wrapping in `cmd.exe`, because `/\.(cmd|bat)$/i` fails to match the trailing dot (or space). On Windows, Win32 strips trailing dots and spaces from filenames before resolving the target file.
 - **What should happen:** `spawnPlan()` should pass `/v:off` to `cmd.exe`, reject `!` in `CMD_UNSAFE` (since batch files can enable delayed expansion internally), and match `/\.(cmd|bat)[. ]*$/i` (or reject trailing dots/spaces in `file`).
 - **Suggested fix:** Change `CMD_UNSAFE` to `/[%!"\x00-\x1f\x7f]/`, add `/v:off` to `args` (`['/d', '/v:off', '/s', '/c', line]`), and test `!/\.(cmd|bat)[. ]*$/i.test(file)` (or trim trailing `[. ]+` before checking the extension).
+- **Status:** fixed in `F7: disable delayed expansion and match trailing dots/spaces in spawnPlan`
 
 ### F8. [Medium / Correctness] `whichCandidates()` and `windowsPath()` mishandle quoted `PATH` entries, drive-relative commands/dirs, empty-after-filter `PATHEXT`, and lowercase `path`
 - **Location:** `server/lib/exec.js:139-148, 165-177`
@@ -97,6 +104,7 @@
   5. `windowsPath()` returns `''` when a plain env object uses lowercase `path` (and similarly misses alternate casings of `USERPROFILE`/`APPDATA`/`LOCALAPPDATA`, and does not normalize `/` to `\` in its deduplication key at line 174).
 - **What should happen:** Strip surrounding `"` from Windows `PATH` entries; reject `:` in bare command names on `win32` (`if (command.includes('/') || (win && /[\\:]/.test(command)))`); require drive-qualified or UNC paths (`/^([A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/`) instead of `P.win32.isAbsolute`; fall back to `DEFAULT_PATHEXT` when `exts.length === 0`; read env keys case-insensitively in `windowsPath()` and normalize `/` to `\` before deduplicating.
 - **Suggested fix:** Add small helpers `isWinAbsolute(p)` (checks drive-letter or UNC root), `unquotePathEntry(d)` (strips `"` on `win32`), `envGet(env, name)` (case-insensitive lookup), and fall back to `DEFAULT_PATHEXT` after filtering `exts`.
+- **Status:** fixed in `F8: handle quoted PATH, drive-relative paths, empty PATHEXT and env casing`
 
 ### F9. [Medium / Reliability] `bin/ghostdev-hook` hangs forever when stdin does not close, even with invalid/missing arguments
 - **Location:** `bin/ghostdev-hook:24-31, 51-59`
@@ -104,6 +112,7 @@
 - **What happens:** Confirmed by running `bin/ghostdev-hook`: after 4,000 ms (well past `TIMEOUT_MS + 500` = 3,500 ms), the process had still not exited. Line 51 computes `file = null`, yet line 52 still `await readStdin()` before checking `if (!file || !body)` on line 53, and the overall deadline `limit` is not armed until line 58 (after `readStdin()` finishes). In addition, `readStdin()` keeps reading until EOF even after `size > MAX_INPUT`. This directly contradicts line 57's comment: `// The whole run is bounded, also when the server accepts the connection and then stalls.`
 - **What should happen:** Invalid/missing arguments should exit immediately without waiting for stdin, and the overall timeout must bound `readStdin()` as well as `post()`.
 - **Suggested fix:** Check `if (!file) return;` before reading stdin, arm `const limit = setTimeout(() => process.exit(0), TIMEOUT_MS + 500); limit.unref();` at the very start of `main()`, and destroy/resolve `readStdin()` immediately once `size > MAX_INPUT`.
+- **Status:** fixed in `F9: bound stdin read and exit immediately on bad args in ghostdev-hook`
 
 ### F10. [Medium / Security & Correctness] `bin/ghostdev-hook` accepts Windows reserved device names as session IDs; `hook-settings.js` skips session validation and ignores override env vars on `win32`
 - **Location:** `bin/ghostdev-hook:15-21, 55` and `server/lib/hook-settings.js:104-125`
@@ -117,6 +126,7 @@
   3. On `win32`, `hook-settings.js` hardcodes `'ghostdev-hook'` and `'ghostdev-statusline'` (lines 108 and 118), completely ignoring the documented `GHOSTDEV_HOOK_BIN` and `GHOSTDEV_STATUSLINE_BIN` overrides (`docs/configuration.md:33-34`).
 - **What should happen:** Reject Windows device names in `bin/ghostdev-hook` (and `hook-settings.js`), validate `session` against `SESS_RE` inside `hook-settings.js` before interpolating it unquoted, and honor `GHOSTDEV_HOOK_BIN` / `GHOSTDEV_STATUSLINE_BIN` on Windows or document that they are POSIX-only.
 - **Suggested fix:** Add a `WIN_DEVICE` check in `metaFile()` (rejecting `CON`, `NUL`, etc. before `readFileSync`), validate `session` at the top of `hook-settings.js`'s `write()`, and honor `GHOSTDEV_HOOK_BIN` / `GHOSTDEV_STATUSLINE_BIN` when set on `win32` (with safe quoting).
+- **Status:** fixed in `F10: reject DOS device session names and honor hook bin overrides on Windows`
 
 ### F11. [Medium / Correctness] `BASH_PROMPT_COMMAND` emits unencoded `$PWD` in OSC 7 URIs, and `shellEnv()` ignores `GHOSTDEV_SHELL_INIT=off`
 - **Location:** `server/lib/shells.js:31, 95, 112-116`
@@ -128,6 +138,7 @@
   2. `initEnabled()` returns `false`, yet `shellEnv()` still returns `{ CHERE_INVOKING: '1', PROMPT_COMMAND: "printf '\\033]7;file://%s%s\\033\\\\' \"$HOSTNAME\" \"$PWD\"" }`. Furthermore, setting `PROMPT_COMMAND` directly clobbers any `PROMPT_COMMAND` configured by the user's environment.
 - **What should happen:** Percent-encode `$PWD` (at minimum `%`, space, `#`, `?`, and non-ASCII bytes) before emitting OSC 7, and omit `PROMPT_COMMAND` from `shellEnv()` when `init` is `false` (respecting `GHOSTDEV_SHELL_INIT=off`).
 - **Suggested fix:** Accept `{ init = initEnabled() } = {}` in `shellEnv(sh, opts)` and only include `PROMPT_COMMAND` when `init` is true (keeping `CHERE_INVOKING: '1'`). In `BASH_PROMPT_COMMAND`, percent-encode `$PWD` in pure bash (iterating characters or substituting `%`, ` `, `#`, `?`, etc.) before printing `OSC 7`.
+- **Status:** fixed in `F11: percent-encode OSC 7 PWD in Git Bash and honor shell init setting`
 
 ### F12. [Low / Correctness] `defaultShell()` matches shell paths case-sensitively and slash-sensitively on `win32`, duplicating shells in the registry
 - **Location:** `server/lib/shells.js:86-88, 155-156`
@@ -135,6 +146,7 @@
 - **What happens:** Confirmed in Node: `shells.find((s) => s.file === want)` returns `undefined`, so `defaultShell()` synthesizes `{ id: 'custom', name: 'powershell.exe', file: want }`. In `createShellRegistry()` (line 156), `shells.includes(chosen)` is `false`, so `chosen` is concatenated onto `shells`, producing two Windows PowerShell entries. Also, `P.win32.isAbsolute('\\Windows\\System32\\cmd.exe')` returns `true` for drive-relative paths.
 - **What should happen:** On `win32`, path matching against detected shells should compare normalized, lowercased paths with unified backslashes, and reject drive-relative rooted paths (`\foo`).
 - **Suggested fix:** Normalize with `(p) => (win ? P.win32.normalize(p).toLowerCase() : P.posix.normalize(p))` when matching `s.file` against `want`, and require a drive letter or UNC prefix on `win32`.
+- **Status:** fixed in `F12: match Windows shell paths case- and slash-insensitively in defaultShell`
 
 ### F13. [Low / Correctness] `worktreeinclude.js` misreports `unlinked` when `EPERM` fallback hits `EEXIST` or another `copyFile` error
 - **Location:** `server/lib/worktreeinclude.js:34-47, 60-74`
@@ -142,6 +154,7 @@
 - **What happens:** Confirmed in Node: `copyIncluded()` returns `{ copied: 1, skipped: 1, unlinked: [{ path: 'link', action: 'skipped' }] }`. Because `link` sets `denied = true` when `symlink()` throws `EPERM` (which Windows returns before checking `EEXIST` when `SeCreateSymbolicLinkPrivilege` is missing), the fallback `copyFile(..., COPYFILE_EXCL)` throws `EEXIST`, `copyOne()` returns `false`, and line 71 records `{ path: 'link', action: 'skipped' }` even though the comment on line 52 defines `skipped` as `(a folder, or nothing)` — the file was already tracked on the branch. Conversely, if the fallback `copyFile()` throws a different error (e.g., `EACCES`/`ENOSPC`), line 72 catches it and `unlinked` never records `rel` at all.
 - **What should happen:** Do not report a symlink as `unlinked` when the target path already exists in `target` (`EEXIST`), and consistently record `unlinked` if the `EPERM` fallback fails for other reasons.
 - **Suggested fix:** Check `lstatOrNull(to)` before attempting `symlink()`, or have `copyOne()` return a structured status (`'linked' | 'copied' | 'exists' | 'unlinked-skipped'`) instead of tracking a mutable `denied` flag across an exception boundary.
+- **Status:** fixed in `F13: report unlinked accurately on EEXIST and copyFile errors in worktreeinclude`
 
 ---
 
@@ -164,6 +177,7 @@
   exit $(if ($LASTEXITCODE) { $LASTEXITCODE } else { 0 })
   ```
   (Also set `[Console]::OutputEncoding = [Text.UTF8Encoding]::new()` inside a `try {} catch {}` for non-ASCII pipe output.)
+- **Status:** fixed in `F14: propagate PowerShell cmdlet errors and set UTF-8 output in commandShell`
 
 ### F15. [High / Correctness] `commandSpawn()` for `cmd.exe` silently truncates multiline user commands at the first newline
 - **Location:** `server/lib/shells.js:133-137`
@@ -171,6 +185,7 @@
 - **What happens:** `commandSpawn()` produces `args: ['/d', '/s', '/c', '"npm run lint\nnpm test"']` with `windowsVerbatimArguments: true`. `cmd.exe` terminates command-line parsing at the first `\r` or `\n`, so `npm test` is silently dropped and never executed (a two-line check where line 1 passes and line 2 would fail will silently report PASS!). Additionally, if `sh.file` (for a custom `cmd.exe` path) contains spaces, `windowsVerbatimArguments: true` passes `argv[0]` unquoted to `CreateProcessW`, causing `cmd.exe` to misparse its own `GetCommandLineW()`.
 - **What should happen:** Multiline commands run through `cmd` must either execute all lines (e.g., via a temporary `.cmd` script or joining/rejecting newlines explicitly) rather than silently discarding everything after line 1.
 - **Suggested fix:** For `cmd`, if `text` contains `[\r\n]`, either reject with a clear error or write a temporary `.cmd` file (deleted on exit) / convert non-empty lines joined with `&&` (if single-shell check semantics are desired; a temp `.cmd` preserves full batch semantics including labels and `if` blocks). Also quote `file` or avoid `windowsVerbatimArguments` ambiguity when `file` has spaces.
+- **Status:** fixed in `F15: reject multiline cmd.exe commands and quote spaced argv0 in commandSpawn`
 
 ### F16. [High / Correctness & Confinement] `fsp.realpath` / `fs.realpathSync` on Windows do not expand 8.3 short names (unlike `.native`)
 - **Location:** `server/lib/paths.js:50, 75, 89`
@@ -178,6 +193,7 @@
 - **What happens:** Node's `fsp.realpath` and `fs.realpathSync` use the JavaScript implementation, which walks segments with `lstat`/`readlink` and **does not call `GetFinalPathNameByHandleW`**. As a result, 8.3 short names (`RUNNER~1`, `PROGRA~1`, `GIT~1`) are never canonicalized to their long names. Mixing short and long forms between `root` and `abs` causes `inside(root, real)` to return `false` (`403 fs.outsideRoot`) for valid subdirectories; conversely, callers that check segment names like `real.split(P.sep).includes('.git')` (`server/modules/harness/files.js:108`) can be bypassed via an 8.3 alias on volumes with 8.3 names enabled.
 - **What should happen:** Real-path canonicalization on Windows should resolve 8.3 short names to their canonical long names.
 - **Suggested fix:** Use `fsp.realpath.native` / `fs.realpathSync.native` on `win32` (falling back to JS `realpath` only if needed), paired with F3's `\\?\` / `\\?\UNC\` normalization in `inside()` so long paths returned by `GetFinalPathNameByHandleW` compare cleanly.
+- **Status:** open — cannot be tested on Linux (requires NTFS 8.3 short names and `GetFinalPathNameByHandleW`); see Open section below.
 
 ### F17. [High / Correctness] `worktreeinclude.js` creates broken file-type symlinks for directory symlinks on Windows when the target does not yet exist
 - **Location:** `server/lib/worktreeinclude.js:34`
@@ -190,6 +206,7 @@
   const type = targetStat && targetStat.isDirectory() ? 'dir' : 'file';
   await symlink(await fsp.readlink(from), to, type);
   ```
+- **Status:** fixed in `F17: pass explicit dir/file symlink type from source target in worktreeinclude`
 
 ### F18. [Medium / Correctness] `PS_INIT` clobbers `$?`, emits non-FileSystem provider paths, and uses different OSC 9;9 quoting than `CMD_INIT`
 - **Location:** `server/lib/shells.js:17-28`
@@ -211,6 +228,7 @@
   }
   ```
   Invoking `$out = & $__gd` as the **first** statement inside `prompt` preserves `$?` naturally without touching automatic variables, then returns `$p + $out`. Align `CMD_INIT` to `prompt $E]9;9;"$P"$E\$P$G` (or remove quotes from `PS_INIT`) so both match the PTY parser.
+- **Status:** fixed in `F18: preserve $? and FileSystem guard in PS_INIT, align OSC 9;9 quotes in CMD_INIT`
 
 ### F19. [Medium / Availability & Security] `killTree()` on `win32` spawns bare `'taskkill'` with no `child.kill()` fallback
 - **Location:** `server/lib/exec.js:55-63`
@@ -224,6 +242,7 @@
   try { start(taskkill, ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', fallback); }
   catch (e) { fallback(); }
   ```
+- **Status:** fixed in `F19: resolve taskkill.exe from SystemRoot and fall back to child.kill()`
 
 ### F20. [Medium / Correctness] `hook-settings.js` relies on `.cmd` shims that do not exist in `bin/`, and `statusLineOptions()` prefers `env.HOME` over `USERPROFILE`
 - **Location:** `server/lib/hook-settings.js:56, 104-125`
@@ -233,6 +252,7 @@
   2. `statusLineOptions()` computes `const home = env.CLAUDE_CONFIG_DIR || P.join(env.HOME || os.homedir(), '.claude')`. On Windows, if `HOME` is set to a POSIX MSYS path (e.g. `/c/Users/x` from Git Bash), `P.win32.join('/c/Users/x', '.claude')` resolves to `\c\Users\x\.claude` on the current drive instead of `C:\Users\x\.claude` (`os.homedir()` / `USERPROFILE`).
 - **What should happen:** Either ship `bin/ghostdev-hook.cmd` / `bin/ghostdev-statusline.cmd` alongside `bin/` (or verify `whichSync('ghostdev-hook')` before omitting the warning), and prefer `os.homedir()` (or `env.USERPROFILE`) over `env.HOME` on `win32`.
 - **Suggested fix:** On `win32`, use `env.USERPROFILE || os.homedir()` instead of `env.HOME || os.homedir()` in `statusLineOptions()`, and either check `which('ghostdev-hook', ...)` on `win32` or add `.cmd` wrappers so standalone Windows server runs don't silently fail hooks.
+- **Status:** open — cannot be tested end-to-end on Linux (requires Windows `PATH`/`.cmd` launcher resolution and Claude Code hook execution); see Open section below.
 
 ### F21. [Low / Correctness] `cleanRel()` and `safeName()` allow Windows-illegal filename characters (`< > " | ? *` and `\x01-\x1f`), causing unhandled `EINVAL` in `resolveIn()`
 - **Location:** `server/lib/paths.js:18-26, 43-47, 99-105`
@@ -240,9 +260,17 @@
 - **What happens:** `cleanRel()` and `safeName()` accept `< > " | ? *` and ASCII control characters `\x01-\x1f` (confirmed in Node). On Windows, `fsp.lstat('C:\\root\\dir\\foo*bar')` in `resolveIn()` (line 43) fails with `EINVAL` (not `ENOENT`), so line 45 (`if (e.code !== 'ENOENT' ...) throw e;`) rethrows a raw `EINVAL` error — returning HTTP 500 instead of 400 `fs.badPath` / `fs.badName`.
 - **What should happen:** Reject Windows-illegal filename characters `< > " | ? *` and `\x01-\x1f` in `cleanRel()` and `safeName()` on `win32` with 400 `fs.badPath` / `fs.badName`.
 - **Suggested fix:** Reject `/[<>:"|?*\x00-\x1f]/` on `win32` in both `cleanRel()` (after splitting or directly on `rel` alongside `\\`) and `safeName()`.
+- **Status:** fixed in `F21: reject Windows-illegal filename characters in cleanRel and safeName`
 
 ---
 
 ## Reviewed Without Code Defects
 
 - **`server/lib/util.js` (`renameRetry`, `renameRetrySync`, lines 77–98):** The retry schedule (1 initial attempt + 10 retries totaling 1,000 ms on `EPERM`/`EBUSY`/`EACCES`, `win32` only; single attempt elsewhere) matches the comments and tests cleanly, and `Atomics.wait` on a `SharedArrayBuffer` works on the Node.js main thread. One operational caveat worth keeping in mind on Windows: `MoveFileExW` also returns `EPERM`/`EACCES` for non-transient failures (e.g., overwriting a read-only file or an existing directory), in which case `renameRetrySync()` will block the event loop for a full 1 second before throwing.
+
+---
+
+## Open (To Check on a Windows Machine)
+
+- **F16 (`realpath.native` / 8.3 short names in `server/lib/paths.js`):** On a Windows volume with 8.3 name generation enabled (e.g. `C:\Users\RUNNER~1\...` or `.git` via `GIT~1`), verify whether switching `fsp.realpath` / `fs.realpathSync` to `.native` on `win32` expands 8.3 short names cleanly, whether any callers break on `\\?\` / `\\?\UNC\` prefixes returned by `GetFinalPathNameByHandleW` (`inside()` now normalizes them via F3), and whether network shares / subst drives / symlinks need a fallback to JS `realpath`.
+- **F20 (`.cmd` shims and `HOME` vs `USERPROFILE` in `server/lib/hook-settings.js`):** On Windows, verify how Claude Code invokes `SessionStart` and `statusLine` commands (through `cmd.exe`, PowerShell, or Git Bash), confirm whether standalone server runs need `bin/ghostdev-hook.cmd` and `bin/ghostdev-statusline.cmd` on `PATH` (alongside the desktop host launchers), and check `statusLineOptions()` when Git Bash / MSYS2 sets `HOME=/c/Users/...` alongside `USERPROFILE`.

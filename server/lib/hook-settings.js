@@ -4,6 +4,9 @@ const fsp = require('fs').promises;
 const os = require('os');
 const P = require('path');
 const { logLimited } = require('./util');
+const { HttpError } = require('./http');
+const { checkName } = require('./terminal');
+const { WIN_DEVICE } = require('./paths');
 const { READ_COMMANDS, EXACT_READ_COMMANDS, CREW_COMMANDS } = require('./agent-access');
 
 // SessionStart does not support http hooks, so it posts through bin/ghostdev-hook.
@@ -11,6 +14,12 @@ const HTTP_EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolU
   'PermissionDenied', 'Notification', 'Stop', 'StopFailure', 'Interrupt', 'SubagentStart', 'SubagentStop', 'SessionEnd'];
 
 const shellQuote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+const WIN_CMD_UNSAFE = /[%!"\x00-\x1f\x7f]/;
+const winCommand = (override, fallback, session) => {
+  if (!override) return `${fallback} ${session}`;
+  if (WIN_CMD_UNSAFE.test(override)) throw Object.assign(new Error(`${fallback}: unsafe character in override path`), { code: 'EARGUNSAFE' });
+  return `"${String(override).replace(/\\+$/, '$&$&')}" ${session}`;
+};
 
 // Where a process on this machine reaches the server.
 function loopbackBase(bind, port) {
@@ -91,6 +100,10 @@ function createHookSettings({ cfg, baseUrl, platform = process.platform }) {
 
   // `cwd` is where Claude will start: its project settings are chained into the status line.
   async function write({ session, token, workspaceId }, cwd) {
+    // Validate here too: `session` is interpolated unquoted into Windows hook commands.
+    checkName(session);
+    const win = platform === 'win32';
+    if (win && WIN_DEVICE.test(session)) throw new HttpError(400, 'invalid session name', { code: 'session.badName', params: {} });
     const f = files(session);
     const base = baseUrl();
     const url = `${base}/hooks/claude?s=${encodeURIComponent(session)}`;
@@ -98,14 +111,12 @@ function createHookSettings({ cfg, baseUrl, platform = process.platform }) {
     await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
     const put = (file, text) => fsp.writeFile(file, text, { mode: 0o600 });
 
-    // POSIX: absolute paths, quoted for the shell that runs the hook. Windows: the bare command,
-    // found on PATH, which reads the state directory from GHOSTDEV_STATE_DIR; a session name
-    // needs no quoting in any shell.
-    const win = platform === 'win32';
-    const command = (bin, name, file) => (win ? `${name} ${session}`
+    // POSIX: absolute paths, quoted for the shell that runs the hook. Windows: the bare command
+    // on PATH (or a quoted override from GHOSTDEV_*_BIN), reading GHOSTDEV_STATE_DIR.
+    const command = (bin, name, file) => (win ? winCommand(bin === name ? null : bin, name, session)
       : `${shellQuote(process.execPath)} ${shellQuote(bin)} ${name === 'ghostdev-hook' ? '--meta ' : ''}${shellQuote(file)}`);
     const hooks = {};
-    const hookBin = win ? 'ghostdev-hook' : await findBin('ghostdev-hook', cfg.env.GHOSTDEV_HOOK_BIN);
+    const hookBin = win ? (cfg.env.GHOSTDEV_HOOK_BIN || 'ghostdev-hook') : await findBin('ghostdev-hook', cfg.env.GHOSTDEV_HOOK_BIN);
     if (hookBin) {
       await put(f.hook, JSON.stringify({ url, token }));
       hooks.SessionStart = [{ hooks: [{ type: 'command', command: command(hookBin, 'ghostdev-hook', f.hook), timeout: 5 }] }];
@@ -115,7 +126,7 @@ function createHookSettings({ cfg, baseUrl, platform = process.platform }) {
       .concat(EXACT_READ_COMMANDS.map((c) => `Bash(ghostdev ${c})`), inCrew(workspaceId) ? rules(CREW_COMMANDS) : []))];
     const settings = { hooks, permissions: { allow } };
 
-    const bin = win ? 'ghostdev-statusline' : await findBin('ghostdev-statusline', cfg.env.GHOSTDEV_STATUSLINE_BIN);
+    const bin = win ? (cfg.env.GHOSTDEV_STATUSLINE_BIN || 'ghostdev-statusline') : await findBin('ghostdev-statusline', cfg.env.GHOSTDEV_STATUSLINE_BIN);
     if (bin) {
       const projectSettings = cwd ? await projectSettingsFiles(cwd) : [];
       await put(f.statusline, JSON.stringify({ url: `${base}/hooks/statusline?s=${encodeURIComponent(session)}`, token, projectSettings }));

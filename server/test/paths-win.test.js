@@ -13,7 +13,9 @@ const badName = (e) => e.status === 400 && e.extra.code === 'fs.badName';
 
 test('cleanRel on win32 refuses separators, drives, streams, devices and trailing dots', () => {
   const refused = ['..\\..\\x', 'a/..\\b', 'C:x', 'C:\\Windows', 'file.txt:stream', 'file.txt::$DATA', 'nul', 'NUL.txt', 'a/Com1/b',
-    'docs/LPT9.log', 'aux', 'x/PRN', 'CONIN$', 'conout$', 'dir./x', 'x/name ', 'x/name.', '\\\\server\\share', 'a\0b'];
+    'docs/LPT9.log', 'aux', 'x/PRN', 'CONIN$', 'conout$', 'CON .txt', 'NUL   .log', 'COM1 .json', 'COM\u00b9', 'LPT\u00b2.txt',
+    'dir/foo*bar', 'a<b', 'a>b', 'a"b', 'a|b', 'a?b', 'a\x01b', 'a\tb', 'a\x1fb',
+    'dir./x', 'x/name ', 'x/name.', '\\\\server\\share', 'a\0b'];
   for (const rel of refused) assert.throws(() => cleanRel(rel, WIN), badPath, JSON.stringify(rel));
 });
 
@@ -28,19 +30,26 @@ test('cleanRel on win32 accepts ordinary paths and still normalises them', () =>
 });
 
 test('cleanRel on posix keeps taking what is an ordinary name there', () => {
-  for (const rel of ['a\\b', 'C:x', 'file.txt:stream', 'nul', 'NUL.txt', 'dir./x', 'name ']) assert.strictEqual(cleanRel(rel, LINUX), rel);
+  for (const rel of ['a\\b', 'C:x', 'file.txt:stream', 'nul', 'NUL.txt', 'CON .txt', 'COM\u00b9', 'dir/foo*bar', 'a"b', 'a?b', 'dir./x', 'name ']) {
+    assert.strictEqual(cleanRel(rel, LINUX), rel);
+  }
   assert.strictEqual(cleanRel('a/..\\b', LINUX), 'a/..\\b');
   assert.throws(() => cleanRel('a\0b', LINUX), badPath);
 });
 
 test('inside on win32 ignores case, the drive letter\'s case and the slash', () => {
   const yes = [['C:\\Users\\x', 'c:\\Users\\X'], ['C:\\Users\\x', 'c:\\users\\x\\Docs\\a.txt'], ['C:\\root\\', 'c:\\Root\\Sub'],
-    ['C:\\root', 'C:/Root/Sub'], ['C:\\', 'c:\\anything'], ['\\\\Server\\Share', '\\\\server\\share\\dir']];
-  const no = [['C:\\Users\\x', 'C:\\Users\\xy'], ['C:\\Users\\x', 'D:\\Users\\x'], ['C:\\Users\\x', 'C:\\Users'], ['C:\\root\\', 'C:\\rootkit\\a']];
+    ['C:\\root', 'C:/Root/Sub'], ['C:\\', 'c:\\anything'], ['\\\\Server\\Share', '\\\\server\\share\\dir'],
+    ['C:\\Users\\x', '\\\\?\\C:\\Users\\x\\a.txt'], ['\\\\?\\C:\\Users\\x', 'C:\\Users\\x\\a.txt'],
+    ['\\\\server\\share', '\\\\?\\UNC\\server\\share\\a.txt'], ['\\\\server\\share\\', '\\\\server\\share'],
+    ['C:\\Users\\x\\', 'C:\\Users\\x'], ['C:\\Users\\\\x', 'C:\\Users\\x\\a.txt']];
+  const no = [['C:\\Users\\x', 'C:\\Users\\xy'], ['C:\\Users\\x', 'D:\\Users\\x'], ['C:\\Users\\x', 'C:\\Users'],
+    ['C:\\root\\', 'C:\\rootkit\\a'], ['C:\\Users\\x', 'C:\\Users\\x\\..\\y'], ['\\\\?\\C:\\Users\\x', 'C:\\Users\\xy']];
   for (const [root, abs] of yes) assert.strictEqual(inside(root, abs, WIN), true, `${abs} in ${root}`);
   for (const [root, abs] of no) assert.strictEqual(inside(root, abs, WIN), false, `${abs} in ${root}`);
-  // What Node's own win32 path functions say about the same pairs.
-  for (const [root, abs] of yes.concat(no)) {
+  // What Node's own win32 path functions say about the same pairs (without \\?\ prefixes, which path.win32 leaves literal).
+  const plain = ([r, a]) => !r.startsWith('\\\\?\\') && !a.startsWith('\\\\?\\');
+  for (const [root, abs] of yes.concat(no).filter(plain)) {
     const rel = P.win32.relative(root, abs);
     assert.strictEqual(inside(root, abs, WIN), !rel.startsWith('..') && !P.win32.isAbsolute(rel), `${abs} in ${root} (path.win32)`);
   }
@@ -48,18 +57,21 @@ test('inside on win32 ignores case, the drive letter\'s case and the slash', () 
 
 test('inside on posix is exact', () => {
   assert.strictEqual(inside('/home/x', '/home/x', LINUX), true);
+  assert.strictEqual(inside('/home/x/', '/home/x', LINUX), true);
   assert.strictEqual(inside('/home/x', '/home/x/a', LINUX), true);
   assert.strictEqual(inside('/', '/etc', LINUX), true);
   assert.strictEqual(inside('/home/x', '/home/X/a', LINUX), false);
   assert.strictEqual(inside('/home/x', '/home/xy', LINUX), false);
+  assert.strictEqual(inside('/home/x', '/home/x/../y', LINUX), false);
 });
 
 test('safeName on win32 has the rules of one path segment', () => {
-  for (const name of ['nul', 'NUL.txt', 'com1', 'a:b', 'C:', 'name.', 'a\\b', 'a/b', '..', '.', '', '   ', 'x\0']) {
+  for (const name of ['nul', 'NUL.txt', 'com1', 'CON .txt', 'NUL   .log', 'COM1 .json', 'COM\u00b9', 'LPT\u00b2.txt', 'LPT\u00b3 .txt',
+    'a<b', 'a>b', 'a"b', 'a|b', 'a?b', 'a*b', 'a\x01b', 'a\tb', 'a\x1fb', 'a:b', 'C:', 'name.', 'a\\b', 'a/b', '..', '.', '', '   ', 'x\0']) {
     assert.throws(() => safeName(name, WIN), badName, JSON.stringify(name));
   }
   for (const name of ['notes.txt', '.env', 'console.log', 'com10', 'a b', '  padded  ']) assert.strictEqual(safeName(name, WIN), name.trim());
-  for (const name of ['nul', 'NUL.txt', 'a:b', 'name.']) assert.strictEqual(safeName(name, LINUX), name);
+  for (const name of ['nul', 'NUL.txt', 'CON .txt', 'COM\u00b9', 'a"b', 'a*b', 'a:b', 'name.']) assert.strictEqual(safeName(name, LINUX), name);
   assert.throws(() => safeName('a\\b', LINUX), badName);
 });
 

@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const P = require('path');
+const { execFileSync } = require('child_process');
 const {
   detectShells, defaultShell, interactiveArgv, shellEnv, commandShell, commandSpawn, launcherArgv, createShellRegistry,
   initEnabled, base64utf16le, PS_INIT, CMD_INIT
@@ -63,7 +64,10 @@ test('defaultShell: pwsh before powershell on win32, $SHELL or bash on posix', (
   assert.strictEqual(defaultShell(win, 'gitbash', on).id, 'pwsh', 'a shell that is not installed falls back to auto');
   assert.strictEqual(defaultShell(win, 'nonsense', on).id, 'pwsh');
   assert.deepStrictEqual(defaultShell(win, 'D:\\tools\\nu.exe', on), { id: 'custom', name: 'nu.exe', file: 'D:\\tools\\nu.exe' });
-  assert.strictEqual(defaultShell(win, POWERSHELL, on).id, 'powershell', 'the path of a known shell is that shell');
+  assert.strictEqual(defaultShell(win, POWERSHELL, on), win[1], 'the path of a known shell is that shell');
+  assert.strictEqual(defaultShell(win, POWERSHELL.toLowerCase(), on), win[1], 'case-insensitive path matches existing shell');
+  assert.strictEqual(defaultShell(win, POWERSHELL.replace(/\\/g, '/'), on), win[1], 'forward-slash path matches existing shell');
+  assert.strictEqual(defaultShell(win, '\\Windows\\System32\\cmd.exe', on).id, 'pwsh', 'drive-relative path is not accepted');
   assert.deepStrictEqual(defaultShell([], 'auto', on), { id: 'powershell', name: 'Windows PowerShell', file: 'powershell.exe' });
 
   const posix = [{ id: 'bash', name: 'Bash', file: '/usr/bin/bash' }, { id: 'zsh', name: 'Zsh', file: '/usr/bin/zsh' }];
@@ -111,16 +115,37 @@ test('GHOSTDEV_SHELL_INIT=off turns the prompt hook off', () => {
 
 test('the init texts report the folder as OSC 9;9', () => {
   assert.strictEqual(PS_INIT.split('\n').length, 3);
-  assert.match(PS_INIT, /\]9;9;`"\$\(\$PWD\.ProviderPath\)`"\$\(\[char\]27\)\\"/);
-  assert.strictEqual(CMD_INIT, 'chcp 65001>nul & prompt $E]9;9;$P$E\\$P$G');
+  const promptLine = PS_INIT.split('\n')[2];
+  assert.match(promptLine, /\]9;9;`"\$\(\$PWD\.ProviderPath\)`"\$\(\[char\]27\)\\"/);
+  assert.match(promptLine, /\$PWD\.Provider\.Name -eq 'FileSystem'/);
+  assert.ok(promptLine.indexOf('& $__gd') < promptLine.indexOf('$PWD'), 'original prompt runs before touching $?');
+  assert.strictEqual(CMD_INIT, 'chcp 65001>nul & prompt $E]9;9;"$P"$E\\$P$G');
   assert.strictEqual(decode(base64utf16le('ñ → 💡 "x"')), 'ñ → 💡 "x"');
 });
 
-test('shellEnv: only Git Bash needs variables', () => {
-  const env = shellEnv({ id: 'gitbash', file: GITBASH });
+test('shellEnv: only Git Bash needs variables, and respects init=false', () => {
+  const env = shellEnv({ id: 'gitbash', file: GITBASH }, { init: true });
   assert.strictEqual(env.CHERE_INVOKING, '1');
   assert.match(env.PROMPT_COMMAND, /\]7;file:\/\//);
+  assert.deepStrictEqual(shellEnv({ id: 'gitbash', file: GITBASH }, { init: false }), { CHERE_INVOKING: '1' });
+  const before = process.env.GHOSTDEV_SHELL_INIT;
+  process.env.GHOSTDEV_SHELL_INIT = 'off';
+  try { assert.deepStrictEqual(shellEnv({ id: 'gitbash', file: GITBASH }), { CHERE_INVOKING: '1' }); }
+  finally { if (before === undefined) delete process.env.GHOSTDEV_SHELL_INIT; else process.env.GHOSTDEV_SHELL_INIT = before; }
   for (const id of ['bash', 'zsh', 'pwsh', 'powershell', 'cmd']) assert.deepStrictEqual(shellEnv({ id, file: id }), {});
+
+  // Executing PROMPT_COMMAND in real bash percent-encodes spaces, #, %, ? and UTF-8 into a valid file:// URL.
+  const pwd = '/c/Users/John Doe/my#repo%1?q=2/ñ';
+  const out = execFileSync('bash', ['-c', 'PWD=$1; eval "$PROMPT_COMMAND"', 'test', pwd], {
+    env: { PATH: process.env.PATH, HOSTNAME: 'myhost', PROMPT_COMMAND: env.PROMPT_COMMAND }, encoding: 'utf8'
+  });
+  const m = out.match(/^\x1b\]7;(file:\/\/[^\x1b]+)\x1b\\$/);
+  assert.ok(m, `unexpected OSC 7: ${JSON.stringify(out)}`);
+  const u = new URL(m[1]);
+  assert.strictEqual(u.hostname, 'myhost');
+  assert.strictEqual(u.hash, '');
+  assert.strictEqual(u.search, '');
+  assert.strictEqual(decodeURIComponent(u.pathname), pwd);
 });
 
 test('commandShell runs user text and keeps its exit status', () => {
@@ -132,16 +157,34 @@ test('commandShell runs user text and keeps its exit status', () => {
   for (const id of ['pwsh', 'powershell']) {
     const argv = commandShell({ id, file: PWSH }, text);
     assert.deepStrictEqual(argv.slice(0, 5), [PWSH, '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand']);
-    assert.strictEqual(decode(argv[5]), text + '\nexit $LASTEXITCODE');
+    const script = decode(argv[5]);
+    assert.match(script, /\[Console\]::OutputEncoding = \[Text\.UTF8Encoding\]::new\(\)/);
+    assert.match(script, /\$global:LASTEXITCODE = 0/);
+    assert.ok(script.includes(`& {\n${text}\n\n}`), 'user text runs in a scriptblock isolated from a trailing backtick');
+    assert.match(script, /if \(-not \$\?\) \{ exit \$\(if \(\$LASTEXITCODE\) \{ \$LASTEXITCODE \} else \{ 1 \}\) \}/);
+    assert.match(script, /exit \$\(if \(\$LASTEXITCODE\) \{ \$LASTEXITCODE \} else \{ 0 \}\)$/);
   }
+  // A trailing backtick cannot swallow the closing brace or exit statements.
+  const tickScript = decode(commandShell({ id: 'pwsh', file: PWSH }, 'Write-Output hi `')[5]);
+  assert.ok(tickScript.includes('Write-Output hi `\n\n}\n'));
 });
 
 test('commandSpawn gives cmd.exe its command line verbatim', () => {
   const text = '"C:\\Program Files\\nodejs\\npm.cmd" test "a b"';
   assert.deepStrictEqual(commandSpawn({ id: 'cmd', file: CMD }, text),
     { file: CMD, args: ['/d', '/s', '/c', `"${text}"`], options: { windowsVerbatimArguments: true } });
+  // Trailing newline is stripped; genuine multiline commands are refused instead of silently truncated.
+  assert.deepStrictEqual(commandSpawn({ id: 'cmd', file: CMD }, 'npm test\r\n').args, ['/d', '/s', '/c', '"npm test"']);
+  assert.throws(() => commandSpawn({ id: 'cmd', file: CMD }, 'npm run lint\nnpm test'), { code: 'EARGUNSAFE' });
+  assert.throws(() => commandSpawn({ id: 'cmd', file: CMD }, 'npm run lint\r\nnpm test'), { code: 'EARGUNSAFE' });
+  assert.throws(() => commandSpawn({ id: 'cmd', file: CMD }, '\nnpm test'), { code: 'EARGUNSAFE' });
+  // Custom cmd.exe path with spaces quotes argv0 while keeping file unquoted for CreateProcessW.
+  assert.deepStrictEqual(commandSpawn({ id: 'custom', file: 'C:\\My Tools\\cmd.exe' }, 'npm test'), {
+    file: 'C:\\My Tools\\cmd.exe', args: ['/d', '/s', '/c', '"npm test"'],
+    options: { windowsVerbatimArguments: true, argv0: '"C:\\My Tools\\cmd.exe"' }
+  });
   assert.deepStrictEqual(commandSpawn({ id: 'bash', file: '/bin/bash' }, text), { file: '/bin/bash', args: ['-c', text], options: {} });
-  assert.deepStrictEqual(commandSpawn({ id: 'pwsh', file: PWSH }, text).options, {});
+  assert.deepStrictEqual(commandSpawn({ id: 'pwsh', file: PWSH }, 'npm run lint\nnpm test').options, {});
 });
 
 test('launcherArgv on Linux is exactly the command of today', () => {
@@ -179,7 +222,9 @@ test('a check runs through bash on posix and through the default shell on win32'
   const shells = (def) => async () => ({ shells: [def], default: def });
   const ps = await checkSpawn('npm test', env, { platform: 'win32', shells: shells({ id: 'pwsh', file: PWSH }) });
   assert.strictEqual(ps.file, PWSH);
-  assert.strictEqual(decode(ps.args[ps.args.length - 1]), 'npm test\nexit $LASTEXITCODE');
+  const psScript = decode(ps.args[ps.args.length - 1]);
+  assert.ok(psScript.includes('& {\nnpm test\n\n}'));
+  assert.match(psScript, /if \(-not \$\?\)/);
   assert.deepStrictEqual(ps.options, { windowsHide: true });
   const cmd = await checkSpawn('npm test', env, { platform: 'win32', shells: shells({ id: 'cmd', file: CMD }) });
   assert.deepStrictEqual(cmd, { file: CMD, args: ['/d', '/s', '/c', '"npm test"'], options: { windowsHide: true, windowsVerbatimArguments: true } });

@@ -102,6 +102,29 @@ test('ghostdev-hook gives up on a server that does not answer', async () => {
   assert.ok(took >= 2500 && took < 4800, `took ${took} ms: inside the 5 s the hook is given`);
 });
 
+test('ghostdev-hook does not hang when stdin stays open', async () => {
+  const openStdin = (args) => new Promise((resolve) => {
+    const began = Date.now();
+    const child = spawn(process.execPath, [P.join(BIN, 'ghostdev-hook'), ...args], { stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '';
+    child.stdout.on('data', (c) => { out += c; });
+    child.stderr.on('data', (c) => { out += c; });
+    child.on('close', (code) => resolve({ code, out, took: Date.now() - began }));
+    child.stdin.on('error', () => {});
+  });
+  // Missing or invalid args exit at once without waiting for stdin.
+  const noArgs = await openStdin([]);
+  assert.deepStrictEqual({ code: noArgs.code, out: noArgs.out }, { code: 0, out: '' });
+  assert.ok(noArgs.took < 1500, `expected immediate exit, took ${noArgs.took} ms`);
+
+  // Valid meta with an unclosed stdin hits the overall deadline instead of hanging forever.
+  const meta = P.join(tmp, 'open-stdin.json');
+  fs.writeFileSync(meta, JSON.stringify({ url, token: 't' }));
+  const stalled = await openStdin(['--meta', meta]);
+  assert.deepStrictEqual({ code: stalled.code, out: stalled.out }, { code: 0, out: '' });
+  assert.ok(stalled.took >= 3000 && stalled.took < 5000, `took ${stalled.took} ms: bounded by deadline`);
+});
+
 test('ghostdev-statusline SESSION reads the session\'s file from the state directory', async () => {
   const state = P.join(tmp, 'state');
   fs.writeFileSync(P.join(state, 'hooks', 'gw-1.statusline.json'), JSON.stringify({ url: url.replace('claude', 'statusline'), token: 'tok-s' }));
@@ -126,6 +149,31 @@ test('settings on win32 use the bare commands: no path, nothing to quote', async
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(files.hook, 'utf8')), { url: 'http://127.0.0.1:9090/hooks/claude?s=gw-9', token: 'tok' });
   assert.ok(fs.existsSync(files.statusline));
   assert.strictEqual(settings.hooks.Stop[0].hooks[0].type, 'http');
+
+  // Override env vars are honored and quoted on win32; unsafe characters are refused.
+  const custom = await settingsFor('win32', 'gw-9', {
+    GHOSTDEV_HOOK_BIN: 'C:\\custom\\my-hook.exe',
+    GHOSTDEV_STATUSLINE_BIN: 'C:\\Program Files\\GhostDev\\my-sl.exe'
+  });
+  assert.strictEqual(custom.settings.hooks.SessionStart[0].hooks[0].command, '"C:\\custom\\my-hook.exe" gw-9');
+  assert.strictEqual(custom.settings.statusLine.command, '"C:\\Program Files\\GhostDev\\my-sl.exe" gw-9');
+  await assert.rejects(settingsFor('win32', 'gw-9', { GHOSTDEV_HOOK_BIN: 'C:\\%PATH%\\hook.exe' }), { code: 'EARGUNSAFE' });
+});
+
+test('ghostdev-hook and hook-settings reject DOS device names and invalid session names', async () => {
+  const state = P.join(tmp, 'state-dev');
+  fs.mkdirSync(P.join(state, 'hooks'), { recursive: true });
+  const before = received.length;
+  for (const dev of ['CON', 'NUL', 'AUX', 'PRN', 'COM1', 'LPT1']) {
+    fs.writeFileSync(P.join(state, 'hooks', `${dev}.hook.json`), JSON.stringify({ url, token: 'tok-dev' }));
+    assert.deepStrictEqual(await run('ghostdev-hook', [dev], '{}', { GHOSTDEV_STATE_DIR: state }), { code: 0, out: '' });
+  }
+  assert.strictEqual(received.length, before, 'DOS device session names are never opened or posted');
+
+  await assert.rejects(settingsFor('win32', 'gw-1 & calc'), (e) => e.status === 400 && e.extra.code === 'session.badName');
+  await assert.rejects(settingsFor('linux', 'gw-1 & calc'), (e) => e.status === 400 && e.extra.code === 'session.badName');
+  await assert.rejects(settingsFor('win32', 'CON'), (e) => e.status === 400 && e.extra.code === 'session.badName');
+  await assert.rejects(settingsFor('win32', 'COM1'), (e) => e.status === 400 && e.extra.code === 'session.badName');
 });
 
 test('settings on posix name node and the script by absolute path; GHOSTDEV_HOOK_BIN overrides it', async () => {

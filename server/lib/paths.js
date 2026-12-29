@@ -8,31 +8,45 @@ const fsp = fs.promises;
 
 const badPath = () => new HttpError(400, 'bad path', { code: 'fs.badPath', params: {} });
 
-// Names Windows gives a meaning of its own, whatever folder they are in: a device (also with an
-// extension: "NUL.txt" is still the device), or a name whose trailing dots and spaces it drops.
-const WIN_DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9]|conin\$|conout\$)(\.|$)/i;
+// Names Windows gives a meaning of its own, whatever folder they are in: a device (also with
+// spaces before an extension, or superscript COM/LPT digits), or a name with trailing dots/spaces.
+const WIN_DEVICE = /^(con|prn|aux|nul|com[1-9\u00b2\u00b3\u00b9]|lpt[1-9\u00b2\u00b3\u00b9]|conin\$|conout\$) *(\.|$)/i;
+// Characters Win32 refuses in any file or folder name (lstat would fail with EINVAL).
+const WIN_ILLEGAL = /[<>:"|?*\x00-\x1f]/;
 const winReserved = (segment) => WIN_DEVICE.test(segment) || /[. ]$/.test(segment);
 
 // A path relative to a root, with "/" between segments and no way up. On Windows "\" is a
-// separator too and ":" names a drive or an alternate data stream: neither is accepted.
+// separator too, ":" names a drive or stream, and WIN_ILLEGAL characters are refused by the OS.
 function cleanRel(rel, { platform = process.platform } = {}) {
   rel = String(rel == null ? '' : rel);
   if (rel.includes('\0')) throw badPath();
   const win = platform === 'win32';
-  if (win && /[\\:]/.test(rel)) throw badPath();
+  if (win && (rel.includes('\\') || WIN_ILLEGAL.test(rel))) throw badPath();
   const clean = P.posix.normalize('/' + rel).replace(/^\/+|\/+$/g, '');
   if (win && clean && clean.split('/').some(winReserved)) throw badPath();
   return clean;
 }
 
-// Whether `abs` is `root` or below it; both are absolute, real paths. Windows compares without
-// case, with either slash and whatever the case of the drive letter.
-function inside(root, abs, { platform = process.platform, sep = platform === 'win32' ? '\\' : P.sep } = {}) {
-  if (platform === 'win32') {
-    const fold = (p) => String(p).replace(/\//g, '\\').toLowerCase();
-    root = fold(root);
-    abs = fold(abs);
+function normInside(p, win) {
+  let s = String(p);
+  if (win) {
+    s = s.replace(/\//g, '\\');
+    // Extended-length prefixes (long paths, realpath.native) refer to the same path.
+    if (/^\\\\\?\\unc\\/i.test(s)) s = '\\\\' + s.slice(8);
+    else if (/^\\\\\?\\[a-z]:/i.test(s)) s = s.slice(4);
+    s = P.win32.normalize(s).toLowerCase();
+    return s.length > 1 && !/^[a-z]:\\$/.test(s) && !/^\\+$/.test(s) ? s.replace(/\\+$/, '') : s;
   }
+  s = P.posix.normalize(s);
+  return s.length > 1 ? s.replace(/\/+$/, '') : s;
+}
+
+// Whether `abs` is `root` or below it; both are absolute paths. Windows compares without case,
+// with either slash, and across \\?\ and \\?\UNC\ extended prefixes.
+function inside(root, abs, { platform = process.platform, sep = platform === 'win32' ? '\\' : P.sep } = {}) {
+  const win = platform === 'win32';
+  root = normInside(root, win);
+  abs = normInside(abs, win);
   return abs === root || abs.startsWith(root.endsWith(sep) ? root : root + sep);
 }
 
@@ -99,9 +113,9 @@ async function lstatOrNull(p) {
 function safeName(n, { platform = process.platform } = {}) {
   n = typeof n === 'string' ? n.trim() : '';
   const bad = !n || n === '.' || n === '..' || /[/\\\0]/.test(n) || Buffer.byteLength(n) > 255 ||
-    (platform === 'win32' && (n.includes(':') || winReserved(n)));
+    (platform === 'win32' && (WIN_ILLEGAL.test(n) || winReserved(n)));
   if (bad) throw new HttpError(400, 'invalid name', { code: 'fs.badName', params: {} });
   return n;
 }
 
-module.exports = { cleanRel, inside, resolveIn, resolveEntry, resolveDir, confineDir, realpathSoft, lstatOrNull, safeName };
+module.exports = { cleanRel, inside, resolveIn, resolveEntry, resolveDir, confineDir, realpathSoft, lstatOrNull, safeName, WIN_DEVICE };
