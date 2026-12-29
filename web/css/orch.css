@@ -414,3 +414,18 @@ input.or-switchbox[type="checkbox"]:checked::before { transform: translateX(12px
   .item.is-group:has(.item-actions > :not([hidden])) { padding-right: 44px; }
   .or-row-badge { min-width: 24px; height: 20px; line-height: 18px; }
 }
+
+/* ---- automations: triggers from outside (the forge, webhooks) ---- */
+.or-every-unit { align-self: center; font-size: 12px; color: var(--text-2); }
+.or-auto-note { font-size: 11.5px; color: var(--text-3); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.or-auto-note.is-error { color: var(--warn); }
+.btn.or-hook-open { align-self: flex-start; margin-top: 3px; }
+.modal.or-hook { width: min(560px, calc(100vw - 16px)); max-height: calc(var(--app-height, 100vh) - 24px); top: calc(var(--app-top, 0px) + 6vh); }
+.or-hook-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 14px; }
+.or-hook-copy { display: flex; gap: 8px; }
+.or-hook-copy input { flex: 1; min-width: 0; font-size: 12px; }
+.or-hook-copy .btn { flex: none; }
+.or-hook-secret input { border-color: var(--warn); }
+.or-hook-kept, .or-hook-how { font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
+.or-hook-how code { display: block; margin-top: 4px; font: 12px var(--mono); color: var(--text); overflow-wrap: anywhere; }
+.or-hook-row { display: flex; }

@@ -249,3 +249,16 @@ export function describeCron(cron) {
 
 export const describeInterval = (minutes) => (minutes % 1440 === 0 ? { unit: 'day', n: minutes / 1440 }
   : minutes % 60 === 0 ? { unit: 'hour', n: minutes / 60 } : { unit: 'minute', n: minutes });
+
+// The event names of a webhook filter as typed, commas or spaces between them: { events, bad }.
+// `bad` holds what the server would refuse (see cleanTrigger in server/modules/automations/model.js).
+export function parseHookEvents(text) {
+  const names = [...new Set(String(text || '').toLowerCase().split(/[\s,;]+/).filter(Boolean))];
+  return { events: names.filter((n) => /^[a-z][a-z0-9_.-]{0,49}$/.test(n)), bad: names.filter((n) => !/^[a-z][a-z0-9_.-]{0,49}$/.test(n)) };
+}
+
+// The address a sender posts to: the API under the page's own address, whatever prefix it has.
+export const hookAddress = (path, base) => new URL('api/' + String(path).replace(/^\/+/, ''), base).href;
+
+// How often a forge trigger asks, and what it last said: 'error', 'waiting' (never asked) or 'ok'.
+export const forgeState = (automation) => (automation?.forge?.error ? 'error' : automation?.forge?.checkedAt ? 'ok' : 'waiting');

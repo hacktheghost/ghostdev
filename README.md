@@ -55,7 +55,7 @@ Read [docs/SECURITY.md](docs/SECURITY.md) before running agents unattended: appr
 | Changes panel and diff viewer | UI + API | [workspaces.md](docs/workspaces.md#changes-and-diffs) |
 | Fan-out, compare, pick | UI + API | [workspaces.md](docs/workspaces.md#fan-out-compare-pick) |
 | Task board, agent messages | UI + API, agent CLI | [workspaces.md](docs/workspaces.md#task-board) |
-| Automations | UI + API | [workspaces.md](docs/workspaces.md#automations) |
+| Automations | UI + API | [workspaces.md](docs/workspaces.md#automations), [automation-triggers.md](docs/automation-triggers.md) |
 | Preview of dev servers | UI + API, off by default | [workspaces.md](docs/workspaces.md#preview) |
 | File panel, peek, inbox, PWA, backgrounds | UI | [file-explorer.md](docs/file-explorer.md), [workspaces.md](docs/workspaces.md) |
 | Chat view of a session (Claude Code) | UI + API. Seen working with a synthetic transcript: steps, edits, requests, message box, usage, live updates, paging. Not run: a real Claude Code session, so answering its dialogs | [chat.md](docs/chat.md) |

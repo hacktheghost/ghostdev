@@ -63,6 +63,15 @@ const RULES = {
   'automation.notFound': none,
   'automation.limit': pick('max'),
   'automation.gone': none,
+  'automation.notWebhook': none,
+  // triggers from outside: the forge and webhooks
+  'forge.on': (p, x) => ({ values: Array.isArray(p.values) ? x.list(p.values.map((v) => { const k = 'or_fg_' + String(v).replace(/-/g, '_'); return x.has(k) ? x.t(k) : String(v); })) : undefined }),
+  'forge.label': pick('max'),
+  'forge.burst': pick('count', 'max'),
+  'target.notReady': none,
+  'start.failed': pick('message'),
+  'webhook.auth': (p, x) => ({ values: each(p.values, x, 'or_wh_auth_') }),
+  'webhook.events': pick('max'),
   // preview
   'preview.wsRequired': none,
   'preview.noWorkspace': none,
@@ -289,6 +298,7 @@ export function noticeText(n, x) {
     if (!reason) return null;
     return say(p.name, x.t(n.code === 'automation.skipped' ? 'or_nRunSkipped' : 'or_nRunFailed', { reason }));
   }
+  if (n.code === 'automation.pollFailed' && p.name && p.message) return say(p.name, x.t('or_fgFailing', { message: p.message }));
   const crew = { 'crew.approve': 'or_nApprove', 'mission.done': 'or_nMissionDone', 'mission.failed': 'or_nMissionFailed', 'mission.leadGone': 'or_nLeadGone' };
   if (Object.prototype.hasOwnProperty.call(crew, n.code) && p.title) {
     const vars = { title: p.title, from: p.from, to: p.to };

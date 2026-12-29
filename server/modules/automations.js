@@ -87,7 +87,8 @@ exports.register = (app, options) => {
     return { next, tz: trigger.tz || localZone() };
   });
 
-  // The address and secret of a webhook automation; `renew` replaces the secret.
+  // The address of a webhook automation. Its secret comes with the first answer and with
+  // `renew`, which replaces it; afterwards it cannot be read, only replaced.
   post('/automations/webhook/secret', ({ id, renew }) => {
     const a = find(id);
     if (a.trigger.type !== 'webhook') throw new app.HttpError(409, 'this automation is not started by a webhook', { code: 'automation.notWebhook', params: {} });

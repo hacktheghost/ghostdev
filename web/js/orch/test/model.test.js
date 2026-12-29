@@ -2,8 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  STATUSES, changedFields, columnsOf, compareMatrix, deliveryState, describeCron, describeInterval, elapsedMs, fanoutProblem, firstFree,
-  groupName, inThread, lastLines, memberNames, mergeEdit, moveRefusal, neighbourStatus, sameChange, threadList, threadMessages, totalsOf,
+  STATUSES, changedFields, columnsOf, compareMatrix, deliveryState, describeCron, describeInterval, elapsedMs, fanoutProblem, firstFree, forgeState,
+  groupName, hookAddress, inThread, lastLines, memberNames, mergeEdit, moveRefusal, neighbourStatus, parseHookEvents, sameChange, threadList, threadMessages, totalsOf,
   unfinishedDeps, unreadForHuman, wouldCycle,
 } from '../model.js';
 
@@ -181,4 +181,21 @@ test('intervals use the largest whole unit', () => {
   assert.deepEqual(describeInterval(90), { unit: 'minute', n: 90 });
   assert.deepEqual(describeInterval(120), { unit: 'hour', n: 2 });
   assert.deepEqual(describeInterval(2880), { unit: 'day', n: 2 });
+});
+
+test('webhook event names as typed: separated, lowercased, checked as the server checks', () => {
+  assert.deepEqual(parseHookEvents(' push, Pull_Request ;workflow_run\npush '), { events: ['push', 'pull_request', 'workflow_run'], bad: [] });
+  assert.deepEqual(parseHookEvents(''), { events: [], bad: [] });
+  assert.deepEqual(parseHookEvents('push 9lives <script> ' + 'x'.repeat(51)), { events: ['push'], bad: ['9lives', '<script>', 'x'.repeat(51)] });
+});
+
+test('the address of a webhook is the API under the page, whatever prefix it is served at', () => {
+  assert.equal(hookAddress('/automations/webhook?id=ab12cd34', 'http://127.0.0.1:7680/'), 'http://127.0.0.1:7680/api/automations/webhook?id=ab12cd34');
+  assert.equal(hookAddress('/automations/webhook?id=ab12cd34', 'https://dev.example/ghost/#tab'), 'https://dev.example/ghost/api/automations/webhook?id=ab12cd34');
+});
+
+test('what a GitHub trigger last said', () => {
+  assert.equal(forgeState({ trigger: { type: 'forge' } }), 'waiting');
+  assert.equal(forgeState({ forge: { checkedAt: 5, error: null } }), 'ok');
+  assert.equal(forgeState({ forge: { checkedAt: 5, error: { code: 'forge.auth', message: 'x' } } }), 'error');
 });

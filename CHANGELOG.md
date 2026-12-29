@@ -18,7 +18,7 @@ ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-t
 - Fan-out of one prompt to several agents, comparison and pick.
 - Task board with dependencies and human approval, messages between agents and the user, the `ghostdev` command and a Claude Code skill.
 - Crews with a role catalogue, templates, missions, delegation, limits and approvals.
-- Automations on schedules, intervals, events or by hand.
+- Automations on schedules, intervals, events or by hand, and started from outside: when a check of a pull request fails, a review comment arrives, a pull request is opened or an issue gets a label (polled with `gh`, nothing exposed), or by an incoming webhook with a secret per automation that is shown once (`X-Hub-Signature-256` as GitHub signs, or a token), with size, rate and replay limits. What they bring reaches the prompt marked as untrusted content. See [docs/automation-triggers.md](docs/automation-triggers.md).
 - Preview proxy for dev servers on a separate origin (off by default).
 - Activity timeline, checks as a definition of done, checkpoints and rewind, harness manager for Claude Code configuration.
 - Server-sent events at `/events`.

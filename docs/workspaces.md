@@ -57,35 +57,13 @@ A saved prompt that creates a workspace and starts an agent: on a cron schedule 
 
 ### Forge triggers
 
-**Status: server side only; set them through the [API](api.md#automations).** They need what [pull requests and issues](pull-requests-and-issues.md#requirements) need: a GitHub remote and a signed-in `gh`.
-
-ghostdev asks the forge every few minutes (5 by default, 2 at least); nothing has to be reachable from the internet.
-
-| `on` | Runs when | Where the agent starts |
-|---|---|---|
-| `pr-opened` | A pull request appears among the open ones | A new workspace at the head of the pull request |
-| `issue-labeled` | An open issue has the `label` (new, or labelled later) | A new workspace from the base |
-| `check-failed` | All checks of a pull request have finished and some failed; once per commit | A new session in the workspace that is on the pull request's branch |
-| `review-comment` | An unresolved review thread is new or has a new comment | The same workspace |
-
-- The event is added to the automation's prompt, marked as quoted material: the pull request or issue description, the failing checks with the end of their logs, or the comments.
-- `check-failed` and `review-comment` only look at pull requests whose branch a ready workspace of the project is on (10 at most per poll), and not at pull requests from forks. Your own replies in a review thread count as new comments.
-- The first poll only takes note of what is there: nothing runs for pull requests, issues or comments older than the automation. Changing the event or the label starts over.
-- What was seen is saved before a run is queued, so nothing runs twice after a restart. A run that a limit refuses is recorded as skipped and not tried again.
-- At most 5 runs per poll; more events at once are recorded as one skipped run (`forge.burst`).
-- When the forge cannot be asked (not signed in, rate limited, offline) the wait doubles each time, up to 6 hours, and is at least 15 minutes after a rate limit. The automation shows the error (`forge.error`) and one notice is sent.
+"When a check of a pull request fails", "when a review comment arrives", "when a pull request is opened" and "when an issue gets a label". ghostdev asks GitHub with `gh` every few minutes (5 by default, 2 at least), so nothing has to be reachable from the internet. The event is added to the automation's prompt, marked as untrusted content. `check-failed` and `review-comment` start the agent in the workspace that is on the pull request's branch; the other two create a workspace. Nothing runs for what was there before the automation.
 
 ### Webhook triggers
 
-**Status: server side only.** `POST /api/automations/webhook?id=<automation>` starts a run with the request body added to the prompt as quoted material (16 000 characters at most). `POST /automations/webhook/secret` returns the address and the automation's secret.
+Each automation with a webhook trigger has an address, `POST /api/automations/webhook?id=<automation>`, and a secret of its own that is shown once and can be replaced. A request signed as GitHub signs (`X-Hub-Signature-256`), or carrying the secret as a token, starts a run with its body (256 KB at most) added to the prompt as untrusted content. Requests are limited per automation and minute.
 
-- `auth: "signature"` (default): the sender signs the body with the secret, HMAC SHA-256 in `X-Hub-Signature-256: sha256=<hex>`. This is what GitHub sends when you paste the secret into the webhook's settings. A body that was accepted before is not run again for 7 days, so a recorded request cannot be replayed; this also holds for a redelivery from GitHub's settings page.
-- `auth: "token"`: the secret itself in `X-Ghostdev-Token` or `Authorization: Bearer`. For senders that cannot sign. Send `X-Ghostdev-Delivery` with an id of your own to have repeats recognised; the token alone does not protect against a replay by someone who saw the request, so use it only over TLS.
-- `events`: with it, only requests whose `X-GitHub-Event` (or `X-Ghostdev-Event`) is listed start a run. GitHub's `ping` never does.
-- Bodies over 256 KB are refused (413). At most 30 accepted requests a minute per automation, and 10 refused ones (60 for all automations together); then 429 with `Retry-After`.
-- An unknown automation and a wrong signature get the same 401.
-
-The server is not reachable from the internet by default, and this is the only route meant to be. See [SECURITY.md](SECURITY.md#incoming-webhooks) before exposing it.
+Both are set up in the Automations view. How to use them, what the agent is shown and what each answer means: [automation-triggers.md](automation-triggers.md). The server is not reachable from the internet by default, and the webhook address is the only route meant to be: see [SECURITY.md](SECURITY.md#incoming-webhooks) before exposing it.
 
 ## Preview
 

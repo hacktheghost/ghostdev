@@ -112,6 +112,12 @@ Search and replace, the three-way conflict view and the image diff: a workspace 
 scripts/ui-stack.sh --open --demo -- node scripts/ui-editor-check.mjs --out /tmp/ghostdev-editor
 ```
 
+Automations started by GitHub events and by webhooks: a stand-in `gh` that reports a pull request whose check fails and gets a review comment, webhook requests sent as an outside system would, then the list, the history, the editors and the dialog with the address and the secret. It waits for two polls of the forge, about three minutes:
+
+```sh
+scripts/ui-stack.sh --open --demo --fake-agent -- node scripts/ui-automations-check.mjs --out /tmp/ghostdev-automations
+```
+
 Against a ghostdev that is already running, give its address instead: `node scripts/ui-shot.mjs http://127.0.0.1:7680/ --width 390 --out /tmp/shot`.
 
 ## Reviews done with it
@@ -120,4 +126,5 @@ Against a ghostdev that is already running, give its address instead: `node scri
 - [`ui-smoke-v3.md`](ui-smoke-v3.md): the walk through the 3.0 screens (done by hand, before these scripts).
 - [`host-stack-e2e.md`](host-stack-e2e.md): the session host stack end to end.
 - [`editor-tools.md`](editor-tools.md): search and replace, the three-way conflict view and the image diff, at 1440 and 390 px.
+- [`automation-triggers.md`](automation-triggers.md): automations started by GitHub events and by incoming webhooks, at 1440 and 390 px.
 - [`preview-browser.md`](preview-browser.md): the preview browser against a dev server, at 1440 and 390 px.

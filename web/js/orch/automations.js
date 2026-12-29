@@ -1,5 +1,6 @@
-// Automations: saved prompts that start a workspace on a schedule, an interval, an event or a
-// click. The list with its run history, and the editor beside it.
+// Automations: saved prompts that start a workspace on a schedule, an interval, an event, a
+// change on the forge, an incoming webhook or a click. The list with its run history, and the
+// editor beside it.
 import { h, iconButton, reconcile, setAttr, setClass, setText } from '../core/dom.js';
 import * as store from '../core/store.js';
 import { post } from '../core/api.js';
@@ -12,11 +13,14 @@ import { toast } from '../ui/toast.js';
 import { keyLabel } from '../core/platform.js';
 import * as wb from '../workbench/index.js';
 import { automations, deleteAutomation, loadAutomations, loadRuns, on, runAutomation, runs, saveAutomation, status as loadState, toggleAutomation } from './data.js';
-import { describeCron, describeInterval } from './model.js';
+import { describeCron, describeInterval, forgeState, parseHookEvents } from './model.js';
 import { button, field, isShown, isSubmitKey, listText, minuteText, openView, option, stateBlock, timeOfDay, weekdayName, when, whenFull, wsName } from './ui.js';
 import { errorText, failText, reasonText } from './text.js';
+import { openWebhook } from './webhook.js';
 
 const EVENTS = ['workspace-ready', 'workspace-archived', 'notice'];
+const FORGE_EVENTS = ['check-failed', 'review-comment', 'pr-opened', 'issue-labeled'];
+const key = (value) => value.replace(/-/g, '_');
 let intent = null;
 const views = new Set();
 
@@ -48,6 +52,12 @@ export function triggerText(trigger) {
     return t('or_every_' + unit + (n === 1 ? '_one' : ''), { n });
   }
   if (trigger.type === 'schedule') return cronText(trigger.cron) + (trigger.tz ? ' · ' + trigger.tz : '');
+  if (trigger.type === 'forge') {
+    return [t('or_fg_' + key(trigger.on)), trigger.label ? t('or_fgLabelIs', { label: trigger.label }) : null, t('or_fgEvery', { n: trigger.minutes })].filter(Boolean).join(' · ');
+  }
+  if (trigger.type === 'webhook') {
+    return [t('or_type_webhook'), t('or_wh_auth_' + trigger.auth), trigger.events ? t('or_whOnly', { events: listText(trigger.events) }) : null].filter(Boolean).join(' · ');
+  }
   const f = trigger.filter || {};
   const parts = [
     f.project ? t('or_inProject', { name: store.project(f.project)?.name || f.project }) : null,
@@ -77,7 +87,7 @@ function createEditor(automation, preset, done) {
   const base = h('input', { type: 'text', class: 'mono', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off' });
   const permission = h('select', {});
   const prompt = h('textarea', { rows: '6', spellcheck: 'true' });
-  const type = h('select', {}, ['schedule', 'interval', 'event', 'manual'].map((x) => option(x, t('or_type_' + x), x === trigger.type)));
+  const type = h('select', {}, ['schedule', 'interval', 'event', 'forge', 'webhook', 'manual'].map((x) => option(x, t('or_type_' + x), x === trigger.type)));
 
   const cron = h('input', { type: 'text', class: 'mono', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off' });
   cron.value = trigger.cron || '0 9 * * 1-5';
@@ -103,6 +113,19 @@ function createEditor(automation, preset, done) {
   const contains = h('input', { type: 'text', maxlength: '200', autocomplete: 'off' });
   contains.value = filter.contains || '';
   const level = h('select', {}, [['', t('or_anyLevel')], ...['info', 'attention', 'error'].map((l) => [l, t('or_level_' + l)])].map(([v, l]) => option(v, l, v === (filter.level || ''))));
+
+  const forgeOn = h('select', {}, FORGE_EVENTS.map((x) => option(x, t('or_fg_' + key(x)), x === trigger.on)));
+  const forgeLabel = h('input', { type: 'text', maxlength: '50', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+  forgeLabel.value = trigger.label || '';
+  const forgeEvery = h('input', { type: 'number', min: '2', max: '1440', step: '1', inputmode: 'numeric' });
+  forgeEvery.value = String(trigger.type === 'forge' ? trigger.minutes : 5);
+  const forgeWhere = h('p', { class: 'field-hint' });
+
+  const hookAuth = h('select', {}, ['signature', 'token'].map((x) => option(x, t('or_wh_auth_' + x), x === trigger.auth)));
+  const hookEvents = h('input', { type: 'text', class: 'mono', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', placeholder: 'push, pull_request' });
+  hookEvents.value = (trigger.type === 'webhook' && trigger.events ? trigger.events : []).join(', ');
+  const hookAuthHint = h('p', { class: 'field-hint' });
+  const untrusted = h('p', { class: 'field-hint', hidden: true, text: t('or_untrusted') });
 
   const concurrent = h('input', { type: 'number', min: '1', max: '10', step: '1', inputmode: 'numeric' });
   concurrent.value = String(seed?.limits.maxConcurrent ?? 1);
@@ -137,6 +160,17 @@ function createEditor(automation, preset, done) {
       h('div', { class: 'field-row' }, field(t('or_textContains'), contains), field(t('or_level'), level)))),
     h('p', { class: 'field-hint', text: t('or_noSelfTrigger') }));
   const manualBox = h('div', { class: 'or-trigger-box' }, h('p', { class: 'field-hint', text: t('or_manualHint') }));
+  const forgeBox = h('div', { class: 'or-trigger-box' },
+    slot('forge.on', field(t('or_when'), forgeOn)),
+    slot('trigger.label', field(t('or_fgLabel'), forgeLabel)),
+    slot('forge.minutes', h('div', { class: 'field-block' }, h('span', { class: 'field-label', text: t('or_fgCheckEvery') }),
+      h('div', { class: 'or-every' }, forgeEvery, h('span', { class: 'or-every-unit', text: t('or_unit_minute') })))),
+    forgeWhere,
+    h('p', { class: 'field-hint', text: t('or_fgHint') }));
+  const webhookBox = h('div', { class: 'or-trigger-box' },
+    slot('trigger.auth', field(t('or_whAuth'), hookAuth, hookAuthHint)),
+    slot('trigger.events', field(t('or_whEvents'), hookEvents, h('span', { class: 'field-hint', text: t('or_whEventsHint') }))),
+    h('p', { class: 'field-hint', text: t(automation?.trigger.type === 'webhook' ? 'or_whSavedHint' : 'or_whAfterSave') }));
 
   const form = h('form', { class: 'form', novalidate: true },
     h('div', { class: 'form-body' },
@@ -147,7 +181,7 @@ function createEditor(automation, preset, done) {
       slot('prompt', field(t('or_prompt'), prompt)),
       slot('base', field(t('baseBranch'), base, h('span', { class: 'field-hint', text: t('or_baseDefault') }))),
       slot('trigger.type', field(t('or_trigger'), type)),
-      scheduleBox, intervalBox, eventBox, manualBox,
+      scheduleBox, intervalBox, eventBox, forgeBox, webhookBox, manualBox, untrusted,
       h('fieldset', { class: 'or-fieldset' }, h('legend', { class: 'field-label', text: t('or_limits') }),
         h('div', { class: 'field-row' },
           slot('limits.maxConcurrent', field(t('or_maxConcurrent'), concurrent)),
@@ -199,8 +233,20 @@ function createEditor(automation, preset, done) {
     intervalBox.hidden = type.value !== 'interval';
     eventBox.hidden = type.value !== 'event';
     manualBox.hidden = type.value !== 'manual';
+    forgeBox.hidden = type.value !== 'forge';
+    webhookBox.hidden = type.value !== 'webhook';
+    forgeLabel.closest('.or-field').hidden = forgeOn.value !== 'issue-labeled';
+    setText(forgeWhere, t(forgeOn.value === 'check-failed' || forgeOn.value === 'review-comment' ? 'or_fgWhereSame' : forgeOn.value === 'pr-opened' ? 'or_fgWherePr' : 'or_fgWhereNew'));
+    setText(hookAuthHint, t('or_wh_hint_' + hookAuth.value));
+    syncUntrusted();
     level.closest('.field-block').hidden = eventOn.value !== 'notice';
     if (type.value === 'schedule') preview();
+  }
+
+  // What strangers write reaches the prompt with these triggers: louder with no permission checks.
+  function syncUntrusted() {
+    untrusted.hidden = type.value !== 'forge' && type.value !== 'webhook';
+    setClass(untrusted, 'field-hint' + (permission.value === 'yolo' ? ' warn' : ''));
   }
 
   function clearErrors(only) {
@@ -255,16 +301,18 @@ function createEditor(automation, preset, done) {
     const triggerValue = type.value === 'manual' ? { type: 'manual' }
       : type.value === 'interval' ? { type: 'interval', minutes: Number(every.value) * Number(unit.value) }
         : type.value === 'schedule' ? { type: 'schedule', cron: cron.value.trim(), tz: tz.value.trim() || undefined }
-          : {
-            type: 'event',
-            on: eventOn.value,
-            filter: {
-              project: eventProject.value || undefined,
-              agent: eventAgent.value || undefined,
-              contains: contains.value.trim() || undefined,
-              level: eventOn.value === 'notice' ? level.value || undefined : undefined,
-            },
-          };
+          : type.value === 'forge' ? { type: 'forge', on: forgeOn.value, minutes: Number(forgeEvery.value), label: forgeOn.value === 'issue-labeled' ? forgeLabel.value.trim() : undefined }
+            : type.value === 'webhook' ? { type: 'webhook', auth: hookAuth.value, events: parseHookEvents(hookEvents.value).events }
+              : {
+                type: 'event',
+                on: eventOn.value,
+                filter: {
+                  project: eventProject.value || undefined,
+                  agent: eventAgent.value || undefined,
+                  contains: contains.value.trim() || undefined,
+                  level: eventOn.value === 'notice' ? level.value || undefined : undefined,
+                },
+              };
     return {
       id: automation?.id,
       name: name.value,
@@ -286,17 +334,22 @@ function createEditor(automation, preset, done) {
     clearErrors();
     const body = values();
     // The same requirements as the server, said in the user's language.
-    const missing = !body.name.trim() ? ['name', 'or_needName'] : !body.prompt.trim() ? ['prompt', 'or_needPrompt'] : null;
-    if (missing) { setFieldError(missing[0], t(missing[1]))?.focus?.(); return; }
+    const badEvents = type.value === 'webhook' ? parseHookEvents(hookEvents.value).bad : [];
+    const missing = !body.name.trim() ? ['name', t('or_needName')] : !body.prompt.trim() ? ['prompt', t('or_needPrompt')]
+      : type.value === 'forge' && forgeOn.value === 'issue-labeled' && !forgeLabel.value.trim() ? ['trigger.label', t('or_fgNeedLabel')]
+        : badEvents.length ? ['trigger.events', t('or_whBadEvents', { names: listText(badEvents) })] : null;
+    if (missing) { setFieldError(missing[0], missing[1])?.focus?.(); return; }
     saving = true;
     submit.disabled = true;
     setText(submit, t('saving'));
     try {
       const saved = await saveAutomation(body);
       toast(t(automation ? 'or_automationSaved' : 'or_automationCreated', { name: saved.name }));
-      done(saved.id);
+      // A webhook that is new, or new for this automation: its address and its secret, shown once.
+      done(saved.id, saved.trigger.type === 'webhook' && automation?.trigger.type !== 'webhook' ? saved : null);
     } catch (err) {
-      const control = err.field && setFieldError(err.field === 'limits' ? 'limits.maxConcurrent' : err.field, errorText(err));
+      const forge = type.value === 'forge' && { 'trigger.on': 'forge.on', 'trigger.minutes': 'forge.minutes' }[err.field];
+      const control = err.field && setFieldError(forge || (err.field === 'limits' ? 'limits.maxConcurrent' : err.field), errorText(err));
       if (control) control.focus?.();
       else {
         setText(error, errorText(err));
@@ -319,9 +372,11 @@ function createEditor(automation, preset, done) {
   syncType();
 
   agent.addEventListener('change', syncAgent);
-  permission.addEventListener('change', () => { yolo.hidden = permission.value !== 'yolo'; });
+  permission.addEventListener('change', () => { yolo.hidden = permission.value !== 'yolo'; syncUntrusted(); });
   type.addEventListener('change', () => { clearErrors(); syncType(); });
   eventOn.addEventListener('change', syncType);
+  forgeOn.addEventListener('change', syncType);
+  hookAuth.addEventListener('change', syncType);
   cron.addEventListener('input', preview);
   tz.addEventListener('input', preview);
   for (const [key, { node }] of Object.entries(slots)) {
@@ -375,6 +430,9 @@ function createRow(id, api) {
   const name = h('button', { type: 'button', class: 'or-auto-name', onclick: () => api.edit(id) });
   const about = h('span', { class: 'muted or-auto-about' });
   const triggerEl = h('span', { class: 'or-auto-trigger' });
+  const forgeNote = h('span', { class: 'or-auto-note', hidden: true });
+  const hook = button(t('or_whOpen'), () => api.webhook(id), { kind: 'or-mini or-hook-open', icon: 'link' });
+  hook.hidden = true;
   const nextEl = h('span', { class: 'or-auto-next' });
   const lastStatus = h('span', { class: 'or-run-status' });
   const lastTime = h('span', { class: 'muted' });
@@ -385,6 +443,7 @@ function createRow(id, api) {
     openMenu([
       { label: t('or_edit'), icon: 'edit', action: () => api.edit(id) },
       { label: t('or_duplicate'), icon: 'copy', action: () => api.duplicate(id) },
+      ...(automations.get(id)?.trigger.type === 'webhook' ? [{ label: t('or_whOpen'), icon: 'link', action: () => api.webhook(id) }] : []),
       '-',
       { label: t('or_deleteAutomation'), icon: 'trash', danger: true, action: () => api.remove(id) },
     ], menu);
@@ -396,13 +455,13 @@ function createRow(id, api) {
     h('div', { class: 'or-auto-row' },
       h('label', { class: 'or-auto-toggle' }, toggle),
       h('div', { class: 'or-auto-main' }, name, about),
-      h('div', { class: 'or-auto-cell' }, h('span', { class: 'or-cell-label', text: t('or_trigger') }), triggerEl),
+      h('div', { class: 'or-auto-cell' }, h('span', { class: 'or-cell-label', text: t('or_trigger') }), triggerEl, forgeNote, hook),
       h('div', { class: 'or-auto-cell' }, h('span', { class: 'or-cell-label', text: t('or_nextRun') }), nextEl),
       h('div', { class: 'or-auto-cell or-auto-last' }, h('span', { class: 'or-cell-label', text: t('or_lastRun') }), h('span', {}, lastStatus, ' ', lastTime), lastReason),
       h('div', { class: 'or-auto-actions' }, run, history, menu)),
     runsBox);
   toggle.addEventListener('change', () => api.toggle(id, toggle.checked));
-  return { el, toggle, name, about, triggerEl, nextEl, lastStatus, lastTime, lastReason, run, history, menu, runsBox, runList, runNote };
+  return { el, toggle, name, about, triggerEl, forgeNote, hook, nextEl, lastStatus, lastTime, lastReason, run, history, menu, runsBox, runList, runNote };
 }
 
 function updateRow(node, a, api) {
@@ -412,8 +471,18 @@ function updateRow(node, a, api) {
   setText(node.name, a.name);
   setText(node.about, [store.project(a.project)?.name || t('or_projectGoneShort'), store.agentName(a.agent), a.model, a.permission ? t('perm_' + a.permission) : null].filter(Boolean).join(' · '));
   setText(node.triggerEl, triggerText(a.trigger));
-  setClass(node.el, 'or-auto' + (a.enabled ? '' : ' is-off'));
-  setText(node.nextEl, !a.enabled ? t('or_off') : a.nextRun ? when(a.nextRun) : a.trigger.type === 'event' ? t('or_onEvent') : t('or_onDemand'));
+  const outside = a.trigger.type === 'forge' || a.trigger.type === 'webhook';
+  setText(node.nextEl, !a.enabled ? t('or_off') : a.nextRun ? when(a.nextRun) : a.trigger.type === 'event' || a.trigger.type === 'forge' ? t('or_onEvent')
+    : a.trigger.type === 'webhook' ? t('or_onRequest') : t('or_onDemand'));
+  // What the last look at the forge said: an error stays until a poll works again.
+  const state = a.trigger.type === 'forge' && a.enabled ? forgeState(a) : 'none';
+  node.forgeNote.hidden = state !== 'error' && state !== 'ok';
+  setClass(node.forgeNote, 'or-auto-note' + (state === 'error' ? ' is-error' : ''));
+  setText(node.forgeNote, state === 'error' ? t('or_fgFailing', { message: errorText(a.forge.error) }) : state === 'ok' ? t('or_fgChecked', { time: ago(a.forge.checkedAt) }) : '');
+  setAttr(node.forgeNote, 'title', state === 'error' ? errorText(a.forge.error) : null);
+  node.hook.hidden = a.trigger.type !== 'webhook';
+  setAttr(node.hook, 'aria-label', t('or_whOpenName', { name: a.name }));
+  setClass(node.el, 'or-auto' + (a.enabled ? '' : ' is-off') + (outside ? ' is-outside' : ''));
   setAttr(node.nextEl, 'title', a.enabled && a.nextRun ? whenFull(a.nextRun) : null);
   const last = a.lastRun ? runLine(a.lastRun) : null;
   setText(node.lastStatus, last ? last.status : t('or_neverRun'));
@@ -488,10 +557,11 @@ function automationsView(root) {
     closeEditor();
     if (!store.projects().length) { toast(t('or_needProjectFirst'), 'error'); return; }
     const automation = id ? automations.get(id) : null;
-    editor = createEditor(automation, preset, (savedId) => {
+    editor = createEditor(automation, preset, (savedId, hooked) => {
       closeEditor();
       render();
       (rows.get(savedId || id)?.name || create).focus({ preventScroll: true });
+      if (hooked) openWebhook(hooked);
     });
     split.append(editor.el);
     root.classList.add('has-drawer');
@@ -502,6 +572,7 @@ function automationsView(root) {
     expanded,
     runErrors,
     edit: (id) => edit(id),
+    webhook: (id) => { const a = automations.get(id); if (a) openWebhook(a); },
     duplicate: (id) => {
       const a = automations.get(id);
       if (a) edit(null, { copy: a });

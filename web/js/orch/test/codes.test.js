@@ -30,7 +30,9 @@ const CONTRACT = {
   'cron.name': { field: 'month', value: 'foo' }, 'cron.syntax': { field: 'day-of-month', value: '1//2' }, 'cron.emptyItem': { field: 'day-of-week' },
   'cron.backwards': { field: 'hour', value: '5-1' }, 'cron.stepNeedsRange': { field: 'minute', value: '5/2', example: '5-59/2' }, 'cron.step': { field: 'minute', value: '99', min: 1, max: 59 },
   'cron.never': { day: 31 }, 'tz.invalid': {}, 'tz.unknown': { tz: 'Mars/Olympus' },
-  'automation.notFound': {}, 'automation.limit': { max: 100 }, 'automation.gone': {},
+  'automation.notFound': {}, 'automation.limit': { max: 100 }, 'automation.gone': {}, 'automation.notWebhook': {},
+  'forge.on': { values: ['pr-opened', 'check-failed', 'review-comment', 'issue-labeled'] }, 'forge.label': { max: 50 }, 'forge.burst': { count: 3, max: 5 },
+  'target.notReady': {}, 'start.failed': { message: 'no such agent' }, 'webhook.auth': { values: ['signature', 'token'] }, 'webhook.events': { max: 20 },
   'preview.wsRequired': {}, 'preview.noWorkspace': {}, 'preview.archived': {}, 'preview.port': { min: 1024, max: 65535 }, 'preview.portForbidden': { port: 22 },
   'preview.notListening': { port: 3000 }, 'preview.off': {}, 'preview.sameOrigin': {}, 'preview.keepPrefix': {}, 'preview.path': {}, 'preview.embed': {},
   // orchestration, crews and the core
