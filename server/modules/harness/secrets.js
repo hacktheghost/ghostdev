@@ -20,7 +20,9 @@ const REFERENCE = /^(?:(?:Bearer|Basic|Token|token)\s+)?\$(?:\{([A-Za-z_]\w*)\}|
 // Stand-ins that documentation uses where a token would go.
 const EXAMPLE = /^(?:your|x{3,}|\*{3,}|\.{3}|<|\$|%|\{\{|changeme|example|placeholder|redacted|dummy)/i;
 
-// Each pattern matches the secret itself, not what introduces it.
+// Each pattern matches the secret itself, not what introduces it, or has the secret as a group
+// at its end. The group is for what follows a run of blanks: a lookbehind holding "[ \t]+" is
+// tried from every position and takes quadratic time on one long line of spaces.
 const PATTERNS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
   // Well known token formats.
@@ -35,10 +37,10 @@ const PATTERNS = [
   /(?<=--(?:api[_-]?key|token|password|secret|client[_-]secret|auth[_-]?token)[= ](?:\\?["'])?)[^\s"'$<>\\-][^\s"'$<>\\]{5,}/gi,
   /(?<=\b[A-Z0-9_]*(?:API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|PRIVATE_KEY|ACCESS_KEY)=(?:\\?["'])?)[^\s"'$<>{}[\]\\`;&|()]{6,}/g,
   // An env block in YAML frontmatter.
-  /(?<=^[ \t]+[A-Z][A-Z0-9_]*(?:API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|PRIVATE_KEY|ACCESS_KEY)[ \t]*:[ \t]+["']?)[^\s"'$<>{}[\]]{6,}/gm,
+  /^[ \t]+[A-Z][A-Z0-9_]*(?:API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|PRIVATE_KEY|ACCESS_KEY)[ \t]*:[ \t]+["']?([^\s"'$<>{}[\]]{6,})/gm,
   // Authorization: Bearer …, X-Api-Key: …
-  /(?<=\b(?:Bearer|Basic|[Tt]oken)[ \t]+)(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{16,}/g,
-  /(?<=\b(?:Authorization|X-Api-Key|X-Auth-Token|Api-Key)[ \t]*:[ \t]*)(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{16,}/gi
+  /\b(?:Bearer|Basic|[Tt]oken)[ \t]+((?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{16,})/g,
+  /\b(?:Authorization|X-Api-Key|X-Auth-Token|Api-Key)[ \t]*:[ \t]*((?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{16,})/gi
 ];
 
 function spans(text) {
@@ -46,8 +48,10 @@ function spans(text) {
   for (const pattern of PATTERNS) {
     for (const match of text.matchAll(pattern)) {
       // What closes a rule or a sentence after the secret stays visible.
-      const secret = match[0].replace(/[)\]`;,.]+$/, '');
-      if (secret && !EXAMPLE.test(secret) && !secret.startsWith('__ghostdev_secret_')) found.push([match.index, match.index + secret.length]);
+      const whole = match[1] === undefined ? match[0] : match[1];
+      const from = match.index + match[0].length - whole.length;
+      const secret = whole.replace(/[)\]`;,.]+$/, '');
+      if (secret && !EXAMPLE.test(secret) && !secret.startsWith('__ghostdev_secret_')) found.push([from, from + secret.length]);
     }
   }
   found.sort((a, b) => a[0] - b[0]);
