@@ -28,6 +28,7 @@ const { createAgentAuth } = require('./agent-access');
 const { isBlockedAddress } = require('./fetchurl');
 
 // options: isBlockedAddress (SSRF policy), modulesDir, hookBase, events (limits): for tests.
+// options.terminal(cfg): the terminal backend (terminal.js) to use instead of tmux.
 function createApp(cfg, version, options = {}) {
   let baseUrl = options.hookBase || null; // known once the server listens
   const store = createStore(cfg.stateDir);
@@ -42,7 +43,7 @@ function createApp(cfg, version, options = {}) {
   const quietTurns = createFlags();
   const quietFinish = (name, workspaceId) => watching.has(name) || quietTurns.of(workspaceId);
   const git = createGit(cfg);
-  const tmux = createTmux(cfg);
+  const tmux = options.terminal ? options.terminal(cfg) : createTmux(cfg);
   const hookSettings = createHookSettings({ cfg, baseUrl: () => baseUrl });
   const launches = createLaunches({ cfg, store, hookSettings });
   const launcher = createLauncher({
@@ -94,7 +95,7 @@ function createApp(cfg, version, options = {}) {
   registerWork(router.route, { agents, projects, workspaces, gitStats });
   hooks.register(router.route);
   const modules = loadModules(options.modulesDir || P.join(__dirname, '..', 'modules'),
-    { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, gitStats, notices, hooks, hookSettings,
+    { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, gitStats, notices, hooks, hookSettings, terminal: tmux,
       quietFinish: quietTurns, agentAuth: createAgentAuth({ launches, workspaces }) });
 
   let stopping = null;

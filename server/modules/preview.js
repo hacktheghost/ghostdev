@@ -29,10 +29,9 @@ exports.register = (app, options = {}) => {
   // The pids of the panes of the workspace's sessions.
   async function panePids(id) {
     if (!app.cfg.canLaunch) return [];
-    const { stdout, code } = await app.exec('tmux', ['-u', 'list-panes', '-a', '-F', '#{session_name}|#{pane_pid}'], { timeout: 5000 });
-    if (code !== 0) return []; // no tmux server: nothing runs
     const own = new RegExp(`^gw-${id}-[0-9]+$`);
-    return stdout.split('\n').map((line) => line.split('|')).filter(([name]) => own.test(name)).map(([, pid]) => Number(pid));
+    const sessions = await app.terminal.panePids().catch(() => new Map()); // no answer: nothing runs
+    return [...sessions].filter(([name]) => own.test(name)).flatMap(([, pids]) => pids);
   }
 
   function detect(id, maxAge) {

@@ -90,9 +90,12 @@ async function boot({ env, cfg = {}, state = 'state', options = {} } = {}) {
       cfg: Object.assign({ env: env || { GHOSTDEV_PREVIEW_PORT: String(previewPort), GHOSTDEV_PREVIEW_ORIGIN: origin }, port: 9090, canLaunch: true }, cfg),
       workspaces: { get: (id) => workspaces.get(id) || null, list: () => [...workspaces.values()] }
     });
-    api.exec = async (cmd, args) => {
-      assert.deepStrictEqual([cmd, args[1]], ['tmux', 'list-panes']);
-      return { code: 0, stderr: '', stdout: [...panes].map(([name, pid]) => `${name}|${pid}\n`).join('') };
+    api.terminal = {
+      async panePids() {
+        const pids = new Map();
+        for (const [name, pid] of panes) pids.set(name, (pids.get(name) || []).concat(pid));
+        return pids;
+      }
     };
     const error = console.error;
     console.error = (...args) => logged.push(args.join(' '));

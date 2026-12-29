@@ -74,7 +74,7 @@ test('broken modules are reported and skipped, the rest load', async () => {
 test('routes get the same guards and error handling as the core', async () => {
   const echo = (await app.api('GET', '/probe/echo?q=a%20b')).json;
   assert.strictEqual(echo.q, 'a b');
-  assert.deepStrictEqual(echo.members, ['HttpError', 'agentRoute', 'agents', 'beforeComplete', 'cfg', 'events', 'exec', 'hooks', 'humanWaits', 'notify', 'projects', 'quietFinish', 'readJson', 'resolvePath', 'route', 'sessions', 'store', 'workspaces']);
+  assert.deepStrictEqual(echo.members, ['HttpError', 'agentRoute', 'agents', 'beforeComplete', 'cfg', 'events', 'exec', 'hooks', 'humanWaits', 'notify', 'projects', 'quietFinish', 'readJson', 'resolvePath', 'route', 'sessions', 'store', 'terminal', 'workspaces']);
   assert.strictEqual((await app.api('POST', '/probe/body', { body: {}, headers: { 'X-Ghostdev': '0' } })).status, 403);
   assert.strictEqual((await app.api('GET', '/probe/echo', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
   assert.strictEqual((await app.api('POST', '/probe/echo', { body: {} })).status, 405);
