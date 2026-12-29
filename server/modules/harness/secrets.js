@@ -83,14 +83,38 @@ function createVault() {
     keep(text) { for (const [p] of text.matchAll(PLACEHOLDER)) { written.set(p, p); values.set(p, p); } },
     get count() { return written.size; },
     restoreText: (text) => back(written, text), // into file text
-    restoreValue: (value) => back(values, value) // into a decoded string
+    restoreValue: (value) => back(values, value), // into a decoded string
+    // restoreText, and where in the result each secret went: { text, spans: [[from, to]] }.
+    restoreSpans(text) {
+      const spans = [];
+      let out = '', last = 0;
+      for (const match of text.matchAll(PLACEHOLDER)) {
+        const secret = back(written, match[0]);
+        out += text.slice(last, match.index);
+        if (secret !== match[0]) spans.push([out.length, out.length + secret.length]);
+        out += secret;
+        last = match.index + match[0].length;
+      }
+      return { text: out + text.slice(last), spans };
+    },
+    // The secrets, as written and as values, that the placeholders in `text` stand for.
+    secretsIn(text) {
+      const found = new Set();
+      for (const [p] of String(text).matchAll(PLACEHOLDER)) {
+        for (const map of [written, values]) if (map.has(p) && map.get(p) !== p) found.add(map.get(p));
+      }
+      return [...found];
+    }
   };
 }
 
 const replace = (text, edits) => edits.sort((a, b) => b[0] - a[0])
   .reduce((out, [from, to, insert]) => out.slice(0, from) + insert + out.slice(to), text);
 
-const maskString = (text, vault = createVault()) => replace(text, spans(text).map(([a, b]) => [a, b, vault.hide(text.slice(a, b))]));
+const maskString = (text, vault = createVault(), hidden = []) => replace(text, spans(text).map(([a, b]) => {
+  hidden.push([a, b]);
+  return [a, b, vault.hide(text.slice(a, b))];
+}));
 
 // Whether the string at `path` of a settings or MCP document is secret because of where it is.
 function secretAt(path, value) {
@@ -109,9 +133,9 @@ function maskBrokenJson(text, vault) {
   return maskString(named, vault);
 }
 
-function maskJson(text, vault) {
+function maskJson(text, vault, hidden = []) {
   let root;
-  try { root = json.parse(text); } catch (e) { return maskBrokenJson(text, vault); }
+  try { root = json.parse(text); } catch (e) { hidden.broken = true; return maskBrokenJson(text, vault); }
   const edits = [];
   const visit = (node, path, afterFlag) => {
     if (node.type === 'string') {
@@ -138,6 +162,7 @@ function maskJson(text, vault) {
     }
   };
   visit(root, [], false);
+  for (const [from, to] of edits) hidden.push([from, to]);
   return replace(text, edits);
 }
 
@@ -161,4 +186,14 @@ const maskArgs = (args, vault = createVault()) => args.map((arg, i) => {
 
 const hasPlaceholder = (text) => new RegExp(PLACEHOLDER.source).test(text);
 
-module.exports = { createVault, maskDocument, maskString, maskValue, maskArgs, hasPlaceholder, isSecretName };
+// Is every one of `spans` of `text` something that masking hides again? A placeholder moved to
+// where its value would be shown fails this: saving it would put the secret on the screen.
+function staysHidden(text, isJson, spans) {
+  if (!spans.length) return true;
+  const hidden = [];
+  if (isJson) maskJson(text, createVault(), hidden); else maskString(text, createVault(), hidden);
+  if (hidden.broken) return true; // not JSON: such a file is not saved
+  return spans.every(([from, to]) => hidden.some(([a, b]) => a <= from && to <= b));
+}
+
+module.exports = { createVault, maskDocument, maskString, maskValue, maskArgs, hasPlaceholder, isSecretName, staysHidden };

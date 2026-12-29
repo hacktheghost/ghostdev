@@ -502,3 +502,33 @@ test('a project that is the home folder cannot reach the user configuration as i
   assert.strictEqual((await server.post('/harness/item/create', { project: id, kind: 'agent', name: 'x' })).status, 403);
   await server.close();
 });
+
+test('a placeholder moved to where its value would show is refused (SEC-06)', async () => {
+  const path = '.claude/settings.local.json';
+  const before = read(file(dir, path));
+  const shown = await getFile(path);
+  const doc = JSON.parse(shown.json.content);
+  const placeholder = doc.env.API_TOKEN;
+  assert.match(placeholder, /^__ghostdev_secret_/);
+
+  // Saved as text: under a name that is not secret, or inside a permission rule.
+  for (const moved of [{ ...doc, note: placeholder }, { ...doc, permissions: { allow: [`Read(${placeholder})`] } }]) {
+    const reply = await save(path, json(moved), shown.json.hash);
+    assert.deepStrictEqual([reply.status, reply.json.code], [400, 'harness.secret'], reply.text);
+    noSecrets(reply.text);
+  }
+  // Patched: the same rule as an operation.
+  for (const list of ['allow', 'deny']) {
+    const reply = await patch(path, [{ op: 'permission.add', list, rule: `Read(${placeholder})` }], shown.json.hash);
+    assert.deepStrictEqual([reply.status, reply.json.code], [400, 'harness.secret'], reply.text);
+  }
+  assert.strictEqual(read(file(dir, path)), before, 'nothing was written');
+  noSecrets((await getFile(path)).text);
+
+  // Left where it is, or moved to another place that is hidden, it still means the value.
+  const kept = await save(path, json({ ...doc, env: { ...doc.env, OTHER_TOKEN: placeholder, EDITOR: 'nano' } }), shown.json.hash);
+  assert.strictEqual(kept.status, 200, kept.text);
+  const now = JSON.parse(read(file(dir, path)));
+  assert.deepStrictEqual([now.env.API_TOKEN, now.env.OTHER_TOKEN, now.env.EDITOR], [SECRETS[0], SECRETS[0], 'nano']);
+  noSecrets((await getFile(path)).text);
+});
