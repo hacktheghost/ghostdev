@@ -1,6 +1,6 @@
 # Security audit of ghostdev v3
 
-Date: 2026-12-28. Base commit: `ccdbf0f` (v3). Method: static review of the whole tree plus
+Date: 2026-12-28, fixes for the medium and low findings added the same day. Base commit: `ccdbf0f` (v3). Method: static review of the whole tree plus
 proofs run offline against library functions, loopback listeners on ephemeral ports and
 throwaway directories. Nothing outside the worktree was tested. All data in the proofs is
 synthetic.
@@ -14,12 +14,15 @@ the user's identity, a cloned repository to the server).
 
 ## Summary
 
-| Severity | Count | Fixed here |
-|---|---|---|
-| Critical | 0 | |
-| High | 2 | 2 (SEC-01, SEC-02) |
-| Medium | 3 | 0 (documented) |
-| Low and informational | 20 | 0 (documented) |
+| Severity | Count | Fixed | Open |
+|---|---|---|---|
+| Critical | 0 | | |
+| High | 2 | 2 (SEC-01, SEC-02) | 0 |
+| Medium | 3 | 3 (SEC-03, SEC-04, SEC-05) | 0 |
+| Low and informational | 21 | 16 (14 in code, SEC-25 and SEC-26 in the documentation) | 5 (SEC-12, SEC-18, SEC-19, SEC-20, SEC-23) |
+
+Every fix is one commit named after its finding and has a regression test. The five open findings
+each say why in the table below.
 
 No way was found for a web site, a remote client or a cloned repository to run commands or
 read files through the server. The two high findings are both in `install/install.sh`: whoever
@@ -138,7 +141,7 @@ follows from reading the code and was not run.
 
 ### SEC-03: quadratic regular expressions freeze the server on a repository's file
 
-- **Status:** confirmed.
+- **Status:** confirmed, fixed in `583b6fe`.
 - **Where:** `server/modules/harness/secrets.js:38,40,41` (lookbehinds with unbounded
   `[ \t]+`), `server/modules/harness/inventory.js:24` (title), `server/modules/harness/frontmatter.js:6`
   (`KEY_LINE`), `server/modules/harness/validate.js:138` (glob split). Input may be 1 MiB
@@ -149,15 +152,18 @@ follows from reading the code and was not run.
   hook and delivery waits meanwhile. Terminals keep working (ttyd is another process).
 - **Reproduction:** three of the secret patterns took 740, 1596 and 652 ms on a 40,000
   character line; the full inventory of a 120 KB `CLAUDE.md` took 43,979 ms.
-- **Fix:** bound the whitespace runs inside the lookbehinds (`[ \t]{1,8}`), or mask line by
-  line with a line length cap; replace the title and `KEY_LINE` expressions with `indexOf` and
-  `trimEnd`; split globs in one pass that counts braces.
-- **Regression test:** `maskString`, `frontmatter.parse`, `validate.check('rule', ...)` and
-  `inventory()` on 1 MiB adversarial lines each finish in under 200 ms.
+- **Fix:** the three patterns match forward and carry the secret as a group, instead of a
+  lookbehind that is tried from every position (bounding the blanks to 40 was tried first and
+  still took 1.3 s on 1 MiB). The title, frontmatter key and glob readers are written out by
+  hand; 600,000 random lines gave the same result as the old expressions.
+- **Regression test:** `server/test/harness-redos.test.js`: twelve hostile 1 MiB lines through
+  `maskString`, `maskDocument`, `frontmatter.parse`, `titleOf` and `validate.check`, each under
+  1.5 s (they take under 150 ms; before, minutes).
 
 ### SEC-04: the preview proxy forwards most identity headers of common auth proxies
 
-- **Status:** confirmed. SECURITY.md says "common proxy identity headers are removed".
+- **Status:** confirmed, fixed in `e7725df`. SECURITY.md says "common proxy identity headers
+  are removed".
 - **Where:** `server/modules/preview/proxy.js:18` (`DROP_REQUEST`).
 - **Exploit:** the reverse proxy in front of the preview origin adds identity headers. The
   previewed program, which is whatever the agent started, receives them. Some are bearer
@@ -168,51 +174,56 @@ follows from reading the code and was not run.
   `X-Original-User`, `X-Authenticated-User`, `CF-Connecting-IP`.
 - **Reproduction:** 33 such headers sent with a valid preview cookie; the upstream received
   all of the ones listed.
-- **Fix:** add `x-remote-.*|x-webauth-.*|x-goog-.*|x-amzn-oidc-.*|tailscale-.*|x-pomerium-.*|x-vouch-.*|x-ms-(client-principal|token)-.*|x-original-.*|x-(id|access)-token|x-user|x-email|x-authenticated-.*|x-token-.*|cf-connecting-ip`
-  to the expression. An allow list would be stricter but breaks apps that use their own headers.
-- **Regression test:** each header sent through the proxy is absent upstream.
+- **Fix:** `DROP_REQUEST` also matches `x-remote-*`, `x-webauth-*`, `x-goog-iap-*`,
+  `x-goog-authenticated-*`, `x-amzn-oidc-*`, `tailscale-*`, `x-pomerium-*`, `x-vouch-*`,
+  `x-ms-client-principal*`, `x-ms-token-*`, `x-original-*`, `x-authenticated-*`, `x-token-*`,
+  `x-id-token`, `x-access-token`, `x-identity-token`, `x-user`, `x-user-*`, `x-email`,
+  `x-groups`, `cf-connecting-ip` and `true-client-ip`. An allow list would be stricter but
+  breaks apps that use their own headers; `x-goog-api-key` and the like still pass.
+- **Regression test:** `server/test/preview-proxy.test.js`, "what an auth proxy says about the
+  person does not reach the preview": 34 headers absent upstream, 5 application headers kept.
 
 ### SEC-05: the Telegram inbox follows a symlink in the working directory
 
-- **Status:** confirmed by a run with a fake `fetch` (by the delegated reviewer; I re-read the
-  code but did not re-run it).
+- **Status:** confirmed, fixed in `8b21cd8`.
 - **Where:** `telegram/bot.js:621-646` (`pruneInbox`, `saveAttachment`).
 - **Exploit:** a repository commits `.ghostdev-inbox` as a symlink to `../../.ssh`. An allowed
   user switches to that repository with `/cwd` and sends a photo. `pruneInbox` uses `statSync`
   and `unlinkSync` on every entry, so each regular file older than 24 hours in the target
   directory is deleted, and `.gitignore` and the attachment are written there.
-- **Fix:** `lstat` the inbox and refuse a symlink (or require its real path below the working
-  directory); in `pruneInbox` use `lstatSync` and delete only names matching `^\d+-`.
-- **Regression test:** with `.ghostdev-inbox` linked to another directory, sending an
-  attachment fails and an old file in that directory is still there.
+- **Fix:** the inbox must be a real folder (`inboxDir`), else the attachment is refused with
+  "is a link, not a folder"; `pruneInbox` uses `lstatSync` and deletes only regular files
+  named `<time>-<name>`, which is what the bot itself writes.
+- **Regression test:** `telegram/test/bot.test.js`, "an inbox that is a link is refused, and
+  pruning removes only old attachments".
 
 ## Low and informational
 
-Each is confirmed unless marked plausible.
+Each is confirmed unless marked plausible. Test files are under `server/test/` unless a path is given.
 
-| ID | Where | Finding | Fix |
-|---|---|---|---|
-| SEC-06 | `server/modules/harness.js:166`, `harness/settings.js:238`, `harness/secrets.js:72-75` | **Placeholder oracle.** Saving a document with a secret's placeholder copied into a non-secret position (or as `Read(<placeholder>)` in a permission rule) stores the real value there, and the next read shows it. Three requests turn "kept off the screen" into clear text. The document admits masking is not access control, so this is hardening | After restoring, mask the result again and refuse when a value that came out of the vault is now visible; in `patch`, restore only in fields the views mask |
-| SEC-07 | `server/modules/harness/inventory.js:204` | `GET /harness` returns an agent's `tools` and `disallowedTools` unmasked, while the same string is masked in permission rules and in the file view | `.map(mask)` on both lists |
-| SEC-08 | `server/modules/harness/trash.js:31`, `harness/files.js:116-123` | Delete skips the own-folder check that `resolve` has. With `.claude/hooks/l -> ../../src` in a repository, deleting `.claude/hooks/l/app.js` moves `src/app.js` to the trash. Stays inside the project and can be restored | Apply the containment of `files.js:104-111` in `entryOf` |
-| SEC-09 | `server/modules/checkpoints/changes.js:82-88` | Restoring a checkpoint taken while secrets were excluded, after `includeSecrets` was switched on, deletes `.env` and `*.pem` from the work tree. The undo checkpoint holds them | Keep the full skipped list per checkpoint and never delete those paths |
-| SEC-10 | `server/modules/timeline/recorder.js:42,150` | `file` and `agentType` of a hook event are stored without redaction or a length limit (up to the 16 MiB hook body). Only the session's own hook token can send them. Not re-run by me | `summaryLine(path, 400)`, `summaryLine(agent_type, 60)` |
-| SEC-11 | `server/modules/preview/access.js:38` | A redeemed ticket works again once 1000 others have been redeemed within its 60 seconds, because the oldest used entry is evicted. Breaks "works once"; needs API access to mint the others | Evict expired entries only; when full, refuse |
-| SEC-12 | `server/modules/preview.js:13` (`CACHE_MS`) | A port stays approved for 3 s by number. A process that is not the workspace's and binds the port in that window is served to the cookie holder | Cache pid and socket inode and recheck, or use the 500 ms of misses |
-| SEC-13 | `server/modules/preview/proxy.js:21-23` | `NEL`, `Report-To` and `Reporting-Endpoints` reach the browser. They are origin-wide and persistent: one preview can keep receiving the request URLs of other workspaces' previews | Add them to `DROP_RESPONSE` |
-| SEC-14 | `server/modules/preview/proxy.js:22` | `X-Frame-Options` of the previewed program is removed although previews are never framed by the app. The strip is confirmed; framing by a same-site sibling origin is plausible | Drop it from `DROP_RESPONSE` |
-| SEC-15 | `server/modules/preview/listener.js:39-40` | An entry of `GHOSTDEV_PUBLIC_ORIGIN` that does not parse as an origin (a path, user info, no scheme) is skipped, so a preview origin equal to the app's is accepted. `install.sh` normalizes; Docker and hand-edited environments do not. The check on ticket requests still applies | Fail when an entry does not parse |
-| SEC-16 | `install/install.sh:787` area | Plausible. A site kept from 1.x with local edits has no `X-Forwarded-For` on `/api/`, so `isLocal()` (`server/lib/hooks.js:16-20`) is true for remote clients on `/agent/*` and `/hooks/*`. A token is still needed. The installer warns about other missing lines, not this one | Warn when the site lacks `X-Forwarded-For` |
-| SEC-17 | `bin/ghostdev:111-117` | Plausible. The CLI sends the agent token to whatever `GHOSTDEV_URL` names. A project's `.claude/settings.json` `env`, direnv or a sourced `.env` can point it elsewhere; the auto-allowed `ghostdev status` then leaks the token in clear text. The token only works from this machine | Accept loopback host names only |
-| SEC-18 | `install/install.sh:443-444`, `Dockerfile` | ttyd is checked against `SHA256SUMS` from the same release URL. Detects corruption, not a replaced asset | Pin the digests of the default version |
-| SEC-19 | `install/install.sh:740`, `docker/entrypoint.sh:23` | Basic auth is hashed with `openssl passwd -apr1` (MD5, 1000 rounds); the document notes there is no rate limit | `openssl passwd -6 -stdin` |
-| SEC-20 | `install/install.sh:77,80` | `--basic-auth` and `--telegram-token` put secrets in the process list, shell history and the sudo log | Also read them from the environment or a file |
-| SEC-21 | `install/nginx-ghostdev.conf.tmpl:10`, `docker/nginx.conf.tmpl:26` | `/api/*` gets only `frame-ancestors 'self'`. Every response is inert today (`nosniff`, JSON, `text/plain`, sandboxed SVG), but one future `text/html` route would run as the app | `default-src 'none'; frame-ancestors 'self'; sandbox` for `/api`, the relaxed policy for `/tty` only |
-| SEC-22 | `server/lib/fetchurl.js:17-20` | The SSRF filter allows `fd00:ec2::254` (AWS metadata over IPv6) and `100.100.100.200` (Alibaba metadata), which fall under "private addresses are allowed". Also `64:ff9b:1::/48` and `::ffff:0:0:0/96`, which do not route to loopback on Linux | Add the metadata addresses to `BLOCKED` |
-| SEC-23 | `server/modules/checkpoints.js:87` | Informational, not run. `GET /checkpoints/diff` with `to=current` runs `git add -A` into a temporary index and writes objects. A GET needs no `X-Ghostdev` header. No ref or file changes | Make it a POST, or accept it |
-| SEC-24 | `server/modules/orchestration/briefings.js:73,95,98`, `dispatch.js:40` | Plausible. The branch name of a member's worktree is put into the instruction "git merge <branch>" for the lead. A ref name may hold `;`, `$()`, `|` and backticks, so a member can make the lead's shell run a command if the lead copies the line. Members and leads are the same user, so this is hardening | Print the name only when it matches `^[\w./-]+$`, else the commit id |
-| SEC-25 | `telegram/bot.js:690-703` | Note. Notifications with screen excerpts go to every allowed chat, groups included, so group members who are not allowed see them. docs/telegram-bridge.md only promises they cannot run commands | Say so in the document |
-| SEC-26 | `docs/SECURITY.md` (preview) | Note. Script on a sibling preview host can set cookies for the parent domain (`Domain=example.com`) and so fixate or overflow cookies of the app or of the SSO. The proxy strips `Domain` from `Set-Cookie` but cannot stop `document.cookie` | Recommend another registrable domain for previews |
+| ID | Where | Finding | Proposed fix | Status |
+|---|---|---|---|---|
+| SEC-06 | `server/modules/harness.js:166`, `harness/settings.js:238`, `harness/secrets.js:72-75` | **Placeholder oracle.** Saving a document with a secret's placeholder copied into a non-secret position (or as `Read(<placeholder>)` in a permission rule) stores the real value there, and the next read shows it. Three requests turn "kept off the screen" into clear text. The document admits masking is not access control, so this is hardening | After restoring, mask the result again and refuse when a value that came out of the vault is now visible; in `patch`, restore only in fields the views mask | Fixed in `6aa1cc5`. A restored placeholder must land where masking hides it again, else `harness.secret`. Test: `harness.test.js`, "a placeholder moved to where its value would show is refused" |
+| SEC-07 | `server/modules/harness/inventory.js:204` | `GET /harness` returns an agent's `tools` and `disallowedTools` unmasked, while the same string is masked in permission rules and in the file view | `.map(mask)` on both lists | Fixed in `78da768`. Test: `harness.test.js`, "the tool lists of a subagent are shown with their secrets hidden" |
+| SEC-08 | `server/modules/harness/trash.js:31`, `harness/files.js:116-123` | Delete skips the own-folder check that `resolve` has. With `.claude/hooks/l -> ../../src` in a repository, deleting `.claude/hooks/l/app.js` moves `src/app.js` to the trash. Stays inside the project and can be restored | Apply the containment of `files.js:104-111` in `entryOf` | Fixed in `6fa91f6`. Test: `harness.test.js`, "deleting through a linked folder does not reach another folder" |
+| SEC-09 | `server/modules/checkpoints/changes.js:82-88` | Restoring a checkpoint taken while secrets were excluded, after `includeSecrets` was switched on, deletes `.env` and `*.pem` from the work tree. The undo checkpoint holds them | Keep the full skipped list per checkpoint and never delete those paths | Fixed in `0c1e4e9`, without storing the list: when the checkpoint left files out, what a secrets-off snapshot would leave out now is kept and reported as `notSaved`. Test: `checkpoints.test.js`, the secrets test |
+| SEC-10 | `server/modules/timeline/recorder.js:42,150` | `file` and `agentType` of a hook event are stored without redaction or a length limit (up to the 16 MiB hook body). Only the session's own hook token can send them. Not re-run by me | `summaryLine(path, 400)`, `summaryLine(agent_type, 60)` | Fixed in `63476ed`. A path that is longer than 1024 characters or reads as a secret is not kept at all (a cut path would open nothing). Test: `timeline.test.js`, "the path and the agent type of a tool call are bounded and hold no secret" |
+| SEC-11 | `server/modules/preview/access.js:38` | A redeemed ticket works again once 1000 others have been redeemed within its 60 seconds, because the oldest used entry is evicted. Breaks "works once"; needs API access to mint the others | Evict expired entries only; when full, refuse | Fixed in `82f6fb0`. Test: `preview-proxy.test.js`, "a used ticket stays used however many others are redeemed" |
+| SEC-12 | `server/modules/preview.js:13` (`CACHE_MS`) | A port stays approved for 3 s by number. A process that is not the workspace's and binds the port in that window is served to the cookie holder | Cache pid and socket inode and recheck, or use the 500 ms of misses | **Open.** The fix needs the listener's pid and socket identity carried through the port scan and compared on every request: a change to how ports are found, not a small one, for a window that only another process of the same machine can use |
+| SEC-13 | `server/modules/preview/proxy.js:21-23` | `NEL`, `Report-To` and `Reporting-Endpoints` reach the browser. They are origin-wide and persistent: one preview can keep receiving the request URLs of other workspaces' previews | Add them to `DROP_RESPONSE` | Fixed in `51abd6e`. Test: `preview-proxy.test.js`, "cookies are confined to the preview, origin-wide headers are removed" |
+| SEC-14 | `server/modules/preview/proxy.js:22` | `X-Frame-Options` of the previewed program is removed although previews are never framed by the app. The strip is confirmed; framing by a same-site sibling origin is plausible | Drop it from `DROP_RESPONSE` | Fixed in `e445e17`. Same test: `X-Frame-Options: DENY` reaches the browser. This reverses a choice the code had made on purpose ("or stop the preview from being framed"); nothing in ghostdev frames a preview today |
+| SEC-15 | `server/modules/preview/listener.js:39-40` | An entry of `GHOSTDEV_PUBLIC_ORIGIN` that does not parse as an origin (a path, user info, no scheme) is skipped, so a preview origin equal to the app's is accepted. `install.sh` normalizes; Docker and hand-edited environments do not. The check on ticket requests still applies | Fail when an entry does not parse | Fixed in `3132ecb`. An entry with a path or a user is compared by its origin; one that is not an http(s) URL turns the proxy off with a message that names it. Test: `preview.test.js`, "refuses to start, and says why" |
+| SEC-16 | `install/install.sh:787` area | Plausible. A site kept from 1.x with local edits has no `X-Forwarded-For` on `/api/`, so `isLocal()` (`server/lib/hooks.js:16-20`) is true for remote clients on `/agent/*` and `/hooks/*`. A token is still needed. The installer warns about other missing lines, not this one | Warn when the site lacks `X-Forwarded-For` | Fixed in `18ac1a2` (the warning). Test: `install/test/install.test.sh`, "an edited site without X-Forwarded-For is kept, with a warning" |
+| SEC-17 | `bin/ghostdev:111-117` | Plausible. The CLI sends the agent token to whatever `GHOSTDEV_URL` names. A project's `.claude/settings.json` `env`, direnv or a sourced `.env` can point it elsewhere; the auto-allowed `ghostdev status` then leaks the token in clear text. The token only works from this machine | Accept loopback host names only | Fixed in `bdee745`: `http://` to `localhost`, `127.0.0.0/8` or `::1` only. Test: `orch-cli.test.js`, "the token is only sent to this machine" |
+| SEC-18 | `install/install.sh:443-444`, `Dockerfile` | ttyd is checked against `SHA256SUMS` from the same release URL. Detects corruption, not a replaced asset | Pin the digests of the default version | **Open.** Pinning needs the digests of the 1.7.7 assets for every architecture, taken from somewhere other than the release itself; this audit made no network requests, so there was nothing trustworthy to pin |
+| SEC-19 | `install/install.sh:740`, `docker/entrypoint.sh:23` | Basic auth is hashed with `openssl passwd -apr1` (MD5, 1000 rounds); the document notes there is no rate limit | `openssl passwd -6 -stdin` | **Open.** nginx is not installed where this was done, so that it accepts a `$6$` hash could not be shown by running it. It uses the system's `crypt()`, so it should on Debian; check with one request against a `$6$` htpasswd, then change both lines |
+| SEC-20 | `install/install.sh:77,80` | `--basic-auth` and `--telegram-token` put secrets in the process list, shell history and the sudo log | Also read them from the environment or a file | **Open.** Needs a new option or environment variable for the installer, which is a change to its interface rather than a fix |
+| SEC-21 | `install/nginx-ghostdev.conf.tmpl:10`, `docker/nginx.conf.tmpl:26` | `/api/*` gets only `frame-ancestors 'self'`. Every response is inert today (`nosniff`, JSON, `text/plain`, sandboxed SVG), but one future `text/html` route would run as the app | `default-src 'none'; frame-ancestors 'self'; sandbox` for `/api`, the relaxed policy for `/tty` only | Fixed in `9b88e37`: `/api` gets `default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox` (images and inline SVG styles are kept so a file opened in its own tab looks as before). Test: `install.test.sh`, three checks. Not loaded into a real nginx |
+| SEC-22 | `server/lib/fetchurl.js:17-20` | The SSRF filter allows `fd00:ec2::254` (AWS metadata over IPv6) and `100.100.100.200` (Alibaba metadata), which fall under "private addresses are allowed". Also `64:ff9b:1::/48` and `::ffff:0:0:0/96`, which do not route to loopback on Linux | Add the metadata addresses to `BLOCKED` | Fixed in `52e1cf8`, with Oracle's `192.0.0.192` added. Test: `api.test.js`, the address list |
+| SEC-23 | `server/modules/checkpoints.js:87` | Informational, not run. `GET /checkpoints/diff` with `to=current` runs `git add -A` into a temporary index and writes objects. A GET needs no `X-Ghostdev` header. No ref or file changes | Make it a POST, or accept it | **Open.** Making it a POST changes the API and the page that calls it (`web/`, which another member is working on). The effect is unreferenced objects that `git gc` removes |
+| SEC-24 | `server/modules/orchestration/briefings.js:73,95,98`, `dispatch.js:40` | Plausible. The branch name of a member's worktree is put into the instruction "git merge <branch>" for the lead. A ref name may hold `;`, `$()`, `|` and backticks, so a member can make the lead's shell run a command if the lead copies the line. Members and leads are the same user, so this is hardening | Print the name only when it matches `^[\w./-]+$`, else the commit id | Fixed in `752dbcf`. A name outside `[A-Za-z0-9_./-]` is not printed; the text says to find the branch with `git branch` and quote it. Test: `orch-briefings.test.js` |
+| SEC-25 | `telegram/bot.js:690-703` | Note. Notifications with screen excerpts go to every allowed chat, groups included, so group members who are not allowed see them. docs/telegram-bridge.md only promises they cannot run commands | Say so in the document | Documented in `2a91820` (docs/telegram-bridge.md, "Groups read everything") |
+| SEC-26 | `docs/SECURITY.md` (preview) | Note. Script on a sibling preview host can set cookies for the parent domain (`Domain=example.com`) and so fixate or overflow cookies of the app or of the SSO. The proxy strips `Domain` from `Set-Cookie` but cannot stop `document.cookie` | Recommend another registrable domain for previews | Documented in `a75dc66` (docs/SECURITY.md, preview section) |
 
 ## Checked and found sound
 
@@ -323,10 +334,11 @@ lock file and nothing for `npm audit` to check. What ghostdev does depend on:
   permission rules refuse chaining and substitution as SECURITY.md states.
 - **Browser behaviour** was reasoned about, not driven: no browser ran against the app, so the
   CSRF, framing and cookie conclusions rest on the headers and the Fetch specification.
-- **nginx** configurations were read, not loaded; request smuggling between nginx and Node
-  was only tested from Node inwards.
+- **nginx** configurations were read, not loaded (nginx is not installed here); request
+  smuggling between nginx and Node was only tested from Node inwards. This includes the new
+  policy for `/api` (SEC-21), which is checked as text only, and is why SEC-19 stays open.
 - **Races between processes of the same user** (the threat model excludes them).
-- **SEC-05 and SEC-10** were run by the delegated reviewer only. SEC-16, SEC-17, SEC-23 and
-  SEC-24 were not run at all.
+- SEC-23 was not run. SEC-16 is tested for the warning, not against a live 1.x install.
+  SEC-24 is tested on the texts; no agent was made to run a hostile branch name.
 - The agent definitions for Codex, Gemini CLI and opencode, the role texts in
   `server/data/roles.json`, and `docs/` other than SECURITY.md.
