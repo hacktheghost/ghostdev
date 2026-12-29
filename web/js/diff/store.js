@@ -24,7 +24,7 @@ export function existingStore(id) {
 }
 
 // `wrap: null` = not chosen: phones wrap, wider screens scroll.
-const PREFS = { mode: 'tree', layout: 'unified', wrap: null, hideWs: false, syntax: true, palette: 'default', hintSeen: false, notesOpen: false };
+const PREFS = { mode: 'tree', layout: 'unified', wrap: null, hideWs: false, syntax: true, palette: 'default', hintSeen: false, notesOpen: false, imageMode: 'side' };
 
 function createStore(firstCtx) {
   let ctx = firstCtx;
@@ -488,6 +488,9 @@ function createStore(firstCtx) {
     return ctx.api.get('git/diff', query);
   }
 
+  // A conflicted file as the blocks of a three-way merge (docs/api.md).
+  const conflict = (path) => ctx.api.get('git/conflict', { ws, path });
+
   async function file(path, ref) {
     const query = ref ? { ws, path, ref } : { ws, path };
     const url = typeof ctx.api.url === 'function' ? ctx.api.url('git/file', query) : 'api/git/file?' + new URLSearchParams(query);
@@ -536,6 +539,8 @@ function createStore(firstCtx) {
     unstage: (paths) => act('unstage', () => post('git/unstage', { paths })),
     unstageAll: () => act('unstage', () => post('git/unstage', { all: true })),
     discard: (paths) => act('discard', () => post('git/discard', { paths })),
+    // Writes the resolved text of a conflicted file and stages it.
+    resolve: (path, content) => act('resolve', () => post('git/resolve', { path, content })),
     // `lines` (indexes into the hunk) stages or unstages only part of it.
     hunk: (kind, path, hunk, { context, lines } = {}) => act(kind + '-hunk', () => post('git/' + kind + '-hunk', {
       path, hunk: hunk.header, id: hunk.id, context, ...(lines ? { lines } : {}),
@@ -682,6 +687,7 @@ function createStore(firstCtx) {
     checkAi,
     commitDetail,
     diff,
+    conflict,
     file,
     baseRef,
     bind(next) {

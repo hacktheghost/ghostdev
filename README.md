@@ -135,6 +135,7 @@ Add a project (a git repository under the files root), then create a workspace: 
 | `Alt`+`Z` | Maximize or restore the pane |
 | `Alt`+`C` | Chat or terminal of the session (agents with a chat view) |
 | `Alt`+`B`, `Alt`+`E`, `Alt`+`G` | Sidebar, file panel, changes panel |
+| `Alt`+`Shift`+`F` | Search in the files of the workspace |
 | `Alt`+`A` | Peek at the next session waiting for you |
 | `Alt`+`Shift`+`W` | Tiles or windows |
 | `Ctrl`+`Alt`+arrows | Snap the window |

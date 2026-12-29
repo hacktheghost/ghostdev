@@ -7,6 +7,7 @@
 // It fills demo/ with files to search, two changed images and a merge that stops on conflicts,
 // creates a workspace on it and drives scripts/ui-shot.mjs. Screenshots, per width W:
 //   PREFIX-search-W.png            results grouped by file
+//   PREFIX-search-open-W.png       a result opened in the editor at its line
 //   PREFIX-search-replace-W.png    the preview of a replacement, one match and one file left out
 //   PREFIX-search-confirm-W.png    the question before anything is written
 //   PREFIX-search-done-W.png       after replacing (last width only: it changes the files)
@@ -14,6 +15,7 @@
 //   PREFIX-image-slider-W.png      the same with the before/after slider
 //   PREFIX-conflict-W.png          base, ours and theirs of a conflicted file
 //   PREFIX-conflict-chosen-W.png   with a choice made in every block
+//   PREFIX-conflict-markers-W.png  the same file with its markers, and the way back
 //   PREFIX-conflict-saved-W.png    after saving (last width only: it resolves the file)
 // It also checks on disk what the replacement and the resolution wrote. Exit status: ui-shot's,
 // or 1 when one of those checks fails.
@@ -110,6 +112,32 @@ const ws = await until('the workspace', async () => (await api('GET', '/workspac
 const select = `import('/js/workbench/index.js').then((m) => { m.select(${JSON.stringify(ws.id)}); return m.currentWorkspace()?.name; })`;
 const panel = (id) => `import('/js/panels/host.js').then((m) => { m.open(${JSON.stringify(id)}); return m.activeId(); })`;
 const text = (sel) => `document.querySelector(${JSON.stringify(sel)})?.textContent`;
+// Resolves once an element matching `sel` holds exactly `value`.
+const shows = (sel, value) => `new Promise((done, fail) => { const end = Date.now() + 15000; (function look() {
+  if ([...document.querySelectorAll(${JSON.stringify(sel)})].some((el) => el.textContent === ${JSON.stringify(value)})) done(true);
+  else if (Date.now() > end) fail(new Error('never showed ' + ${JSON.stringify(value)})); else setTimeout(look, 100); })(); })`;
+// Polls `test` (an expression) in the page until it is truthy.
+const eventually = (test, what) => `new Promise((done, fail) => { const end = Date.now() + 15000; (function look() {
+  let value; try { value = ${test}; } catch (e) { value = null; }
+  if (value) done(value === true ? true : String(value)); else if (Date.now() > end) fail(new Error(${JSON.stringify('never: ' + what)})); else setTimeout(look, 100); })(); })`;
+// Opens a file of the changes panel: back to the list where the diff covers it, then its row.
+const openChange = (name) => eventually(`(() => {
+  const row = [...document.querySelectorAll('.ch-row.ch-file')].find((r) => r.checkVisibility() && r.textContent.includes(${JSON.stringify(name)}));
+  if (row) { row.click(); return true; }
+  const back = document.querySelector('.df-back');
+  if (back && back.checkVisibility()) back.click();
+  return false; })()`, 'a row for ' + name);
+const loaded = (sel) => eventually(`[...document.querySelectorAll(${JSON.stringify(sel)})].length > 0 && [...document.querySelectorAll(${JSON.stringify(sel)})].every((img) => img.complete && img.naturalWidth > 0)`, sel + ' loaded');
+const slideTo = (value) => `(() => { const range = document.querySelector('.df-slide-range'); range.value = ${value}; range.dispatchEvent(new Event('input', { bubbles: true })); return getComputedStyle(document.querySelector('.df-slide-before')).clipPath; })()`;
+// Clicks the result of `name` at `line`, by what the row says and not by where it is.
+const openResult = (name, line) => eventually(`(() => {
+  const group = [...document.querySelectorAll('.sr-group')].find((g) => g.querySelector('.sr-name')?.textContent === ${JSON.stringify(name)});
+  const row = group && [...group.querySelectorAll('.sr-match')].find((m) => m.querySelector('.sr-line').textContent === '${line}');
+  if (!row) return false;
+  row.click();
+  return true; })()`, `a result in ${name} at line ${line}`);
+const editorLine = `(() => { const area = document.querySelector('textarea.editor-text[aria-label="router.js"]');
+  return area && area.selectionStart > 0 && 'router.js open at line ' + area.value.slice(0, area.selectionStart).split('\\n').length; })()`;
 let status = 0;
 const failures = [];
 function shot(width, steps) {
@@ -122,17 +150,36 @@ function shot(width, steps) {
 const expect = (what, ok) => { if (!ok) failures.push(what); };
 
 const search = (width) => ['--eval', panel('search'), '--click', '.sr-query', '--type', 'session', '--wait', '.sr-match', '--eval', text('.sr-status'), '--shot', `${out}-search`,
-  '--click', '.sr-opt[data-key="matchCase"]', '--click', '.sr-opt[data-key="word"]', '--click', '.sr-mode[aria-pressed]', '--wait', '.sr-replace', '--type', 'visit', '--wait', '.sr-new',
+  // A result opens the file in the editor with the cursor on its line (router.js, line 4).
+  '--eval', openResult('router.js', 4), '--eval', eventually(editorLine, 'the editor on router.js'), '--shot', `${out}-search-open`,
+  '--eval', panel('search'), '--wait', '.sr-match',
+  '--click', '.sr-opt[data-key="matchCase"]', '--click', '.sr-opt[data-key="word"]', '--click', '.sr-mode[aria-pressed]', '--wait', '.sr-replace', '--type', 'visit', '--eval', shows('.sr-new', 'visit'),
   '--click', '.sr-group:first-child .sr-check', '--click', '.sr-group:nth-child(2) .sr-item:nth-child(3) .sr-skip', '--eval', text('.sr-status'), '--shot', `${out}-search-replace`,
   '--click', '.sr-go', '--wait', 'dialog[open]', '--shot', `${out}-search-confirm`,
-  ...(width === widths[widths.length - 1] ? ['--click', 'dialog[open] .btn.danger, dialog[open] .btn.primary', '--wait', '.toast', '--sleep', '600', '--eval', text('.sr-status'), '--shot', `${out}-search-done`] : ['--key', 'Escape'])];
+  ...(width === widths[widths.length - 1] ? ['--click', 'dialog[open] .btn.danger, dialog[open] .btn.primary', '--wait', '.toast', '--sleep', '600', '--eval', text('.sr-status'), '--shot', `${out}-search-done`,
+  '--eval', eventually(`(() => { const area = document.querySelector('textarea.editor-text[aria-label="router.js"]'); return area && area.value.includes("return { visit, path") && 'the open editor shows the replacement'; })()`, 'the open editor to reload'), '--eval', `document.querySelectorAll('.toast button').forEach((b) => b.click())`] : ['--key', 'Escape'])];
 
-for (const width of widths) shot(width, search(width));
+const image = () => ['--eval', panel('changes'), '--eval', openChange('logo.png'), '--click', '.df-image-mode [data-mode="side"]', '--eval', loaded('.df-images img'), '--shot', `${out}-image-side`,
+  '--click', '.df-image-mode [data-mode="slider"]', '--eval', loaded('.df-slide-stage img'), '--eval', slideTo(35), '--shot', `${out}-image-slider`];
+
+const pick = (n, side) => ['--click', `.mg-block:nth-of-type(${n}) .mg-pick[data-pick="${side}"]`];
+const conflict = (width) => ['--eval', openChange('settings.ini'), '--wait', '.mg-block', '--eval', text('.mg-progress'), '--shot', `${out}-conflict`,
+  ...pick(1, 'theirs'), ...pick(2, 'both'), '--eval', text('.mg-progress'), '--shot', `${out}-conflict-chosen`,
+  '--click', '.mg-markers', '--wait', '.df-banner-actions', '--shot', `${out}-conflict-markers`, '--click', '.df-banner-actions .btn:first-child', '--wait', '.mg-block',
+  '--eval', text('.mg-progress'),
+  ...(width === widths[widths.length - 1] ? ['--click', '.mg-save', '--eval', eventually(`!document.querySelector('.mg')`, 'the conflict view to close'), '--sleep', '600', '--shot', `${out}-conflict-saved`] : [])];
+
+for (const width of widths) shot(width, [...search(width), ...image(), ...conflict(width)]);
 // Whole words with the same case; one file and one match were left out.
 expect('docs/guide.md was left out of the replacement', read('docs/guide.md').includes('A session starts'));
 expect('src/router.js was rewritten except for the match left out', read('src/router.js') === "import { openSession } from './visit.js';\n\nexport function route(request) {\n  const session = openSession(request.user);\n  return { visit, path: request.path };\n}\n");
 expect('src/session.js was rewritten', read('src/session.js').includes('const visit = { user, startedAt: Date.now() };'));
 expect('the ignored file was not touched', read('dist/bundle.js') === 'var session = "ignored by git";\n');
+
+// Theirs for the port, both for the log level; what merged cleanly comes from both branches.
+expect('settings.ini holds the chosen resolution', read('settings.ini') === settings({ 3: 'port = 9090', 5: 'retries = 5', 9: 'ttl = 600', 12: 'level = warn\nlevel = debug' }));
+expect('settings.ini is no longer in conflict', git('diff', '--name-only', '--diff-filter=U').trim() === '');
+expect('settings.ini is staged', git('diff', '--cached', '--name-only').split('\n').includes('settings.ini'));
 
 if (failures.length) {
   console.error('ui-editor-check: ' + failures.join('; '));

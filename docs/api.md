@@ -228,6 +228,7 @@ Every route answers 409 when the workspace folder cannot be used as a repository
 | `/git/log` | `limit` (50, max 500), `skip`, `all=1` |
 | `/git/commit` | `sha` |
 | `/git/branches`, `/git/pr` | |
+| `/git/conflict` | `path`: a conflicted file as a three-way merge, see [below](#conflicts) |
 
 | `POST` | Body |
 |---|---|
@@ -241,6 +242,44 @@ Every route answers 409 when the workspace folder cannot be used as a repository
 | `/git/fetch` | |
 | `/git/pr/create` | `{ title, body?, base?, draft? }`; needs `gh` |
 | `/git/ai/commit-message` | Returns `{ message, truncated }` from the staged diff |
+| `/git/search`, `/git/replace` | Text or a regular expression in the files of the workspace, see [below](#search-and-replace) |
+| `/git/resolve` | `{ path, content }`: writes the file and stages it, see [below](#conflicts) |
+
+### Search and replace
+
+`POST /git/search` takes `{ query, regex?, matchCase?, word?, include?, replace? }`. It reads only; it is a `POST` because a pattern does not belong in an address. `query` is one line of at most 1000 characters, a JavaScript regular expression when `regex` is true. `include` is a comma-separated list of names or globs, `!` to exclude (`"src, *.js, !dist"`). The files searched are the tracked ones and the untracked ones that `.gitignore` does not exclude; `.git`, symbolic links, binary files, files that are not UTF-8 and files over 2 MB are left out, and nothing outside the workspace root is read. Matching is line by line.
+
+```json
+{ "files": [{ "path": "src/a.js", "rev": "1f0c…", "count": 2,
+              "matches": [{ "line": 4, "col": 9, "len": 7, "text": "  const session = open();", "at": 8, "to": "visit" }] }],
+  "matches": 2, "truncated": false, "timedOut": false, "skipped": { "large": 0, "binary": 0 } }
+```
+
+`text` is the line, cut to 240 characters around the match, and `at` the offset of the match in it; `col` is its column in the file. `to` is there when `replace` was sent: what the match would become (`$1`, `$<name>`, `$&` and `$$` are expanded in a regular expression search only). At most 2000 matches are described, 200 per file; `count` is the real number in each file listed. `truncated` means files were left unsearched or matches undescribed, `timedOut` that the 10 seconds ran out. An unusable pattern answers 400 with `{ invalidPattern: true }`.
+
+`POST /git/replace` takes the same pattern fields, `replace` (one line, 10 000 characters at most) and `files: [{ path, rev, except? }]`, 1 to 1000 of them. `rev` is the one the search gave: a file whose content is no longer that one is skipped, so nothing is replaced that the preview did not show. `except` lists the indexes (in the order of the search) of the matches to leave alone. Like every route that modifies, it needs the `X-Ghostdev` header; it answers 403 when files are read-only (`GHOSTDEV_FILES_READONLY=true`). Every new content is worked out before the first file is written, and each file is replaced atomically with its permissions kept.
+
+```json
+{ "ok": true, "replaced": 6, "files": [{ "path": "src/a.js", "replaced": 2 }],
+  "skipped": [{ "path": "src/b.js", "reason": "changed" }] }
+```
+
+`reason` is `changed`, `missing`, `large`, `binary`, `notFile`, `outside` or `failed`. A pattern that takes more than 30 seconds answers 504 and more than 64 MB of rewritten text answers 413; in both cases nothing was written.
+
+### Conflicts
+
+`GET /git/conflict?path=` describes a file in conflict from its three index stages. It answers 409 with `{ notConflicted: true }` for a file that has none.
+
+```json
+{ "path": "settings.ini", "operation": "merge", "labels": { "ours": "main", "theirs": "71d074f" },
+  "sides": { "base": true, "ours": true, "theirs": true }, "eof": true,
+  "blocks": [{ "lines": ["# Settings"] },
+             { "base": ["port = 8080"], "ours": ["port = 3000"], "theirs": ["port = 9090"] }] }
+```
+
+`blocks` are in file order: `{ lines }` where the sides agree or git merged them, `{ base, ours, theirs }` where they conflict. Lines have no terminator except a `\r` they may end with; `eof` says whether the file ends with a line break. `operation` is `merge`, `rebase`, `cherry-pick`, `revert` or null. `blocks` is null, with a `reason`, when the conflict is not one between two texts: `deleted` (a side has no such file), `binary`, `submodule` or `unreadable`. Each side may be 2 MB at most (413 beyond).
+
+`POST /git/resolve` takes `{ path, content }` (up to 8 MB), replaces the working-tree file with `content` and runs `git add` on it. It answers 409 when the file is not in conflict or is not a regular file.
 
 ### Pull requests and issues
 

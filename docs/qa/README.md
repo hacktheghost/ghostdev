@@ -104,6 +104,12 @@ The preview browser against a real dev server: a workspace on `demo/`, a small w
 scripts/ui-stack.sh --preview --open --demo -- node scripts/ui-preview-check.mjs --out /tmp/ghostdev-preview
 ```
 
+Search and replace, the three-way conflict view and the image diff: a workspace on `demo/` with files to search, a changed image and a merge stopped on two conflicts. It also checks on disk what the replacement and the resolution wrote:
+
+```sh
+scripts/ui-stack.sh --open --demo -- node scripts/ui-editor-check.mjs --out /tmp/ghostdev-editor
+```
+
 Against a ghostdev that is already running, give its address instead: `node scripts/ui-shot.mjs http://127.0.0.1:7680/ --width 390 --out /tmp/shot`.
 
 ## Reviews done with it
@@ -111,4 +117,5 @@ Against a ghostdev that is already running, give its address instead: `node scri
 - [`ui-review-brand.md`](ui-review-brand.md): the butter accent, the usage meters, the Antigravity version and the icons.
 - [`ui-smoke-v3.md`](ui-smoke-v3.md): the walk through the 3.0 screens (done by hand, before these scripts).
 - [`host-stack-e2e.md`](host-stack-e2e.md): the session host stack end to end.
+- [`editor-tools.md`](editor-tools.md): search and replace, the three-way conflict view and the image diff, at 1440 and 390 px.
 - [`preview-browser.md`](preview-browser.md): the preview browser against a dev server, at 1440 and 390 px.
