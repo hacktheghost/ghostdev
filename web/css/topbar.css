@@ -88,7 +88,7 @@
 @media (max-width: 899px) { #node-label { display: none; } }
 
 /* Narrow screens: menu, where you are, inbox and overflow; the tabs sit in the bar. */
-@media (max-width: 799px) {
+@media (max-width: 799px), (pointer: coarse) and (max-height: 500px) and (max-width: 960px) {
   .bar { flex-wrap: wrap; height: auto; gap: 0; padding: env(safe-area-inset-top) 2px 0; }
   .brand, .search, .usage, .stats, #files-toggle, #right-toggle, #settings-button { display: none; }
   #nav-toggle { order: 1; height: var(--bar); }

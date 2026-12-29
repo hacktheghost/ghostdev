@@ -208,6 +208,9 @@ function sync() {
       }
     }
   }
+  // The on-screen keys type into a terminal: not while its chat is in front. Said here too,
+  // because a chat restored on load is put in front after the workbench has rendered.
+  showKeybarFor(!!wb.activeSession() && faceOf(wb.activeSession()) !== 'chat');
 }
 const frameWatch = new MutationObserver(() => schedule(sync));
 

@@ -1,0 +1,63 @@
+/* Touch screens: what is left once the tokens in app.css (--hit, --row, --tabs, --bar) have
+   made the common controls finger-sized. Loaded last. Each area's own file still holds the
+   layout of its phone version (its narrow query); here are mostly sizes: no control a finger
+   reaches is under 40 px, and nothing that is read is under 12 px. scripts/ui-mobile-check.mjs
+   fails when either stops being true. */
+@media (pointer: coarse) {
+  /* ---- controls ---- */
+  .group-bar > .iconbtn, .right-head > .iconbtn { width: 40px; height: 40px; }
+  .tab.active .tab-more { width: 40px; height: 40px; margin-right: 0; }
+  .topbar-tabs .tablist { height: calc(100% - 2px); }
+  .panel-tab-button { padding: 0 12px; }
+  .side-head { min-height: 44px; padding-top: 4px; }
+  .side-head .iconbtn { width: 44px; height: 40px; }
+  .item.is-project { min-height: 40px; }
+  .item.is-project .item-main { align-self: center; }
+  .item.is-project .twisty { height: 24px; }
+  .crumb { display: inline-flex; align-items: center; min-height: 40px; padding: 0 8px; }
+  .fact-copy { width: 40px; height: 40px; }
+  .section-head .btn { height: 40px; }
+  .sr-match { min-height: 44px; }
+  .sr-skip, .sr-opt { width: 40px; height: 40px; }
+  .view-banner .btn { height: 40px; }
+  .mode-switch > .iconbtn { width: 40px; height: 40px; }
+  .ch .ch-mini, .df .rv-mini { width: 40px; height: 40px; }
+  .df-hh { height: 48px; }
+  .df-hh-btn, .df-x, .df-x-btn { height: 40px; }
+  .peek-keys .key { min-width: 44px; height: 40px; }
+  /* The chat: its header buttons, the way back to it over a terminal, and the box. */
+  .cv-usage-btn { height: 40px; padding: 0 10px; }
+  .cv-switch { height: 40px; padding: 0 14px; opacity: .9; transform: translate(calc(-100% - 10px), 8px); }
+  .cv-input { min-height: 40px; padding: 8px 0; }
+  .cv-latest { height: 40px; border-radius: 20px; padding: 0 16px; }
+  .cv-option { min-height: 44px; }
+  .cv-card-actions .btn, .cv-send, .cv-stop { min-height: 44px; }
+  .cv-instead { height: 44px; flex-basis: 100%; }
+  /* A text link in a message's heading: the finger gets more than the word, the line no more height. */
+  .cv-link { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 40px; margin: -11px 0; padding: 0 6px; }
+
+  /* ---- text ---- */
+  .cv-text, .cv-input, .dict-text { font-size: 15px; }
+  .cv-text code { font-size: 13px; }
+  .side-head h2, .item-stats, .item-sub, .item-note, .item-link, .item.is-project .item-name, .item.is-session .item-name,
+  .side-tool, .field-hint, .field small, .note, .chip, .bg-name, .bg-slider output, .palette-sub, .row-tags, .row-meta, .file-meta,
+  .ch-count, .ch-badge, .ch-add, .ch-del, .sr-line, .sr-opt, .term-state, .term-detail, .notice-time, .notice-where,
+  .repo-path, .limit p, .menu kbd, .menu-label, .cv-meta, .cv-mode, .cv-hint, .cv-under, .cv-detail-head, .cv-warn,
+  .dict-status, .ask p.dict-note, .combo-group, .restore-text span, .form-error, .legend li, .shortcuts,
+  #status-body dl, .or-auto-note, .df-x-btn { font-size: 12px; }
+  .item-sub { line-height: 18px; }
+  .ch-tabs .ch-count, .ch-group .ch-count, .ch-counter, .df-pos { font-size: 12px; }
+  .tab-main, .panel-tab-button, .seg, .search, .usage, .drag-ghost { font-size: 13px; }
+  .tab-badge, .or-row-badge { font-size: 12px; min-width: 20px; height: 20px; line-height: 20px; border-radius: 10px; }
+}
+@media (pointer: coarse) {
+  .brand { min-width: 40px; justify-content: center; }
+  .search { height: 40px; }
+}
+
+/* A phone on its side has the height of a few lines: the workspace name and its tabs share
+   one row instead of two. */
+@media (pointer: coarse) and (max-height: 500px) and (max-width: 960px) {
+  body.in-workspace .nav-title { flex: 0 1 auto; max-width: 26%; }
+  body.in-workspace .topbar-tabs { order: 3; flex: 1 1 0; height: var(--bar); border-top: 0; }
+}

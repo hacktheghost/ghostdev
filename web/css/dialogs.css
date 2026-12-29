@@ -30,7 +30,7 @@
 .agent-form { display: flex; flex-direction: column; gap: 12px; }
 .agent-form .form-actions { border-top: 0; padding: 0; }
 .agent-form textarea { font-family: var(--mono); font-size: 12.5px; }
-@media (max-width: 799px) {
+@media (max-width: 799px), (pointer: coarse) and (max-height: 500px) and (max-width: 960px) {
   .form-dialog { width: 100vw; height: var(--app-height, 100%); max-height: none; top: var(--app-top, 0px); border: 0; border-radius: 0; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
   .form-dialog .form { flex: 1; min-height: 0; }
   .form-dialog .form-body { flex: 1; }

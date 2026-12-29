@@ -9,7 +9,8 @@
 //
 // Options:
 //   --width 1440,390   viewport widths, one pass each (default 1440). Up to 480 px the pass
-//                      is a phone: touch, mobile viewport, 844 px high
+//                      is a phone: touch, mobile viewport, 844 px high. 390x844 gives one
+//                      pass its own height; screenshots are then named PREFIX-390x844.png
 //   --touch            every pass is a touch screen with a mobile viewport, whatever its width
 //                      (a phone held sideways: --width 844 --height 390 --touch)
 //   --height N         viewport height (default 900, phones 844)
@@ -66,7 +67,10 @@ function parseArgs(argv) {
     if (i + 1 >= argv.length) throw new Error(`${arg} needs a value`);
     const value = argv[++i];
     if (STEP_FLAGS.has(name)) opts.steps.push({ do: name, value });
-    else if (name === 'width') opts.widths = value.split(',').map((w) => Number(w.trim()));
+    else if (name === 'width') {
+      opts.sizes = value.split(',').map((w) => /^\s*(\d+)(?:x(\d+))?\s*$/.exec(w) || []).map(([text, w, h]) => ({ width: Number(w), height: Number(h) || 0, label: (text || '').trim() }));
+      opts.widths = opts.sizes.map((size) => size.width);
+    }
     else if (name === 'height' || name === 'timeout') opts[name] = Number(value);
     else if (name === 'allow') opts.allow.push(new RegExp(value));
     else opts[name] = value;
@@ -241,7 +245,8 @@ async function main() {
     for (const [index, width] of opts.widths.entries()) {
       current = `opening the page at ${width} px`;
       const phone = opts.touch || width <= 480;
-      const height = opts.height || (phone ? 844 : 900);
+      const size = opts.sizes ? opts.sizes[index] : { height: 0, label: String(width) };
+      const height = size.height || opts.height || (phone ? 844 : 900);
       const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
       const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
       const send = (method, params) => cdp.send(method, params, sessionId);
@@ -290,7 +295,7 @@ async function main() {
       const shot = async (prefix) => {
         // Let transitions and a pending frame settle.
         await sleep(250);
-        const file = path.resolve(`${prefix}-${width}.png`);
+        const file = path.resolve(`${prefix}-${size.label}.png`);
         fs.mkdirSync(path.dirname(file), { recursive: true });
         const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: opts.full });
         fs.writeFileSync(file, Buffer.from(data, 'base64'));

@@ -32,6 +32,6 @@
 .peek-keys .key { flex-grow: 0; }
 .peek-form { flex: none; display: flex; gap: 6px; padding: 8px; }
 .peek-form input { flex: 1; font-family: var(--mono); }
-@media (max-width: 799px) {
+@media (max-width: 799px), (pointer: coarse) and (max-height: 500px) and (max-width: 960px) {
   .peek { width: 100vw; height: var(--app-height, 100%); top: var(--app-top, 0px); border: 0; border-radius: 0; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
 }

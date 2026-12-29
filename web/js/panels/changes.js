@@ -33,7 +33,7 @@ export function requestChangesView(wsId, view) {
   }
 }
 
-const MOBILE = '(max-width: 799px)';
+const MOBILE = '(max-width: 799px), (pointer: coarse) and (max-height: 500px) and (max-width: 960px)';
 const SPLIT_WIDTH = 720;
 const lang = () => document.documentElement.lang || undefined;
 

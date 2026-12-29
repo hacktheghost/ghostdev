@@ -5,7 +5,7 @@ A microphone button to speak a prompt instead of typing it. It is in two places:
 | Where | What confirming does |
 |---|---|
 | The message box of the [chat view](chat.md) | Puts the text into the message box. It is sent when you press Send, as typed text is |
-| The on-screen key bar over a terminal (touch screens; the first key) | Types the text into the terminal as a paste, without Enter. The line waits for you there |
+| The on-screen key bar over a terminal (touch screens; the microphone key) | Types the text into the terminal as a paste, without Enter. The line waits for you there |
 
 Pressing the button opens a box and starts listening. Words appear while you speak; a phrase the recognizer has settled on moves into the text field, which you can edit. **Pause** stops listening and **Listen** continues. **Cancel** or `Esc` discards everything. Only the confirm button (or `Ctrl`+`Enter` in the text field) hands the text over, and even then nothing is submitted to the agent: that stays a separate step.
 

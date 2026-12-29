@@ -149,7 +149,7 @@ Add a project (a git repository under the files root), then create a workspace: 
 
 Selecting text: tmux handles the mouse, and what you drag over is copied by tmux. Hold `Shift` while dragging (`Option` on macOS) to use the browser's own selection. Browser notifications, clipboard access and installing the app need HTTPS or `localhost`.
 
-On narrow screens the panes collapse into one group of tabs. A finger drag scrolls the terminal, and a key bar provides Esc, Tab, Shift-Tab, a sticky Ctrl, arrows, Ctrl-C, `/`, `-`, `|` and Enter.
+On narrow screens the panes collapse into one group of tabs. A finger drag scrolls the terminal and a flick keeps it going, and a key bar provides Esc, Tab, Shift-Tab, a sticky Ctrl, arrows, Ctrl-C, `/`, `-`, `|`, Enter, paste, dictation and a key for the phone's keyboard. What a phone gets, installing the app and what was only checked in a desktop browser: [docs/mobile.md](docs/mobile.md).
 
 Sessions survive browser reloads and dropped connections. They do not survive a reboot, or a restart of the Docker container. A native upgrade restarts the services and leaves tmux running.
 

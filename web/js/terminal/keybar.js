@@ -5,7 +5,9 @@ import { t } from '../i18n/index.js';
 import { askDialog } from '../ui/dialog.js';
 import { micKey, openDictation } from '../dictation/index.js';
 
-export const narrow = window.matchMedia('(max-width: 799px)');
+// Narrow: a phone held upright, and one on its side (short, touch, and not as wide as a tablet).
+// The same query is in the css of every area that has a phone layout.
+export const narrow = window.matchMedia('(max-width: 799px), (pointer: coarse) and (max-height: 500px) and (max-width: 960px)');
 export const coarsePointer = window.matchMedia('(pointer: coarse)');
 export const keybarVisible = () => (settings.keybar === null ? narrow.matches || coarsePointer.matches : settings.keybar);
 

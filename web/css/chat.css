@@ -166,7 +166,7 @@
 .cv-queue li { display: flex; gap: 8px; padding: 2px 8px; border: 1px dashed var(--line-strong); border-radius: 6px; }
 .cv-queue-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-@media (max-width: 799px) {
+@media (max-width: 799px), (pointer: coarse) and (max-height: 500px) and (max-width: 960px) {
   .cv-thread { padding: 10px 10px 14px; }
   .cv-dock { padding: 6px 10px 0; max-height: 55%; }
   .cv-composer { padding: 6px 10px 8px; }

@@ -13,7 +13,7 @@
 .palette-sub { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px var(--mono); color: var(--text-3); text-align: right; }
 .palette-item kbd { flex: none; margin-left: auto; }
 .palette-sub + kbd { margin-left: 0; }
-@media (max-width: 799px) {
+@media (max-width: 799px), (pointer: coarse) and (max-height: 500px) and (max-width: 960px) {
   .palette { width: calc(100vw - 16px); top: calc(var(--app-top, 0px) + 8px); max-height: calc(var(--app-height, 100vh) - 16px); }
   .palette-item kbd { display: none; }
 }

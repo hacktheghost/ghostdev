@@ -43,7 +43,7 @@
   --kind-deleted: #f2b45c;
 }
 @media (pointer: coarse) {
-  :root { --ch-hit: 38px; --diff-line: 24px; }
+  :root { --ch-hit: 44px; --diff-line: 24px; }
   /* A button on every folder is noise under a finger; groups and files keep theirs. */
   .ch-row.ch-dir .ch-actions { display: none !important; }
 }
@@ -155,7 +155,7 @@
 .ch-tabs .ch-tab-label { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 .ch-tabs .ch-count { min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--surface-2); color: var(--text-2); font-size: 10.5px; line-height: 16px; text-align: center; }
 @media (pointer: coarse) {
-  .ch-tabs .ch-seg-btn { height: 36px; }
+  .ch-tabs .ch-seg-btn { height: 44px; }
 }
 
 /* ---- banner, notices, failures --------------------------------------------- */
@@ -269,7 +269,7 @@
   .ch-actions { display: flex; gap: 0; }
   .ch-file:not(.ch-current):hover .ch-stat, .ch-file:not(.ch-current):focus-within .ch-stat,
   .ch-dir:hover .ch-stat, .ch-dir:focus-within .ch-stat { display: inline-flex; }
-  .ch-act { width: 34px; height: var(--ch-hit); }
+  .ch-act { width: 40px; height: var(--ch-hit); }
   /* One tap target per file: the rest of the actions are in the menu. */
   .ch-file .ch-act:not(.ch-menu-btn):not([data-act="stage"]):not([data-act="unstage"]):not([data-act="resolve"]) { display: none; }
 }

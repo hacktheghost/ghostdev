@@ -38,8 +38,10 @@
   --bar-bg: var(--chrome);
   --bar-focus-bg: var(--surface-2);
 }
+/* A finger needs 44 px; text read at arm's length a size more. */
 @media (pointer: coarse) {
-  :root { --bar: 46px; --tabs: 40px; --row: 40px; --hit: 40px; }
+  :root { --bar: 48px; --tabs: 44px; --row: 44px; --hit: 44px; }
+  body { font-size: 14px; }
 }
 
 * { box-sizing: border-box; }
@@ -48,7 +50,9 @@ html { height: 100%; }
 body { margin: 0; color: var(--text); background: var(--chrome); font: 13px/1.4 var(--ui); -webkit-text-size-adjust: 100%; }
 
 /* The app fills the visual viewport, so an on-screen keyboard never covers the terminal. */
-html:has(body.app), body.app { overflow: hidden; }
+/* Nothing of the page itself scrolls, so a pull at the top never reloads it and no drag
+   rubber-bands the whole app. */
+html:has(body.app), body.app { overflow: hidden; overscroll-behavior: none; }
 body.app {
   position: fixed;
   top: var(--app-top, 0px);
@@ -88,8 +92,9 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
 input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--accent); }
 .mono { font-family: var(--mono); font-size: 12.5px; }
 @media (pointer: coarse) {
-  /* iOS zooms the page when a focused field is under 16px. */
-  input[type="text"], input[type="search"], input[type="url"], select, textarea { font-size: 16px !important; }
+  /* iOS zooms the page when a focused field is under 16px: every kind of field, whatever
+     its area's own rule says. */
+  input, select, textarea { font-size: 16px !important; }
   input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
 }
 
@@ -176,7 +181,7 @@ kbd { font: 11px/16px var(--mono); white-space: pre; color: var(--text-2); borde
 
 /* ---- segmented controls ---- */
 .segmented-buttons { display: inline-flex; flex: none; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
-.seg { height: calc(var(--hit) - 4px); padding: 0 10px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.seg { height: calc(var(--hit) - 4px); min-width: calc(var(--hit) - 4px); padding: 0 10px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
 .seg + .seg { border-left: 1px solid var(--line-strong); }
 .seg:hover:not(:disabled) { color: var(--text); background: var(--surface); }
 .seg[aria-pressed="true"] { background: var(--surface-2); color: var(--text); }
@@ -245,7 +250,7 @@ dialog:focus { outline: none; }
 .toast { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; }
 .toast .toast-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .toast.is-error { border-color: color-mix(in srgb, var(--danger) 70%, var(--line)); }
-@media (max-width: 799px) {
+@media (max-width: 799px), (pointer: coarse) and (max-height: 500px) and (max-width: 960px) {
   .toasts { inset: calc(var(--app-top, 0px) + var(--bar) + env(safe-area-inset-top) + 6px) 12px auto 12px; width: auto; }
 }
 
