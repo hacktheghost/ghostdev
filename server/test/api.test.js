@@ -350,8 +350,20 @@ test('tmux sessions: list, peek, send, rename, kill', { skip: !hasTmux && 'tmux 
   const sockArgs = tmuxSocketArgs(servers[0].config.tmuxSocket);
   const tm = (...args) => execFileSync('tmux', [...sockArgs, ...args], { env, encoding: 'utf8' });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const list = async () => { await sleep(1100); return (await api('GET', '/sessions')).json; }; // 1s cache
-  const find = async (name) => (await list()).find((s) => s.name === name);
+  // Sessions made with tmux itself, behind the server's back, show up once its caches expire:
+  // the tmux listing is kept for 1 s and the annotated snapshot built from it for another 0.3 s,
+  // so a fixed 1.1 s wait was sometimes too short (docs/qa/flaky-tests.md). Ask until it is there.
+  const seen = async (accept) => {
+    for (let waited = 0; ; waited += 100) {
+      const sessions = (await api('GET', '/sessions')).json;
+      if (accept(sessions) || waited >= 10000) return sessions;
+      await sleep(100);
+    }
+  };
+  const find = async (name, accept = () => true) => {
+    const wanted = (sessions) => sessions.find((s) => s.name === name && accept(s));
+    return wanted(await seen(wanted)) || (await seen(() => true)).find((s) => s.name === name);
+  };
 
   await t.test('no tmux server means an empty list', async () => {
     assert.deepStrictEqual((await api('GET', '/sessions')).json, []);
@@ -379,18 +391,28 @@ test('tmux sessions: list, peek, send, rename, kill', { skip: !hasTmux && 'tmux 
   });
 
   await t.test('send and peek', async () => {
+    // `cat` answers each line some time after the terminal echoed it: wait for the answer before
+    // typing the next line, or the next line's echo lands in front of it.
+    const shown = async (accept, query = '&lines=10') => {
+      for (let waited = 0; ; waited += 50) {
+        const peek = (await api('GET', `/sessions/peek?s=gdtest-be-b${query}`)).json;
+        if (accept(peek.text) || waited >= 10000) return peek;
+        await sleep(50);
+      }
+    };
+    const typed = [];
     for (const text of ['-l ; $(x) ñ ❯;', 'tail\\;']) {
       assert.strictEqual((await post('/sessions/send', { s: 'gdtest-be-b', text, enter: true })).status, 200);
+      typed.push(text, text);
+      await shown((screen) => screen === typed.join('\n'));
     }
-    await sleep(200);
-    const peek = (await api('GET', '/sessions/peek?s=gdtest-be-b&lines=10')).json;
+    const peek = await shown(() => true);
     assert.strictEqual(peek.name, 'gdtest-be-b');
     assert.strictEqual(peek.text, ['-l ; $(x) ñ ❯;', '-l ; $(x) ñ ❯;', 'tail\\;', 'tail\\;'].join('\n'));
     assert.strictEqual((await api('GET', '/sessions/peek?s=gdtest-be-b&lines=1')).json.text, 'tail\\;');
     tm('copy-mode', '-t', '=gdtest-be-b:');
     await post('/sessions/send', { s: 'gdtest-be-b', text: 'after', keys: ['Enter'] });
-    await sleep(200);
-    assert.match((await api('GET', '/sessions/peek?s=gdtest-be-b')).json.text, /after\nafter$/);
+    assert.match((await shown((screen) => /after\nafter$/.test(screen), '')).text, /after\nafter$/);
   });
 
   await t.test('rejects keys outside the allowlist and bad input', async () => {
@@ -404,7 +426,7 @@ test('tmux sessions: list, peek, send, rename, kill', { skip: !hasTmux && 'tmux 
     const bin = P.join(tmp, 'claude');
     fs.symlinkSync(execFileSync('sh', ['-c', 'command -v sleep'], { encoding: 'utf8' }).trim(), bin);
     tm('new-session', '-d', '-s', 'gdtest-be-c', `bash -c '${bin} 30; true'`);
-    assert.notStrictEqual((await find('gdtest-be-c')).claude, 'shell');
+    assert.notStrictEqual((await find('gdtest-be-c', (s) => s.claude !== 'shell')).claude, 'shell');
   });
 
   await t.test('rename and kill', async () => {
@@ -415,6 +437,6 @@ test('tmux sessions: list, peek, send, rename, kill', { skip: !hasTmux && 'tmux 
     assert.deepStrictEqual((await post('/sessions/kill', { s: 'gdtest-be-d_1' })).json, { ok: true });
     assert.ok(!(await api('GET', '/sessions')).json.some((s) => s.name === 'gdtest-be-d_1'));
     for (const s of ['gdtest-be-b', 'gdtest-be-c']) assert.strictEqual((await post('/sessions/kill', { s })).status, 200);
-    assert.deepStrictEqual(await list(), []);
+    assert.deepStrictEqual(await seen((sessions) => !sessions.length), []);
   });
 });

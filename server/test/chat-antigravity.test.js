@@ -268,6 +268,28 @@ test('live appends, pending questions, and conversation switches work without ho
   assert.strictEqual((await b.steps()).total, 2, 'finished session S1 keeps CID');
 });
 
+test('a session list from before the second session started cannot move the first one to its conversation', async (t) => {
+  const b = agyBox(t);
+  const lines = FIXTURE.trim().split('\n');
+  fs.writeFileSync(b.logFile(CID), `${lines[0]}\n${lines[17]}\n${lines[18]}\n`);
+  b.mapWorkspace(b.wsDir, CID);
+  assert.strictEqual((await b.steps()).total, 2);
+
+  // The first session has finished and a second one has begun its own conversation, while a
+  // "sessions" event still carries the list from before: only the first session, still busy.
+  const before = [{ name: S, workspaceId: WS, agent: 'antigravity', cmd: 'agy', state: 'busy' }];
+  const S2 = `gw-${WS}-2`;
+  fs.writeFileSync(b.logFile(CID2), `${lines[0]}\n`);
+  b.setSessions([
+    { name: S, workspaceId: WS, agent: 'antigravity', cmd: 'agy', state: 'done' },
+    { name: S2, workspaceId: WS, agent: 'antigravity', cmd: 'agy', state: 'busy' }
+  ]);
+  b.mapWorkspace(b.wsDir, CID2);
+  b.listeners.sessions(before);
+  assert.strictEqual((await b.steps()).total, 2, 'the finished session keeps its conversation');
+  assert.strictEqual((await b.get('/chat/steps', { s: S2 })).total, 1);
+});
+
 test('malformed lines, multi-edit diffs and oversized lines never stop reading', async (t) => {
   const b = agyBox(t, { tail: { chunk: 128, maxLine: 400 } });
   const file = b.logFile(CID);

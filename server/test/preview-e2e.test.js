@@ -16,22 +16,22 @@ test.after(box.cleanup);
 
 const DEV_SERVER = `
   const http = require('http');
-  let port = 19390;
   const server = http.createServer((q, r) => r.end('dev server ' + q.url));
-  server.on('error', () => server.listen(++port, '127.0.0.1'));
-  server.on('listening', () => require('fs').writeFileSync(process.argv[2], String(port)));
+  server.on('listening', () => require('fs').writeFileSync(process.argv[2], String(server.address().port)));
   server.on('upgrade', (q, s) => { s.on('error', () => {}); s.end('HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\n\\r\\nhi'); });
-  server.listen(port, '127.0.0.1');
+  server.listen(0, '127.0.0.1');
 `;
 
-// A port of this author's range that is free at this moment.
+// A port that is free at this moment. The kernel picks it: a fixed range shared with the other
+// test files, which run at the same time, had them take each other's ports (docs/qa/flaky-tests.md).
 async function freePort() {
-  for (let port = 19360; port <= 19399; port++) {
-    const probe = http.createServer();
-    const free = await new Promise((r) => { probe.once('error', () => r(false)); probe.listen(port, '127.0.0.1', () => r(true)); });
-    if (free) { await new Promise((r) => probe.close(r)); return port; }
-  }
-  throw new Error('no free port');
+  const probe = http.createServer();
+  const port = await new Promise((resolve, reject) => {
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => resolve(probe.address().port));
+  });
+  await new Promise((r) => probe.close(r));
+  return port;
 }
 
 // Send an upgrade request and collect everything until the connection ends.

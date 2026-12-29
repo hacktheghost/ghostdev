@@ -21,18 +21,12 @@ const tmp = fs.mkdtempSync(P.join(os.tmpdir(), 'gdauto-'));
 let states = 0;
 const open = new Set();
 
-// A port of this author's range that is free right now (other test files use it too).
-function listen(server, from = 19350, to = 19399) {
+// A port the kernel picks: a fixed range shared with the other test files, which run at the same
+// time, had them take each other's ports (docs/qa/flaky-tests.md).
+function listen(server) {
   return new Promise((resolve, reject) => {
-    const attempt = (port) => {
-      if (port > to) return reject(new Error('no free port'));
-      const failed = () => { server.removeListener('listening', listening); attempt(port + 1); };
-      const listening = () => { server.removeListener('error', failed); resolve(port); };
-      server.once('error', failed);
-      server.once('listening', listening);
-      server.listen(port, '127.0.0.1');
-    };
-    attempt(from);
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => { server.removeListener('error', reject); resolve(server.address().port); });
   });
 }
 
