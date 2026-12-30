@@ -10,8 +10,11 @@ const fs = require('fs');
 const P = require('path');
 const dgram = require('dgram');
 const { needsBrowser, createSite, createBrowserStack, refIn, html, waitFor } = require('./helpers/agent-browser');
+const { WIN, needsPortScan } = require('./helpers/platform');
 
 const skip = needsBrowser;
+// How long a page may take to load: a Windows runner needs more than a moment.
+const NAVIGATION_MS = WIN ? 8000 : 2500;
 let site, secret, stack, one, two;
 
 const FORM = `<h1>Sign in</h1><form aria-label="Account" action="/welcome" method="post">
@@ -42,7 +45,7 @@ test.before(async () => {
     '/slow': (req, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.write(html('Slow', '<h1>Half</h1>')); },
     '/typing': html('Typing', '<input id="user" aria-label="User" autofocus><input id="kept" aria-label="Kept" value="was here"><div style="height: 2000px"></div><script>user.oninput = () => console.error("typed " + user.value)</script>')
   });
-  stack = await createBrowserStack({ names: ['one', 'two'], env: { GHOSTDEV_BROWSER_TABS: '4', GHOSTDEV_BROWSER_MAX: '2', GHOSTDEV_BROWSER_DOWNLOAD_MB: '1', GHOSTDEV_BROWSER_NAVIGATION_MS: '2500' } });
+  stack = await createBrowserStack({ names: ['one', 'two'], env: { GHOSTDEV_BROWSER_TABS: '4', GHOSTDEV_BROWSER_MAX: '2', GHOSTDEV_BROWSER_DOWNLOAD_MB: '1', GHOSTDEV_BROWSER_NAVIGATION_MS: String(NAVIGATION_MS) } });
   ({ one, two } = stack.workspaces);
   await stack.allow([`localhost:${site.port}`, `127.0.0.1:${site.port}`]);
 });
@@ -223,7 +226,7 @@ test('nor may a page reach it: fetch, image, frame, form, WebSocket, worker, Web
   assert.deepStrictEqual([(await one.run('eval', '1')).code, (await one.json('eval', '1')).code], [5, 'browser.evalOff']);
 });
 
-test('a port of the workspace\'s own processes needs no permission, and is nobody else\'s', { skip }, async () => {
+test('a port of the workspace\'s own processes needs no permission, and is nobody else\'s', { skip: skip || needsPortScan }, async () => {
   const script = P.join(stack.box.tmp, 'dev.js'), portFile = P.join(stack.box.tmp, 'dev-port');
   fs.writeFileSync(script, "const s = require('http').createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end('<title>Dev</title><h1>dev server</h1>'); }); s.listen(0, '127.0.0.1', () => require('fs').writeFileSync(process.argv[2], String(s.address().port)));");
   const shell = (await stack.app.post('/workspaces/terminal', { id: one.id, agent: 'shell' })).json;
@@ -248,7 +251,7 @@ test('tabs, slow pages and downloads have their limits', { skip }, async () => {
   assert.strictEqual((await one.json('open', site.url('/welcome'), '--new')).code, 'browser.tabs');
   for (const t of (await one.json('tabs')).tabs.slice(1)) await one.ok('close', t.tab);
 
-  assert.match(await one.ok('open', site.url('/slow')), /still loading after 3 seconds/);
+  assert.match(await one.ok('open', site.url('/slow')), new RegExp(`still loading after ${Math.round(NAVIGATION_MS / 1000)} seconds`));
   assert.match(await one.ok('snapshot'), /heading "Half"/);
 
   await one.ok('open', site.url('/welcome'));

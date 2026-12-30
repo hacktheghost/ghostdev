@@ -6,7 +6,7 @@ const { createProjectBox, waitFor } = require('./helpers/orch-harness');
 const { fakeCliEnv } = require('./helpers/fake-clis');
 
 // The stand-ins are shell scripts.
-const skip = process.platform === 'win32';
+const skip = process.platform === 'win32' && 'the stand-ins of the agents are scripts for a POSIX shell';
 
 test('Codex reports its state, conversation, dialogs and limits without hooks', { skip }, async (t) => {
   const ctx = await createProjectBox('gdcodexe2e-', fakeCliEnv(t));

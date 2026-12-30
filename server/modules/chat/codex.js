@@ -12,7 +12,7 @@ const fsp = fs.promises;
 const os = require('os');
 const P = require('path');
 const crypto = require('crypto');
-const { inside } = require('../../lib/paths');
+const { relBelow } = require('../../lib/paths');
 const { REF } = require('./log');
 const { clip, line, brief, scrub, str, num, obj } = require('./text');
 
@@ -124,10 +124,12 @@ function patchOf(text) {
   return { files, added, removed };
 }
 
-function relInside(cwd, file) {
+// Codex names files relative to its folder. That is resolved first as well: on Windows, one without
+// a drive would not contain its own files.
+function relInside(cwd, file, path = P) {
   if (!cwd || !file) return null;
-  const full = P.resolve(cwd, file);
-  return inside(cwd, full) ? P.relative(cwd, full).replace(/\\/g, '/') || null : null;
+  const root = path.resolve(cwd);
+  return relBelow(root, path.resolve(root, file), path);
 }
 
 // Output is text, a list of content items, or (older versions) JSON { output, metadata }.
@@ -424,6 +426,7 @@ function createState() {
 }
 
 module.exports = {
+  relInside,
   id: 'codex',
   source: 'Rollout file (JSONL) under $CODEX_HOME/sessions, located by the folder its first line names',
   home, root, fromHook: () => null, locate, createParser, createState, detail, callKey

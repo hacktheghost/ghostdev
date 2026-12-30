@@ -118,15 +118,24 @@ function connectPipe(toBrowser, fromBrowser) {
 const QUIET_FLAGS = ['--headless=new', '--remote-debugging-pipe', '--no-first-run', '--no-default-browser-check', '--disable-gpu',
   '--hide-scrollbars', '--mute-audio', '--disable-extensions', '--disable-background-networking', '--disable-sync',
   '--disable-component-update', '--password-store=basic', '--force-color-profile=srgb'];
+// Chrome and Edge on Windows may start themselves again (without the administrator's rights, or
+// without a compatibility layer), and the second process does not have the pipe. Playwright passes
+// the same two; a browser that does not know them ignores them.
+const WINDOWS_FLAGS = ['--do-not-de-elevate', '--edge-skip-compat-layer-relaunch'];
+
+const launchArgs = ({ profile, args = [], noSandbox = false, platform = process.platform }) => [...QUIET_FLAGS, ...(platform === 'win32' ? WINDOWS_FLAGS : []),
+  `--user-data-dir=${profile}`, ...(noSandbox ? ['--no-sandbox'] : []), ...args, 'about:blank'];
 
 /*
  * launchBrowser({ binary, profile, args, env, noSandbox }) ->
  *   { pid, cdp, exited: Promise, stderr(), kill() }
  * The browser runs in a process group of its own, so kill() takes its helpers with it. It also
  * ends by itself when the pipe closes, however this process ends.
+ * The pipe is descriptors 3 and 4 on Windows too: Chromium takes them from the C runtime, to which
+ * Node hands them (content/browser/devtools/devtools_pipe_handler.cc).
  */
 function launchBrowser({ binary, profile, args = [], env = process.env, noSandbox = false, platform = process.platform }) {
-  const child = spawn(binary, [...QUIET_FLAGS, `--user-data-dir=${profile}`, ...(noSandbox ? ['--no-sandbox'] : []), ...args, 'about:blank'],
+  const child = spawn(binary, launchArgs({ profile, args, noSandbox, platform }),
     { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], detached: platform !== 'win32', windowsHide: true, env });
   let stderr = '';
   child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-2000); });
@@ -199,4 +208,4 @@ async function pressKey(send, combo) {
   await send('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp' }, event, { text: undefined, unmodifiedText: undefined }));
 }
 
-module.exports = { findBrowser, connectPipe, launchBrowser, keyEvent, pressKey };
+module.exports = { findBrowser, connectPipe, launchArgs, launchBrowser, keyEvent, pressKey };

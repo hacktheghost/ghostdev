@@ -39,8 +39,13 @@ exports.register = (app) => {
   app.route('POST', '/probe/session', async (req) => {
     const { s } = await app.readJson(req);
     await app.sessions.send({ s, text: 'echo from-module', enter: true });
-    await new Promise((r) => setTimeout(r, 300));
-    return { screen: await app.sessions.peek(s, 20) };
+    // The shell may still be starting: what was typed shows when it reads it.
+    let screen;
+    for (const until = Date.now() + 15000; ;) {
+      screen = await app.sessions.peek(s, 20);
+      if (/from-module/.test(screen.text) || Date.now() > until) return { screen };
+      await new Promise((r) => setTimeout(r, 50));
+    }
   });
   app.route('POST', '/probe/ws', async (req) => {
     const { op, id, opts } = await app.readJson(req);

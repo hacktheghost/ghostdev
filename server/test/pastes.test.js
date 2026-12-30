@@ -2,7 +2,7 @@
 // Images pasted into a terminal: what is stored, where, what reaches the terminal, what goes away.
 const test = require('node:test');
 const assert = require('node:assert');
-const { WIN, assertMode } = require('./helpers/platform');
+const { assertMode } = require('./helpers/platform');
 const fs = require('fs');
 const http = require('http');
 const P = require('path');
@@ -151,13 +151,11 @@ test('the terminal gets the paths as one bracketed paste and no Enter', async ()
   const two = await uploaded(`s=${ws.session}`);
   const answer = await ctx.ok(app.post('/pastes/insert', { s: ws.session, ids: [one.id, two.id] }));
   assert.strictEqual(answer.inserted, true);
-  // Windows: whether the two marks of a paste get through the console is not confirmed yet
-  // (docs/qa/windows-server-tests.md, open points); the text and the missing Enter count.
   const paths = [one, two].map((image) => escapePath(image.path)).join(' ') + ' ';
-  const want = WIN ? paths : `\x1b[200~${paths}\x1b[201~`;
+  const want = `\x1b[200~${paths}\x1b[201~`;
   await waitFor(() => bytes(ws.session).length >= want.length, { what: 'pasted bytes' });
   await new Promise((r) => setTimeout(r, 300));
-  assert.strictEqual(WIN ? bytes(ws.session).replace(/\x1b\[20[01]~/g, '') : bytes(ws.session), want);
+  assert.strictEqual(bytes(ws.session), want);
 
   // Only into the sessions of the workspace that holds it.
   const other = await raw('elsewhere');
