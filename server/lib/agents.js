@@ -137,11 +137,18 @@ const BUILTINS = [
     permissionModes: { manual: ['--approval-mode', 'default'], auto: ['--approval-mode', 'auto-edit'], yolo: ['--approval-mode', 'yolo'] },
     readOnly: ['--approval-mode', 'plan'],
     modelArg: 'flag:--model', detect: 'activity',
+    // ghostdev reads Qwen's limits from the usage records its CLI writes (~/.qwen/usage/).
+    usage: 'file',
     features: { images: true, mcp: true, subagents: true, plan: true, sandbox: true, webSearch: true, imageGeneration: true },
     // docs/configuration/model-providers.md of 0.34.0: /model also writes model.name to its settings.
     modelSwitch: { command: '/model {model}', savesDefault: true },
     // The Agent Client Protocol: a session is opened and never spoken to. Nothing is recorded.
     modelList: { args: ['--acp', '--safe-mode', '--chat-recording=false'], format: 'acp', account: true },
+    // The sentences a quota stop prints (docs/research/qwen-usage.md): its own "Quota exhausted:"
+    // prefix, the discontinued free tier, DashScope's quota and rate-limit errors.
+    screen: {
+      limit: [/Quota exhausted:/i, /free tier has been discontinued/i, /allocated quota exceeded/i, /insufficient[_ ]quota/i, /requests rate limit exceeded/i, /rate limit reached/i]
+    },
     setup: {
       version: ['--version'], latest: { npm: '@qwen-code/qwen-code' },
       install: 'npm install -g @qwen-code/qwen-code@latest', update: 'npm install -g @qwen-code/qwen-code@latest'

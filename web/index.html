@@ -116,10 +116,12 @@
     <button type="button" id="usage" class="usage" popovertarget="usage-pop" hidden></button>
     <button type="button" id="usage-codex" class="usage" popovertarget="usage-codex-pop" hidden></button>
     <button type="button" id="usage-antigravity" class="usage" popovertarget="usage-antigravity-pop" hidden></button>
+    <button type="button" id="usage-qwen" class="usage" popovertarget="usage-qwen-pop" hidden></button>
     <button type="button" id="stats" class="stats" popovertarget="status-pop" data-i18n-label="nodeStatus">
       <span id="meters-node" class="meters"></span>
       <span id="meters-host" class="meters host" hidden></span>
     </button>
+    <button type="button" id="machine-trouble" class="machine-trouble" popovertarget="status-pop" data-i18n-label="nodeStatus" hidden></button>
     <div id="mode-switch" class="mode-switch" role="group" data-i18n-aria="win_layout">
       <button type="button" class="iconbtn" data-mode="tiles" data-i18n-label="win_tiles" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-tiles"/></svg></button>
       <button type="button" class="iconbtn" data-mode="windows" data-i18n-label="win_windows" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-windows"/></svg></button>
@@ -208,6 +210,11 @@
   <div id="usage-antigravity-pop" class="pop" popover data-width="320">
     <h2 data-i18n="usageAntigravityTitle"></h2>
     <div id="usage-antigravity-body"></div>
+  </div>
+
+  <div id="usage-qwen-pop" class="pop" popover data-width="320">
+    <h2 data-i18n="usageQwenTitle"></h2>
+    <div id="usage-qwen-body"></div>
   </div>
 
   <div id="inbox-pop" class="pop inbox-pop" popover data-width="380">

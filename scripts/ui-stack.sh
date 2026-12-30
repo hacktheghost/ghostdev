@@ -9,8 +9,10 @@
 #
 # Options:
 #   --fake-usage   usage limits for every meter: a Claude record in the state, with the limit
-#                  of one model reached, a stand-in `agy` on PATH, and with --fake-clis a
-#                  stand-in `codex app-server`
+#                  of one model reached, a stand-in `agy` on PATH, stand-in Qwen usage records
+#                  in the temporary home, and with --fake-clis a stand-in `codex app-server`
+#   --fake-host    a stand-in Proxmox node under this VM (GHOSTDEV_HOST_STATS_MODULE): a hot CPU
+#                  to show the trouble colours, with load, uptime, temperature and this guest
 #   --fake-agent   GHOSTDEV_FAKE_AGENT=1: the test suite's stand-in agent is offered
 #   --fake-clis    stand-in `claude`, `codex` and `agy` that print a version and play their
 #                  sign-in (claude and codex signed out, agy signed in; nothing real), and a
@@ -39,10 +41,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0 RELAY=0 HOST_TERMINAL=0 TTYD=0 FAKE_NPM=0 LABEL=ui-stack
+FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0 RELAY=0 HOST_TERMINAL=0 TTYD=0 FAKE_NPM=0 LABEL=ui-stack FAKE_HOST=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --fake-usage) FAKE_USAGE=1 ;;
+    --fake-host) FAKE_HOST=1 ;;
     --fake-agent) FAKE_AGENT=1 ;;
     --fake-clis) FAKE_CLIS=1 ;;
     --no-clis) NO_CLIS=1 ;;
@@ -57,7 +60,7 @@ while [[ $# -gt 0 ]]; do
     --keep) KEEP=1 ;;
     --label) LABEL="${2:?--label needs a name}"; shift ;;
     --) shift; break ;;
-    -h|--help) sed -n '2,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "ui-stack: unknown option $1" >&2; exit 2 ;;
   esac
   shift
@@ -145,6 +148,28 @@ AGY
       hits: [{ kind: "model", model: "Fable", resetsAt: now + 6 * 86400, resetsDay: true, at: Date.now() - 2 * 3600 * 1000 }] };
     require("fs").writeFileSync(process.argv[1], JSON.stringify({ version: 1, data: { usage } }));
   ' "$STATE_DIR/state.json"
+  # The records Qwen Code keeps: a reported 5-hour window and today's counted requests.
+  mkdir -p "$TMP_HOME/.qwen/usage"
+  node -e '
+    const fs = require("fs"), path = require("path");
+    const dir = process.argv[1];
+    const now = new Date();
+    const iso = (ms) => new Date(ms).toISOString();
+    const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const windows = { schemaVersion: 1, windows: [
+      { id: "qwen-subscription||5h", provider: "qwen-subscription", window: "5h", label: "5-hour", utilization: 0.62, status: "normal", resetAt: iso(Date.now() + 2 * 3600 * 1000), observedAt: iso(Date.now() - 60000), source: "ratelimit_headers" },
+      { id: "qwen-subscription||7d", provider: "qwen-subscription", window: "7d", label: "7-day", utilization: 0.35, status: "normal", resetAt: iso(Date.now() + 3 * 86400 * 1000), observedAt: iso(Date.now() - 60000), source: "ratelimit_headers" }
+    ] };
+    fs.writeFileSync(path.join(dir, "quota-windows.json"), JSON.stringify(windows));
+    const lines = [];
+    for (let i = 0; i < 14; i++) {
+      const ms = Date.now() - (14 - i) * 7 * 60000;
+      lines.push(JSON.stringify({ schemaVersion: 1, id: `stand-in-${i}`, timestamp: iso(ms), localDate, localMonth: localDate.slice(0, 7),
+        sessionId: "stand-in-session", executionId: `exec-${i}`, model: "qwen4-max", authType: "qwen-subscription", source: "main",
+        inputTokens: 9000 + i * 100, outputTokens: 200 + i * 10, cachedTokens: 8000, thoughtsTokens: 50, totalTokens: 9250 + i * 110, apiDurationMs: 2000 + i * 100 }));
+    }
+    fs.writeFileSync(path.join(dir, `token-usage-${localDate.slice(0, 7)}.jsonl`), lines.join("\n") + "\n");
+  ' "$TMP_HOME/.qwen/usage"
 fi
 
 AGENT_UPDATES=""
@@ -287,11 +312,25 @@ if [[ "$HOST_TERMINAL" -eq 1 ]]; then
   TERMINAL_SET=(GHOSTDEV_TERMINAL=host)
 fi
 
+# A stand-in Proxmox node under this VM, shaped as the built-in provider answers: a hot CPU to
+# show the trouble colours, load, uptime, temperature, and this guest as the node sees it.
+HOST_SET=()
+if [[ "$FAKE_HOST" -eq 1 ]]; then
+  cat > "$WORK/host-stats.js" <<'JS'
+exports.hostStats = async () => ({
+  cpu: 91, mem: { used: 12e9, total: 16e9 }, disk: { used: 70e9, total: 100e9 },
+  node: 'pve', ip: '10.0.0.9', load: [3.2, 2.1, 1.4], uptime: 5 * 86400, temp: 62,
+  guest: { name: 'ui-stack', vmid: 101, cpu: 12, mem: { used: 3e9, total: 4e9 }, disk: { used: 12e9, total: 20e9 }, uptime: 3600 }
+});
+JS
+  HOST_SET=("GHOSTDEV_HOST_STATS_MODULE=$WORK/host-stats.js")
+fi
+
 free_port() { node -e 'const s = require("net").createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); });'; }
 # The server attaches the terminals another machine opens here: it has to know where ttyd is.
 TTYD_PORT="$(free_port)"
 
-env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" GHOSTDEV_TTYD_PORT="$TTYD_PORT" "${AGENT_PATH_SET[@]}" "${RELAY_SET[@]}" "${TERMINAL_SET[@]}" \
+env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" GHOSTDEV_TTYD_PORT="$TTYD_PORT" "${AGENT_PATH_SET[@]}" "${RELAY_SET[@]}" "${TERMINAL_SET[@]}" "${HOST_SET[@]}" \
   GHOSTDEV_AGENT_UPDATES="$AGENT_UPDATES" GHOSTDEV_AGENT_REGISTRY="$REGISTRY_URL" \
   GHOSTDEV_STATE_DIR="$STATE_DIR" GHOSTDEV_FILES_ROOT="$FILES_ROOT" \
   GHOSTDEV_WEB_ROOT="$ROOT/web" GHOSTDEV_STATS_BIND=127.0.0.1 GHOSTDEV_STATS_PORT="$PORT" \

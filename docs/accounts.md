@@ -39,4 +39,6 @@ The top bar has a meter per service with the limit that will stop you first. Cli
 
 Codex's numbers come from `codex app-server`, asked every five minutes while the interface is open; `GHOSTDEV_CODEX_USAGE=off` turns that off.
 
+Qwen Code keeps its own usage records under `~/.qwen/usage/`, and ghostdev reads them (never a credential). The **quota windows** the CLI wrote from the service's answers are shown as reported. The **requests and tokens of today** are counted here from its request ledger and labelled as counted, not reported: the service publishes no daily number for a subscription. A session that stops on a quota error marks the limit **reached** until its reset, or until a later request succeeds. The free tier published in 2025 (2,000 requests a day, 60 a minute) was discontinued on 2026-04-15; its daily number is used only as a labelled estimate for legacy free-tier records. `GHOSTDEV_QWEN_USAGE=off` turns the reading off. Sources and file shapes: [research/qwen-usage.md](research/qwen-usage.md).
+
 Commands and sources per agent: [research/agent-auth.md](research/agent-auth.md). API: [api.md](api.md#accounts).

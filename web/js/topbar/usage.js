@@ -2,13 +2,13 @@
 // panel with all of them. What a limit is and which one counts is decided in limits-model.js.
 import { $, h, icon, setAttr } from '../core/dom.js';
 import * as store from '../core/store.js';
-import { ago, clock, span } from '../core/format.js';
+import { ago, clock, compact, span } from '../core/format.js';
 import { lang, t } from '../i18n/index.js';
 import { serviceMark } from '../ui/service-mark.js';
 import { current, level, mostConstraining, runsOutAt } from './limits-model.js';
 
 const WEEK = 7 * 24 * 60;
-export const METERS = [['claude', 'usage'], ['codex', 'usage-codex'], ['antigravity', 'usage-antigravity']];
+export const METERS = [['claude', 'usage'], ['codex', 'usage-codex'], ['antigravity', 'usage-antigravity'], ['qwen', 'usage-qwen']];
 
 const servicesOf = (id) => (store.data.usage?.services || []).filter((s) => s.id === id);
 // The bar speaks of the account in use; the panel of every account something is known of.
@@ -33,12 +33,18 @@ export function resetText(l) {
 export function limitName(l) {
   if (l.scope === 'model') return t('limitModel', { model: l.model || l.label });
   if (l.id === 'spend_limit') return t('limitSpend');
+  if (l.id === 'qwen:today') return t('limitRequestsToday');
+  if (l.id === 'qwen:tokens') return t('limitTokensToday');
+  if (l.id === 'qwen:hit:quota') return t('limitQuota');
+  if (l.id === 'qwen:cooldown') return t('limitCooldown');
   if (l.windowMins === 300) return t('usage5hLong');
   if (l.windowMins === WEEK) return t('usageWeekLong');
   return l.windowMins ? t('limitWindow', { time: span(l.windowMins * 60000) }) : l.label;
 }
-const shortName = (l) => (l.scope === 'model' ? l.model || l.label : l.id === 'spend_limit' ? '$' : l.windowMins === 300 ? t('usage5h') : l.windowMins === WEEK ? t('usageWeek') : l.windowMins ? span(l.windowMins * 60000) : l.label);
-const valueText = (l) => (l.state === 'reached' ? t('limitReached') : l.pct + '%');
+const shortName = (l) => (l.scope === 'model' ? l.model || l.label : l.id === 'spend_limit' ? '$' : l.id === 'qwen:today' ? t('usageToday') : l.id === 'qwen:tokens' ? t('usageTokens') : l.id === 'qwen:hit:quota' ? t('limitQuota') : l.id === 'qwen:cooldown' ? t('limitCooldown') : l.windowMins === 300 ? t('usage5h') : l.windowMins === WEEK ? t('usageWeek') : l.windowMins ? span(l.windowMins * 60000) : l.label);
+// A count taken here reads as a number; tokens are compacted, requests are not.
+const countText = (l) => (l.unit === 'tokens' ? compact(l.count) : new Intl.NumberFormat(lang()).format(l.count));
+const valueText = (l) => (l.state === 'reached' ? t('limitReached') : l.pct !== null ? l.pct + '%' : countText(l));
 const bucketName = (l) => (l.bucket === 'Gemini models' ? t('bucketGemini') : l.bucket === 'Claude and GPT models' ? t('bucketOther') : l.bucket);
 const fullName = (l) => [bucketName(l), limitName(l)].filter(Boolean).join(', ');
 
@@ -59,7 +65,7 @@ function renderMeter(id, button) {
   button.classList.toggle('is-reached', reached);
   button.replaceChildren(serviceMark(id, service.name, 'bar'), h('span', { class: 'usage-part ' + level(top) },
     h('span', { class: 'usage-label', text: shortName(top) }), ' ',
-    reached ? icon('blocked', 'usage-blocked') : h('span', { class: 'usage-value', text: top.pct + '%' })));
+    reached ? icon('blocked', 'usage-blocked') : h('span', { class: 'usage-value', text: valueText(top) })));
   const say = (l) => [`${fullName(l)}: ${valueText(l)}`, resetText(l)].filter(Boolean).join(', ');
   const title = t('usageTitleOf', { service: service.name });
   setAttr(button, 'aria-label', `${title}. ${say(top)}`);
@@ -84,19 +90,22 @@ function limitRow(l, service) {
     bar,
     reset ? h('p', { class: 'muted', text: reset }) : null,
     runsOut ? h('p', { class: 'limit-pace', text: t('limitPace', { at: moment(runsOut) }) }) : null,
-    reached && l.source === 'claude-error' ? h('p', { class: 'muted', text: [l.seenAt ? t('limitSeen', { ago: ago(l.seenAt) }) : '', l.scope === 'model' ? t('limitNoPct') : ''].filter(Boolean).join(' ') }) : null);
+    reached && (l.source === 'claude-error' || l.source === 'qwen-error') ? h('p', { class: 'muted', text: [l.seenAt ? t('limitSeen', { ago: ago(l.seenAt) }) : '', l.source === 'claude-error' && l.scope === 'model' ? t('limitNoPct') : ''].filter(Boolean).join(' ') }) : null);
 }
 
-const SOURCE = { claude: 'sourceClaude', antigravity: 'sourceAntigravity', codex: 'sourceCodex' };
+const SOURCE = { claude: 'sourceClaude', antigravity: 'sourceAntigravity', codex: 'sourceCodex', qwen: 'sourceQwen' };
 
 function serviceView(service, several) {
   const limits = current(service.limits).sort((a, b) => (b.state === 'reached') - (a.state === 'reached'));
   if (!limits.length) return [];
   const buckets = [...new Set(limits.map((l) => l.bucket))];
   const age = service.checkedAt ? t('limitUpdated', { ago: ago(service.checkedAt) }) : '';
+  // A count taken here is not what the service reported: say so under the rows.
+  const counted = limits.some((l) => l.source === 'qwen-counted') ? [h('p', { class: 'limit-source', text: t('sourceQwenCounted') })] : [];
   return [
     several ? h('p', { class: 'limit-account' }, h('strong', { text: service.account?.name || t('acc_default') }), service.active ? h('span', { class: 'chip', text: t('acc_inUse') }) : null) : null,
     ...buckets.flatMap((b) => [buckets.length > 1 || b ? h('p', { class: 'limit-bucket', text: b ? bucketName({ bucket: b }) : t('bucketGeneral') }) : null, ...limits.filter((l) => l.bucket === b).map((l) => limitRow(l, service))]),
+    ...counted,
     h('p', { class: 'limit-source', text: [t(SOURCE[service.id] || 'sourceOther'), age].filter(Boolean).join(' · ') }),
   ];
 }

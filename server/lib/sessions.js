@@ -38,7 +38,7 @@ function plainState({ log, seen, moving, now = Date.now() }) {
   if (log && !stale) return { state: log.state, source: 'log', detail: log.detail, asked: !!log.asked, quiet: !!log.quiet, limit: !!log.limit };
   const limit = !!(seen && seen.limit);
   if (seen && seen.busy) return { state: 'busy', source: 'activity', detail: '', limit: false, sure: true };
-  return { state: moving ? 'busy' : 'input', source: 'activity', detail: '', limit };
+  return { state: moving ? 'busy' : 'input', source: 'activity', detail: '', limit, limitText: limit ? seen.limitText : null };
 }
 
 // What a session wants from the user. Only a dialog or a question needs them; a turn that ended
@@ -60,7 +60,7 @@ function exitState(record) {
 // `inspector` (inspector.js) finds Claude in the panes of sessions that were not started here.
 // `changed()` is called after an action that alters the list, so that clients hear soon.
 function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed, quietFinish = () => false, handedOver = () => false,
-  agentLogs = null, screenOf = () => null, onPrompt = () => {}, limitOf = () => null }) {
+  agentLogs = null, screenOf = () => null, onPrompt = () => {}, onLimit = () => {}, limitOf = () => null }) {
   const screens = createScreens(tmux.captureMany);
   const activity = createActivity();
   const wasWorking = new Map(); // session -> its screen said it was working
@@ -125,6 +125,8 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
   function annotate(item, now) {
     const { session, record, agentPane, claudePane } = item;
     const verdict = judge(item, now);
+    // A quota stop on screen: the service's own usage view hears the sentence.
+    if (verdict.limit && record) onLimit(record, verdict.limitText || '');
     const workspaceId = workspaceOf(session.name, record);
     // Before the first hook, the screen of a starting Claude flickers between states.
     const hook = agentPane && hooks.get(session.name);

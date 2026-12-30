@@ -41,7 +41,7 @@ test('what a CLI itself can do: yes, no, or not known', () => {
   const of = (id) => traits.capabilities(def(id));
   assert.deepStrictEqual([of('claude').features.imageGeneration, of('antigravity').features.imageGeneration, of('antigravity').features.images], [false, true, null]);
   assert.ok(Object.values(of('kiro').features).every((v) => v === null), 'nothing was checked, nothing is claimed');
-  assert.deepStrictEqual(['claude', 'codex', 'antigravity', 'qwen', 'shell'].map((id) => of(id).usage), ['statusline', 'log', 'command', null, null]);
+  assert.deepStrictEqual(['claude', 'codex', 'antigravity', 'qwen', 'shell'].map((id) => of(id).usage), ['statusline', 'log', 'command', 'file', null]);
   assert.strictEqual(of('shell').features, null);
   assert.deepStrictEqual([of('qwen').modelSwitch, of('qwen').modelSaved], ['command', true]);
 });
@@ -60,8 +60,8 @@ test('a custom agent is the CLI its command runs', () => {
 
 test('screens: a dialog, work and a limit are told apart', () => {
   const codex = def('codex').screen;
-  assert.deepStrictEqual(readScreen(codex, CODEX_ASKS), { asks: 'Would you like to run the following command?', busy: false, limit: false });
-  assert.deepStrictEqual(readScreen(codex, CODEX_BUSY), { asks: null, busy: true, limit: false });
+  assert.deepStrictEqual(readScreen(codex, CODEX_ASKS), { asks: 'Would you like to run the following command?', busy: false, limit: false, limitText: null });
+  assert.deepStrictEqual(readScreen(codex, CODEX_BUSY), { asks: null, busy: true, limit: false, limitText: null });
   assert.strictEqual(readScreen(codex, '■ You’ve hit your usage limit. Try again later.\n\n›\n').limit, true);
   assert.match(readScreen(def('opencode').screen, OPENCODE_ASKS).asks, /^Permission required/);
   assert.strictEqual(readScreen(def('opencode').screen, 'esc interrupt\n').busy, true);
@@ -70,6 +70,11 @@ test('screens: a dialog, work and a limit are told apart', () => {
   assert.strictEqual(readScreen(null, 'Would you like me to go on?\n> \n').asks, null);
   // An old dialog far above is part of the conversation.
   assert.strictEqual(readScreen(codex, CODEX_ASKS + 'line\n'.repeat(20)).asks, null);
+  // Qwen's quota stop: the sentence is carried for the usage view to read.
+  const qwen = readScreen(def('qwen').screen, '✕ Quota exhausted: weekly quota resets at 2027-01-02T00:00:00Z\n\n›\n');
+  assert.strictEqual(qwen.limit, true);
+  assert.match(qwen.limitText, /Quota exhausted:/);
+  assert.strictEqual(readScreen(def('qwen').screen, '› \n').limit, false);
 });
 
 test('state without hooks: the dialog from the screen, the rest from the record, else the movement', () => {

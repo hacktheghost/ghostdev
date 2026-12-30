@@ -44,7 +44,7 @@ export function openStatus() {
   showPopover('status-pop', $('more-button').offsetParent ? $('more-button') : $('brand'));
 }
 
-const SERVICE_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
+const SERVICE_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', qwen: 'Qwen Code' };
 
 function moreMenu() {
   openMenu([

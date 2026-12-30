@@ -84,6 +84,13 @@ html:not([data-fx="off"]) .mini-ghost[data-state="done"] .mini-ghost-svg {
   width: min(148px, 100%);
   margin-bottom: 6px;
 }
+/* A gentle breath for the newer empty-state ghosts. It holds still for reduced motion,
+   for the explicit .fx-reduced preview, and when effects are off; the SVG itself is static,
+   so the illustration is whole even where this never runs (light or dark surface alike). */
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-fx="off"]):not(.fx-reduced) .fx-art.is-alive { animation: fx-art-breathe 7s var(--fx-ease-in-out, ease-in-out) infinite; }
+}
+@keyframes fx-art-breathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 .fx-loading-row {
   display: inline-flex;
   align-items: center;

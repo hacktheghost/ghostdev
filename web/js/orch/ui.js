@@ -8,6 +8,7 @@ import * as panels from '../panels/host.js';
 import { narrow } from '../terminal/keybar.js';
 import { closeDrawer } from '../app/shell.js';
 import { stateName } from '../sessions/labels.js';
+import { createArt } from '../fx/art.js';
 import { isShown } from '../diff/dom.js';
 
 export { isShown };
@@ -158,9 +159,11 @@ export function durationText(ms) {
 
 // ---- states ----
 
-// Loading, empty, error: one sentence and at most two ways forward.
-export function stateBlock(text, { actions = [], kind = 'empty', detail = '' } = {}) {
+// Loading, empty, error: one sentence and at most two ways forward. `art` names an illustration.
+export function stateBlock(text, { actions = [], kind = 'empty', detail = '', art = null } = {}) {
+  const illustration = art ? createArt(art, 'fx-art is-compact is-alive') : null;
   return h('div', { class: 'or-state is-' + kind, role: kind === 'error' ? 'alert' : 'status' },
+    illustration,
     h('p', { text }),
     detail ? h('p', { class: 'muted', text: detail }) : null,
     actions.length ? h('div', { class: 'or-state-actions' }, actions) : null);

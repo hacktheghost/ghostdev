@@ -75,6 +75,12 @@ Only with `GHOSTDEV_AUTH=password` ([SECURITY.md](SECURITY.md#built-in-sign-in))
     "uptime": 3600            // seconds
   },
   "host": { "cpu": 0, "mem": {}, "disk": {}, "node": "pve" },  // only with a host provider; { "error": true } if it fails
+  "machine": {                // one model for the bar and the panel (host-stats.md)
+    "vm":   { "cpu": 12, "mem": {}, "disk": {}, "load": [0.4, 0.6, 0.5], "uptime": 3600, "temp": 55, "label": "devbox", "ip": "192.0.2.5" },
+    "node": null,             // or { cpu, mem, disk, node, ip, load, uptime, temp, guest, at, stale, error }; guest = this VM as the node sees it
+    "constraint": { "scope": "vm", "metric": "mem", "pct": 50 },  // the fullest resource of either, or null
+    "at": 0                   // epoch ms when computed
+  },
   "ips": { "ct": "192.0.2.5", "host": "192.0.2.10", "public": "203.0.113.7" },
   "claudeVersion": "2.1.358", // or null
   "antigravityVersion": "1.6.5", // or null: the version `agy` reports, when it is installed
@@ -83,6 +89,8 @@ Only with `GHOSTDEV_AUTH=password` ([SECURITY.md](SECURITY.md#built-in-sign-in))
 ```
 
 `ips.host` is present when a host provider gives one. `ips.public` is present unless `GHOSTDEV_SHOW_PUBLIC_IP=false`, and is `–` until known.
+
+`machine` is the unified view ([host-stats.md](host-stats.md)): `vm` is this machine, `node` the hypervisor under it when a provider is configured (else `null`), `constraint` the fullest resource of either. A `node` that goes unreachable keeps its last good numbers with `stale: true` and `error: true`; one that never answered is `null`. `temp` is `null` where no sensor is known. The older `ct`, `host` and `ips` fields are unchanged.
 
 ### GET /shells
 
@@ -213,7 +221,7 @@ Images pasted or dropped on a terminal. Refused for agent tokens (403 `pastes.ag
 |---|---|
 | `GET /notices?since&limit` | Notice history. `level`: `attention` (something needs you), `error`, or `info` (finished turns, `session.finished`) |
 | `POST /sessions/watching` `{client, sessions}` | A page says which sessions it has on screen (`[]` when hidden); lasts 45 s (`ttlMs`). A turn that finishes in one of them raises no notice |
-| `GET /usage` | Usage limits: `{ fiveHour, sevenDay, antigravity }`. Claude Code's five-hour and seven-day windows (`{ pct, resetsAt }` or `null`, `pct` used 0–100, `resetsAt` in epoch seconds), plus `antigravity`: `null` or `{ gemini: { fiveHour, sevenDay }, other: { fiveHour, sevenDay } }` from `agy usage` (same shape, `resetsAt` may be `null`). `services` has every limit in one shape: `[{ id, name, account, active, checkedAt, limits }]`, `limits`: `[{ id, label, scope, model?, bucket?, family?, pct, windowMins?, resetsAt, resetsDay?, seenAt?, state, source }]`. `scope`: `window`, `weekly` or `model`; `state`: `ok`, `near` (85 % or more) or `reached`; `pct` is `null` for a limit only known to be reached; `resetsDay`: only the day of `resetsAt` is known. Also sent on the `usage` event |
+| `GET /usage` | Usage limits: `{ fiveHour, sevenDay, antigravity, qwen }`. Claude Code's five-hour and seven-day windows (`{ pct, resetsAt }` or `null`, `pct` used 0–100, `resetsAt` in epoch seconds), plus `antigravity`: `null` or `{ gemini: { fiveHour, sevenDay }, other: { fiveHour, sevenDay } }` from `agy usage` (same shape, `resetsAt` may be `null`), plus `qwen`: `null` or `{ windows, counted, hits }` read from Qwen Code's own usage records ([research/qwen-usage.md](research/qwen-usage.md)): `windows` are the quota windows its CLI recorded from the service's answers, `counted` the requests and tokens of today counted here (`{ day, requests, tokens, lastMinute, at, authType, quota, midnight }`, `quota` the published free-tier allowance only for legacy free-tier records, else `null`), `hits` the quota stops its sessions printed. `services` has every limit in one shape: `[{ id, name, account, active, checkedAt, limits }]`, `limits`: `[{ id, label, scope, model?, bucket?, family?, pct, windowMins?, resetsAt, resetsDay?, seenAt?, state, source, count?, unit?, quota? }]`. `scope`: `window`, `weekly` or `model`; `state`: `ok`, `near` (85 % or more) or `reached`; `pct` is `null` for a limit only known to be reached, or a count taken here (`count` with `unit` `requests` or `tokens`, `quota` the allowance when one is published); `resetsDay`: only the day of `resetsAt` is known. Also sent on the `usage` event |
 
 ## Accounts
 

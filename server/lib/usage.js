@@ -1,8 +1,9 @@
 'use strict';
 // Context and cost per session, and the usage limits of every service: Claude's from the status
-// line input and from the error that ends a turn, Antigravity's and Codex's from their CLIs.
+// line input and from the error that ends a turn, Antigravity's and Codex's from their CLIs,
+// Qwen's from the usage records its CLI keeps and the quota stop a session prints.
 const { truncate } = require('./util');
-const { parseLimitHit, claudeLimits, antigravityLimits, codexLimits } = require('./usage-limits');
+const { parseLimitHit, claudeLimits, antigravityLimits, codexLimits, qwenLimits } = require('./usage-limits');
 
 const DEFAULT = 'default';
 const MAX_HIT_MS = 24 * 3600 * 1000; // a limit without a known reset is not believed longer
@@ -35,7 +36,7 @@ const sameModel = (family, model) => typeof model === 'string' && model.toLowerC
 const hitKey = (h) => (h.kind === 'model' ? `model:${h.model.toLowerCase()}` : h.kind);
 
 // accounts: { activeOf(agentId), nameOf(agentId, account) } (accounts.js), for whose limits these are.
-function createUsage({ store, events, launches, onSession = () => {}, antigravity = null, codex = null, accounts = null, now = Date.now }) {
+function createUsage({ store, events, launches, onSession = () => {}, antigravity = null, codex = null, qwen = null, accounts = null, now = Date.now }) {
   // `usage` is the default account's, where it has always been; other accounts have their own.
   const claude = new Map(Object.entries(store.get('usageAccounts') || {}));
   claude.set(DEFAULT, store.get('usage') || {});
@@ -71,13 +72,16 @@ function createUsage({ store, events, launches, onSession = () => {}, antigravit
     if (agy.length) out.push(service('antigravity', 'Antigravity', agy, { checkedAt: antigravity.checkedAt ? antigravity.checkedAt() : null }));
     const cdx = codex ? codexLimits(codex.get()) : [];
     if (cdx.length) out.push(service('codex', 'Codex', cdx, { account: activeOf('codex'), checkedAt: codex.checkedAt() }));
+    const qwn = qwen ? qwenLimits(qwen.get()) : [];
+    if (qwn.length) out.push(service('qwen', 'Qwen Code', qwn, { checkedAt: qwen.checkedAt() }));
     return out;
   }
 
   // fiveHour, sevenDay and antigravity are what ghostdev 3.0 answered; `services` holds it all.
   const get = () => {
     const { fiveHour, sevenDay } = read(activeOf('claude'));
-    return { fiveHour, sevenDay, antigravity: antigravity ? antigravity.get() : null, services: services() };
+    const q = qwen ? qwen.get() : null;
+    return { fiveHour, sevenDay, antigravity: antigravity ? antigravity.get() : null, qwen: q && (q.windows.length || q.counted || q.hits.length) ? q : null, services: services() };
   };
 
   function keep(account, next) {
@@ -136,8 +140,8 @@ function createUsage({ store, events, launches, onSession = () => {}, antigravit
     observe,
     get,
     changed: () => events.emit('usage', get()),
-    watch: () => { if (antigravity) antigravity.touch(); if (codex) codex.touch(); },
-    stop: () => { if (antigravity) antigravity.stop(); if (codex) codex.stop(); }
+    watch: () => { if (antigravity) antigravity.touch(); if (codex) codex.touch(); if (qwen) qwen.touch(); },
+    stop: () => { if (antigravity) antigravity.stop(); if (codex) codex.stop(); if (qwen) qwen.stop(); }
   };
 }
 

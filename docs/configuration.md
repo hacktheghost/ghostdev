@@ -87,6 +87,7 @@ Using other ghostdev servers from this one has no variables: it is off until a m
 | `GHOSTDEV_STATUSLINE_BIN` | the installed `ghostdev-statusline` | Status line wrapper that reports context and usage |
 | `GHOSTDEV_ANTIGRAVITY_USAGE` | on | `off` disables polling `agy usage` for the Antigravity quota meter |
 | `GHOSTDEV_CODEX_USAGE` | on | `off` disables asking `codex app-server` for the Codex limits |
+| `GHOSTDEV_QWEN_USAGE` | on | `off` disables reading Qwen Code's usage records (`~/.qwen/usage/`) for the Qwen meter |
 | `GHOSTDEV_TRUST_WORKTREES` | on | Pass session-only folder-trust flags (`--skip-trust` for Gemini CLI, `--settings` for Antigravity CLI) when ghostdev starts them in one of its own worktrees; `off` (or `false`) disables |
 | `GHOSTDEV_GIT_TIMEOUT_MS` | `120000` | Longest a fetch, pull or push may take |
 | `GHOSTDEV_AI_CMD` | `claude -p`, small model, no tools | Writes commit messages: prompt on stdin, message on stdout; split on spaces |

@@ -3,11 +3,13 @@
 //
 // A service: { id, name, account: {id, name}|null, active, checkedAt, limits: [limit] }
 // A limit:   { id, label, scope: 'window'|'weekly'|'model', model, bucket, family, pct, windowMins,
-//              resetsAt, resetsDay, state: 'ok'|'near'|'reached', source, seenAt }   times in ms
-// pct is null when the service told no percentage: only that the limit was reached.
+//              resetsAt, resetsDay, state: 'ok'|'near'|'reached', source, seenAt,
+//              count, unit, quota }   times in ms
+// pct is null when the service told no percentage: only that the limit was reached, or a
+// count taken here (count/unit/quota: Qwen's ledger, quota null when no allowance is published).
 const WEEK = 7 * 24 * 60;
 const SCOPES = ['window', 'weekly', 'model'];
-const SERVICES = { claude: 'Claude', antigravity: 'Antigravity', codex: 'Codex' };
+const SERVICES = { claude: 'Claude', antigravity: 'Antigravity', codex: 'Codex', qwen: 'Qwen Code' };
 
 const number = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const toMs = (v) => (number(v) ? (v < 1e12 ? v * 1000 : v) : 0);
@@ -16,12 +18,15 @@ const text = (v) => (typeof v === 'string' && v ? v : null);
 function pickLimit(l) {
   if (!l || typeof l !== 'object' || !text(l.id)) return null;
   const pct = number(l.pct);
+  const count = number(l.count);
   const state = ['ok', 'near', 'reached'].includes(l.state) ? l.state : 'ok';
-  if (pct === null && state !== 'reached') return null;
+  // A percentage, a reached mark, or a count taken here (Qwen's ledger): anything else is nothing.
+  if (pct === null && count === null && state !== 'reached') return null;
   return {
     id: l.id, label: text(l.label) || l.id, scope: SCOPES.includes(l.scope) ? l.scope : 'window', model: text(l.model), bucket: text(l.bucket), family: text(l.family),
     pct: pct === null ? null : Math.max(0, Math.min(100, Math.round(pct))), windowMins: number(l.windowMins), resetsAt: toMs(l.resetsAt), resetsDay: !!l.resetsDay,
     state, source: text(l.source), seenAt: toMs(l.seenAt),
+    count, unit: text(l.unit), quota: number(l.quota),
   };
 }
 
@@ -51,8 +56,9 @@ const DAY = 86400000;
 export const current = (limits, now = Date.now()) => limits.filter((l) => !l.resetsAt || l.resetsAt + (l.resetsDay ? DAY : 0) > now);
 
 // The limit that will stop you first: a reached one, else the fullest. Of several reached, one
-// that stops everything before one that stops a model.
-const weight = (l) => (l.state === 'reached' ? 1000 + (l.scope === 'model' ? 0 : 1) : l.pct);
+// that stops everything before one that stops a model. A count without a percentage stands
+// last: it says what was used, not what will stop you.
+const weight = (l) => (l.state === 'reached' ? 1000 + (l.scope === 'model' ? 0 : 1) : l.pct === null ? -1 : l.pct);
 export const mostConstraining = (limits) => limits.reduce((top, l) => (!top || weight(l) > weight(top) ? l : top), null);
 
 export const level = (l) => (l.state === 'reached' || l.pct >= 85 ? 'high' : l.pct >= 65 ? 'mid' : 'ok');
