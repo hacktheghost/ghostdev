@@ -8,7 +8,7 @@ const { FAKE_AGENT } = require('./helpers/orch-harness');
 
 const rules = (commands) => commands.flatMap((c) => [`Bash(ghostdev ${c})`, `Bash(ghostdev ${c}:*)`]);
 // What every session may do (reading), and what crew members may do on top of it.
-const READING = rules(['status', 'peers', 'inbox', 'task list', 'task show', 'checks', 'files wait', 'files list']).concat('Bash(ghostdev crew)', 'Bash(ghostdev crew --json)');
+const READING = rules(['status', 'peers', 'inbox', 'task list', 'task show', 'checks', 'files wait', 'files list', 'db list', 'db schema']).concat('Bash(ghostdev crew)', 'Bash(ghostdev crew --json)');
 const CREW = rules(['delegate', 'spawn', 'report', 'crew say', 'task block', 'check', 'msg send']);
 
 let t;
