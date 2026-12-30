@@ -74,7 +74,8 @@ const run = spawnSync(process.execPath, [join(here, 'ui-shot.mjs'), entry, '--wi
   '--wait', 'dialog.login[open] .login-notice:not([hidden])', '--eval', report, '--shot', `${out}-expired`,
   ...fill('login-user', user), ...fill('login-password', password), '--key', 'Enter',
   '--wait', READY, '--eval', report,
-  '--eval', OPEN_SETTINGS, '--click', '#auth-logout',
+  // The settings are long: the button is brought into view, as a person scrolls to it.
+  '--eval', OPEN_SETTINGS, '--eval', "document.querySelector('#auth-logout').scrollIntoView({ block: 'center' })", '--sleep', '300', '--click', '#auth-logout',
   '--wait', SCREEN, '--eval', report, '--shot', `${out}-out`,
 ], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 process.stderr.write(run.stderr || '');
