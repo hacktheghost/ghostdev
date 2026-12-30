@@ -171,7 +171,7 @@ Status: **yes**, **partial**, **no**, **unknown** (no source found; not the same
 | Preview of a dev server | yes (proxy, off by default; framed in the preview browser or in a new tab) | yes (embedded browser) [O-BROWSER] | yes (browser panel; a tunnel from the phone) [D-TERM], [D-MOBILE] |
 | Voice dictation | yes (the browser's Web Speech API, not metered; `docs/dictation.md`) | yes [O-README] | yes (metered: 10 or 500 minutes a month) [D-PRICING] |
 | Plugins or marketplace | no | yes (1,728 plugins listed) [O-PLUG] | yes (skills, MCP servers, community panels, themes) [D-STORE] |
-| Database panel | no | unknown | yes (PostgreSQL, MySQL, SQLite) [D-CANVAS] |
+| Database panel | yes (SQLite, PostgreSQL, MySQL and MariaDB: tables, rows, structure, statements, CSV; read only until allowed; `ghostdev db` for agents; no cell editing; SQLite needs Node 22.16 or `sqlite3` on the server, MySQL its client, and MySQL was seen with a stand-in client only; `docs/database-panel.md`) | unknown | yes (PostgreSQL, MySQL, SQLite) [D-CANVAS] |
 | Shared pages made by agents (artifacts) | no | partial (the CLI can "share HTML/Markdown artifacts") [O-CLI] | yes (versions, comments, publish by link) [D-LLMS] |
 | Host statistics (CPU, memory, disk) | yes (also Proxmox) | unknown | unknown |
 | Interface languages | yes: English, Spanish, Portuguese, French | partial: a language setting exists; the list was not read [O-SET] | partial: site and docs in English and Spanish; the app's language list was not read [D-LLMS] |

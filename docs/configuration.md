@@ -143,6 +143,18 @@ See [agent-browser.md](agent-browser.md). Where pages may go is set in the inter
 | `GHOSTDEV_BROWSER_NAVIGATION_MS` | `30000` | Wait for a page |
 | `GHOSTDEV_BROWSER_NO_SANDBOX` | none | `1` starts Chromium without its sandbox, for containers that cannot have one |
 
+## Databases
+
+See [database-panel.md](database-panel.md). Connections are made in the interface, not here.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GHOSTDEV_DB` | on | `off` turns the Database panel and `ghostdev db` off |
+| `GHOSTDEV_DB_TIMEOUT` | `15` | Seconds a statement may take |
+| `GHOSTDEV_DB_MAX_ROWS` | `1000` | Rows of a result |
+| `GHOSTDEV_DB_MAX_MB` | `4` | Size of a result |
+| `GHOSTDEV_DB_EXPORT_ROWS` | `50000` | Rows of a CSV export |
+
 ## Files
 
 See [file-explorer.md](file-explorer.md).
