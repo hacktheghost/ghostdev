@@ -319,7 +319,7 @@ test('GET /usage and the usage event expose antigravity alongside existing field
       PATH: `${fakeBin}:${process.env.PATH || '/usr/bin:/bin'}`
     });
     const offUsage = await disabledApp.get('/usage');
-    assert.deepStrictEqual(offUsage, { fiveHour: null, sevenDay: null, antigravity: null });
+    assert.deepStrictEqual(offUsage, { fiveHour: null, sevenDay: null, antigravity: null, services: [] });
     await disabledApp.close();
   } finally {
     await box.cleanup();

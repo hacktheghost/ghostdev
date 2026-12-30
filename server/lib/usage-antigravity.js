@@ -72,10 +72,11 @@ function createAntigravityUsage({
   log = console.error
 }) {
   if (isDisabled(cfg)) {
-    return { get: () => null, touch: () => {}, stop: () => {}, poll: async () => null };
+    return { get: () => null, checkedAt: () => null, touch: () => {}, stop: () => {}, poll: async () => null };
   }
 
   let value = null;
+  let readAt = null; // when `agy` last answered (ms)
   let lastSeen = -Infinity;
   let lastPollAt = -Infinity;
   let inFlight = null;
@@ -141,6 +142,7 @@ function createAntigravityUsage({
           return null;
         }
         errorLogged = false;
+        readAt = now();
         set(parsed);
         return parsed;
       } catch (e) {
@@ -170,7 +172,7 @@ function createAntigravityUsage({
     timer = null;
   }
 
-  return { get: () => value, touch, stop, poll };
+  return { get: () => value, checkedAt: () => readAt, touch, stop, poll };
 }
 
 module.exports = { parseAntigravityUsage, createAntigravityUsage, POLL_INTERVAL_MS, IDLE_STOP_MS };

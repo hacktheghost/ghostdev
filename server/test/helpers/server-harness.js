@@ -40,7 +40,7 @@ function createHarness(prefix = 'gdws-') {
     HOME: dirs.home, USERPROFILE: dirs.home, SHELL: '/bin/sh', TMUX_TMPDIR: dirs.t, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1',
     GHOSTDEV_FILES_ROOT: dirs.root, GHOSTDEV_STATE_DIR: P.join(tmp, 'state'), GHOSTDEV_LOGIN_PATH: 'false',
     GHOSTDEV_SHOW_PUBLIC_IP: 'false', GHOSTDEV_FAKE_AGENT: '1', GHOSTDEV_FAKE_LOG_DIR: dirs.fake,
-    GHOSTDEV_ANTIGRAVITY_USAGE: 'off',
+    GHOSTDEV_ANTIGRAVITY_USAGE: 'off', GHOSTDEV_CODEX_USAGE: 'off',
     // Windows: the shell of a terminal is Git Bash, which every machine with git has, so that the
     // tests that type into a shell can say the same thing on every system. PowerShell, the
     // default there, is covered by desktop/shell/supervisor/tests/stack.rs and the host's tests.
