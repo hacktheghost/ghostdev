@@ -22,6 +22,8 @@ const { createWorkspaces } = require('./workspaces');
 const { createGitStats } = require('./gitstat');
 const { createUsage } = require('./usage');
 const { createAntigravityUsage } = require('./usage-antigravity');
+const { createCodexUsage } = require('./usage-codex');
+const { createAccounts } = require('./accounts');
 const { createHooks } = require('./hooks');
 const { createSessions } = require('./sessions');
 const { createRestore } = require('./restore');
@@ -59,6 +61,7 @@ function createApp(cfg, version, options = {}) {
   launches.hold(); // until start() has seen which sessions a reboot took
   const launcher = createLauncher({
     cfg, tmux, launches, hookSettings, resolvePath, baseUrl: () => baseUrl,
+    accountFor: (agent, account) => accounts.forSession(agent, account),
     started: () => { sessions.refresh(); poke(); }
   });
   const agents = createAgents({ cfg, store, resolvePath });
@@ -91,7 +94,22 @@ function createApp(cfg, version, options = {}) {
     clients: events.clientCount,
     onChange: () => { if (usage) events.emit('usage', usage.get()); }
   });
-  usage = createUsage({ store, events, launches, onSession: poke, antigravity: antigravityUsage });
+  const codexUsage = createCodexUsage({
+    cfg, agents, resolvePath, clients: events.clientCount,
+    homeEnv: () => accounts.homeEnv('codex'),
+    onChange: () => { if (usage) usage.changed(); }
+  });
+  const accounts = createAccounts({
+    cfg, store, events, agents, launches, terminal: tmux, resolvePath,
+    codexAccount: codexUsage.account, changed: () => { sessions.refresh(); poke(); }
+  });
+  usage = createUsage({ store, events, launches, onSession: poke, antigravity: antigravityUsage, codex: codexUsage, accounts });
+  // Another account is in use, or one signed in or out: its limits are other limits.
+  events.on('accounts', ({ agent, state } = {}) => {
+    if (state === 'running') return;
+    if (agent === 'codex') codexUsage.reset();
+    usage.changed();
+  });
   const hooks = createHooks({
     launches,
     usage,
@@ -111,6 +129,7 @@ function createApp(cfg, version, options = {}) {
       poke();
     }
   });
+  hooks.watch((session, event) => usage.observe(session, event));
   const sessions = createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish });
   monitor = createMonitor({ sessions, events, observers: [workspaces.observe] });
   events.on('git', ({ ws } = {}) => { if (ws) gitStats.invalidate(ws); });
@@ -122,6 +141,7 @@ function createApp(cfg, version, options = {}) {
   registerFiles(router.route, cfg, { isBlockedAddress: options.isBlockedAddress || isBlockedAddress });
   const agentVersions = createAgentVersions({ cfg, agents, resolvePath, terminal: tmux });
   registerWork(router.route, { agents, agentVersions, projects, workspaces, gitStats, changed: () => { sessions.refresh(); poke(); } });
+  accounts.routes(router.route);
   hooks.register(router.route);
   auth.routes(router.route);
   const modules = loadModules(options.modulesDir || P.join(__dirname, '..', 'modules'),
@@ -155,6 +175,7 @@ function createApp(cfg, version, options = {}) {
         workspaces.stop();
         fileChanges.stop();
         usage.stop();
+        accounts.stop();
         auth.stop();
         events.close();
         if (tmux.close) tmux.close();

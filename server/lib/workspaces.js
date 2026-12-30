@@ -260,7 +260,7 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
   }
 
   // `conversation`: which conversation to resume, for the agents that can be told.
-  async function terminal({ id, agent, prompt, permission, model, resume, conversation }) {
+  async function terminal({ id, agent, prompt, permission, model, resume, conversation, account }) {
     const ws = find(id);
     if (ws.status === 'archived') throw new HttpError(409, 'restore the workspace first', { archived: true, code: 'workspace.restoreFirst', params: {} });
     if (ws.status === 'creating') throw new HttpError(409, 'the workspace is still being created', { creating: true, code: 'workspace.creating', params: {} });
@@ -268,7 +268,7 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
     const prepared = await agents.prepare(agent || (resume ? ws.agent : null) || 'shell', { prompt, permission, model, resume, conversation });
     const record = await launcher.start({
       workspaceId: id, agent: prepared.agent, cwd: ws.path, command: prepared.command, prompted: prepared.prompted,
-      options: { permission, model }
+      options: { permission, model, account }
     });
     patch(id, { lastActive: Date.now() });
     return { session: record.session };

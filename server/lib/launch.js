@@ -17,6 +17,14 @@ function assertCanLaunch(cfg) {
     '(GHOSTDEV_TMUX_USER names another one)', { code: 'workspace.tmuxUser', params: {} });
 }
 
+// `settings` for this session only, in the one --settings '{...}' the CLI takes: folder trust
+// (agent-trust.js) may have put it there already.
+function addSettings(argv, settings) {
+  const i = argv.indexOf('--settings');
+  if (i < 0) { argv.splice(1, 0, '--settings', JSON.stringify(settings)); return; }
+  argv[i + 1] = JSON.stringify(Object.assign(JSON.parse(argv[i + 1]), settings));
+}
+
 // Windows, where the session host starts the agent itself (desktop/host/README.md, Windows):
 // two things it cannot do yet are refused here, with a reason, instead of a session that
 // starts and prints an error nobody reads.
@@ -56,13 +64,14 @@ async function writeLaunchDir(dir, { cwd, label, env, argv, stdin, setup }) {
 }
 
 // started() is called once a new session exists, so that the next listing includes it.
-function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUrl, started = () => {}, platform = process.platform }) {
+function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUrl, accountFor = () => ({ account: null, env: {}, settings: null }), started = () => {}, platform = process.platform }) {
   const trust = createAgentTrust({ cfg });
   let isWorktree = () => true;
   let isHome = () => false;
 
   // agent: { id, name, detect }; command(settingsFile, { pluginDir, trustedDir }) -> { argv, stdin }
-  // options: { permission, model } the agent was started with, kept to start it again alike.
+  // options: { permission, model, account } the agent was started with, kept to start it again
+  // alike. accountFor(agentId, account) -> { account, env, settings } (accounts.js).
   async function start({ workspaceId, agent, cwd, command, setup, prompted = false, options = {} }) {
     assertCanLaunch(cfg);
     const taken = (await tmux.list()).map((s) => s.name);
@@ -73,20 +82,22 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
 
     for (let attempt = 0; ; attempt++) {
       const session = launches.reserve(workspaceId, taken);
+      const signedIn = accountFor(agent.id, options.account);
       const record = {
         session, workspaceId, agent: agent.id, detect: agent.detect, token: crypto.randomBytes(24).toString('base64url'), agentToken: crypto.randomBytes(24).toString('base64url'),
         created: 0, argc: 0, paneId: null, exitCode: null, claudeSessionId: null, usage: null, prompted,
-        permission: options.permission || null, model: options.model || null
+        permission: options.permission || null, model: options.model || null, account: signedIn.account
       };
       try {
         const settingsFile = agent.detect === 'claude-hooks' ? await hookSettings.write(record, cwd) : null;
         const { argv, stdin } = await command(settingsFile, { pluginDir: files.skillDir, trustedDir });
+        if (signedIn.settings) addSettings(argv, signedIn.settings);
         if (platform === 'win32') assertWindowsLaunch(agent, argv, stdin);
         const shared = { GHOSTDEV_SESSION: session, GHOSTDEV_WORKSPACE: workspaceId, GHOSTDEV_API: baseUrl() };
         const dir = launches.runDir(session);
         await writeLaunchDir(dir, {
           cwd, label: agent.name, argv, stdin, setup,
-          env: Object.assign(agentEnv({ url: baseUrl(), workspaceId, token: record.agentToken, path, files, stateDir: cfg.stateDir }), shared)
+          env: Object.assign({}, signedIn.env, agentEnv({ url: baseUrl(), workspaceId, token: record.agentToken, path, files, stateDir: cfg.stateDir }), shared)
         });
         Object.assign(record, { created: Date.now(), argc: argv.length, command: argv[0] || '' });
         launches.put(record); // before the agent runs, so that its first hook is accepted
@@ -111,4 +122,4 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
   return { start, setWorktreeCheck: (fn) => { isWorktree = fn; }, setHomeCheck: (fn) => { isHome = fn; } };
 }
 
-module.exports = { createLauncher, assertCanLaunch, assertWindowsLaunch };
+module.exports = { createLauncher, addSettings, assertCanLaunch, assertWindowsLaunch };
