@@ -10,7 +10,9 @@ use std::thread;
 use std::time::Duration;
 
 use ghostdev_supervisor::i18n::{text, Lang, Text};
-use ghostdev_supervisor::{deeplink, default_state_dir, external, nav, Config, Error, Event, Layout, QuitDecision, QuitMode, QuitPolicy, Supervisor};
+use ghostdev_supervisor::{
+    deeplink, default_state_dir, external, nav, Config, Error, Event, Layout, QuitDecision, QuitMode, QuitPolicy, Supervisor,
+};
 use serde_json::json;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;

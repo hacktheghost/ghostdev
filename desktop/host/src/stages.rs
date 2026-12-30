@@ -32,8 +32,14 @@ pub type Env = BTreeMap<String, String>;
 
 /// Variables of the server that must not reach a session. The first four are the list of
 /// run-agent.sh; the last is the host's own token.
-pub const SECRET_ENV: [&str; 6] =
-    ["GHOSTDEV_BASIC_AUTH", "GHOSTDEV_TELEGRAM_TOKEN", "TELEGRAM_BOT_TOKEN", "GHOSTDEV_PROXMOX_TOKEN_SECRET", "GHOSTDEV_HOST_TOKEN", "GHOSTDEV_RELAY_TOKEN"];
+pub const SECRET_ENV: [&str; 6] = [
+    "GHOSTDEV_BASIC_AUTH",
+    "GHOSTDEV_TELEGRAM_TOKEN",
+    "TELEGRAM_BOT_TOKEN",
+    "GHOSTDEV_PROXMOX_TOKEN_SECRET",
+    "GHOSTDEV_HOST_TOKEN",
+    "GHOSTDEV_RELAY_TOKEN",
+];
 
 /// Windows finds a variable whatever the case of its name (`Path`, `PATH`), and a process
 /// has one of each. Everything that reads or changes an [`Env`] goes through the functions
