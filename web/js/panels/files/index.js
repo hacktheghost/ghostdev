@@ -16,7 +16,9 @@ import { coarsePointer, narrow } from '../../terminal/keybar.js';
 import * as wb from '../../workbench/index.js';
 import { agentSession } from '../../sessions/send.js';
 import { sessionLabel } from '../../sessions/labels.js';
-import { BINARY_EXT, IMAGE_EXT, absolute, download, info, join, list, parentOf, relative } from './fs.js';
+import { BINARY_EXT, IMAGE_EXT, absolute, download, ensureRoot, info, join, list, parentOf, relative } from './fs.js';
+import { rootOf } from './paths.js';
+import { subscribe } from '../../core/live.js';
 import { editFile, onSaved, openFile, showImage } from './viewer.js';
 import { enqueue, onUploaded, uploadList } from './uploads.js';
 import { dropZone, limits } from '../../drop/index.js';
@@ -52,6 +54,8 @@ function mount(container, firstCtx) {
   // Where you are sits next to what you can do with it; the scope switch gets its own row,
   // shown only when there is a choice to make.
   const head = h('div', { class: 'files-head' }, crumbs, upButton, refreshButton, cdButton, copyButton);
+  // Which allowed folder to browse, when there is more than one.
+  const rootSelect = h('select', { id: 'files-root', 'aria-label': t('roots'), hidden: true, onchange: () => load(rootSelect.value) });
   const scopeRow = h('div', { class: 'files-scope', hidden: true }, scope, readonlyChip);
   const showScopeRow = () => { scopeRow.hidden = scope.hidden && readonlyChip.hidden; };
 
@@ -80,7 +84,7 @@ function mount(container, firstCtx) {
 
   const empty = h('p', { id: 'files-empty', class: 'muted pad', hidden: true });
   const listEl = h('ul', { id: 'files-list', class: 'files-list', 'aria-label': t('files') });
-  const root = h('div', { class: 'files', id: 'files', tabindex: '-1' }, head, scopeRow, note, actions, urlForm, tools, empty, listEl, uploadList, fileInput);
+  const root = h('div', { class: 'files', id: 'files', tabindex: '-1' }, head, scopeRow, rootSelect, note, actions, urlForm, tools, empty, listEl, uploadList, fileInput);
   container.append(root);
 
   // ---- scope ----
@@ -99,7 +103,7 @@ function mount(container, firstCtx) {
     showScopeRow();
     if (ws?.path) {
       try {
-        if (!info.root) await list('');
+        await ensureRoot();
       } catch (e) {
         fail(e);
         return;
@@ -113,7 +117,7 @@ function mount(container, firstCtx) {
       button.disabled = button.dataset.scope === 'workspace' && outside;
     }
     note.hidden = !outside;
-    setText(note, outside ? t('outsideRoot', { root: info.root }) : '');
+    setText(note, outside ? t('outsideRoot', { root: [info.root, ...info.roots.map((r) => r.path)].join(', ') }) : '');
     const target = useWorkspace ? memory.byWorkspace.get(ws.id) ?? base : memory.all;
     await load(target);
   }
@@ -152,8 +156,8 @@ function mount(container, firstCtx) {
 
   function renderPath() {
     const scoped = inWorkspace() && (cwd === base || cwd.startsWith(base ? base + '/' : ''));
-    const start = scoped ? base : '';
-    const nodes = [crumb(start, scoped ? ctx.workspace.name : '~', scoped ? absolute(base) : t('home'))];
+    const start = scoped ? base : rootOf(cwd);
+    const nodes = [crumb(start, scoped ? ctx.workspace.name : start ? absolute(start) : '~', scoped || start ? absolute(start) : t('home'))];
     let acc = start;
     for (const part of cwd.slice(start.length).split('/').filter(Boolean)) {
       acc = join(acc, part);
@@ -162,6 +166,11 @@ function mount(container, firstCtx) {
     crumbs.replaceChildren(...nodes);
     crumbs.scrollLeft = crumbs.scrollWidth;
     upButton.disabled = cwd === start;
+    rootSelect.hidden = scoped || !info.roots.length;
+    if (!rootSelect.hidden) {
+      rootSelect.replaceChildren(...[{ value: '', text: info.root }, ...info.roots.map((r) => ({ value: '//' + r.id, text: r.path }))].map((o) => h('option', o)));
+      rootSelect.value = start;
+    }
     readonlyChip.hidden = info.rw;
     showScopeRow();
     actions.hidden = !info.rw;
@@ -299,7 +308,7 @@ function mount(container, firstCtx) {
     const ws = session.workspaceId && store.workspace(session.workspaceId);
     const agent = ws && session.agent && session.agent !== 'shell';
     let quoted = "'" + path.replace(/'/g, "'\\''") + "'";
-    if (agent && ws.path && path.startsWith(ws.path + '/')) {
+    if (agent && ws.path && /^[\\/]/.test(path.slice(ws.path.length)) && path.startsWith(ws.path)) {
       path = path.slice(ws.path.length + 1);
       quoted = /^[\w./@+,=-]+$/.test(path) ? path : "'" + path.replace(/'/g, "'\\''") + "'";
     }
@@ -402,6 +411,7 @@ function mount(container, firstCtx) {
     }
   });
   offs.push(
+    subscribe('roots', () => syncScope()),
     onSetting('showHidden', () => { hidden.setAttribute('aria-pressed', String(settings.showHidden)); render(); }),
     onSaved(() => reload()),
     onUploaded((dir) => { if (dir === cwd) reload(); }),
@@ -413,9 +423,11 @@ function mount(container, firstCtx) {
 
   return {
     update(next) {
-      const before = ctx.workspace?.id + ':' + ctx.workspace?.path;
+      // Its folder is shown once it is set up (syncScope), so that is a change too.
+      const place = () => [ctx.workspace?.id, ctx.workspace?.path, ctx.workspace?.status === 'creating'].join(':');
+      const before = place();
       ctx = next;
-      if (ctx.workspace?.id + ':' + ctx.workspace?.path !== before) syncScope();
+      if (place() !== before) syncScope();
       else renderPath();
     },
     shown() { if (cwd !== undefined && entries) reload(); },

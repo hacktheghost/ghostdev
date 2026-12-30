@@ -110,15 +110,20 @@ function readScreen(screen, text) {
 }
 
 // A path as a shell reads one word: as it is when nothing in it is special, else quoted. On
-// Windows in double quotes, which no path can contain.
-function quotePath(path, platform = process.platform) {
+// Windows in double quotes, which no path can contain. Typed at a shell there it is always quoted:
+// Git Bash would drop the backslashes of a bare path. In single quotes where double ones still let
+// something through ("$", "`", "!", and the "\\" a network path starts with), except in the hands
+// of cmd.exe, which knows only double ones: such a path is rare, and which shell it is is not known.
+function quotePath(path, platform = process.platform, { shell = false } = {}) {
+  if (platform === 'win32' && shell) return /^\\\\|[$`!]/.test(path) && !path.includes("'") ? `'${path}'` : `"${path}"`;
   if (platform === 'win32') return /^[\w.:\\/+-]+$/.test(path) ? path : `"${path}"`;
   return /^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replace(/'/g, "'\\''")}'`;
 }
-// How a file is put into the prompt of an agent with this `filePath` trait. file: { path, image }.
+// How a file is put into the prompt of an agent with this `filePath` trait. file: { path, image },
+// and shell: true where no agent but a shell reads it.
 // A path that would need quotes is not mentioned but written: how "@" takes one is not documented.
-function promptPath(form, { path, image = false }, platform = process.platform) {
-  const plain = quotePath(path, platform);
+function promptPath(form, { path, image = false, shell = false }, platform = process.platform) {
+  const plain = quotePath(path, platform, { shell });
   return form === 'mention' && !image && plain === path ? `@${path}` : plain;
 }
 

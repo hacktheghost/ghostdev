@@ -1,0 +1,68 @@
+// Allowed folders, and the help the project and workspace dialogs give with a path
+// (settings/roots.js, workspaces/folder-help.js). { key: [en, es, pt, fr] }
+export default {
+  roots: ['Allowed folders', 'Carpetas permitidas', 'Pastas permitidas', 'Dossiers autorisés'],
+  root_intro: [
+    'ghostdev’s file explorer, projects and workspaces use only these folders.',
+    'El explorador de archivos, los proyectos y los espacios de ghostdev solo usan estas carpetas.',
+    'O explorador de arquivos, os projetos e os espaços do ghostdev só usam estas pastas.',
+    'L’explorateur de fichiers, les projets et les espaces de ghostdev n’utilisent que ces dossiers.',
+  ],
+  root_main: ['Main folder, set by GHOSTDEV_FILES_ROOT', 'Carpeta principal, definida en GHOSTDEV_FILES_ROOT', 'Pasta principal, definida em GHOSTDEV_FILES_ROOT', 'Dossier principal, défini par GHOSTDEV_FILES_ROOT'],
+  root_config: ['Set by GHOSTDEV_EXTRA_ROOTS', 'Definida en GHOSTDEV_EXTRA_ROOTS', 'Definida em GHOSTDEV_EXTRA_ROOTS', 'Défini par GHOSTDEV_EXTRA_ROOTS'],
+  root_added: ['Allowed here {when}', 'Permitida aquí {when}', 'Permitida aqui {when}', 'Autorisé ici {when}'],
+  root_missing: ['Not there now', 'Ahora no existe', 'Não existe agora', 'Introuvable pour l’instant'],
+  root_path: ['Folder to allow', 'Carpeta que permitir', 'Pasta a permitir', 'Dossier à autoriser'],
+  root_review: ['Review and allow…', 'Revisar y permitir…', 'Revisar e permitir…', 'Vérifier et autoriser…'],
+  root_removeNamed: ['Remove {path}', 'Quitar {path}', 'Remover {path}', 'Retirer {path}'],
+  root_removeTitle: ['Stop allowing {path}?', '¿Dejar de permitir {path}?', 'Deixar de permitir {path}?', 'Ne plus autoriser {path} ?'],
+  root_removeBody: [
+    'ghostdev’s file explorer, projects and workspaces will not reach it any more. No files are deleted.',
+    'El explorador, los proyectos y los espacios de ghostdev dejarán de llegar a ella. No se borra ningún archivo.',
+    'O explorador, os projetos e os espaços do ghostdev deixarão de alcançá-la. Nenhum arquivo é apagado.',
+    'L’explorateur, les projets et les espaces de ghostdev n’y auront plus accès. Aucun fichier n’est supprimé.',
+  ],
+  // the dialog that allows one
+  root_allow: ['Allow this folder', 'Permitir esta carpeta', 'Permitir esta pasta', 'Autoriser ce dossier'],
+  root_allowTitle: ['Allow this folder?', '¿Permitir esta carpeta?', 'Permitir esta pasta?', 'Autoriser ce dossier ?'],
+  root_checking: ['Looking at the folder…', 'Mirando la carpeta…', 'Verificando a pasta…', 'Examen du dossier…'],
+  root_realPath: ['Real path', 'Ruta real', 'Caminho real', 'Chemin réel'],
+  root_owner: ['Owner', 'Propietario', 'Proprietário', 'Propriétaire'],
+  root_ownerYou: ['{name} (the user ghostdev runs as)', '{name} (el usuario de ghostdev)', '{name} (o usuário do ghostdev)', '{name} (l’utilisateur de ghostdev)'],
+  root_write: ['ghostdev can write here', 'ghostdev puede escribir aquí', 'O ghostdev pode escrever aqui', 'ghostdev peut y écrire'],
+  root_yes: ['Yes', 'Sí', 'Sim', 'Oui'],
+  root_no: ['No, only read', 'No, solo leer', 'Não, só ler', 'Non, lecture seule'],
+  root_grants: [
+    'The file explorer will show, change and delete what is in it, and agents and terminals can be started there. Everyone who can use this ghostdev gets this, paired phones included. Allow only folders whose contents you trust.',
+    'El explorador de archivos podrá mostrar, cambiar y borrar lo que contiene, y se podrán abrir agentes y terminales en ella. Lo podrá hacer cualquiera que use este ghostdev, también los teléfonos emparejados. Permite solo carpetas en cuyo contenido confíes.',
+    'O explorador de arquivos poderá mostrar, alterar e apagar o que há nela, e agentes e terminais poderão ser abertos ali. Vale para todos que usam este ghostdev, inclusive telefones pareados. Permita só pastas em cujo conteúdo você confia.',
+    'L’explorateur pourra afficher, modifier et supprimer son contenu, et des agents et terminaux pourront y être lancés. Cela vaut pour tous ceux qui utilisent ce ghostdev, téléphones appairés compris. N’autorisez que des dossiers dont le contenu est fiable.',
+  ],
+  root_allowed: ['Allowed {path}', '{path} permitida', '{path} permitida', '{path} autorisé'],
+  root_onMachine: [
+    'Allow it on that machine: open ghostdev there, Settings, Allowed folders.',
+    'Permítela en esa máquina: abre ghostdev allí, Ajustes, Carpetas permitidas.',
+    'Permita-a naquela máquina: abra o ghostdev lá, Configurações, Pastas permitidas.',
+    'Autorisez-le sur cette machine : ouvrez-y ghostdev, Réglages, Dossiers autorisés.',
+  ],
+  // a folder that is not a repository
+  root_openFolder: ['Open as a folder', 'Abrir como carpeta', 'Abrir como pasta', 'Ouvrir comme dossier'],
+  root_makeRepo: ['Make it a repository…', 'Convertir en repositorio…', 'Transformar em repositório…', 'En faire un dépôt…'],
+  root_notRepoHint: [
+    'As a folder, agents and terminals work in it directly, without branches or worktrees.',
+    'Como carpeta, los agentes y terminales trabajan en ella directamente, sin ramas ni worktrees.',
+    'Como pasta, agentes e terminais trabalham nela diretamente, sem branches nem worktrees.',
+    'Comme dossier, agents et terminaux y travaillent directement, sans branches ni worktrees.',
+  ],
+  root_initTitle: ['Make it a git repository?', '¿Convertirla en repositorio git?', 'Transformar em repositório git?', 'En faire un dépôt git ?'],
+  root_initBody: [
+    'ghostdev runs this command. It adds a .git folder and changes no other file. New worktrees need a first commit, which you make.',
+    'ghostdev ejecuta este comando. Añade una carpeta .git y no cambia ningún otro archivo. Para crear worktrees hace falta un primer commit, que haces tú.',
+    'O ghostdev executa este comando. Ele adiciona uma pasta .git e não altera outro arquivo. Novos worktrees precisam de um primeiro commit, feito por você.',
+    'ghostdev lance cette commande. Elle ajoute un dossier .git et ne change aucun autre fichier. Les worktrees demandent un premier commit, à faire par vous.',
+  ],
+  root_initRun: ['Run git init', 'Ejecutar git init', 'Executar git init', 'Lancer git init'],
+  root_useRoot: ['Add {path}', 'Añadir {path}', 'Adicionar {path}', 'Ajouter {path}'],
+  root_suggestions: ['Folders', 'Carpetas', 'Pastas', 'Dossiers'],
+  root_isRepo: ['repository', 'repositorio', 'repositório', 'dépôt'],
+};

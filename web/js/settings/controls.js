@@ -12,6 +12,7 @@ import { hapticsOn, hapticsSupported, tick } from '../core/haptics.js';
 import { openAccounts } from './accounts.js';
 import { initPush, syncPush } from './push.js';
 import { initRelay } from './relay.js';
+import { initRoots } from './roots.js';
 import { initMachines } from '../machines/dialog.js';
 import { actionRow, addToSection, initSurface, leaveSettings, registerSection } from './surface.js';
 import { renderLimits } from '../topbar/usage.js';
@@ -140,4 +141,5 @@ export function init({ shortcutList, onFontSize }) {
   initPush($('set-notif-finished').closest('label'));
   initRelay();
   initMachines();
+  initRoots();
 }

@@ -8,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const P = require('path');
 const { nodeProgram } = require('./programs');
+const { rmTree } = require('./platform');
 
 function writeFakeClis(bin, { claudeReply = 'All tests pass.', codexReply = 'Tests pass.' } = {}) {
   const claude = P.join(__dirname, '..', 'fake-agent.js');
@@ -44,12 +45,12 @@ require(${JSON.stringify(codex)});
 `);
 }
 
-// The environment of a test server that finds only the two.
-function fakeCliEnv(t, options) {
+// For a test server that finds only the two: { env, remove }. remove() comes after the server and
+// its sessions are gone: Windows does not delete a program that runs.
+function fakeClis(options) {
   const bin = fs.mkdtempSync(P.join(os.tmpdir(), 'gdfakecli-'));
-  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
   writeFakeClis(bin, options);
-  return { GHOSTDEV_AGENT_PATH: bin, GHOSTDEV_AGENT_MODELS: 'off' };
+  return { env: { GHOSTDEV_AGENT_PATH: bin, GHOSTDEV_AGENT_MODELS: 'off' }, remove: () => rmTree(bin) };
 }
 
-module.exports = { writeFakeClis, fakeCliEnv };
+module.exports = { writeFakeClis, fakeClis };

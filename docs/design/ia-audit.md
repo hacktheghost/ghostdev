@@ -30,7 +30,7 @@ Each feature of the last weeks added its own entry to the same few places. This 
 | Ghost | the assistant |
 | Agent browser | where it may go, scripts |
 | Remote access and machines | phones through the relay, other machines |
-| Files | hidden files, what may be given to agents |
+| Files | hidden files, what may be given to agents, allowed folders |
 | Security | who is signed in, sign out |
 | Keyboard shortcuts | the list |
 | About | versions, what the status dots mean |

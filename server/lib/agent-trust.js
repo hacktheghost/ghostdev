@@ -9,7 +9,8 @@
 // (or false) turns it off. Research: docs/research/antigravity-cli.md. Trade-off: docs/SECURITY.md.
 const fs = require('fs');
 const P = require('path');
-const { confineDir, inside, lstatOrNull } = require('./paths');
+const { confineDir, lstatOrNull } = require('./paths');
+const { allows } = require('./roots');
 
 const fsp = fs.promises;
 
@@ -33,11 +34,7 @@ function createAgentTrust({ cfg }) {
   async function worktreesRoot() {
     try {
       const root = await fsp.realpath(cfg.worktreesDir);
-      if (cfg.filesRoot) {
-        const filesRoot = await fsp.realpath(cfg.filesRoot).catch(() => cfg.filesRoot);
-        if (!inside(filesRoot, root)) return null;
-      }
-      return root;
+      return cfg.filesRoot && !allows(cfg, root) ? null : root;
     } catch (e) { return null; }
   }
 

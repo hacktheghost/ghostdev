@@ -7,6 +7,7 @@ const P = require('path');
 const { execFileSync } = require('child_process');
 const { inside, realpathSoft, realpathSync } = require('./paths');
 const { authConfig } = require('./auth');
+const { createRoots } = require('./roots');
 
 function realUserHome({ userHome } = {}) {
   const given = typeof userHome === 'function' ? userHome() : userHome;
@@ -107,6 +108,8 @@ function loadConfig(env, options = {}) {
     filesEnabled: (env.GHOSTDEV_FILES_ENABLED || 'true') !== 'false',
     filesRw: (env.GHOSTDEV_FILES_READONLY || 'false') !== 'true',
     filesRoot,
+    // Every folder the explorer, projects and workspaces may be in: filesRoot and the ones added to it.
+    roots: createRoots({ env, filesRoot, stateDir }),
     maxUpload: (maxUp > 0 ? maxUp : 2048) * 1024 * 1024,
     fetchUrl: (env.GHOSTDEV_FETCH_URL || 'true') !== 'false',
     stateDir,

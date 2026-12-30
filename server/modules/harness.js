@@ -13,7 +13,8 @@ const starters = require('./harness/starters');
 const trash = require('./harness/trash');
 const { inventory } = require('./harness/inventory');
 const { createOrigin } = require('./harness/origin');
-const { inside, realpathSoft, lstatOrNull } = require('../lib/paths');
+const { realpathSoft, lstatOrNull } = require('../lib/paths');
+const { allows, rootOf, shownPath } = require('../lib/roots');
 
 const fsp = fs.promises;
 const AUDIT_KEEP = 500;
@@ -44,16 +45,21 @@ function register(app) {
     let root;
     try { root = await fsp.realpath(project.path); }
     catch (e) { throw fail(404, 'the project folder is missing', { code: 'harness.project' }); }
-    if (!inside(cfg.filesRoot, root)) throw fail(403, 'the project is outside the files root', { code: 'harness.outside' });
+    const holder = rootOf(cfg, root);
+    if (!holder) throw fail(403, 'the project is outside the files root', { code: 'harness.outside' });
 
     const env = cfg.env;
     const home = realpathSoft(env.HOME || os.homedir());
     const configDir = env.CLAUDE_CONFIG_DIR ? P.resolve(env.CLAUDE_CONFIG_DIR) : P.join(home, '.claude');
     const userDir = realpathSoft(configDir);
     const claudeJson = realpathSoft(P.join(env.CLAUDE_CONFIG_DIR ? configDir : home, '.claude.json'));
-    const available = inside(cfg.filesRoot, userDir);
+    const userRoot = rootOf(cfg, userDir);
+    const available = !!userRoot;
     return {
-      project, root, home, filesRoot: cfg.filesRoot, stateDir: cfg.stateDir, fail,
+      project, root, home, stateDir: cfg.stateDir, fail,
+      // How far up the project's parents and the user's own files may reach, and what else is ours to look at.
+      projectRoot: holder.path, userRoot: available ? userRoot.path : null,
+      allows: (abs) => allows(cfg, abs), shown: (abs) => shownPath(cfg, abs),
       userDir: available ? userDir : null, claudeJson,
       writable: cfg.filesRw, userWrite: available && cfg.filesRw && userWriteAllowed
     };

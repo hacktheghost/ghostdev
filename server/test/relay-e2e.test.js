@@ -255,9 +255,11 @@ test('after a cut the same event stream and requests go on; after too long they 
   const events = await phone.events('/api/events');
   await waitFor(() => /event: sessions/.test(events.body));
   const emit = (i) => app.server.app.parts.events.emit('probe', { i });
+  let cuts = 0;
   for (let i = 0; i < 30; i++) {
     emit(i);
-    if (i % 10 === 5) { phone.client.interrupt(); emit(`cut${i}`); }
+    // There has to be a connection to cut: coming back from the last one takes as long as it takes.
+    if (i % 10 === 5) { await waitFor(() => phone.welcomes.length === cuts + 1, { what: `connection ${cuts + 1}` }); cuts++; phone.client.interrupt(); emit(`cut${i}`); }
     await new Promise((r) => setTimeout(r, 10));
   }
   await waitFor(() => events.body.includes('{"i":29}'), { what: 'the last event' });

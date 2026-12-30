@@ -5,20 +5,25 @@ import { get, post } from '../core/api.js';
 import { refresh } from '../core/live.js';
 import { fold } from '../core/format.js';
 import { t } from '../i18n/index.js';
-import { askDialog, createDialog, dialogHead, dialogShowing, openDialog } from '../ui/dialog.js';
+import { askDialog, closeThen, createDialog, dialogHead, dialogShowing, openDialog } from '../ui/dialog.js';
 import { combobox } from '../ui/combobox.js';
-import { fail, toast } from '../ui/toast.js';
+import { fail, sayError, toast } from '../ui/toast.js';
+import { baseName } from '../panels/files/paths.js';
+import * as wb from '../workbench/index.js';
+import { createWorkspace } from './actions.js';
+import { showFolderError, suggestFolders } from './folder-help.js';
 import { byId, machineOf } from '../machines/index.js';
+import { closeDrawer } from '../app/shell.js';
 import { coarsePointer } from '../terminal/keybar.js';
 
-const basename = (path) => path.replace(/\/+$/, '').split('/').pop() || path;
 const field = (label, control, hint) => h('label', { class: 'field-block' }, h('span', { class: 'field-label', text: label }), control, hint ? h('span', { class: 'field-hint', text: hint }) : null);
 
 // discover returns paths or {path, name} objects.
-const repoList = (data) => (Array.isArray(data) ? data : data?.repos || []).map((r) => (typeof r === 'string' ? { path: r, name: basename(r) } : { ...r, name: r.name || basename(r.path) }));
+const repoList = (data) => (Array.isArray(data) ? data : data?.repos || []).map((r) => (typeof r === 'string' ? { path: r, name: baseName(r) } : { ...r, name: r.name || baseName(r.path) }));
 
-// machine: the id of another machine to add it on.
-export function openAddProject({ onAdded, machine } = {}) {
+// machine: the id of another machine to add it on. onFolder(path): what to do with a folder that
+// is to be used without git; by default it becomes a workspace with a terminal.
+export function openAddProject({ onAdded, onFolder, machine } = {}) {
   if (dialogShowing('add-project')) return;
   let repos = null;
 
@@ -27,13 +32,13 @@ export function openAddProject({ onAdded, machine } = {}) {
   const empty = h('p', { class: 'muted pad', text: t('searchingRepos') });
   const path = h('input', { type: 'text', id: 'ap-path', class: 'mono', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', placeholder: '/home/you/code/app' });
   const name = h('input', { type: 'text', id: 'ap-name', spellcheck: 'false', autocomplete: 'off', maxlength: '40' });
-  const alert = h('p', { class: 'form-error', role: 'alert', hidden: true });
-  const submit = h('button', { type: 'submit', class: 'btn primary', text: t('addProject') });
+  const alert = h('div', { class: 'form-error folder-error', role: 'alert', hidden: true });
+  const submit = h('button', { type: 'submit', class: 'btn primary', id: 'ap-add', text: t('addProject') });
   const form = h('form', { class: 'form', novalidate: true },
     h('div', { class: 'form-body' },
       h('section', {}, h('h3', { text: t('reposFound') }), filter, empty, list),
       h('section', {}, h('h3', { text: t('addByPath') }),
-        h('div', { class: 'field-row' }, field(t('repoPath'), path), field(t('projectNameOptional'), name)),
+        h('div', { class: 'field-row path-row' }, field(t('repoPath'), path), field(t('projectNameOptional'), name)),
         alert)),
     h('div', { class: 'form-actions' },
       h('button', { type: 'button', class: 'btn', text: t('cancel'), onclick: () => dialog.close() }),
@@ -44,21 +49,39 @@ export function openAddProject({ onAdded, machine } = {}) {
   dialog.prepend(dialogHead([t('addProject'), byId(machine)?.name].filter(Boolean).join(' · '), dialog, 'ap-title'));
   dialog.setAttribute('aria-labelledby', 'ap-title');
 
-  async function add(repoPath, repoName, button) {
+  async function add(repoPath, repoName, button, call = 'projects/add') {
     alert.hidden = true;
     button.disabled = true;
     try {
-      const project = await post('projects/add', { path: repoPath, name: repoName || undefined, machine }, { timeout: 30000 });
+      const project = await post(call, { path: repoPath, name: repoName || undefined, machine }, { timeout: 30000 });
       store.upsertProject(project);
       refresh('projects');
       dialog.close();
       toast(t('projectAdded', { name: project.name }));
       onAdded?.(project);
     } catch (e) {
-      setText(alert, e.message);
-      alert.hidden = false;
       button.disabled = false;
+      showFolderError(alert, e, {
+        machine,
+        retry: () => add(repoPath, repoName, button),
+        useRoot: (root) => add(root, repoName, submit),
+        openFolder: (folder) => openFolder(folder, repoName),
+        makeRepo: async (folder) => {
+          if (await askDialog({ title: t('root_initTitle'), body: t('root_initBody'), command: 'git -C ' + folder + ' init --quiet', okLabel: t('root_initRun') })) add(folder, repoName, submit, 'projects/init');
+        },
+      });
     }
+  }
+
+  // A folder without git: a workspace of its own, not a project.
+  async function openFolder(folder, folderName) {
+    if (onFolder) { closeThen(dialog, () => onFolder(folder)); return; }
+    submit.disabled = true;
+    const result = await createWorkspace({ projectId: null, path: folder, name: folderName || baseName(folder), machine });
+    submit.disabled = false;
+    const other = result.error?.id && store.workspace(result.error.id);
+    if (result.ok || other) closeThen(dialog, () => { closeDrawer(); wb.select(result.ok ? result.workspace.id : other.id); });
+    else showFolderError(alert, result.error, { machine });
   }
 
   function render() {
@@ -90,12 +113,13 @@ export function openAddProject({ onAdded, machine } = {}) {
     add(value, name.value.trim(), submit);
   });
   filter.addEventListener('input', render);
+  suggestFolders(path, () => machine);
 
   openDialog(dialog);
   if (!coarsePointer.matches) filter.focus();
   get('projects/discover', machine ? { machine } : null, { timeout: 30000 })
     .then((data) => { repos = repoList(data); render(); })
-    .catch((e) => { repos = []; render(); setText(empty, e.message); empty.hidden = false; });
+    .catch((e) => { repos = []; render(); setText(empty, sayError(e)); empty.hidden = false; });
 }
 
 export function openProjectSettings(id) {

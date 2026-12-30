@@ -2,7 +2,7 @@
 // Core routes: health, stats, events, notices, usage, tmux sessions and the file explorer.
 const { HttpError, readJson } = require('./http');
 const fsapi = require('./fsapi');
-const { resolveDir } = require('./paths');
+const { resolveShownDir } = require('./roots');
 const { fetchToDir } = require('./fetchurl');
 const { createShellRegistry } = require('./shells');
 
@@ -42,7 +42,7 @@ function registerCore(route, { version, tmuxSocket = null, stats, sessions, even
   route('POST', '/sessions/watching', async (req) => watching.report(await readJson(req)));
 }
 
-// All confined to GHOSTDEV_FILES_ROOT, symlinks included.
+// All confined to the allowed folders (roots.js), symlinks included.
 function registerFiles(route, cfg, { isBlockedAddress }) {
   const guard = (write, handler) => (req, res, query) => {
     if (!cfg.filesEnabled) throw new HttpError(403, 'file explorer disabled', { code: 'files.disabled', params: {} });
@@ -63,7 +63,7 @@ function registerFiles(route, cfg, { isBlockedAddress }) {
   route('POST', '/fs/fetch-url', guard(true, async (req, res) => {
     const j = await readJson(req);
     if (!cfg.fetchUrl) throw new HttpError(403, 'URL fetch is disabled', { code: 'files.fetchDisabled', params: {} });
-    const dir = await resolveDir(cfg.filesRoot, j.path);
+    const dir = await resolveShownDir(cfg, j.path);
     return Object.assign({ ok: true }, await fetchToDir(isBlockedAddress, res, dir, String(j.url || '')));
   }));
 }

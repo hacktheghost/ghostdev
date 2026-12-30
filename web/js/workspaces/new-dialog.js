@@ -14,6 +14,7 @@ import { coarsePointer } from '../terminal/keybar.js';
 import { agentsFor, byId, machineOf, machines } from '../machines/index.js';
 import * as wb from '../workbench/index.js';
 import { createWorkspace } from './actions.js';
+import { showFolderError, suggestFolders } from './folder-help.js';
 import { showLimitWarning } from '../ui/limit-warning.js';
 
 const FOLDER = '~folder';
@@ -130,7 +131,7 @@ export function openNewWorkspace(preset = {}, error = null) {
       clearBtn);
     return bannerEl;
   })() : null;
-  const alert = h('p', { class: 'form-error', role: 'alert', hidden: true });
+  const alert = h('div', { class: 'form-error folder-error', role: 'alert', hidden: true });
   const submit = h('button', { type: 'submit', class: 'btn primary', id: 'nw-create', text: t('createWorkspaceButton') });
 
   const gitFields = h('div', { class: 'field-row' }, field(t('baseBranch'), base), field(t('branchName'), branch));
@@ -230,6 +231,8 @@ export function openNewWorkspace(preset = {}, error = null) {
       const data = await get('projects/refs', { id: info.id }, { timeout: 15000 });
       if (project.value !== info.id) return;
       refs = data;
+      // Without a commit there is nothing to make a worktree from.
+      if (!data.branches?.length && !data.remotes?.length && !kindBox.hidden) { kindRadios[1].checked = true; syncKind(); }
       if (!baseEdited && !base.value) base.value = data.defaultBase || data.current || '';
       baseList.refresh();
     } catch (e) { /* free text still works */ }
@@ -240,6 +243,8 @@ export function openNewWorkspace(preset = {}, error = null) {
     getOptions: () => (refs ? [...(refs.branches || []).map((value) => ({ value, group: t('localBranches') })), ...(refs.remotes || []).map((value) => ({ value, group: t('remoteBranches') }))] : []),
     onPick: () => { baseEdited = true; },
   });
+
+  suggestFolders(path, () => state.machine);
 
   const models = modelPicker(model, { agent: () => agent.value + (state.machine ? '@' + state.machine : '') });
 
@@ -272,7 +277,7 @@ export function openNewWorkspace(preset = {}, error = null) {
     if (project.value === ADD) {
       project.value = state.projectId || '';
       dialog.close();
-      addProjectDialog?.({ machine: state.machine || undefined, onAdded: (p) => openNewWorkspace({ ...current(), projectId: p.id, base: '' }) });
+      addProjectDialog?.({ machine: state.machine || undefined, onAdded: (p) => openNewWorkspace({ ...current(), projectId: p.id, base: '' }), onFolder: (folder) => openNewWorkspace({ ...current(), projectId: null, kind: 'dir', path: folder }) });
       return;
     }
     state.projectId = project.value === FOLDER ? null : project.value;
@@ -331,7 +336,7 @@ export function openNewWorkspace(preset = {}, error = null) {
     if (e.branch) return showError(t('branchExists', { branch: state.branch }), branch);
     const other = e.id && store.workspace(e.id);
     if (other) return showError(t('folderTaken'), null, { label: t('openNamed', { name: other.name }), run: () => { dialog.close(); wb.select(other.id); } });
-    return showError(e.message || String(e), null);
+    return showFolderError(alert, e, { machine: state.machine, retry: () => form.requestSubmit() });
   }
 
   form.addEventListener('submit', (e) => {

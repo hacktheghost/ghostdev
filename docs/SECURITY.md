@@ -52,8 +52,8 @@ The scope limits what the `ghostdev` command does. It does not contain an agent:
 
 ### Agent Telegram notifications (`ghostdev notify`)
 
-- **What an agent can do.** With its session token (and when allowed by its own permission mode — `ghostdev notify` is **not** auto-allowed in Claude Code's read or crew allowlists), an agent can send text up to 4000 characters and up to 5 regular files inside its workspace or `GHOSTDEV_FILES_ROOT` (up to `GHOSTDEV_TELEGRAM_MAX_FILE_MB`, default 20 MB) to allowlisted **private** Telegram chats, within the per-session and per-hour rate limits.
-- **What an agent cannot do through this route.** It never receives the Telegram bot token, cannot choose arbitrary chat IDs or post to group chats, cannot follow symlinks outside the workspace/`GHOSTDEV_FILES_ROOT`, cannot attach non-regular files (directories, FIFOs, devices) or protected ghostdev state files (`state.json`, `run/`, `telegram-outbox/`), and cannot bypass `GHOSTDEV_TELEGRAM_AGENT_NOTIFY=false`.
+- **What an agent can do.** With its session token (and when allowed by its own permission mode — `ghostdev notify` is **not** auto-allowed in Claude Code's read or crew allowlists), an agent can send text up to 4000 characters and up to 5 regular files inside its workspace or an [allowed folder](#allowed-folders) (up to `GHOSTDEV_TELEGRAM_MAX_FILE_MB`, default 20 MB) to allowlisted **private** Telegram chats, within the per-session and per-hour rate limits.
+- **What an agent cannot do through this route.** It never receives the Telegram bot token, cannot choose arbitrary chat IDs or post to group chats, cannot follow symlinks outside the workspace and the [allowed folders](#allowed-folders), cannot attach non-regular files (directories, FIFOs, devices) or protected ghostdev state files (`state.json`, `run/`, `telegram-outbox/`), and cannot bypass `GHOSTDEV_TELEGRAM_AGENT_NOTIFY=false`.
 - **Outbox hardening.** Both the server and `ghostdev-telegram` refuse symlinks for `<stateDir>/telegram-outbox` and its request/result files, open entries with `O_NOFOLLOW`, and prune only regular files matching the outbox naming pattern. `ghostdev-telegram` independently re-verifies every attachment path against its own `GHOSTDEV_FILES_ROOT` and size limit before reading it, and skips the outbox entirely when `GHOSTDEV_TELEGRAM_AGENT_NOTIFY=false`.
 - **Same-user limit.** As with other workflow guards, an agent running as the same OS user as `ghostdev-telegram` can still read files accessible to that user and write directly to `<stateDir>/telegram-outbox` (which is why the bot re-checks paths, symlinks, private-only targets and `GHOSTDEV_TELEGRAM_AGENT_NOTIFY` itself; note also that a same-user process could inspect `/proc/<pid>/environ` of `ghostdev-telegram` if allowed by the kernel, as noted under Secrets below).
 
@@ -303,10 +303,27 @@ While the user drives, the agent's commands are refused, and what was already be
 - The terminal websocket is refused when the page's `Origin` does not match the `Host` header (`ttyd -O`, `GHOSTDEV_CHECK_ORIGIN`).
 - State-changing browser requests need the header `X-Ghostdev: 1`, and requests the browser marks as cross-site are refused.
 - Only the first `?arg=` of a terminal URL is used, and it must be a valid session name. Names starting with `gw-` only attach to an existing workspace session.
-- File paths are resolved, symlinks included, and must stay inside `GHOSTDEV_FILES_ROOT`.
+- File paths are resolved, symlinks included, and must stay inside `GHOSTDEV_FILES_ROOT` or another [allowed folder](#allowed-folders).
 - Files are served with `nosniff`. HTML, JavaScript and other text are sent as plain text, SVG is sandboxed, unknown types are downloads.
 - "Download from URL" refuses loopback, link-local, unspecified, multicast and NAT64 addresses, the cloud metadata addresses outside the link-local range (`fd00:ec2::254`, `100.100.100.200`, `192.0.0.192`) and the machine's own addresses, on each redirect. Private LAN addresses are **allowed**, so it can reach services on your network. Set `GHOSTDEV_FETCH_URL=false` to turn it off.
 - nginx sends a same-origin Content Security Policy for the UI, `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy: no-referrer`. API responses get a policy that runs no script and loads nothing (`default-src 'none'`, `sandbox`); only ttyd's own page under `/tty` is left with the framing rule alone.
+
+## Allowed folders
+
+The file explorer, projects and workspaces are confined to `GHOSTDEV_FILES_ROOT` and to the folders allowed beside it. There are two ways to allow one:
+
+- `GHOSTDEV_EXTRA_ROOTS`, in the configuration. Only editing the configuration removes these.
+- In the interface: **Settings > Files > Allowed folders**, or **Allow this folder** where a dialog refuses a path. The dialog shows the real path (links resolved), its owner, whether ghostdev's user can write there, and what it grants. They are kept in `<stateDir>/roots/roots.json` (mode 0600, in a folder the explorer cannot open) and can be removed in Settings, unless a project, a workspace (archived ones included) or the worktrees folder needs them.
+
+**What it grants.** Everyone who can use this ghostdev, paired phones and other ghostdev machines included, can open workspaces, agents and terminals there, and use the file explorer on it where they have one.
+
+**What is never allowed**, from either place: the root of the system and its folders (`/etc`, `/proc`, `/sys`, `/dev`, `/usr`, `/var/lib`…; on Windows the system drive itself and `Windows`, `Program Files`, `ProgramData`), another user's home, the state directory or a folder that contains it, and the folders of your keys (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`, `~/.password-store`). The rule is about the folder being allowed: a folder that contains one of the last group is not refused. Folders ghostdev protects stay out of reach through every allowed folder and every link.
+
+**Who can allow one.** Not a paired phone (requests through the relay are refused), not another ghostdev machine, not a request that carries an agent's token. With `GHOSTDEV_AUTH=password` it takes a signed-in session; the local token of the command line is not enough. Without the built-in sign-in, whoever can reach the interface can do it, and so can any program that runs as your user.
+
+**Links.** Paths are checked after resolving links. A link may lead from one allowed folder into another, not out of all of them. The path that is allowed must be the real one that was shown; an allowed folder later replaced by a link stops working, and leaves the list at the next start.
+
+**Not a sandbox.** Terminals and agents have the full access of ghostdev's user whatever this list says. A folder opened without git, or a project's own checkout, is not marked as trusted for any agent CLI: only ghostdev's own worktrees are, as described above.
 
 ## Voice dictation
 
@@ -357,7 +374,7 @@ Hardening of `ghostdev-stats.service` is **weaker than in 2.0**, because termina
 
 ## Other limits
 
-- `GHOSTDEV_FILES_ROOT` and `GHOSTDEV_FILES_READONLY` restrict the file panel and the harness manager, not terminals, agents or git operations. They are not a sandbox.
+- `GHOSTDEV_FILES_ROOT`, the other allowed folders and `GHOSTDEV_FILES_READONLY` restrict the file panel and the harness manager, not terminals, agents or git operations. They are not a sandbox.
 - **No host name check.** nginx answers for any `Host`. A malicious web page could use DNS rebinding to reach an unauthenticated instance on localhost or your LAN. Turn on authentication if that matters to you: with `GHOSTDEV_AUTH=password` or basic auth such a page gets nothing without the cookie or the password.
 - **Outbound requests.** With `GHOSTDEV_SHOW_PUBLIC_IP=true` (default) the server asks api.ipify.org for the public IP. Git fetch, pull and push and `gh` contact your remotes. "Generate" for a commit message sends the staged diff to Claude. The optional Telegram bridge sends messages, and screen excerpts, to Telegram. Agents have their own network access.
 - **Push notifications.** For each subscribed device the server posts to the browser vendor's push service (Google, Mozilla, Apple, Microsoft) an encrypted message holding the kind of notice, the workspace or session name and ids, never screen text; the service sees the server's IP address and the timing. Nothing is sent until a device subscribes; `GHOSTDEV_PUSH=false` turns it off. See [push.md](push.md).

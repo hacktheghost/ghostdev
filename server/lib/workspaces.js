@@ -4,7 +4,8 @@ const P = require('path');
 const fsp = require('fs').promises;
 const { HttpError } = require('./http');
 const { createMutex, newId, truncate, exists } = require('./util');
-const { confineDir, resolveIn, inside, relIn } = require('./paths');
+const { inside, resolveIn, relIn } = require('./paths');
+const { allows, confineFolder, rootOf } = require('./roots');
 const { cleanName, slug, firstFree } = require('./names');
 const { createWorktrees } = require('./worktree');
 const { createProvisioner, Cancelled } = require('./provision');
@@ -111,10 +112,12 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
       branch = await firstFree(base, taken);
     }
     const parent = P.join(cfg.worktreesDir, slug(project.name) || project.id);
-    if (!inside(cfg.filesRoot, parent)) throw new HttpError(400, 'GHOSTDEV_WORKTREES_DIR must be inside GHOSTDEV_FILES_ROOT', { code: 'workspace.worktreesOutside', params: {} });
-    await resolveIn(cfg.filesRoot, relIn(cfg.filesRoot, parent)); // no symlink out of the root
+    const root = rootOf(cfg, parent);
+    if (!root) throw new HttpError(400, 'GHOSTDEV_WORKTREES_DIR must be inside GHOSTDEV_FILES_ROOT or another allowed folder', { code: 'workspace.worktreesOutside', params: {} });
+    const resolveParent = () => resolveIn(root.path, relIn(root.path, parent), { allowed: (real) => allows(cfg, real) });
+    await resolveParent(); // no symlink out of the allowed folders
     await fsp.mkdir(parent, { recursive: true });
-    const real = await resolveIn(cfg.filesRoot, relIn(cfg.filesRoot, parent));
+    const real = await resolveParent();
     const folder = await firstFree(slug(branch.replace(/\//g, '-')) || id, async (dir) => {
       const path = P.join(real, dir);
       return [...items.values()].some((w) => w.path === path) || exists(path);
@@ -170,7 +173,9 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
     if (kind === 'worktree') {
       ws.name = cleanName(body.name);
       ws.base = body.base || project.defaultBase || await git.currentBranch(project.path);
-      if (!ws.base) throw new HttpError(400, 'the repository has no commits yet', { code: 'workspace.noCommits', params: {} });
+      // The branch of a new repository has a name before it has a commit.
+      const empty = !ws.base || (!await git.isCommit(project.path, ws.base) && await git.query(project.path, ['for-each-ref', '--count=1']) === '');
+      if (empty) throw new HttpError(400, 'the repository has no commits yet', { code: 'workspace.noCommits', params: {} });
       if (!await git.isCommit(project.path, ws.base)) throw new HttpError(400, `base "${ws.base}" does not exist`, { code: 'workspace.noBase', params: { base: ws.base } });
       const requested = body.branch || null;
       if (requested && !await git.isBranchName(project.path, requested)) throw new HttpError(400, 'not a valid branch name', { code: 'workspace.badBranch', params: {} });
@@ -180,7 +185,7 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
         save();
       });
     } else {
-      ws.path = kind === 'main' ? project.path : await confineDir(cfg.filesRoot, body.path);
+      ws.path = kind === 'main' ? project.path : await confineFolder(cfg, body.path);
       ws.name = cleanName(body.name, kind === 'main' ? project.name : P.basename(ws.path));
       // A folder inside some other repository has no branch of its own.
       ws.branch = await exists(P.join(ws.path, '.git')) ? await git.currentBranch(ws.path).catch(() => null) : null;

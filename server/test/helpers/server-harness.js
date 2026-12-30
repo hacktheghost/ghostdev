@@ -57,7 +57,7 @@ function createHarness(prefix = 'gdws-') {
     GHOSTDEV_BASIC_AUTH: 'user:secret', TELEGRAM_BOT_TOKEN: '1:secret'
   });
   for (const name of Object.keys(env)) {
-    if (/^(TMUX$|TMUX_PANE$|GIT_(DIR|WORK_TREE|INDEX_FILE)$|GHOSTDEV_(TMUX_SOCKET|TMUX_USER|HOST_STATS_MODULE|PROXMOX|WORKTREES_DIR|STATUSLINE))/.test(name)) delete env[name];
+    if (/^(TMUX$|TMUX_PANE$|GIT_(DIR|WORK_TREE|INDEX_FILE)$|GHOSTDEV_(TMUX_SOCKET|TMUX_USER|HOST_STATS_MODULE|PROXMOX|WORKTREES_DIR|EXTRA_ROOTS|STATUSLINE))/.test(name)) delete env[name];
   }
 
   const servers = new Set();

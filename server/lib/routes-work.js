@@ -1,10 +1,11 @@
 'use strict';
 // Routes for agents, projects and workspaces.
 const { HttpError, readJson } = require('./http');
+const { suggestFolders } = require('./roots');
 
 const PROMPT_BODY = 512 * 1024; // a 64 KB prompt, however escaped
 
-function registerWork(route, { agents, agentVersions, models, projects, workspaces, gitStats, changed = () => {} }) {
+function registerWork(route, { cfg, agents, agentVersions, models, projects, workspaces, gitStats, changed = () => {} }) {
   const post = (path, operation, cap) => route('POST', path, async (req) => operation(await readJson(req, cap)));
 
   route('GET', '/agents', () => agents.list());
@@ -29,7 +30,10 @@ function registerWork(route, { agents, agentVersions, models, projects, workspac
   route('GET', '/projects', () => projects.list());
   route('GET', '/projects/discover', () => projects.discover());
   route('GET', '/projects/refs', (req, res, query) => projects.refs(query.get('id')));
+  // Folders that continue a typed path, for the fields that take one.
+  route('GET', '/projects/folders', async (req, res, query) => ({ folders: await suggestFolders(cfg, query.get('path')) }));
   post('/projects/add', (body) => projects.add(body));
+  post('/projects/init', (body) => projects.init(body));
   post('/projects/update', (body) => projects.update(body));
   post('/projects/remove', async ({ id, force }) => {
     projects.require(id);

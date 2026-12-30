@@ -78,7 +78,7 @@ function isUsers(ctx, real) {
 }
 
 const baseOf = (ctx, info) => (info.scope === 'user' ? ctx.userDir : P.resolve(ctx.root, './' + '../'.repeat(info.up)));
-const allowedOf = (ctx, info) => (info.scope === 'user' || info.scope === 'parent' ? ctx.filesRoot : ctx.root);
+const allowedOf = (ctx, info) => (info.scope === 'user' ? ctx.userRoot : info.scope === 'parent' ? ctx.projectRoot : ctx.root);
 
 // Where `abs` really is: every symlink resolved, a missing tail appended. Null for a dangling or
 // looping link, which must not be written through.

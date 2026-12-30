@@ -168,7 +168,7 @@ A `restore` event with the same payload as the `GET` follows every change.
 
 ## Files
 
-Paths are relative to `GHOSTDEV_FILES_ROOT`; an empty path is the root. All of these return 403 when the explorer is disabled, and all but `list` and `read` return 403 in read-only mode.
+Paths are relative to `GHOSTDEV_FILES_ROOT`; an empty path is the root. In another allowed folder a path is `//<id>/<path>`, with the `id` of `GET /roots`. An id that is not allowed any more returns 404 `fs.rootGone`. All of these return 403 when the explorer is disabled, and all but `list` and `read` return 403 in read-only mode.
 
 ### GET /fs/list?path=
 
@@ -278,7 +278,13 @@ Permission is `manual`, `auto` or `yolo`. Prompts are at most 64 KB.
 | `POST /agents/setup-dismiss` | `{ session }` | Forgets how it ended |
 | `POST /agents/runtime` | `{ action, id? }`, `action`: `install` (for the agent `id`), `cancel`, `remove` | ghostdev's own Node. Answers the state at once; the download goes on. 400 `agentRuntime.action`, `agentRuntime.noBuild`; 409 `agentRuntime.busy`, `agentRuntime.inUse` |
 | `GET /projects`, `/projects/discover`, `/projects/refs` | `refs`: `id` | Discover searches three levels under the files root |
-| `POST /projects/add` | `{ path, name? }` | |
+| `POST /projects/add` | `{ path, name? }` | `path`: absolute, `~/…` or relative to the files root. Refusals: `folder.outside` (`params.allowed`), `folder.notFound`, `folder.notDirectory`, `folder.denied`, `project.notRepo`, `project.notRoot`, `project.bare`, `project.otherOwner`, `project.exists` (with `id`) |
+| `POST /projects/init` | `{ path, name? }` | `git init` in a folder that is in no repository, then `add`. 403 in read-only mode |
+| `GET /projects/folders` | `path` | Suggestions for what is being typed: `{ folders: [{ path, repo }] }`, only inside allowed folders |
+| `GET /roots` | | `{ main, roots: [{ id, path, source, added?, missing }], canChange, reason }`; `source` is `config` or `user`. See [SECURITY.md](SECURITY.md#allowed-folders) |
+| `POST /roots/check` | `{ path }` | What allowing it means: `{ path, owner, writable, covered, refused }`, `path` being the real one |
+| `POST /roots/add` | `{ path }` | The real path `check` answered; otherwise 409 `root.moved`. Refused through the relay, from other machines, with an agent token and, with the sign-in on, without a session |
+| `POST /roots/remove` | `{ id }` | 409 `root.inUse` (`params.names`) while something needs it |
 | `POST /projects/update` | `{ id, name?, defaultBase?, setup? }` | `setup` is a shell command, at most 4096 characters |
 | `POST /projects/remove` | `{ id, force? }` | 409 if it has workspaces; deletes no files |
 | `GET /workspaces` | | |

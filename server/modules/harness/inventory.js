@@ -66,8 +66,8 @@ const describe = (doc) => (doc && typeof doc.fields.description === 'string' ? m
 // --- Memory ---------------------------------------------------------------------------------
 
 function parentPaths(ctx) {
-  const rel = P.relative(ctx.filesRoot, ctx.root);
-  const depth = rel && inside(ctx.filesRoot, ctx.root) ? Math.min(rel.split(P.sep).length, MAX_PARENTS) : 0;
+  const rel = P.relative(ctx.projectRoot, ctx.root);
+  const depth = rel && inside(ctx.projectRoot, ctx.root) ? Math.min(rel.split(P.sep).length, MAX_PARENTS) : 0;
   const paths = [];
   for (let up = depth; up >= 1; up--) paths.push(...MEMORY_FILES.map((name) => '../'.repeat(up) + name));
   // ~/.claude/CLAUDE.md is the user's file, not one of a parent folder.
@@ -85,7 +85,7 @@ async function missingImports(ctx, path, text) {
   for (const target of validate.imports(text)) {
     const abs = target.startsWith('~/') ? P.join(ctx.home, target.slice(2)) : P.resolve(dir, target);
     targets.push(abs);
-    if (!inside(ctx.filesRoot, abs) && !inside(ctx.root, abs)) continue; // not ours to probe
+    if (!ctx.allows(abs)) continue; // not ours to probe
     if (await fsp.access(abs).then(() => false, () => true)) {
       const level = /\.\w+$/.test(target) ? warning : info;
       found.push(level('import-missing', `"@${target}" imports a file that does not exist`, { target }));
@@ -131,7 +131,7 @@ async function memory(ctx, walk, instructionFiles) {
 function bases(ctx, walk, nested) {
   const list = walk.configDirs.filter((dir) => nested || !dir)
     .map((dir) => ({ dir: P.join(ctx.root, dir, '.claude'), prefix: `${dir ? `${dir}/` : ''}.claude/`, allowed: ctx.root, nested: dir }));
-  if (ctx.userDir) list.push({ dir: ctx.userDir, prefix: userPrefix, allowed: ctx.filesRoot, nested: '' });
+  if (ctx.userDir) list.push({ dir: ctx.userDir, prefix: userPrefix, allowed: ctx.userRoot, nested: '' });
   return list;
 }
 
@@ -301,11 +301,11 @@ function scriptOf(ctx, hook) {
 
 // The path the interface shows and sends back (files.js, classify): "/" on every system.
 const shownAs = (ctx, file) => (inside(ctx.root, file) ? relIn(ctx.root, file)
-  : ctx.userDir && inside(ctx.userDir, file) ? userPrefix + relIn(ctx.userDir, file) : relIn(ctx.filesRoot, file));
+  : ctx.userDir && inside(ctx.userDir, file) ? userPrefix + relIn(ctx.userDir, file) : ctx.shown(file));
 
 async function hookScript(ctx, hook) {
   const found = scriptOf(ctx, hook);
-  if (!found || !(inside(ctx.root, found.file) || inside(ctx.filesRoot, found.file))) return { problems: [] };
+  if (!found || !ctx.allows(found.file)) return { problems: [] };
   const stat = await fsp.stat(found.file).catch(() => null);
   if (stat && !stat.isFile()) return { problems: [] };
   const path = shownAs(ctx, found.file);
@@ -400,7 +400,7 @@ async function claudeState(ctx) {
   const empty = { user: {}, local: {}, disabled: [], trusted: false, problems: [] };
   if (!ctx.claudeJson) return empty;
   const real = await files.realTarget(ctx.claudeJson);
-  if (!real || !inside(ctx.filesRoot, real)) return empty;
+  if (!real || !ctx.allows(real)) return empty;
   let data;
   try {
     const stat = await fsp.stat(real);
