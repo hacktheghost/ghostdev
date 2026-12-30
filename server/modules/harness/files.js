@@ -55,6 +55,11 @@ function classify(path, { platform = process.platform } = {}) {
     return of(!unread && inConfigDir(parts), 'user');
   }
   if (rest === '.mcp.json') return of('mcp', 'project');
+  // The project skills of the other agents (mcp-agents.js), which plugins put there.
+  if (parts[0] === '.agents') {
+    const kind = parts[1] === 'skills' && parts.length >= 4 && !parts.slice(1).some((part) => part.startsWith('.')) ? inConfigDir(parts.slice(1)) : null;
+    return of(kind, 'project');
+  }
   const at = parts.indexOf('.claude');
   const above = parts.slice(0, at < 0 ? -1 : at);
   if (above.some((part) => part.startsWith('.') || SKIPPED.has(part))) return null;
@@ -69,9 +74,12 @@ function classify(path, { platform = process.platform } = {}) {
 // The user's own configuration reached through another name (a project that is the home folder or
 // ~/.claude itself, or a link): only the user scope, with its own permission, may touch it.
 const USERS = new Set(['CLAUDE.md', 'settings.json', 'rules', 'skills', 'agents', 'commands', 'hooks']);
+// The same for the other agents: in the home folder these are the user's, not a project's.
+const USER_DIRS = ['.agents', '.codex', '.gemini', '.qwen', '.pi', '.kiro'];
 
 function isUsers(ctx, real) {
   if (ctx.claudeJson && real === ctx.claudeJson) return true;
+  if (ctx.home && USER_DIRS.some((dir) => inside(P.join(ctx.home, dir), real))) return true;
   if (!ctx.userDir || !inside(ctx.userDir, real)) return false;
   const top = P.relative(ctx.userDir, real).split(P.sep)[0];
   return top === '' || USERS.has(top);
@@ -100,7 +108,7 @@ async function realTarget(abs) {
 // Where the folder of a script ("hooks") or of a supporting file (its skill) really is, or null.
 function ownFolder(ctx, info) {
   const parts = info.rest.split('/');
-  const top = info.scope === 'user' ? 0 : parts.indexOf('.claude') + 1; // of "hooks" or "skills"
+  const top = info.scope === 'user' ? 0 : parts[0] === '.agents' ? 1 : parts.indexOf('.claude') + 1; // of "hooks" or "skills"
   return realTarget(P.join(baseOf(ctx, info), ...parts.slice(0, top + (info.kind === 'script' ? 1 : 2))));
 }
 

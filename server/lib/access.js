@@ -122,7 +122,7 @@ GET /roots POST /roots/check POST /roots/add POST /roots/remove
 GET /artifacts GET /artifacts/download POST /artifacts/open POST /artifacts/remove POST /artifacts/comment POST /artifacts/comment/remove POST /artifacts/links POST /artifacts/share POST /artifacts/unshare
 GET /sessions/restore/settings POST /sessions/restore/settings
 GET /db GET /db/files POST /db/save POST /db/test POST /db/remove POST /db/tables POST /db/table POST /db/rows POST /db/query POST /db/export
-GET /plugins GET /plugins/places GET /plugins/file GET /plugins/page POST /plugins/install POST /plugins/enable POST /plugins/disable POST /plugins/update POST /plugins/remove
+GET /plugins GET /plugins/places GET /plugins/writes GET /plugins/file GET /plugins/page POST /plugins/install POST /plugins/enable POST /plugins/disable POST /plugins/update POST /plugins/remove
 `.trim().split(/\s+(?=[A-Z]+ \/)/);
 
 // Signing in and out, for anybody: auth.js looks after these itself.

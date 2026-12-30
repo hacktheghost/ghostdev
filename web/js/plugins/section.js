@@ -79,6 +79,9 @@ export function buildSection(state) {
     h('span', { class: 'plugin-name' }, h('b', { text: p.name }), ` ${p.version}`, p.kinds.map((k) => h('span', { class: 'plugin-kind', text: t(KINDS[k]) }))),
     p.description ? h('span', { class: 'field-hint', text: p.description }) : null];
   const targetName = (x) => (x.scope === 'user' ? t('pl_whereUser') : x.projectName || t('pl_projectGone'));
+  // Said when it is not only Claude Code: the names are those of the products.
+  const NAMES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity CLI', gemini: 'Gemini CLI', qwen: 'Qwen Code', pi: 'Pi', kiro: 'Kiro CLI' };
+  const agentNames = (x) => { const ids = x.agents || ['claude']; return ids.join() === 'claude' ? '' : ` (${ids.map((id) => NAMES[id] || id).join(', ')})`; };
 
   function row(p) {
     const may = state.view().canChange;
@@ -87,7 +90,7 @@ export function buildSection(state) {
     const more = !p.damaged && (!p.enabled || p.needsProject);
     return h('li', { class: 'plugin-row', dataset: { plugin: p.id } },
       h('div', { class: 'plugin-about' }, head(p), h('span', { class: 'plugin-state' + (p.damaged ? ' is-warn' : p.enabled ? ' is-on' : ''), text: t(status) }),
-        p.targets.length ? h('ul', { class: 'plugin-targets' }, p.targets.map((x) => h('li', {}, h('span', { text: targetName(x) }),
+        p.targets.length ? h('ul', { class: 'plugin-targets' }, p.targets.map((x) => h('li', {}, h('span', { text: targetName(x) + agentNames(x) }),
           may ? button('pl_takeOut', `${p.name}, ${targetName(x)}`, () => disable(p, x)) : null))) : null),
       h('div', { class: 'plugin-buttons' },
         may && more ? button(p.enabled ? 'pl_enableMore' : 'pl_enable', p.name, () => enable(p), { class: p.enabled ? 'btn' : 'btn primary', dataset: { act: 'enable' } }) : null,
