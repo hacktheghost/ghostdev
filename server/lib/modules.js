@@ -47,7 +47,7 @@ function createGuards() {
   };
 }
 
-function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, gitStats, notices, hooks, agentAuth, auth = null,
+function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models = null, gitStats, notices, hooks, agentAuth, auth = null,
   hookSettings, terminal, inspector, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags() }) {
   const key = (k) => `mod:${name}:${k}`;
   return {
@@ -96,12 +96,15 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     },
     projects: { get: (id) => copy(projects.get(id)), list: () => projects.list() },
     // deliver({ s, text }): type a line into an idle agent, or say why not.
-    // onPrompt(fn): fn(session) when a turn starts there (only agents that report through hooks).
+    // onPrompt(fn): fn(session) when a turn starts there: from hooks, from the agent's own record, or from a
+    // screen that says it works. An agent with none of the three never reports one.
+    // transcript(s): the conversation record of an agent without hooks, { path, id, adapter } or null.
     // running(): [{ session, workspaceId }] of the workspace sessions whose agent process is alive.
     sessions: {
       list: sessions.list, send: sessions.send, peek: sessions.peek, deliver: sessions.deliver, running: sessions.running,
       kill: (s) => sessions.kill(s),
-      onPrompt: (fn) => hooks.onPrompt(fn)
+      onPrompt: (fn) => hooks.onPrompt(fn),
+      transcript: (s) => (sessions.transcript ? sessions.transcript(s) : null)
     },
     // check: throws the 400 that starting this agent with these options would.
     // allowCrewCommands(fn(workspaceId) -> boolean): sessions started in a workspace for which
@@ -114,6 +117,8 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
       allowCommands: (fn) => hookSettings.allowCommandsWhen(fn),
       list: () => agents.list()
     },
+    // The models of an agent and how much of its account is used (lib/models.js).
+    models: models ? { list: models.list, describe: models.describe, quota: models.quota } : null,
     // The newest notices of the user's inbox, oldest first.
     notices: { recent: (limit = 50) => notices.since(0, 1000).slice(-Math.max(1, Math.min(200, limit))) },
     // Put something in the user's inbox; `level` is info, attention or error.

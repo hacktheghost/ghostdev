@@ -72,7 +72,7 @@ exports.register = (app, options = {}) => {
   // Agents without hooks report no turn start: what they leave when they go quiet is kept.
   app.events.on('sessions', (list) => {
     for (const s of list) {
-      if (!s.workspaceId || s.source !== 'activity') continue;
+      if (!s.workspaceId || (s.source !== 'activity' && s.source !== 'log')) continue;
       if (s.state === 'busy') busy.add(s.name);
       else if (busy.delete(s.name)) automatic(s.workspaceId, { trigger: 'quiet', session: s.name });
     }

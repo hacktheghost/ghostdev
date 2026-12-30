@@ -303,14 +303,14 @@ function createRecorder({ journal, publish, pathOf, now = Date.now }) {
       const at = now();
       inOrder(workspaceId, (log) => recordUsage(log, workspaceId, session, data, at));
     },
-    // Agents without hooks: the activity detector says when they are busy.
+    // Agents without hooks: their own record or the activity detector says when they are busy.
     sessions(list) {
       const at = now();
       const live = new Set();
       for (const x of list) {
         live.add(x.name);
         if (!x.workspaceId || !x.agent || x.agent === 'shell') continue;
-        const busy = x.source === 'activity' && x.state === 'busy';
+        const busy = (x.source === 'activity' || x.source === 'log') && x.state === 'busy';
         if (busy && !spans.has(x.name)) {
           const id = newId();
           spans.set(x.name, { ws: x.workspaceId, id });

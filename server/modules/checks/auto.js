@@ -129,10 +129,10 @@ function createAuto({ app, config, runner, history, prints, lastOf, matches, deb
       if (tasks.every((t) => t && t.type === 'shell')) turnEnded(session.workspaceId, session.session);
     }
   });
-  // Agents without hooks: the activity detector says when they stop.
+  // Agents without hooks: their own record or the activity detector says when they stop.
   app.events.on('sessions', (list) => {
     for (const s of list) {
-      if (!s.workspaceId || s.source !== 'activity') continue;
+      if (!s.workspaceId || (s.source !== 'activity' && s.source !== 'log')) continue;
       if (s.state === 'busy') busy.add(s.name);
       else if (busy.delete(s.name)) turnEnded(s.workspaceId, s.name);
     }

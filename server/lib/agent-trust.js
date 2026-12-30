@@ -1,7 +1,8 @@
 'use strict';
 // Folder trust for the agent CLIs that stop at "Do you trust ...?" in every new directory, so a
 // session ghostdev starts in one of its own worktrees does not sit waiting for Enter. Both CLIs
-// take a documented session-only flag, so nothing in ~/.gemini is ever modified on disk:
+// take a documented session-only flag (the `trust` of their definition in agents.js), so nothing
+// in ~/.gemini is ever modified on disk:
 //   Gemini CLI       --skip-trust
 //   Antigravity CLI  --settings '{"trustedWorkspaces":["<worktree>"]}'
 // Nothing outside ghostdev's worktrees directory becomes trusted, and GHOSTDEV_TRUST_WORKTREES=off
@@ -18,23 +19,12 @@ function isTrustEnabled(cfg) {
   return !/^(off|false|0)$/i.test(String(raw || '').trim());
 }
 
-const commandName = (def) => P.basename(String((def && def.command) || '').replace(/\\/g, '/'))
-  .replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
-
-// Session-only CLI arguments that trust `trustedDir` for `def`, or [].
-function trustArgs(def, trustedDir) {
-  if (!trustedDir || !def) return [];
+// Session-only CLI arguments that trust `trustedDir` for `def`, or []. `trust` is the agent's
+// trait (agent-traits.js); an agent the user already gave one of those options keeps its own.
+function trustArgs(def, trustedDir, trust) {
+  if (!trustedDir || !def || !trust) return [];
   const args = Array.isArray(def.args) ? def.args : [];
-  const name = commandName(def);
-  if (def.id === 'gemini' || name === 'gemini') {
-    return args.includes('--skip-trust') ? [] : ['--skip-trust'];
-  }
-  if (def.id === 'antigravity' || name === 'agy') {
-    return args.some((a) => a === '--settings' || a.startsWith('--settings='))
-      ? []
-      : ['--settings', JSON.stringify({ trustedWorkspaces: [trustedDir] })];
-  }
-  return [];
+  return trust.unless.some((o) => args.some((a) => a === o || a.startsWith(`${o}=`))) ? [] : trust.args(trustedDir);
 }
 
 function createAgentTrust({ cfg }) {

@@ -147,12 +147,19 @@ exports.register = (app, options = {}) => {
     const located = new Map();
     for (const adapter of asked) located.set(adapter.id, await adapter.locate({ env: app.cfg.env, cwd }));
     const matched = polledIn(ofWorkspace(await listSessions(), wsId)).filter((m) => located.has(m.adapter.id));
+    let changed = false;
+    // The state of the session is read from the same record: when that one is known, it is the one.
+    for (const { info, adapter } of matched.slice()) {
+      const where = app.sessions && app.sessions.transcript ? app.sessions.transcript(info.name) : null;
+      if (!where || where.adapter !== adapter.id) continue;
+      if (!closed && remember({ session: info.name, workspaceId: wsId, agent: info.agent || adapter.id }, adapter, where)) changed = true;
+      matched.splice(matched.findIndex((m) => m.info === info), 1);
+    }
     // If several sessions share one workspace, only an unremembered one or the newest live one updates.
     const newestLive = new Map();
     for (const m of matched) {
       if (LIVE_STATES.has(m.info.state)) newestLive.set(m.adapter.id, m.info.name);
     }
-    let changed = false;
     for (const { info, adapter } of matched) {
       if (closed) break;
       if (known.has(info.name) && newestLive.get(adapter.id) !== info.name) continue;

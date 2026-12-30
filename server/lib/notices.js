@@ -100,7 +100,7 @@ function createTracker({ announce, onChange = () => {} }) {
     const what = !quiet && !(first && quietFirst) && describe(from, state, asked);
     // Waiting at the prompt after work, as opposed to never started or interrupted. (A turn can
     // also end right after an answered dialog, which is no news to whoever answered it.)
-    entry.finished = state === 'input' && ((!!what && what.code === 'session.finished') || (from === 'perms' && source === 'hooks' && !quiet));
+    entry.finished = state === 'input' && ((!!what && what.code === 'session.finished') || (from === 'perms' && (source === 'hooks' || source === 'log') && !quiet));
     if (!what) return entry.since;
     if (source === 'activity' && state === 'input') {
       if (now - entry.lastInput < ACTIVITY_REPEAT_MS) return entry.since;

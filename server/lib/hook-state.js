@@ -24,6 +24,8 @@ const { truncate, firstLine } = require('./util');
 const QUESTION_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
 // Notification types after which Claude waits for an answer, other than a permission.
 const RE_ASKS = /^(elicitation_dialog|elicitation_url_dialog|agent_needs_input|quota_auto_resume_stale)$/;
+// StopFailure errors that mean "not on this account for now" (code.claude.com/docs/en/hooks).
+const LIMITS = new Set(['rate_limit', 'billing_error']);
 const DETAIL = 200;
 
 const toolInput = (input) => (input && typeof input === 'object' ? input : {});
@@ -99,7 +101,8 @@ function applyEvent(previous, event, now = Date.now()) {
       return to('input', truncate(firstLine(event.last_assistant_message), DETAIL), extra);
     }
     case 'StopFailure':
-      return to('error', truncate([event.error, event.error_details].filter((v) => typeof v === 'string' && v).join(': '), DETAIL));
+      return to('error', truncate([event.error, event.error_details].filter((v) => typeof v === 'string' && v).join(': '), DETAIL),
+        LIMITS.has(event.error) ? { limit: true } : undefined);
     case 'Interrupt':
       // The user stopped it: no need to tell them.
       return event.source === 'system' ? to('input') : quietly('input');

@@ -633,6 +633,36 @@ async function detail(step, read, max) {
   return out;
 }
 
+// ---- the state of the session, from the same lines (lib/agent-logs.js) -----------
+// A response with tool calls goes on; one without them ends the turn. Requests for permission
+// are not written before they are answered (docs/research/antigravity-cli.md).
+
+function createState() {
+  const s = { state: null, detail: '', at: null, asked: false, turnAt: null, limit: false, model: null, contextPct: null, limits: null };
+  const to = (state, detail, at) => Object.assign(s, { state, detail: line(detail, 200), at, asked: state === 'perms', quiet: false });
+  return {
+    get: () => s,
+    line(buffer) {
+      const o = buffer && parseLine(buffer);
+      if (!o) return;
+      const at = time(o.created_at);
+      if (o.type === 'USER_INPUT') { to('busy', '', at); s.turnAt = at; }
+      else if (o.type === 'PLANNER_RESPONSE') {
+        if (str(o.model)) s.model = line(o.model, 80);
+        const calls = (Array.isArray(o.tool_calls) ? o.tool_calls : []).map(obj);
+        if (o.status === 'ERROR') return void to('error', str(o.error), at);
+        if (o.status === 'CANCELED') { to('input', '', at); s.quiet = true; return; }
+        const question = calls.find((c) => QUESTION_TOOLS[str(c.name)]);
+        if (question) to('perms', (questionsOf(question.args)[0] || {}).question || 'Question', at);
+        else if (calls.length) to('busy', [str(calls[0].name), subject(obj(calls[0].args))].filter(Boolean).join(': '), at);
+        else to('input', str(o.content).split('\n').find((l) => l.trim()) || '', at);
+      } else if (o.type === 'GENERIC') to('busy', '', at);
+      // A background task that ends, or a message from another conversation, starts a turn.
+      else if (o.type === 'SYSTEM_MESSAGE' && !/sender=system\b/.test(str(o.content).slice(0, 300))) to('busy', '', at);
+    }
+  };
+}
+
 module.exports = {
   id: 'antigravity',
   source: 'Session transcript (JSONL) under <app data dir>/brain/<id>/.system_generated/logs/, located from workspace cache',
@@ -642,6 +672,7 @@ module.exports = {
   locate,
   meta,
   createParser,
+  createState,
   detail,
   callKey
 };
