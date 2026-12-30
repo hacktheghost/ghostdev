@@ -115,5 +115,5 @@ if (require.main === module) {
   const args = process.argv.slice(2);
   if (args[0] === '--cleanup') cleanup(args[1]);
   else if (args[0] === '--setup') setup(args[1], args[2]);
-  else main(P.basename(process.argv[1]), args);
+  else if (/^ssh(-keyscan)?$/.test(P.basename(process.argv[1]))) main(P.basename(process.argv[1]), args); // not when `node --test` runs this folder
 }
