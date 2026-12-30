@@ -1,12 +1,13 @@
 'use strict';
-// File explorer operations, all confined to FILES_ROOT (see paths.js).
+// File explorer operations, all confined to the allowed folders (roots.js, paths.js).
 const fs = require('fs');
 const P = require('path');
 const crypto = require('crypto');
 const { pipeline } = require('stream');
 const { HttpError } = require('./http');
 const { logLimited, renameRetry } = require('./util');
-const { cleanRel, inside, resolveIn, resolveEntry, resolveDir, lstatOrNull, safeName } = require('./paths');
+const { cleanRel, inside, lstatOrNull, safeName } = require('./paths');
+const { allows, cleanShown, extraRoots, resolveShown, resolveShownEntry, resolveShownDir } = require('./roots');
 
 const fsp = fs.promises;
 
@@ -79,7 +80,7 @@ async function storeStream(source, dir, name, max, overwrite) {
 }
 
 async function list(cfg, rel) {
-  const dir = await resolveDir(cfg.filesRoot, rel);
+  const dir = await resolveShownDir(cfg, rel);
   const names = await fsp.readdir(dir);
   const entries = [];
   for (let i = 0; i < names.length; i += 64) {
@@ -88,18 +89,18 @@ async function list(cfg, rel) {
       let st = await lstatOrNull(full);
       if (!st) return null;
       const link = st.isSymbolicLink();
-      if (link) { // describe the target only when it lies inside the root
+      if (link) { // describe the target only when it lies inside an allowed folder
         try {
           const real = await fsp.realpath(full);
-          if (inside(cfg.filesRoot, real)) st = await fsp.stat(real);
+          if (allows(cfg, real)) st = await fsp.stat(real);
         } catch (e) { /* dangling */ }
       }
       return { name, type: st.isDirectory() ? 'dir' : 'file', size: st.size, mtime: st.mtimeMs, link };
     })));
   }
-  const path = cleanRel(rel);
+  const { path, atRoot } = cleanShown(cfg, rel);
   return {
-    root: cfg.filesRoot, path, atRoot: path === '', rw: cfg.filesRw,
+    root: cfg.filesRoot, roots: extraRoots(cfg), path, atRoot, rw: cfg.filesRw,
     entries: entries.filter(Boolean).sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : (a.type === 'dir' ? -1 : 1)))
   };
 }
@@ -134,7 +135,7 @@ function parseRange(header, size) {
 
 // Streams the file itself; writes `res`.
 async function read(cfg, req, res, query) {
-  const abs = await resolveIn(cfg.filesRoot, query.get('path'));
+  const abs = await resolveShown(cfg, query.get('path'));
   // O_NONBLOCK so that opening a FIFO cannot hang a worker thread.
   const handle = await fsp.open(abs, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
   let streaming = false;
@@ -168,7 +169,7 @@ async function read(cfg, req, res, query) {
 }
 
 async function upload(cfg, req, query) {
-  const dir = await resolveDir(cfg.filesRoot, query.get('path'));
+  const dir = await resolveShownDir(cfg, query.get('path'));
   const name = safeName(query.get('name'));
   if (Number(req.headers['content-length']) > cfg.maxUpload) { req.resume(); throw new HttpError(413, 'file too large', { code: 'fs.tooLarge', params: {} }); }
   return Object.assign({ ok: true }, await storeStream(req, dir, name, cfg.maxUpload, query.get('overwrite') === '1'));
@@ -177,7 +178,7 @@ async function upload(cfg, req, query) {
 async function save(cfg, { path, content }) {
   if (typeof content !== 'string') throw new HttpError(400, 'content must be a string', { code: 'fs.content', params: {} });
   if (!cleanRel(path)) throw new HttpError(400, 'bad path', { code: 'fs.badPath', params: {} });
-  const abs = await resolveIn(cfg.filesRoot, path);
+  const abs = await resolveShown(cfg, path);
   const old = await lstatOrNull(abs);
   if (old && !old.isFile()) throw new HttpError(400, 'not a regular file', { code: 'fs.notFile', params: {} });
   if (old) await fsp.access(abs, fs.constants.W_OK); // rename would bypass a read-only mode
@@ -192,19 +193,19 @@ async function save(cfg, { path, content }) {
 
 async function create(cfg, { path, name }) {
   const file = safeName(name);
-  await createNew(P.join(await resolveDir(cfg.filesRoot, path), file));
+  await createNew(P.join(await resolveShownDir(cfg, path), file));
   return { ok: true, name: file };
 }
 
 async function mkdir(cfg, { path, name }) {
   const dir = safeName(name);
-  await fsp.mkdir(P.join(await resolveDir(cfg.filesRoot, path), dir));
+  await fsp.mkdir(P.join(await resolveShownDir(cfg, path), dir));
   return { ok: true, name: dir };
 }
 
 async function rename(cfg, { path, to }) {
   const name = safeName(to);
-  const from = await resolveEntry(cfg.filesRoot, path);
+  const from = await resolveShownEntry(cfg, path);
   const target = P.join(P.dirname(from), name);
   await fsp.lstat(from);
   if (target !== from) {
@@ -215,8 +216,8 @@ async function rename(cfg, { path, to }) {
 }
 
 async function move(cfg, { path, toDir }) {
-  const from = await resolveEntry(cfg.filesRoot, path);
-  const to = P.join(await resolveDir(cfg.filesRoot, toDir), P.basename(from));
+  const from = await resolveShownEntry(cfg, path);
+  const to = P.join(await resolveShownDir(cfg, toDir), P.basename(from));
   const st = await fsp.lstat(from);
   if (to === from) return { ok: true };
   if (await lstatOrNull(to)) throw new HttpError(409, 'target already exists', { code: 'fs.exists', params: {} });
@@ -231,7 +232,7 @@ async function move(cfg, { path, toDir }) {
 }
 
 async function remove(cfg, { path }) {
-  const abs = await resolveEntry(cfg.filesRoot, path);
+  const abs = await resolveShownEntry(cfg, path);
   await fsp.lstat(abs);
   // Tried again for a moment: Windows refuses while an antivirus or an editor has a file open.
   await fsp.rm(abs, { recursive: true, maxRetries: 5, retryDelay: 100 }); // removes symlinks, never follows them

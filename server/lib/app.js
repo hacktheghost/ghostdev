@@ -45,6 +45,7 @@ const { createUpgrades } = require('./upgrades');
 // options.terminal(cfg): the terminal backend (terminal.js) to use instead of tmux.
 // options.inspector: the process inspector (inspector.js) to use instead of this platform's.
 function createApp(cfg, version, options = {}) {
+  if (cfg.roots) cfg.roots.publish();
   let baseUrl = options.hookBase || null; // known once the server listens
   let front = null; // the same, for modules (modules.js)
   const store = createStore(cfg.stateDir);
@@ -182,7 +183,7 @@ function createApp(cfg, version, options = {}) {
   registerFiles(router.route, cfg, { isBlockedAddress: options.isBlockedAddress || isBlockedAddress });
   const agentVersions = createAgentVersions({ cfg, agents, resolvePath, terminal: tmux, events,
     sessionsOf: (id) => launches.all().filter((r) => r.agent === id && r.exitCode === null).map((r) => r.session) });
-  registerWork(router.route, { agents, agentVersions, models, projects, workspaces, gitStats, changed: () => { sessions.refresh(); poke(); } });
+  registerWork(router.route, { cfg, agents, agentVersions, models, projects, workspaces, gitStats, changed: () => { sessions.refresh(); poke(); } });
   accounts.routes(router.route);
   hooks.register(router.route);
   auth.routes(router.route);

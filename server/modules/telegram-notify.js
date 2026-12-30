@@ -5,6 +5,7 @@
 const fs = require('fs');
 const P = require('path');
 const { inside, lstatOrNull, realpathSoft } = require('../lib/paths');
+const { allows } = require('../lib/roots');
 const { HIDDEN, refuser, coded } = require('./orchestration/common');
 const { newRequestId, botStatus, writeRequest, readResult, ID_RE, HEARTBEAT_STALE_MS } = require('./telegram-notify/outbox');
 
@@ -47,8 +48,8 @@ function parseSettings(env, options = {}) {
   };
 }
 
-// Resolve an attachment path and verify it is a regular file within the workspace or files root.
-async function resolveAttachment(input, { wsReal, filesRootReal, protectedPaths, maxFileBytes, refuse }) {
+// Resolve an attachment path and verify it is a regular file within the workspace or an allowed folder.
+async function resolveAttachment(input, { wsReal, filesRootReal, allowed, protectedPaths, maxFileBytes, refuse }) {
   if (typeof input !== 'string' || !input.trim() || input.includes('\0')) {
     throw refuse(400, 'notify.badFile', 'file path must be a non-empty string', { field: 'files' });
   }
@@ -66,9 +67,8 @@ async function resolveAttachment(input, { wsReal, filesRootReal, protectedPaths,
     throw refuse(400, 'notify.badFile', `cannot access file: ${e.message}`);
   }
 
-  const allowed = (wsReal && inside(wsReal, real)) || inside(filesRootReal, real);
-  if (!allowed) {
-    throw refuse(403, 'fs.outsideRoot', 'file is outside the workspace and files root');
+  if (!(wsReal && inside(wsReal, real)) && !allowed(real)) {
+    throw refuse(403, 'fs.outsideRoot', 'file is outside the workspace and the allowed folders');
   }
   for (const blocked of protectedPaths) {
     if (inside(blocked, real)) {
@@ -206,7 +206,7 @@ exports.register = (app, options = {}) => {
 
     const files = [];
     for (const input of rawFiles) {
-      files.push(await resolveAttachment(input, { wsReal, filesRootReal, protectedPaths, maxFileBytes: cfg.maxFileBytes, refuse }));
+      files.push(await resolveAttachment(input, { wsReal, filesRootReal, allowed: (real) => allows(app.cfg, real), protectedPaths, maxFileBytes: cfg.maxFileBytes, refuse }));
     }
 
     const now = cfg.now();

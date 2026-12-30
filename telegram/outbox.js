@@ -2,7 +2,8 @@
 // Agent-to-human outbox watcher for ghostdev-telegram.
 // Self-contained (no imports from server/): ghostdev-telegram is installed on its own.
 // Every directory, request, result and attachment path is checked without following symlinks
-// (SEC-05 pattern) and re-verified against the bot's own configured filesRoot.
+// (SEC-05 pattern) and re-verified against the bot's own configured filesRoot and the folders the server allows
+// beside it, which it keeps in <stateDir>/roots/roots.json (server/lib/roots.js).
 const fs = require('fs');
 const P = require('path');
 const crypto = require('crypto');
@@ -151,7 +152,16 @@ function pruneOutbox(dir, now = Date.now(), ttlMs = ENTRY_TTL_MS) {
   }
 }
 
-// Independently re-verify every attachment path against the bot's own trusted filesRoot.
+// The folders allowed beside the files root: the server's own list, never the request's word.
+function extraRoots(stateDir) {
+  if (!stateDir) return [];
+  try {
+    const data = JSON.parse(openRegularRead(P.join(realpathSoft(stateDir), 'roots', 'roots.json'), MAX_REQ_BYTES).data.toString('utf8'));
+    return [...(data.user || []).map((r) => r.path), ...(data.config || [])].filter((p) => typeof p === 'string' && P.isAbsolute(p) && P.dirname(p) !== p);
+  } catch (e) { return []; }
+}
+
+// Independently re-verify every attachment path against the bot's own trusted roots.
 // Never trusts any root from the request JSON; refuses symlinks, protected state paths, and oversized files.
 function readVerifiedFile(filePath, { filesRoot, stateDir, stateFile, maxFileBytes }) {
   if (typeof filePath !== 'string' || !filePath || filePath.includes('\0') || !P.isAbsolute(filePath)) {
@@ -165,12 +175,12 @@ function readVerifiedFile(filePath, { filesRoot, stateDir, stateFile, maxFileByt
   }
   const real = fs.realpathSync(filePath);
   const rootReal = realpathSoft(filesRoot);
-  if (!inside(rootReal, real)) {
+  if (!inside(rootReal, real) && !extraRoots(stateDir).some((root) => inside(root, real))) {
     throw new Error(`file is outside allowed root: ${P.basename(filePath)}`);
   }
   if (stateDir) {
     const stateReal = realpathSoft(stateDir);
-    for (const blocked of [P.join(stateReal, 'run'), P.join(stateReal, OUTBOX_DIR), P.join(stateReal, 'state.json')]) {
+    for (const blocked of [P.join(stateReal, 'run'), P.join(stateReal, 'roots'), P.join(stateReal, OUTBOX_DIR), P.join(stateReal, 'state.json')]) {
       if (inside(blocked, real)) throw new Error(`file is inside a protected state path: ${P.basename(filePath)}`);
     }
   }

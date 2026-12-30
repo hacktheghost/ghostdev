@@ -78,7 +78,8 @@ const holdsPrivate = (abs) => [...guarded].some((dir) => inside(fold(abs), fold(
 const privatePath = () => new HttpError(403, 'this folder holds keys and sign-ins of ghostdev and is not shown', { code: 'fs.private', params: {} });
 
 // Real path of `rel` (it, or its nearest existing ancestor, is resolved). Throws if outside.
-async function resolveIn(root, rel) {
+// `allowed(real)`: where a link may lead, when that is more than `root` (roots.js).
+async function resolveIn(root, rel, { allowed = (real) => inside(root, real) } = {}) {
   let cur = P.join(root, cleanRel(rel));
   const missing = [];
   for (;;) {
@@ -92,23 +93,23 @@ async function resolveIn(root, rel) {
   let real;
   try { real = await fsp.realpath(cur); }
   catch (e) { throw new HttpError(403, 'broken or looping symlink', { code: 'fs.brokenLink', params: {} }); } // never write through it
-  if (!inside(root, real)) throw new HttpError(403, 'path is outside the files root', { code: 'fs.outsideRoot', params: {} });
+  if (!allowed(real)) throw new HttpError(403, 'path is outside the files root', { code: 'fs.outsideRoot', params: {} });
   const abs = P.join(real, ...missing);
   if (isPrivate(abs)) throw privatePath();
   return abs;
 }
 
 // Same, but the final component is NOT followed (delete/rename/move act on the link itself).
-async function resolveEntry(root, rel) {
+async function resolveEntry(root, rel, options) {
   const clean = cleanRel(rel);
   if (!clean) throw new HttpError(400, 'cannot modify the files root', { code: 'fs.isRoot', params: {} });
-  const abs = P.join(await resolveIn(root, P.posix.dirname(clean)), P.posix.basename(clean));
+  const abs = P.join(await resolveIn(root, P.posix.dirname(clean), options), P.posix.basename(clean));
   if (isPrivate(abs) || holdsPrivate(abs)) throw privatePath();
   return abs;
 }
 
-async function resolveDir(root, rel) {
-  const dir = await resolveIn(root, rel);
+async function resolveDir(root, rel, options) {
+  const dir = await resolveIn(root, rel, options);
   if (!(await fsp.stat(dir)).isDirectory()) throw new HttpError(400, 'not a directory', { code: 'fs.notDirectory', params: {} });
   return dir;
 }
@@ -150,4 +151,4 @@ function safeName(n, { platform = process.platform } = {}) {
   return n;
 }
 
-module.exports = { cleanRel, inside, relIn, relBelow, resolveIn, resolveEntry, resolveDir, confineDir, realpathSoft, realpathSync, lstatOrNull, safeName, protect, WIN_DEVICE };
+module.exports = { cleanRel, inside, relIn, relBelow, resolveIn, resolveEntry, resolveDir, confineDir, realpathSoft, realpathSync, lstatOrNull, safeName, protect, isPrivate, WIN_DEVICE };

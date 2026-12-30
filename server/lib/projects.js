@@ -1,9 +1,10 @@
 'use strict';
-// Projects: git repositories inside FILES_ROOT that workspaces are created from.
+// Projects: git repositories in the allowed folders (roots.js) that workspaces are created from.
 const fsp = require('fs').promises;
 const P = require('path');
 const { HttpError } = require('./http');
-const { confineDir, inside } = require('./paths');
+const { inside } = require('./paths');
+const { allRoots, confineFolder } = require('./roots');
 const { cached, newId } = require('./util');
 const { cleanName } = require('./names');
 const { nativePath } = require('./git');
@@ -20,14 +21,14 @@ async function gitMarker(dir) {
   } catch (e) { return null; }
 }
 
-// Repositories up to three levels under the root; hidden folders and dependencies are skipped.
+// Repositories up to three levels under each allowed folder; hidden folders and dependencies are skipped.
 async function findRepos(cfg) {
-  const found = [];
+  const found = new Set();
   let visited = 0;
   async function walk(dir, depth) {
-    if (found.length >= DISCOVER.results || ++visited > DISCOVER.dirs) return;
+    if (found.size >= DISCOVER.results || ++visited > DISCOVER.dirs) return;
     const marker = await gitMarker(dir);
-    if (marker === 'repo') found.push(dir);
+    if (marker === 'repo') found.add(dir);
     // The root may itself be a repository (a tracked home directory): look inside it anyway.
     if (depth >= DISCOVER.depth || (marker && depth > 0)) return;
     let entries;
@@ -38,8 +39,8 @@ async function findRepos(cfg) {
       if (child !== cfg.worktreesDir) await walk(child, depth + 1);
     }
   }
-  await walk(cfg.filesRoot, 0);
-  return found;
+  for (const { path } of allRoots(cfg)) { visited = 0; await walk(path, 0); }
+  return [...found];
 }
 
 function createProjects({ cfg, store, git, events }) {
@@ -66,10 +67,11 @@ function createProjects({ cfg, store, git, events }) {
   }
 
   async function repositoryRoot(input) {
-    const path = await confineDir(cfg.filesRoot, input);
+    const path = await confineFolder(cfg, input);
     if (inside(cfg.worktreesDir, path)) throw new HttpError(400, 'this is a workspace folder, not a project', { code: 'project.isWorkspace', params: {} });
-    const top = await git.query(path, ['rev-parse', '--show-toplevel']);
-    if (top === null) throw new HttpError(400, 'not a git repository', { code: 'project.notRepo', params: {} });
+    const asked = await git.raw(path, ['rev-parse', '--show-toplevel']);
+    if (asked.code !== 0) throw await whyNot(path, asked.stderr);
+    const top = asked.stdout.replace(/\n$/, '');
     if (await fsp.realpath(top) !== path) {
       const root = nativePath(top); // git prints "/" on Windows too
       throw new HttpError(400, `add the repository root (${root}) instead`, { code: 'project.notRoot', params: { root } });
@@ -77,26 +79,62 @@ function createProjects({ cfg, store, git, events }) {
     return path;
   }
 
+  // Not every refusal of git means that there is no repository.
+  async function whyNot(path, stderr) {
+    if (/dubious ownership/.test(stderr)) {
+      return new HttpError(409, `git does not use the repository in ${path} because it belongs to another user; run: git config --global --add safe.directory ${path}`,
+        { code: 'project.otherOwner', params: { path } });
+    }
+    if (await git.query(path, ['rev-parse', '--is-bare-repository']) === 'true') {
+      return new HttpError(400, `${path} is a bare repository: it has no files to work on`, { code: 'project.bare', params: { path } });
+    }
+    return new HttpError(400, `${path} is not a git repository`, { code: 'project.notRepo', params: { path } });
+  }
+
+  const taken = (project) => new HttpError(409, 'this repository is already a project',
+    { id: project.id, code: 'project.exists', params: { name: project.name } });
+
   const publish = (project) => { events.emit('project', project); return project; };
   const scan = cached(60000, () => findRepos(cfg));
+  let scanned = 0; // which version of the list of allowed folders the scan was made with
 
-  return {
+  const api = {
     get, list, require: require_,
 
     async add({ path, name }) {
       const root = await repositoryRoot(path);
-      if (list().some((p) => p.path === root)) throw new HttpError(409, 'this repository is already a project', { code: 'project.exists', params: {} });
+      const same = list().find((p) => p.path === root);
+      if (same) throw taken(same);
       const project = {
         id: newId(), name: cleanName(name, P.basename(root)), path: root,
         defaultBase: await defaultBase(root), setup: null, created: Date.now()
       };
       store.update('projects', (map = {}) => {
-        if (Object.values(map).some((p) => p.path === root)) throw new HttpError(409, 'this repository is already a project', { code: 'project.exists', params: {} });
+        const other = Object.values(map).find((p) => p.path === root);
+        if (other) throw taken(other);
         map[project.id] = project;
         return map;
       });
       scan.invalidate();
       return publish(project);
+    },
+
+    // `git init` in a folder that is in no repository, and then add().
+    async init({ path, name }) {
+      if (!cfg.filesRw) throw new HttpError(403, 'read-only mode', { code: 'files.readOnly', params: {} });
+      let folder = null;
+      try { await repositoryRoot(path); } catch (e) {
+        if (!(e.extra && e.extra.code === 'project.notRepo')) throw e;
+        folder = e.extra.params.path;
+      }
+      if (folder) {
+        const made = await git.raw(folder, ['init', '--quiet']);
+        if (made.code !== 0) {
+          const detail = made.stderr.trim().split('\n')[0].replace(/^(fatal|error): /, '').slice(0, 200);
+          throw new HttpError(409, `git init failed: ${detail}`, { code: 'project.initFailed', params: { detail } });
+        }
+      }
+      return api.add({ path, name });
     },
 
     async update({ id, name, defaultBase: base, setup }) {
@@ -127,6 +165,8 @@ function createProjects({ cfg, store, git, events }) {
     },
 
     async discover() {
+      const now = cfg.roots ? cfg.roots.version() : 0;
+      if (now !== scanned) { scanned = now; scan.invalidate(); }
       const added = new Set(list().map((p) => p.path));
       return (await scan()).map((path) => ({ path, name: P.basename(path), added: added.has(path) }));
     },
@@ -147,6 +187,7 @@ function createProjects({ cfg, store, git, events }) {
       };
     }
   };
+  return api;
 }
 
 module.exports = { createProjects, findRepos };
