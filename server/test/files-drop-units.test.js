@@ -1,0 +1,68 @@
+'use strict';
+// Files handed to agents, the parts without a server: names, kinds, what was asked for, and how
+// a path is put into a prompt.
+const test = require('node:test');
+const assert = require('node:assert');
+const { typeOf, parseAccept, accepts, cleanSegment, cleanPath } = require('../modules/files-drop/accept');
+const { promptPath, quotePath } = require('../lib/agent-traits');
+const { settingsOf } = require('../modules/files-drop');
+
+test('a name keeps what the user called it, and loses what could do something', () => {
+  const linux = (name) => cleanSegment(name, { platform: 'linux' }), win = (name) => cleanSegment(name, { platform: 'win32' });
+  assert.strictEqual(linux('Informe año (1).pdf'), 'Informe año (1).pdf');
+  assert.strictEqual(linux('a\nrm -rf ~\r.txt'), 'a_rm -rf ~_.txt', 'no Enter inside a name');
+  assert.strictEqual(linux('invoice\u202Efdp.exe'), 'invoice_fdp.exe', 'no text that turns around');
+  assert.strictEqual(linux('..\\..\\x'), '.._.._x');
+  assert.strictEqual(linux('con.txt'), 'con.txt');
+  for (const [given, kept] of [['con.txt', '_con.txt'], ['NUL', '_NUL'], ['Com1.log', '_Com1.log'], ['a:b?.txt', 'a_b_.txt'], ['name. . ', 'name'], ['...', 'file']]) assert.strictEqual(win(given), kept);
+  const long = linux('ñ'.repeat(300) + '.csv');
+  assert.ok(Buffer.byteLength(long) <= 180 && long.endsWith('.csv'));
+  assert.throws(() => linux(' .. '), /invalid name/);
+});
+
+test('a path is cleaned part by part; a way up or an absolute one is refused', () => {
+  assert.deepStrictEqual(cleanPath('photos/2026/a.png'), ['photos', '2026', 'a.png']);
+  for (const bad of ['../a', 'a/../b', '/etc/passwd', 'a//b', './a', 'a/', '', null, 7, 'a\0b', 'x/'.repeat(40) + 'y', 'a'.repeat(1100)]) assert.strictEqual(cleanPath(bad), null, String(bad).slice(0, 20));
+});
+
+test('what a file is comes from its bytes first', () => {
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+  assert.strictEqual(typeOf('report.pdf', png), 'image/png');
+  assert.strictEqual(typeOf('photo.png', Buffer.from('#!/bin/sh\n')), 'text/plain');
+  assert.strictEqual(typeOf('a.pdf', Buffer.from('%PDF-1.7')), 'application/pdf');
+  assert.strictEqual(typeOf('a.csv', Buffer.from('a,b\n')), 'text/csv');
+  assert.strictEqual(typeOf('README', Buffer.from('héllo')), 'text/plain');
+  assert.strictEqual(typeOf('data', Buffer.from([1, 0, 2])), 'application/octet-stream');
+  assert.strictEqual(typeOf('tool', Buffer.from('\x7fELF\x02\x01', 'latin1')), 'application/x-executable');
+  assert.strictEqual(typeOf('empty.png', Buffer.alloc(0)), 'image/png');
+});
+
+test('--accept: extensions, types, families; anything else is refused', () => {
+  assert.deepStrictEqual(parseAccept('.csv, image/*,application/pdf,.csv'), ['.csv', 'image/*', 'application/pdf']);
+  assert.deepStrictEqual(parseAccept('csv'), ['.csv']);
+  for (const any of [undefined, '', '*', '*/*', '.csv,*']) assert.deepStrictEqual(parseAccept(any), []);
+  for (const bad of ['<b>', 'image/', '../x', 'a b', Array(30).fill(0).map((_, i) => `.x${i}`).join()]) assert.strictEqual(parseAccept(bad), null, bad);
+  const list = parseAccept('.csv,image/*,application/pdf');
+  assert.ok(accepts(list, { name: 'A.CSV', type: 'text/plain' }));
+  assert.ok(accepts(list, { name: 'x', type: 'image/webp' }));
+  assert.ok(!accepts(list, { name: 'x.png', type: 'text/plain' }));
+  assert.ok(accepts([], { name: 'x', type: 'application/octet-stream' }));
+});
+
+test('a path in a prompt: as the agent takes it', () => {
+  const file = { path: '/w/.ghostdev/inbox/a.csv' };
+  assert.strictEqual(promptPath('mention', file, 'linux'), '@/w/.ghostdev/inbox/a.csv');
+  assert.strictEqual(promptPath('mention', { path: '/w/a.png', image: true }, 'linux'), '/w/a.png');
+  assert.strictEqual(promptPath('mention', { path: '/w/my file.csv' }, 'linux'), "'/w/my file.csv'");
+  assert.strictEqual(promptPath(null, file, 'linux'), '/w/.ghostdev/inbox/a.csv');
+  assert.strictEqual(quotePath("/w/it's $(id).txt", 'linux'), `'/w/it'\\''s $(id).txt'`);
+  assert.strictEqual(quotePath('C:\\Users\\a b\\x.txt', 'win32'), '"C:\\Users\\a b\\x.txt"');
+  assert.strictEqual(promptPath('mention', { path: 'C:\\w\\x.txt' }, 'win32'), '@C:\\w\\x.txt');
+});
+
+test('limits: from the environment, never above the largest upload', () => {
+  const base = settingsOf({ maxUpload: 2048 * 1048576, env: {} });
+  assert.deepStrictEqual([base.file, base.total, base.files, base.pending], [1024 * 1048576, 4096 * 1048576, 1000, 5]);
+  const own = settingsOf({ maxUpload: 10 << 20, env: { GHOSTDEV_DROP_MAX_MB: '50', GHOSTDEV_DROP_MAX_FILES: '3', GHOSTDEV_DROP_KEEP_DAYS: '0', GHOSTDEV_DROP_TOTAL_MB: 'x' } });
+  assert.deepStrictEqual([own.file, own.total, own.files, own.keepMs], [10 << 20, 4096 * 1048576, 3, 0]);
+});

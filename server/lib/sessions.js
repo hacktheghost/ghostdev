@@ -59,7 +59,7 @@ function exitState(record) {
 
 // `inspector` (inspector.js) finds Claude in the panes of sessions that were not started here.
 // `changed()` is called after an action that alters the list, so that clients hear soon.
-function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed, quietFinish = () => false, handedOver = () => false,
+function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed, quietFinish = () => false, handedOver = () => false, needsUser = () => null,
   agentLogs = null, screenOf = () => null, onPrompt = () => {}, onLimit = () => {}, limitOf = () => null }) {
   const screens = createScreens(tmux.captureMany);
   const activity = createActivity();
@@ -135,6 +135,7 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
       created: session.created, workspaceId, quietFirst: !!record && !record.prompted
     }, verdict, { quiet: !!verdict.quiet || (starting && verdict.state === 'input') }), now);
     const { panes, ...info } = session;
+    const owed = verdict.state === 'perms' ? null : needsUser(session.name); // a dialog comes first
     if (agentPane) info.cmd = P.basename(record.command);
     return Object.assign(info, {
       claude: verdict.state === 'done' || verdict.state === 'error' ? 'input' : verdict.state,
@@ -144,9 +145,10 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
       model: (record && record.model) || null, // as it was started; `usage.model` is the present one
       state: verdict.state,
       source: verdict.source,
-      detail: verdict.detail || '',
-      attention: attentionOf(verdict.state, tracker.finished(session.name)),
-      asked: verdict.state === 'perms' && !!verdict.asked,
+      detail: owed ? owed.detail : verdict.detail || '',
+      attention: owed ? 'needs-you' : attentionOf(verdict.state, tracker.finished(session.name)),
+      asked: !!owed || (verdict.state === 'perms' && !!verdict.asked),
+      waitingFor: owed ? owed.kind : null, // 'files'
       // The turn ended because the account or model ran out: { resetsAt, pct?, exhausted? } or null.
       limit: verdict.limit || (hook && hook.limit && verdict.source === 'hooks') ? Object.assign({ resetsAt: null }, limitOf(record)) : null,
       quietFinish: quietFinish(session.name, workspaceId),

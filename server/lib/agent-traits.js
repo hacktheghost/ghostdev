@@ -19,6 +19,8 @@
 //                'file' (records the CLI writes locally, as Qwen Code's ~/.qwen/usage/)
 //   features     what the CLI itself can do: { images (paste one), mcp, subagents, plan, sandbox,
 //                webSearch, imageGeneration }; null, or no `features`, is not known
+//   filePath     how a file is named in its prompt: 'mention' (@path; images as a plain path, which it
+//                turns into a picture), or absent for a plain path, quoted when it has to be
 //   screen       { asks, busy, limit, prompt }: how its screen reads where nothing better tells
 //   sources      where the above was read; docs/qa/agent-parity.md has the addresses
 const P = require('path');
@@ -106,4 +108,17 @@ function readScreen(screen, text) {
   };
 }
 
-module.exports = { createTraits, commandName, readScreen };
+// A path as a shell reads one word: as it is when nothing in it is special, else quoted. On
+// Windows in double quotes, which no path can contain.
+function quotePath(path, platform = process.platform) {
+  if (platform === 'win32') return /^[\w.:\\/+-]+$/.test(path) ? path : `"${path}"`;
+  return /^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replace(/'/g, "'\\''")}'`;
+}
+// How a file is put into the prompt of an agent with this `filePath` trait. file: { path, image }.
+// A path that would need quotes is not mentioned but written: how "@" takes one is not documented.
+function promptPath(form, { path, image = false }, platform = process.platform) {
+  const plain = quotePath(path, platform);
+  return form === 'mention' && !image && plain === path ? `@${path}` : plain;
+}
+
+module.exports = { quotePath, promptPath, createTraits, commandName, readScreen };

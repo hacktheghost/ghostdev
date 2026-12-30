@@ -50,6 +50,16 @@ function createConversations() {
   };
 }
 
+// Sessions that cannot go on without something of the user that no screen or hook shows:
+// add(fn(session) -> { kind, detail } | null), of(session) -> the first answer.
+function createNeeds() {
+  const sources = [];
+  return {
+    add: (fn) => { sources.push(fn); },
+    of(session) { for (const fn of sources) { const found = fn(session); if (found) return found; } return null; }
+  };
+}
+
 function createGuards() {
   const guards = new Set();
   return {
@@ -60,7 +70,7 @@ function createGuards() {
 
 function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models = null, gitStats, notices, hooks, agentAuth, auth = null, upgrades = null, front = () => null,
   hookSettings, terminal, inspector, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags(),
-  succeeded = createFlags(), conversations = createConversations() }) {
+  succeeded = createFlags(), needsUser = createNeeds(), conversations = createConversations() }) {
   const key = (k) => `mod:${name}:${k}`;
   return {
     route: (method, path, handler) => router.route(method, path, handler),
@@ -138,9 +148,9 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     notices: { recent: (limit = 50) => notices.since(0, 1000).slice(-Math.max(1, Math.min(200, limit))) },
     // Put something in the user's inbox; `level` is info, attention or error.
     // `code` and `params`, when given, travel with the notice for translation.
-    notify({ level = 'attention', workspaceId = null, title, body = '', code, params }) {
+    notify({ level = 'attention', workspaceId = null, session = null, title, body = '', code, params }) {
       if (workspaceId && level !== 'info') workspaces.markUnread(workspaceId);
-      return copy(notices.add({ level, workspaceId, title, body, code, params }));
+      return copy(notices.add({ level, workspaceId, session, title, body, code, params }));
     },
     exec: (cmd, args, { cwd, timeout, maxBuffer, input, env } = {}) =>
       run(cmd, args, { cwd, timeout, maxBuffer, input, env, baseEnv: cfg.env }),
@@ -191,6 +201,9 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     keepStopped,
     // Sessions whose work another one took over: add(fn(session) -> boolean).
     succeeded,
+    // Sessions that wait for the user in a way only a module knows (files asked for):
+    // add(fn(session) -> { kind, detail } | null). They show as needing the user meanwhile.
+    needsUser,
     conversations
   };
 }
@@ -202,7 +215,7 @@ function loadModules(dir, deps) {
   catch (e) { if (e.code !== 'ENOENT') console.error(`[modules] ${e.message}`); return []; }
 
   const shared = Object.assign({ beforeComplete: createGuards(), humanWaits: createHumanWaits(), quietFinish: createFlags(), keepStopped: createFlags(),
-    succeeded: createFlags(), conversations: createConversations() }, deps);
+    succeeded: createFlags(), needsUser: createNeeds(), conversations: createConversations() }, deps);
   const loaded = [];
   for (const file of files) {
     const name = file.slice(0, -3);
@@ -218,4 +231,4 @@ function loadModules(dir, deps) {
   return loaded;
 }
 
-module.exports = { loadModules, moduleApi, createFlags };
+module.exports = { loadModules, moduleApi, createFlags, createNeeds };

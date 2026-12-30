@@ -34,7 +34,7 @@ const { createRestore } = require('./restore');
 const { createMonitor } = require('./monitor');
 const { registerCore, registerFiles } = require('./routes');
 const { registerWork } = require('./routes-work');
-const { loadModules, createFlags } = require('./modules');
+const { loadModules, createFlags, createNeeds } = require('./modules');
 const { createAgentAuth } = require('./agent-access');
 const { isBlockedAddress } = require('./fetchurl');
 const { createAuth } = require('./auth');
@@ -60,6 +60,7 @@ function createApp(cfg, version, options = {}) {
   const quietTurns = createFlags();
   const succeeded = createFlags(); // sessions whose work another agent took over (modules/handoff.js)
   const keepStopped = createFlags();
+  const needsUser = createNeeds(); // sessions waiting for files (modules/files-drop.js)
   const quietFinish = (name, workspaceId) => watching.has(name) || quietTurns.of(workspaceId);
   const git = createGit(cfg);
   const tmux = options.terminal ? options.terminal(cfg) : (cfg.env.GHOSTDEV_TERMINAL === 'host' ? createHostDriver(cfg) : createTmux(cfg));
@@ -164,7 +165,7 @@ function createApp(cfg, version, options = {}) {
     const model = (record.usage && record.usage.model) || (seen && seen.model) || record.model;
     return models.quota(record.agent, model, { account: record.account || 'default' });
   };
-  const sessions = createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish, handedOver: succeeded.of,
+  const sessions = createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish, handedOver: succeeded.of, needsUser: needsUser.of,
     agentLogs, screenOf: (id) => trait(id, 'screen'), onPrompt: hooks.turnStarted, limitOf,
     // A Qwen session stopped on a quota sentence: its usage view marks the limit reached.
     onLimit: (record, text) => { const def = agents.get(record.agent); const base = def && agents.traits.family(def); if (base && base.id === 'qwen') qwenUsage.hit(text, record.model); } });
@@ -184,7 +185,7 @@ function createApp(cfg, version, options = {}) {
   auth.routes(router.route);
   const modules = loadModules(options.modulesDir || P.join(__dirname, '..', 'modules'),
     { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models, gitStats, notices, hooks, hookSettings, terminal: tmux, inspector,
-      quietFinish: quietTurns, succeeded, keepStopped, auth, upgrades, front: () => front, agentAuth: createAgentAuth({ launches, workspaces }) });
+      quietFinish: quietTurns, succeeded, keepStopped, needsUser, auth, upgrades, front: () => front, agentAuth: createAgentAuth({ launches, workspaces }) });
 
   let stopping = null;
   return {

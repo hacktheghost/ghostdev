@@ -238,4 +238,4 @@ async function remove(cfg, { path }) {
   return { ok: true };
 }
 
-module.exports = { list, read, upload, save, create, mkdir, rename, move, remove, storeStream, createNew };
+module.exports = { list, read, upload, save, create, mkdir, rename, move, remove, storeStream, placeFile, createNew };
