@@ -4,6 +4,7 @@
 import { h, icon, iconButton } from '../core/dom.js';
 import { get, post } from '../core/api.js';
 import { subscribe } from '../core/live.js';
+import { isOwner } from '../core/role.js';
 import { t } from '../i18n/index.js';
 import { fail, sayError, toast } from '../ui/toast.js';
 import { connectionDialog, missing } from './dialog.js';
@@ -14,6 +15,8 @@ const PAGE = 100;
 const remembered = new Map();
 const memory = (ws) => { if (!remembered.has(ws)) remembered.set(ws, { connection: null, show: 'tables', sql: {} }); return remembered.get(ws); };
 
+// Below this role it is not shown (css/people.css).
+const needs = (least, el) => { el.dataset.needs = least; return el; };
 const button = (text, name, onclick, cls = '') => h('button', { type: 'button', class: ('btn ' + cls).trim(), onclick }, name ? icon(name) : null, h('span', { text }));
 const seg = (text, onclick) => h('button', { type: 'button', class: 'seg', 'aria-pressed': 'false', text, onclick });
 const press = (el, on) => el.setAttribute('aria-pressed', String(on));
@@ -57,12 +60,12 @@ export function createView(container, { ctx: first, large = false, openLarge = n
 
   const picker = h('select', { class: 'db-pick', 'aria-label': t('db_connection'), onchange: () => choose(picker.value) });
   const mode = h('span', { class: 'chip db-mode' });
-  const edit = iconButton('settings', t('db_edit'), () => change(connection()), 'db-edit');
+  const edit = needs('owner', iconButton('settings', t('db_edit'), () => change(connection()), 'db-edit'));
   const bar = h('div', { class: 'db-bar' }, picker, h('span', { class: 'spacer' }), edit,
-    iconButton('plus', t('db_add'), () => change(null), 'db-add'), iconButton('refresh', t('db_refresh'), () => refresh(), 'db-refresh'),
+    needs('owner', iconButton('plus', t('db_add'), () => change(null), 'db-add')), iconButton('refresh', t('db_refresh'), () => refresh(), 'db-refresh'),
     openLarge ? iconButton('maximize', t('db_large'), openLarge, 'db-open-large') : null);
   const segTables = seg(t('db_tables'), () => show(table ? 'table' : 'tables'));
-  const segQuery = seg(t('db_query'), () => show('query'));
+  const segQuery = needs('editor', seg(t('db_query'), () => show('query')));
   const nav = h('div', { class: 'db-nav' }, h('div', { class: 'segmented-buttons', role: 'group', 'aria-label': t('db_view') }, segTables, segQuery), h('span', { class: 'spacer' }), mode);
 
   const filter = h('input', { type: 'search', class: 'db-filter', placeholder: t('db_filter'), 'aria-label': t('db_filter'), spellcheck: 'false', autocapitalize: 'off', oninput: () => paintTables() });
@@ -222,9 +225,9 @@ export function createView(container, { ctx: first, large = false, openLarge = n
     press(faces[1], !onRows);
     const tools = h('div', { class: 'db-tools' },
       h('div', { class: 'segmented-buttons', role: 'group', 'aria-label': tableName(which) }, faces), h('span', { class: 'spacer' }),
-      iconButton('edit', t('db_queryTable'), () => { sql.value = selectOf(connection().engine, which); keepSql(); show('query'); sql.focus(); }, 'db-to-query'),
-      onRows ? iconButton('download', t('db_csv'), (e) => exportCsv(e.currentTarget, which.name, { schema: which.schema, name: which.name, order: table.order }), 'db-csv') : null,
-      structure ? iconButton('agent', t('db_send'), () => send(table.face === 'rows' && table.result ? resultText(connection(), `table ${tableName(which)}`, table.result) : schemaText(connection(), which, structure)), 'db-send') : null);
+      needs('editor', iconButton('edit', t('db_queryTable'), () => { sql.value = selectOf(connection().engine, which); keepSql(); show('query'); sql.focus(); }, 'db-to-query')),
+      onRows ? needs('editor', iconButton('download', t('db_csv'), (e) => exportCsv(e.currentTarget, which.name, { schema: which.schema, name: which.name, order: table.order }), 'db-csv')) : null,
+      structure ? needs('editor', iconButton('agent', t('db_send'), () => send(table.face === 'rows' && table.result ? resultText(connection(), `table ${tableName(which)}`, table.result) : schemaText(connection(), which, structure)), 'db-send')) : null);
     const parts = [h('div', { class: 'db-head' }, iconButton('left', t('db_back'), () => { show('tables'); }, 'db-back'), h('h2', { class: 'db-h', text: tableName(which) })), tools];
     if (error) parts.push(problem(error));
     else if (!structure || (onRows && !result)) parts.push(message(t('db_loading')));
@@ -306,7 +309,8 @@ export function createView(container, { ctx: first, large = false, openLarge = n
     else if (state?.off) note.replaceChildren(message(t('db_offText')));
     else if (state && !conn) {
       note.replaceChildren(h('div', { class: 'db-empty' }, h('h2', { class: 'db-h', text: t('db_emptyTitle') }),
-        message(t(state.scope === 'project' ? 'db_emptyProject' : 'db_emptyWorkspace')), button(t('db_add'), 'plus', () => change(null), 'primary db-first'), missing(state.engines).map((why) => h('p', { class: 'field-hint', text: why }))));
+        message(t(!isOwner() ? 'db_emptyShared' : state.scope === 'project' ? 'db_emptyProject' : 'db_emptyWorkspace')),
+        isOwner() ? [button(t('db_add'), 'plus', () => change(null), 'primary db-first'), missing(state.engines).map((why) => h('p', { class: 'field-hint', text: why }))] : null));
     }
     if (!ready) return;
     picker.replaceChildren(...state.connections.map((c) => h('option', { value: c.id, text: c.name })));

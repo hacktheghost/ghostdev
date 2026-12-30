@@ -207,7 +207,7 @@ function boardView(root, projectId) {
       { label: t('open'), icon: 'edit', action: () => openEditor(id) },
       assignee && { label: t('or_openAssignee', { name: assignee.name }), icon: 'terminal', action: () => wb.select(assignee.id) },
       canGoToCrew(task) && { needs: 'owner', label: t('or_crAssignToCrew'), icon: 'or-crew', action: () => assign({ task, projectId: task.project }) },
-      missionOf(task) && { needs: 'owner', label: t('or_crOpenMission'), icon: 'or-crew', action: () => openOffice(missionOf(task).id) },
+      missionOf(task) && { label: t('or_crOpenMission'), icon: 'or-crew', action: () => openOffice(missionOf(task).id) },
       { needs: 'editor', header: t('or_moveTo') },
       ...STATUSES.map((s) => ({ needs: 'editor', label: t('or_st_' + s), checked: task.status === s, action: () => move(id, s) })),
       '-',

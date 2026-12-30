@@ -396,6 +396,8 @@ for _ in $(seq 200); do
   sleep 0.1
 done
 
+export UI_STACK_SERVER="$ORIGIN${HEALTH%/healthz}" # the API of the server itself, as its agents reach it
+
 if [[ "$TTYD" -eq 1 ]]; then
   env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" TERM=xterm-256color LANG=C.UTF-8 \
     GHOSTDEV_STATE_DIR="$STATE_DIR" GHOSTDEV_TMUX_SOCKET="$TMUX_SOCKET" GHOSTDEV_TTYD_PORT="$TTYD_PORT" \

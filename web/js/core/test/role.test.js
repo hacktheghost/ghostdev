@@ -29,10 +29,10 @@ test('what is asked is what the server\'s table allows, however the path is writ
 
 test('commands, panels and sections by role', () => {
   as('viewer');
-  for (const id of ['workspace.new', 'pane.splitRight', 'ws.delete', 'fg.pr', 'ghost.open', 'or.crew.new', 'files.attach']) assert.strictEqual(commandAllowed(id), false, id);
-  for (const id of ['view.changes', 'or.board', 'in.activity', 'settings.open', 'tab.close', 'pane.maximize']) assert.strictEqual(commandAllowed(id), true, id);
-  assert.ok(!panelAllowed('search') && panelAllowed('files') && !sectionAllowed('people') && sectionAllowed('security'));
+  for (const id of ['workspace.new', 'pane.splitRight', 'ws.delete', 'fg.pr', 'ghost.open', 'or.crew.new', 'or.crew.assign', 'files.attach']) assert.strictEqual(commandAllowed(id), false, id);
+  for (const id of ['view.changes', 'or.board', 'or.crews', 'or.office', 'in.activity', 'settings.open', 'tab.close', 'pane.maximize']) assert.strictEqual(commandAllowed(id), true, id);
+  assert.ok(!panelAllowed('search') && !panelAllowed('preview') && panelAllowed('files') && panelAllowed('artifacts') && panelAllowed('database') && !sectionAllowed('people') && sectionAllowed('security'));
   as('editor');
-  assert.ok(commandAllowed('workspace.new') && commandAllowed('fg.pr') && !commandAllowed('project.add') && !commandAllowed('agent.continue'));
+  assert.ok(commandAllowed('workspace.new') && commandAllowed('fg.pr') && commandAllowed('files.attach') && panelAllowed('preview') && !panelAllowed('agent-browser') && !commandAllowed('or.crew.assign') && !commandAllowed('project.add') && !commandAllowed('agent.continue'));
   setRole({ mode: 'off' });
 });

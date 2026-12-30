@@ -105,7 +105,7 @@ function officeView(root, id, key) {
 
   function paintActions(m) {
     const make = (label, name, kind, confirm) => {
-      const el = button(label, () => act(name, el, confirm), { kind });
+      const el = button(label, () => act(name, el, confirm), { kind, needs: 'owner' });
       el.dataset.act = name;
       return el;
     };
@@ -136,8 +136,8 @@ function officeView(root, id, key) {
         h('h3', { text: t('or_crReviewHead') }),
         h('p', { class: 'cr-result-text', text: m.summary || root_?.result || t('or_crNoSummary') }),
         h('div', { class: 'cr-result-actions' },
-          button(t('or_approve'), () => approveTask(tasks.get(m.rootTask)), { kind: 'primary', icon: 'check' }),
-          button(t('or_sendBack'), () => rejectTask(tasks.get(m.rootTask)), { icon: 'restore' }))));
+          button(t('or_approve'), () => approveTask(tasks.get(m.rootTask)), { kind: 'primary', icon: 'check', needs: 'editor' }),
+          button(t('or_sendBack'), () => rejectTask(tasks.get(m.rootTask)), { icon: 'restore', needs: 'editor' }))));
     } else if (m.summary) {
       out.push(h('section', { class: 'cr-result' }, h('h3', { text: t(m.status === 'done' ? 'or_crFinalReport' : 'or_crLastSummary') }), h('p', { class: 'cr-result-text', text: m.summary })));
     }
@@ -169,8 +169,8 @@ function officeView(root, id, key) {
         h('h3', { text: t(r.kind === 'spawn' ? 'or_crAsksHelper' : 'or_crAsksDelegate', vars) }),
         h('p', { class: 'muted', text: [roleName(r.role), r.title].filter(Boolean).join(' · ') }),
         h('details', null, h('summary', { text: t('or_crBrief') }), h('p', { class: 'cr-brief', text: r.brief })),
-        note, said,
-        h('div', { class: 'cr-result-actions' }, approve, deny)));
+        h('div', { class: 'cr-request-answer', 'data-needs': 'owner' }, note, said,
+          h('div', { class: 'cr-result-actions' }, approve, deny))));
   }
   function paintRequests(m) {
     const seen = new Set();

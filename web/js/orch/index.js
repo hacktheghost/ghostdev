@@ -98,18 +98,18 @@ function addSidebar() {
   });
   sidebar.menuExtensions.project.push((row) => (row.id === 'folders' ? [] : [
     '-',
-    { label: t('or_runSeveralEllipsis'), icon: 'or-fanout', action: () => fanout({ projectId: row.id }) },
+    { needs: 'owner', label: t('or_runSeveralEllipsis'), icon: 'or-fanout', action: () => fanout({ projectId: row.id }) },
     { label: t('or_tasks'), icon: 'or-board', action: () => openBoard(row.id) },
     { label: t('or_messages'), icon: 'or-chat', action: () => openMessages(row.id) },
-    { label: t('or_automations'), icon: 'or-clock', action: () => openAutomations() },
+    { needs: 'owner', label: t('or_automations'), icon: 'or-clock', action: () => openAutomations() },
   ]));
   sidebar.menuExtensions.group.push((row) => (groups.has(row.id) ? [
-    { label: t('or_compare'), icon: 'or-compare', action: () => openCompare(row.id) },
-    { label: t('or_ungroup'), icon: 'x', action: () => dissolve(row.id) },
+    { needs: 'owner', label: t('or_compare'), icon: 'or-compare', action: () => openCompare(row.id) },
+    { needs: 'owner', label: t('or_ungroup'), icon: 'x', action: () => dissolve(row.id) },
   ] : []));
   sidebar.menuExtensions.workspace.push((row) => {
     const group = groupOf(row.ws.id);
-    return group ? ['-', { label: t('or_compare'), icon: 'or-compare', action: () => openCompare(group.id) }] : [];
+    return group ? ['-', { needs: 'owner', label: t('or_compare'), icon: 'or-compare', action: () => openCompare(group.id) }] : [];
   });
 }
 
@@ -118,7 +118,7 @@ function addNewWorkspaceAction() {
     const v = current();
     close();
     fanout({ projectId: v.projectId || undefined, prompt: v.prompt, name: v.name, base: v.base, agent: v.agent, model: v.model, permission: v.permission });
-  }, { kind: 'or-several', icon: 'or-fanout' }));
+  }, { kind: 'or-several', icon: 'or-fanout', needs: 'owner' }));
 }
 
 export function init(register) {

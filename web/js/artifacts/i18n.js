@@ -55,6 +55,8 @@ export default {
   ar_loopback: ['This address works only on this computer.', 'Esta dirección solo funciona en este ordenador.', 'Este endereço só funciona neste computador.', 'Cette adresse ne fonctionne que sur cet ordinateur.'],
   ar_published: ['Published "{title}", version {n}', 'Publicó «{title}», versión {n}', 'Publicou "{title}", versão {n}', 'A publié « {title} », version {n}'],
   ar_e_notFound: ['This artifact no longer exists.', 'Este artefacto ya no existe.', 'Este artefato não existe mais.', 'Cet artefact n’existe plus.'],
+  ar_more: ['More actions', 'Más acciones', 'Mais ações', 'Plus d’actions'],
+  ar_e_notYours: ['Only the owner deletes what somebody else wrote.', 'Solo el propietario elimina lo que escribió otra persona.', 'Só o proprietário exclui o que outra pessoa escreveu.', 'Seul le propriétaire supprime ce qu’a écrit quelqu’un d’autre.'],
   ar_e_noVersion: ['This version no longer exists.', 'Esta versión ya no existe.', 'Esta versão não existe mais.', 'Cette version n’existe plus.'],
   ar_e_needsSession: ['Sign in to open it.', 'Inicia sesión para abrirlo.', 'Entre para abri-lo.', 'Connectez-vous pour l’ouvrir.'],
   ar_e_tooManyComments: ['There are too many comments: delete some.', 'Hay demasiados comentarios: elimina alguno.', 'Há comentários demais: exclua alguns.', 'Il y a trop de commentaires : supprimez-en.'],

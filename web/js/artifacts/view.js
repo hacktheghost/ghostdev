@@ -5,6 +5,7 @@ import { h, icon, iconButton, reconcile, setAttr, setClass, setText } from '../c
 import { apiUrl, post } from '../core/api.js';
 import { download, openExternal } from '../core/external.js';
 import { ago } from '../core/format.js';
+import { isOwner, myName } from '../core/role.js';
 import { t } from '../i18n/index.js';
 import { askDialog } from '../ui/dialog.js';
 import { openMenu } from '../ui/menu.js';
@@ -29,21 +30,22 @@ export function createView(container, { ws, id = null, enlarge = null }) {
   const fill = h('div', { class: 'or-fill' });
   const back = iconButton('left', t('ar_back'), () => show(null));
   const title = h('h3', { class: 'ar-name' });
-  const more = iconButton('dots', t('ar_remove'), (e) => openMenu([
+  const more = iconButton('dots', t('ar_more'), (e) => openMenu([
     { label: t('ar_download'), icon: 'download', action: save },
     '-',
-    { label: t('ar_remove'), icon: 'trash', danger: true, action: remove },
+    { needs: 'owner', label: t('ar_remove'), icon: 'trash', danger: true, action: remove },
   ], e.currentTarget), 'ar-more');
   const versions = h('select', { class: 'ar-versions', 'aria-label': t('ar_version') });
   const tab = iconButton('or-external', t('ar_newTab'), openTab, 'ar-tab');
   const share = iconButton('link', t('ar_share'), () => { const a = find(current); if (a) openShare(a.id, pickVersion(a, version).n); }, 'ar-share-button');
+  share.dataset.needs = 'owner';
   const large = enlarge ? iconButton('maximize', t('ar_large'), () => enlarge(current), 'ar-large') : null;
   const stage = h('div', { class: 'ar-stage' });
   const toggle = h('button', { type: 'button', class: 'ar-toggle', 'aria-expanded': 'false', onclick: () => fold(toggle.getAttribute('aria-expanded') === 'true') });
   const thread = h('ol', { class: 'ar-comments' });
   const box = h('textarea', { rows: '2', maxlength: '4000', 'aria-label': t('ar_commentHint'), placeholder: t('ar_commentHint') });
   const send = h('button', { type: 'submit', class: 'btn primary', text: t('ar_send') });
-  const form = h('form', { class: 'ar-form' }, box, send);
+  const form = h('form', { class: 'ar-form', 'data-needs': 'editor' }, box, send);
   const talk = h('div', { class: 'ar-talk', hidden: true }, thread, form);
   const detail = h('div', { class: 'ar-detail', hidden: true },
     h('div', { class: 'ar-bar' }, back, title, more),
@@ -175,8 +177,9 @@ export function createView(container, { ws, id = null, enlarge = null }) {
     reconcile(thread, a.comments, (c) => c.id, (c) => {
       const about = h('span', { class: 'ar-comment-about' });
       return { about, el: h('li', { class: 'ar-comment' }, h('p', { text: c.text }), h('div', { class: 'ar-comment-line' }, about,
-        iconButton('trash', t('ar_deleteComment'), () => post('artifacts/comment/remove', { id: a.id, comment: c.id }).then(load).catch(fail)))) };
-    }, (node, c) => setText(node.about, [t('ar_nVersion', { n: c.version }), ago(c.at), t(c.seen ? 'ar_seen' : 'ar_unseen')].join(' · ')));
+        // One's own; the owner any of them.
+        isOwner() || (c.by && c.by === myName()) ? iconButton('trash', t('ar_deleteComment'), () => post('artifacts/comment/remove', { id: a.id, comment: c.id }).then(load).catch(fail)) : null)) };
+    }, (node, c) => setText(node.about, [c.by, t('ar_nVersion', { n: c.version }), ago(c.at), t(c.seen ? 'ar_seen' : 'ar_unseen')].filter(Boolean).join(' · ')));
     frame(a, v);
   }
 

@@ -2,6 +2,7 @@
 // window.ghostdevShell = { openExternal(url), download(url, name), reveal(ticket) } to hand them
 // to the system; in a browser, links open a new tab and downloads save as usual.
 import { post } from './api.js';
+import { isOwner } from './role.js';
 import { t } from '../i18n/index.js';
 import { toast } from '../ui/toast.js';
 
@@ -32,7 +33,8 @@ export function download(url, name = '') {
 // "Show in folder": only the desktop application can, and its server is always the one of this
 // machine. The server checks the path and gives a ticket for it; the shell gets nothing else.
 // `endpoint`: fs/reveal or drops/reveal.
-export const canReveal = () => typeof shell()?.reveal === 'function';
+// The Owner's: it opens a window on the machine of the server.
+export const canReveal = () => isOwner() && typeof shell()?.reveal === 'function';
 export async function reveal(endpoint, body) {
   try {
     const { ticket } = await post(endpoint, body);

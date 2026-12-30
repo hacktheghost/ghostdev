@@ -7,7 +7,8 @@ export const ENGINES = { sqlite: 'SQLite', postgres: 'PostgreSQL', mysql: 'MySQL
 
 export const tableName = (table) => (table.schema ? `${table.schema}.${table.name}` : table.name);
 export const sameTable = (a, b) => !!a && !!b && a.name === b.name && (a.schema || '') === (b.schema || '');
-export const where = (c) => (c.engine === 'sqlite' ? c.file : `${c.user}@${c.host}:${c.port}/${c.database}`);
+// '' for somebody who is not told (a Viewer).
+export const where = (c) => (c.engine === 'sqlite' ? !c.file : !c.host) ? '' : (c.engine === 'sqlite' ? c.file : `${c.user}@${c.host}:${c.port}/${c.database}`);
 
 // { text, kind }: kind is null, num, blob, cut or ''.
 export function cell(value) {

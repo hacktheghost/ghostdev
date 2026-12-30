@@ -1,5 +1,6 @@
 // Everything that changes a workspace: create, rename, unread, note, archive, restore,
 // delete (with the dirty/unmerged confirmations) and extra terminals.
+import { atLeast } from '../core/role.js';
 import * as store from '../core/store.js';
 import { get, post } from '../core/api.js';
 import { refresh } from '../core/live.js';
@@ -94,6 +95,8 @@ export async function rename(id, name) {
 }
 
 export async function setUnread(id, unread) {
+  // Refused at once for a Viewer, and taking it back would lead here again, without end.
+  if (!atLeast('editor')) return;
   if (store.isTemp(id) || !store.workspace(id) || store.workspace(id).unread === unread) return;
   const change = store.optimistic(id, { unread });
   try {

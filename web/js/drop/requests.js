@@ -7,6 +7,7 @@ import { createEmitter } from '../core/emitter.js';
 import { canReveal, download, reveal } from '../core/external.js';
 import { bytes, span } from '../core/format.js';
 import { subscribe } from '../core/live.js';
+import { atLeast } from '../core/role.js';
 import * as store from '../core/store.js';
 import { lang, onLang, t } from '../i18n/index.js';
 import { fail, toast } from '../ui/toast.js';
@@ -29,6 +30,7 @@ export const requestsOf = (session) => requests().filter((r) => r.session === se
 export const offersOf = (session) => offers().filter((o) => o.session === session);
 
 async function read(machine) {
+  if (!atLeast('editor')) return; // not a Viewer's to answer
   try {
     const { requests: asked, offers: offered } = await readServer(machine ? { machine } : undefined);
     lists.set(machine, { requests: asked || [], offers: offered || [] });

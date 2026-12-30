@@ -40,8 +40,8 @@ function homeView(root) {
     h('div', { class: 'or-head' },
       h('div', { class: 'or-head-row' }, h('div', { class: 'cr-seg', role: 'group', 'aria-label': t('or_crTitle') }, tabs), crewFilter, projectFilter),
       h('div', { class: 'or-head-tools' },
-        button(t('or_crNew'), () => openCrewEditor(), { icon: 'plus' }),
-        button(t('or_crAssignMission'), () => assign({ crewId: prefs.crew || undefined, projectId: prefs.project || undefined }), { kind: 'primary' }))),
+        button(t('or_crNew'), () => openCrewEditor(), { icon: 'plus', needs: 'owner' }),
+        button(t('or_crAssignMission'), () => assign({ crewId: prefs.crew || undefined, projectId: prefs.project || undefined }), { kind: 'primary', needs: 'owner' }))),
     body);
 
   function paintFilters() {
@@ -84,7 +84,7 @@ function homeView(root) {
       h('div', { class: 'cr-crew-members' }, crew.members.map((m) => h('span', { class: 'cr-as-member' },
         portrait(m.avatar, m.name, { size: 's' }), h('span', { text: m.name }),
         h('span', { class: 'muted', text: m.lead ? t('or_crLead') : roleName(m.role) })))),
-      h('div', { class: 'cr-crew-actions' },
+      h('div', { class: 'cr-crew-actions', 'data-needs': 'owner' },
         button(t('or_crAssignMission'), () => assign({ crewId: crew.id, projectId: prefs.project || undefined }), { kind: 'or-mini primary' }),
         button(t('or_crEdit'), () => openCrewEditor(crew.id), { kind: 'or-mini' }),
         pause,
@@ -104,14 +104,14 @@ function homeView(root) {
     if (kind === 'crews') {
       const list = [...data.crews.values()].sort((a, b) => a.name.localeCompare(b.name));
       body.replaceChildren(list.length ? h('ul', { class: 'cr-list' }, list.map(crewRow))
-        : stateBlock(t('or_crNoCrews'), { art: 'crews-empty', actions: [button(t('or_crNew'), () => openCrewEditor(), { kind: 'primary' })] }));
+        : stateBlock(t('or_crNoCrews'), { art: 'crews-empty', actions: [button(t('or_crNew'), () => openCrewEditor(), { kind: 'primary', needs: 'owner' })] }));
     } else {
       const list = [...data.missions.values()]
         .filter((m) => (!prefs.crew || m.crew === prefs.crew) && (!prefs.project || m.project === prefs.project))
         .sort((a, b) => Number(isOpenMission(b)) - Number(isOpenMission(a)) || b.createdAt - a.createdAt);
       const empty = data.missions.size ? t('or_crNoneMatch') : t('or_crNoMissions');
       body.replaceChildren(list.length ? h('ul', { class: 'cr-list' }, list.map(missionRow))
-        : stateBlock(empty, { actions: [button(t('or_crAssignMission'), () => assign({ crewId: prefs.crew || undefined }), { kind: 'primary' })] }));
+        : stateBlock(empty, { actions: [button(t('or_crAssignMission'), () => assign({ crewId: prefs.crew || undefined }), { kind: 'primary', needs: 'owner' })] }));
     }
     if (focused) body.querySelector(`[data-id="${CSS.escape(focused)}"] button, button[data-id="${CSS.escape(focused)}"]`)?.focus();
   }

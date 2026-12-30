@@ -127,7 +127,7 @@
 .cr-requests { display: flex; flex-direction: column; gap: 8px; }
 .cr-requests:empty { display: none; }
 .cr-request { display: flex; gap: 10px; padding: 10px; border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--line)); border-radius: var(--radius); background: var(--surface); max-width: 760px; }
-.cr-request-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.cr-request-body, .cr-request-answer { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .cr-request h3, .cr-request p { margin: 0; }
 .cr-request h3 { font-size: 12.5px; }
 .cr-request textarea { width: 100%; box-sizing: border-box; }

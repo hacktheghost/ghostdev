@@ -260,6 +260,90 @@ try {
   await editor.until('document.querySelector("#files-list").checkVisibility()');
   expect('editor: files can be changed', await editor.visible('#files-upload'));
 
+  // ---- what else a project has: artifacts, files for agents, databases, missions ----
+  const token = fs.readFileSync(path.join(work, 'state', 'run', session, 'env', 'GHOSTDEV_TOKEN'), 'utf8');
+  // As the agent of that session: straight to the server, with a secret of its own.
+  const agent = async (at, body) => {
+    const res = await fetch(`${process.env.UI_STACK_SERVER}/agent/${at}`, { method: 'POST', signal: AbortSignal.timeout(15000), headers: { 'X-Ghostdev-Agent': token }, body: JSON.stringify(body) });
+    if (res.status !== 200) throw new Error(`agent/${at}: ${res.status} ${await res.text()}`);
+    return res.json();
+  };
+  const artifact = (await agent('artifacts/publish', { path: 'README.md', title: 'The report' })).id;
+  await agent('files/request', { what: 'the logo, please' });
+  await make('artifacts/comment', { id: artifact, version: 1, text: 'said by the owner' });
+  await make('db/save', { ws: ws.id, name: 'Shop', engine: 'postgres', host: 'db.internal.example', port: 1, database: 'x', user: 'sam', password: 'not-for-them' });
+  await make('db/save', { ws: ws.id, name: 'Writable', engine: 'postgres', host: 'db.internal.example', port: 1, database: 'y', user: 'sam', password: 'not-for-them', writes: true });
+  const standIn = path.join(work, 'stand-in.cjs');
+  fs.writeFileSync(standIn, "if (process.argv.includes('--version')) console.log('1.0.0'); else { console.log('at work'); process.stdin.resume(); }\n");
+  await make('agents/save', { id: 'stand-in', name: 'Stand-in', command: process.execPath, args: [standIn], detect: 'activity', promptArg: 'positional' });
+  const members = [{ name: 'lead', role: 'lead', agent: 'stand-in', lead: true, instructions: 'only the owner reads this' }];
+  const crew = await make('crews/create', { name: 'Squad', projects: [shared.id], members });
+  const other = await make('crews/create', { name: 'Hidden squad', projects: [secret.id], members });
+  const mission = await make('crews/assign', { crew: crew.id, project: shared.id, title: 'Paint the shed', body: 'Green.' });
+  const elsewhere = await make('crews/assign', { crew: other.id, project: secret.id, title: 'Out of sight', body: 'x' });
+
+  const panel = (page, id) => page.evaluate(`import('/js/panels/host.js').then((p) => p.open('${id}'))`);
+  for (const [name, page] of [['viewer', viewer], ['editor', editor]]) {
+    await panel(page, 'artifacts');
+    await page.click(`.ar-row[data-artifact="${artifact}"]`);
+    await page.until('!!document.querySelector("iframe.ar-frame")');
+    await page.until('document.querySelector(".ar-comments")?.textContent.includes("said by the owner")');
+    if (!await page.visible('.ar-comments')) await page.click('.ar-toggle');
+    expect(`${name}: the artifact, and no way to share it`, !await page.visible('.ar-share-button') && await page.visible('.ar-form') === (name === 'editor'));
+    expect(`${name}: what the owner said is not theirs to delete`, !await page.visible('.ar-comment .iconbtn'));
+    await page.click('.ar-more');
+    await page.until('!!document.querySelector(".menu")');
+    expect(`${name}: nor the artifact`, await page.evaluate('document.querySelectorAll(".menu button").length') === 1);
+    await page.key('Escape');
+  }
+  await editor.fill('.ar-form textarea', 'said by the editor');
+  await editor.click('.ar-form button[type=submit]');
+  await viewer.until('document.querySelector(".ar-comments").textContent.includes("said by the editor")');
+  expect('an editor\'s comment names them, and is theirs to delete', await viewer.evaluate('document.querySelector(".ar-comments li:last-child").textContent.includes("eva")') && await editor.visible('.ar-comments li:last-child .iconbtn'));
+  await viewer.shot('viewer-artifact');
+  await editor.shot('editor-artifact');
+
+  for (const [name, page] of [['viewer', viewer], ['editor', editor]]) {
+    await panel(page, 'database');
+    await page.until('!!document.querySelector(".db-pick option")');
+    await page.until('!!document.querySelector(".db-problem")'); // nothing answers at that address
+    const names = await page.evaluate('[...document.querySelectorAll(".db-pick option")].map((o) => o.textContent).join()');
+    expect(`${name}: the databases they may see`, names === (name === 'editor' ? 'Shop,Writable' : 'Shop'), names);
+    expect(`${name}: ${name === 'editor' ? 'statements, but' : 'no statements and'} no settings`, await page.visible('.db-nav .seg[data-needs="editor"]') === (name === 'editor') && !await page.visible('.db-add') && !await page.visible('.db-edit'));
+    const told = JSON.stringify(await page.json(`db?ws=${ws.id}`));
+    expect(`${name}: no password${name === 'viewer' ? ', and not where it is' : ''}`, !told.includes('not-for-them') && (name === 'editor' || !(told + await page.evaluate('document.body.innerText')).includes('internal.example')));
+    expect(`${name}: another project's databases are refused`, await page.ask('GET', `db?ws=${hidden.id}`) === 403);
+  }
+  expect('viewer: a statement is refused', await viewer.ask('POST', 'db/query', { ws: ws.id, id: 'x', sql: 'SELECT 1' }) === 403);
+  await viewer.shot('viewer-database');
+
+  expect('a request for files is an editor\'s to answer', await editor.until('!!document.querySelector(".dr-ask")').catch(() => false) && !await viewer.evaluate('!!document.querySelector(".dr-ask")') && await viewer.ask('GET', 'drops') === 403);
+  await editor.shot('editor-request');
+  await editor.evaluate(`import('/js/drop/index.js').then((d) => d.attach({ workspace: '${ws.id}', to: () => 'shared' }, [{ path: 'from-editor.txt', file: new File(['hello'], 'from-editor.txt') }]))`);
+  expect('editor: a dropped file arrives in the workspace', await waitFor(() => fs.existsSync(path.join(files, 'shared', '.ghostdev', 'inbox', 'from-editor.txt'))));
+  expect('editor: not in another project', await editor.ask('POST', 'drops/begin', { ws: hidden.id, items: [{ path: 'x', size: 1 }] }) === 403 && await editor.ask('POST', 'drops/begin', { dir: 'private', items: [{ path: 'x', size: 1 }] }) >= 400);
+  expect('previews are an editor\'s', await editor.ask('GET', `preview/ports?ws=${ws.id}`) === 200 && await viewer.ask('GET', `preview/ports?ws=${ws.id}`) === 403 && await editor.ask('GET', `preview/ports?ws=${hidden.id}`) === 403);
+  expect('the agent browser stays the owner\'s', await editor.ask('GET', `browser/status?ws=${ws.id}`) === 403);
+
+  await viewer.evaluate(`import('/js/orch/crews/home.js').then((c) => c.openCrews({ tab: 'missions' }))`);
+  await viewer.until('!!document.querySelector(".cr-mission")');
+  expect('viewer: the missions of the shared project only', await viewer.evaluate('document.querySelectorAll(".cr-mission").length') === 1 && !(await viewer.evaluate('document.body.innerText')).includes('Out of sight'));
+  expect('viewer: no way offered to give one', !await viewer.visible('.cr-home .or-head-tools button'));
+  await viewer.shot('viewer-missions');
+  await viewer.click('.cr-home [data-tab="crews"]');
+  await viewer.until('!!document.querySelector(".cr-crew")');
+  expect('viewer: the crew, and nothing to change it with', !await viewer.visible('.cr-crew-actions') && !(await viewer.evaluate('document.body.innerText')).includes('Hidden squad') && !JSON.stringify(await viewer.json('crews')).includes('only the owner reads this'));
+  await viewer.evaluate(`import('/js/orch/crews/office.js').then((o) => o.openOffice('${mission.id}'))`);
+  await viewer.until('!!document.querySelector(".cr-office .cr-card")');
+  expect('viewer: the office, read only', !await viewer.evaluate('[...document.querySelectorAll(".cr-office [data-act=stop], .cr-office [data-act=resume], .cr-office [data-act=remove]")].some((b) => b.checkVisibility())') && await viewer.visible('.cr-office .cr-feed, .cr-office .cr-card'));
+  await viewer.shot('viewer-office');
+  for (const [name, page] of [['viewer', viewer], ['editor', editor]]) {
+    expect(`${name}: a mission is not theirs to stop, nor another project's to see`, await page.ask('POST', 'crews/missions/stop', { id: mission.id }) === 403 && await page.ask('GET', `crews/missions/get?id=${elsewhere.id}`) === 403);
+  }
+  for (const m of [mission, elsewhere]) await make('crews/missions/stop', { id: m.id });
+  // Back to the terminal, which is what the page opens with again.
+  await viewer.evaluate(`import('/js/workbench/index.js').then((w) => w.openSession('${session}'))`);
+
   // ---- the owner changes their mind ----
   await owner.evaluate(`import('/js/settings/surface.js').then((s) => s.openSettings('people'))`);
   await owner.until('document.querySelectorAll(".pp-row").length === 3');

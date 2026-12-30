@@ -1,4 +1,5 @@
 // Crews in the shell: palette commands and entries, the project menu and their strings.
+import { isOwner } from '../../core/role.js';
 import * as store from '../../core/store.js';
 import { addStrings, t } from '../../i18n/index.js';
 import strings from '../../i18n/crews.js';
@@ -12,7 +13,7 @@ import { isOpenMission } from './model.js';
 
 export const crewCommands = () => [
   ...[...data.missions.values()].map((m) => ({ id: 'or:mission:' + m.id, group: 'project', title: t('or_crOfficeOf', { title: m.title }), subtitle: m.crewName, icon: 'or-crew', run: () => openOffice(m.id) })),
-  ...[...data.crews.values()].map((c) => ({ id: 'or:crew:' + c.id, group: 'project', title: t('or_crEditTitle', { name: c.name }), subtitle: t('or_crTitle'), icon: 'or-crew', run: () => openCrewEditor(c.id) })),
+  ...(isOwner() ? [...data.crews.values()] : []).map((c) => ({ id: 'or:crew:' + c.id, group: 'project', title: t('or_crEditTitle', { name: c.name }), subtitle: t('or_crTitle'), icon: 'or-crew', run: () => openCrewEditor(c.id) })),
 ];
 
 export function initCrews() {
@@ -26,7 +27,7 @@ export function initCrews() {
     { id: 'or.office', title: () => t('or_crCmdOffice'), icon: 'or-crew', run: () => openOffice(open().id), when: () => !!open() },
   );
   sidebar.menuExtensions.project.push((row) => (row.id === 'folders' ? [] : [
-    { label: t('or_crAssignMission'), icon: 'or-crew', action: () => assign({ projectId: row.id }) },
+    { needs: 'owner', label: t('or_crAssignMission'), icon: 'or-crew', action: () => assign({ projectId: row.id }) },
     { label: t('or_crTitle'), icon: 'or-crew', action: () => openCrews({ tab: 'missions', project: row.id }) },
   ]));
   data.start();

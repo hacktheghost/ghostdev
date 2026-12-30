@@ -5,6 +5,7 @@ import { h, icon, iconButton, setText } from '../core/dom.js';
 import { get, post } from '../core/api.js';
 import { canReveal, reveal } from '../core/external.js';
 import { bytes } from '../core/format.js';
+import { atLeast } from '../core/role.js';
 import * as store from '../core/store.js';
 import { copyWithToast } from '../ui/clipboard.js';
 import { toast } from '../ui/toast.js';
@@ -234,7 +235,7 @@ export const setClaim = (fn) => { claim = fn; };
 // A path of this machine means nothing, or another file, on the machine of that session.
 const elsewhere = (zone, kind) => kind === 'path' && !!zone?.session?.includes('@');
 const usable = (zone, kind) => {
-  if (!zone) return false;
+  if (!zone || !atLeast('editor')) return false; // a Viewer gives nothing to anybody
   if (kind === 'files') return limits.enabled;
   return !!zone.session && (kind === 'link' ? !zone.insert : !elsewhere(zone, kind));
 };

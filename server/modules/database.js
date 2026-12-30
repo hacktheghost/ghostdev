@@ -233,8 +233,14 @@ exports.register = (app) => {
     const { ws, key } = scopeOf(body.ws);
     const conn = connectionOf(key, body.id);
     // Somebody who only looks sees the connections that can only be read (lib/access.js cuts the list too).
-    if (conn.writes && req.person && req.person.role === 'viewer') throw refuse(404, 'noConnection', 'no such connection');
-    return handler(body, ws, conn, signal);
+    const looks = !!req.person && req.person.role === 'viewer';
+    if (conn.writes && looks) throw refuse(404, 'noConnection', 'no such connection');
+    if (!looks) return handler(body, ws, conn, signal);
+    try { return await handler(body, ws, conn, signal); } catch (e) {
+      // What the others say names the server, the user or the file, which a Viewer is not told.
+      if (['db.noTable', 'db.badOrder', 'db.busy', 'db.off', 'db.timeout', 'db.tooLarge', 'db.cancelled'].includes(e.extra && e.extra.code)) throw e;
+      throw refuse(409, 'unreachable', 'the database does not answer: its owner can see why');
+    }
   }));
 
   async function engines() {

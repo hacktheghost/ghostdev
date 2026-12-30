@@ -16,6 +16,7 @@ import { answer, init as initRequests, offers, openAll, requests } from './reque
 import { addToSection, onShown } from '../settings/surface.js';
 import { bytes } from '../core/format.js';
 import { h, setText } from '../core/dom.js';
+import { atLeast } from '../core/role.js';
 
 // Files dropped on a workspace are for its agent; without one they are kept in the workspace.
 function rowZone(row) {
@@ -27,13 +28,14 @@ function rowZone(row) {
 
 export function init() {
   clip();
+  if (!atLeast('editor')) limits.enabled = false; // before anything asks, and the server is not asked
   const known = new WeakSet();
   rowDecorators.push((node) => {
     if (known.has(node)) return;
     known.add(node);
     dropZone(node.el, () => rowZone(node.row));
   });
-  sidebar.menuExtensions.workspace.push((row) => (limits.enabled && rowZone(row) ? [{ label: t('drop_attach'), icon: clip(), action: () => pickFor(rowZone(row)) }] : []));
+  sidebar.menuExtensions.workspace.push((row) => (limits.enabled && rowZone(row) ? [{ needs: 'editor', label: t('drop_attach'), icon: clip(), action: () => pickFor(rowZone(row)) }] : []));
   sidebar.render();
   setAttach(() => { if (wb.activeSession()) attachTo(wb.activeSession()); });
   COMMANDS.push(

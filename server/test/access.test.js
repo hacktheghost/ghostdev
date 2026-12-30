@@ -315,6 +315,11 @@ test('databases: a viewer browses what is read only, an editor asks, and nobody 
   assert.deepStrictEqual((await rows(viewer, reads)).json.rows, [['lamp']]);
   assert.strictEqual((await viewer.post('/db/tables', { ws: ws.id, id: reads })).json.tables[0].name, 'items');
   for (const path of ['/db/tables', '/db/table', '/db/rows']) assert.strictEqual((await viewer.post(path, { ws: ws.id, id: writes, name: 'items' })).status, 404, path);
+  // Why it does not answer says where it is: for the editor.
+  assert.match((await editor.post('/db/tables', { ws: ws.id, id: secret })).text, /127\.0\.0\.1/);
+  const why = await viewer.post('/db/tables', { ws: ws.id, id: secret });
+  assert.deepStrictEqual([why.status, why.json.code], [409, 'db.unreachable']);
+  assert.doesNotMatch(why.text, /127\.0\.0\.1|sam/);
   denied(await viewer.post('/db/query', { ws: ws.id, id: reads, sql: 'SELECT 1' }), 'auth.role', 'a statement of a viewer');
   // The connection of another project, named with a workspace of this one.
   assert.strictEqual((await rows(editor, hidden)).status, 404);
