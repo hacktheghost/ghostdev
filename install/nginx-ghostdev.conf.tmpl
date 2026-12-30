@@ -6,13 +6,16 @@
 # Full CSP for the static shell. ttyd's own page relies on inline scripts and styles, so /tty
 # only gets the framing restriction; /term (terminals of other machines) is ours, and xterm
 # writes its own styles. The API answers with data and files, never with a page:
-# whatever it sends runs no script and loads nothing but an image shown by itself.
+# whatever it sends runs no script and loads nothing but an image shown by itself. The pages
+# agents publish (/api/artifacts/page/) are the exception: the server sends each with a policy of
+# its own, which puts it in an origin apart (docs/artifacts.md); two policies would both apply.
 map $uri $ghostdev_csp {
     default          "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'${GHOSTDEV_FRAME_SRC}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
     ~^/tty(/|$)      "frame-ancestors 'self'";
     ~^/term(/|$)     "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'";
     # A plugin's page brings its script inside: the server sends the whole policy, which this only repeats in part.
     ~^/api/plugins/page$  "frame-ancestors 'self'; sandbox allow-scripts";
+    ~^/api/artifacts/page/ "frame-ancestors 'self'";
     ~^/api(/|$)      "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox";
 }
 # Terminals of other machines are websockets among plain requests to the same place.
@@ -88,6 +91,15 @@ server {
         proxy_cache off;
         gzip off;                         # compression would hold events back
         proxy_read_timeout 1h;            # the server pings well within this
+    }
+
+    # Pages agents published, in the app and behind share links (docs/artifacts.md). The address
+    # carries the secret that opens them, so basic auth stays out of it and it is not logged;
+    # the server answers 404 to any other.
+    location ^~ /api/artifacts/page/ {
+        auth_basic off;
+        access_log off;
+        proxy_pass http://127.0.0.1:${GHOSTDEV_STATS_PORT}/artifacts/page/;
     }
 
     # Other machines (docs/machines.md). What they send carries a token of their own, which the

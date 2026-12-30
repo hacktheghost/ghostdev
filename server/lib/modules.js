@@ -98,6 +98,9 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     // For machines that cannot send the X-Ghostdev header (incoming webhooks). Nothing has
     // checked the request: the handler must authenticate it before doing anything.
     hookRoute: (method, path, handler) => router.route(method, path, handler, { hook: true }),
+    // Pages anybody may read who knows the secret in their address: handler(req, res, rest).
+    // Nothing has checked the request, not even the sign-in (lib/http.js, publicRoute).
+    publicRoute: (prefix, handler) => router.publicRoute(prefix, handler),
     HttpError,
     readJson,
     cfg,

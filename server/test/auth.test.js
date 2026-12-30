@@ -124,6 +124,12 @@ test('the only routes let through are the ones that check a secret of their own,
     assert.deepStrictEqual(routes.filter((r) => r.kind === 'hook').map((r) => `${r.method} ${r.path}`).sort(),
       ['DELETE /peer/call', 'GET /peer/call', 'GET /peer/hello', 'PATCH /peer/call', 'POST /automations/webhook', 'POST /hooks/claude', 'POST /hooks/statusline',
         'POST /peer/call', 'POST /peer/leave', 'POST /peer/pair', 'PUT /peer/call']);
+    // Pages of agents: only for whoever has the secret in the address, and only to read
+    // (artifacts.test.js has the rest).
+    assert.deepStrictEqual(routes.filter((r) => r.kind === 'public').map((r) => `${r.method} ${r.path}`), ['GET /artifacts/page/*']);
+    for (const path of ['/artifacts/page/', '/artifacts/page/nope/', `/artifacts/page/${'A'.repeat(43)}/`]) assert.strictEqual((await app.api('GET', path)).status, 404, path);
+    refused(await app.api('POST', '/artifacts/page/nope/', { body: {} }), 'writing below the open prefix');
+    for (const path of ['/artifacts/page', '/artifacts/pages/x', '/artifacts/page/../../sessions/../artifacts', '//artifacts/page/x', '/Artifacts/page/x']) if (!path.startsWith('/artifacts/page/')) refused(await app.api('GET', path), path);
     // Other machines: as if they did not exist until one is let in (machines.test.js has the rest).
     for (const { method, path } of routes.filter((r) => r.path.startsWith('/peer/'))) {
       const res = await app.api(method, `${path}?call=/sessions`, { body: method === 'GET' ? undefined : {}, headers: { 'X-Ghostdev-Machine': 'nope' } });

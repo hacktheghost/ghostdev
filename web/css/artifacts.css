@@ -1,0 +1,57 @@
+/* Artifacts (ar-): the list, one page with its versions, its comments, and the share dialog. */
+.ar-view { flex: 1; min-width: 0; min-height: 0; height: 100%; display: flex; flex-direction: column; background: var(--center-bg); }
+.ar-view > [hidden] { display: none; }
+
+.ar-list { flex: 1; min-height: 0; margin: 0; padding: 4px; overflow: auto; list-style: none; }
+.ar-row { width: 100%; display: flex; align-items: center; gap: 10px; min-height: calc(var(--hit) + 14px); padding: 6px 8px; border-radius: var(--radius); text-align: left; }
+.ar-row:hover { background: var(--surface-2); }
+.ar-row-icon { flex: none; display: flex; color: var(--text-3); }
+.ar-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ar-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ar-row-about { font-size: 11.5px; line-height: 1.4; color: var(--text-3); overflow-wrap: anywhere; }
+.ar-new { flex: none; padding: 1px 6px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-size: 11px; }
+.ar-new[hidden] { display: none; }
+
+.ar-detail { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ar-bar { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 6px; background: var(--bar-bg); }
+.ar-bar + .ar-bar { padding-top: 0; border-bottom: 1px solid var(--line); }
+.ar-name { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ar-versions { flex: 0 1 auto; min-width: 0; max-width: 60%; font-size: 12px; }
+.ar-share-button.is-on { color: var(--accent-text); }
+.ar-stage { flex: 1; min-height: 120px; display: flex; flex-direction: column; }
+/* The pages the server writes follow the app; an agent's own HTML decides for itself, on white. */
+.ar-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--bg); color-scheme: dark; }
+.ar-frame.is-html, .ar-frame.is-site { background: #fff; color-scheme: light; }
+
+.ar-foot { flex: none; max-height: 50%; display: flex; flex-direction: column; border-top: 1px solid var(--line); background: var(--bar-bg); }
+.ar-toggle { flex: none; display: flex; align-items: center; gap: 6px; min-height: var(--hit); padding: 0 10px; font-size: 12px; color: var(--text-2); text-align: left; }
+.ar-toggle::before { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+.ar-toggle[aria-expanded="true"]::before { transform: rotate(45deg); }
+.ar-toggle:hover { color: var(--text); }
+.ar-talk { min-height: 0; display: flex; flex-direction: column; }
+.ar-talk[hidden] { display: none; }
+.ar-comments { flex: 1; min-height: 0; margin: 0; padding: 0 10px; overflow: auto; list-style: none; }
+.ar-comment { padding: 6px 0; border-top: 1px solid var(--line); }
+.ar-comment p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ar-comment-line { display: flex; align-items: center; gap: 8px; }
+.ar-comment-about { flex: 1; min-width: 0; font-size: 11.5px; color: var(--text-3); }
+.ar-form { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding: 6px 10px 10px; }
+.ar-form textarea { width: 100%; min-height: 44px; max-height: 160px; }
+
+.modal.small.ar-share-dialog { width: min(480px, calc(100vw - 24px)); max-height: calc(var(--app-height, 100vh) * .78); overflow: auto; }
+.ar-share { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; }
+.ar-share p { margin: 0; }
+.ar-warn { padding: 5px 10px; box-shadow: inset 2px 0 0 var(--warn); font-size: 12px; color: var(--text-2); }
+.ar-share-actions, .ar-share-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.ar-share-foot { padding-top: 8px; border-top: 1px solid var(--line); }
+.ar-links { margin: 0; padding: 0; list-style: none; }
+.ar-link { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; border-top: 1px solid var(--line); }
+.ar-link.is-over .ar-url { text-decoration: line-through; color: var(--text-3); }
+.ar-link-line { display: flex; align-items: center; gap: 6px; }
+.ar-link-line .ar-url { flex: 1; min-width: 0; font: 12px var(--mono); }
+.ar-link-about { flex: 1; min-width: 0; font-size: 11.5px; color: var(--text-3); }
+
+@media (pointer: coarse) {
+  .ar-view .btn, .ar-share .btn.or-mini { height: 40px; }
+  .ar-row-about, .ar-comment-about, .ar-link-about { font-size: 12px; }
+}

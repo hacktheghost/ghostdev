@@ -33,6 +33,18 @@ Guide, options and exit statuses: [files-drop.md](files-drop.md#for-agents).
 | `ghostdev files cancel <id>` | Withdraw a request |
 | `ghostdev files offer <PATH>... [--title TEXT]` | Hand files of this workspace to the user, to download |
 
+## Pages for the user
+
+Guide and limits: [artifacts.md](artifacts.md#for-agents).
+
+| Command | Effect |
+|---|---|
+| `ghostdev artifact publish <PATH> [--title TEXT] [--id ID]` | Show the user an HTML, Markdown, text or picture file, or a folder with `index.html`. The same path again makes a new version |
+| `ghostdev artifact list` | What this workspace has published, with unread comments |
+| `ghostdev artifact show <id>` | One, with its versions |
+| `ghostdev artifact comments <id>` | What the user said about it; marks it read |
+| `ghostdev artifact remove <id>` | Delete it with every version, comment and link |
+
 ## Ghost, the assistant
 
 Only in the session of [Ghost](assistant.md); every other session is refused (403, exit status 3).

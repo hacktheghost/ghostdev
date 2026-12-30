@@ -35,7 +35,7 @@ When the proxy is on another machine and nginx therefore listens on the network,
 
 ### Agent tokens
 
-A token identifies the calling workspace. With it, the `/agent/*` routes can: read the workspace's status, its project's other workspaces and task board; add, claim, finish, block and release tasks; send messages; read the inbox; send agent notifications via Telegram (`POST`/`GET /agent/notify`); delegate, spawn and report inside a crew mission; and list and run the project's checks. It gives access to nothing outside its own project (except regular files under `GHOSTDEV_FILES_ROOT` for `ghostdev notify`).
+A token identifies the calling workspace. With it, the `/agent/*` routes can: read the workspace's status, its project's other workspaces and task board; add, claim, finish, block and release tasks; send messages; read the inbox; send agent notifications via Telegram (`POST`/`GET /agent/notify`); delegate, spawn and report inside a crew mission; list and run the project's checks; and publish, list and remove the artifacts of its own workspace and read the comments on them. It gives access to nothing outside its own project (except regular files under `GHOSTDEV_FILES_ROOT` for `ghostdev notify`).
 
 The scope limits what the `ghostdev` command does. It does not contain an agent: an agent is a process of the same user as the server. It can call the browser routes without any token, type into other sessions, read other sessions' tokens from the state directory, and edit the state files.
 
@@ -166,6 +166,7 @@ With the sign-in on, the router asks for the session before it says anything abo
 | `/agent/*` (the `ghostdev` command of agents) | Called from inside workspace sessions. Each checks the per-session token (`X-Ghostdev-Agent`), only from this machine and only while the workspace is not archived; see [Agent tokens](#agent-tokens) |
 | `POST /automations/webhook` | Called by outside systems (GitHub), which cannot sign in. It checks the automation's own 32-byte secret or signature on every request; see [Incoming webhooks](#incoming-webhooks) |
 | `/peer/*` | Called by other ghostdev servers, which have no browser cookie. `404` until one is let in; then each request needs that machine's token, and pairing the one-time code. See [Other machines](#other-machines) |
+| `GET /artifacts/page/<secret>/*` | A page an agent published, for the app's own frame (which has no cookies) and for share links. The 32-byte secret opens one artifact and nothing else, and every other address gets the same 404. Share links are off by default; see [Artifacts](#artifacts) |
 | Any route, from this machine, with the header `X-Ghostdev-Local` | Programs of this machine and user that are not browsers: the Telegram bridge. The token is 32 random bytes made at every start, in `<state>/auth-local.token` (0600), removed at stop. It is accepted only on a connection from this machine that carries no forwarding header, and nginx always adds one, so it is worth nothing from outside |
 | The files of the interface (HTML, scripts, styles, pictures) | They are the same for everybody and are published with the source; the sign-in screen is made of them. Nothing of the machine is in them |
 
@@ -204,7 +205,7 @@ Not covered: another program running as the same user can read the server's memo
 
 ## Agents running without asking
 
-- Every Claude Code session that ghostdev starts gets allow rules for `ghostdev status`, `peers`, `inbox`, `task list`, `task show`, `checks`, `crew`, `files list`, `files wait`, `db list` and `db schema` (read only). Reading the inbox marks messages as read.
+- Every Claude Code session that ghostdev starts gets allow rules for `ghostdev status`, `peers`, `inbox`, `task list`, `task show`, `checks`, `crew`, `files list`, `files wait`, `db list`, `db schema`, `artifact list`, `artifact show` and `artifact comments` (read only). Reading the inbox marks messages as read.
 - Sessions of the members and helpers of a running or stopped crew mission also get allow rules for `ghostdev delegate`, `spawn`, `report`, `crew say`, `task block`, `check`, `checks` and `msg send`, when the crew's `autoAllowCrewCommands` setting is on (the default). Claude Code refuses command substitution, chaining and redirection through those rules (verified against a real session on 2026-12-28; a different Claude Code version may behave differently).
 - With those rules an agent can, without a prompt: run the project's checks, which execute project-defined commands on code the agent may just have changed; hand work to a crew member configured with a **wider permission mode than the lead's**; and write to other agents. Spawned helpers get the permission mode of whoever starts them, members get their own.
 - Rules are written when a session starts. Changing the setting or ending the mission does not change sessions that are already running.
@@ -372,6 +373,21 @@ Guide: [files-drop.md](files-drop.md).
 - **Flooding.** Limits per file, per drop and per number of files, 20 uploads at once, 64 MB left free on the disk, 5 open requests and 10 open offers per workspace.
 - **"Show in folder"** (desktop application). The page gets a ticket from the server, which resolves links and refuses what is not in an allowed folder; the shell takes only tickets and asks the server for the path, so a script in the page cannot make it open one of its choosing. The ticket works once, for 15 seconds, and is traded without the access cookie. The file itself is never opened.
 - **Offers** take regular files inside the workspace, resolved again at download, and are always sent as a download.
+
+## Artifacts
+
+Guide, and why the pages are isolated this way: [artifacts.md](artifacts.md#how-a-page-is-kept-apart).
+
+What is enforced: every page has an opaque origin (`Content-Security-Policy: sandbox` without `allow-same-origin`), cannot connect, post a form or load from another site; requested file names are compared with the list made at publishing and never become a path; the open route takes `GET` and `HEAD` only and still checks the `Host` header where the gateway does; addresses made for the app end with the browser session that asked. `scripts/ui-artifacts-check.mjs` opens a page that tries to get out.
+
+What is left:
+
+- **A share link is a key.** Whoever gets the address can read the page until it expires or is withdrawn; forwarding it forwards the access. ghostdev does not log or count visits, and the nginx sites keep these addresses out of the access log. Another proxy may log them.
+- **An agent can publish what it should not**, such as a secret in a report. Nothing scans the content. A link to "always the newest version" makes later versions public without asking.
+- **A page can lie.** It can look like a sign-in or like another site, under your server's name when it is shared. It cannot send what is typed to another site with a form or a script request, but a page opened in a tab of its own can **move that tab to another address**, and carry data in it. In the app's frame it can only move itself.
+- **It can use the processor** of the browser that shows it.
+- **Public files of the interface load in it** (the logo, for example), because its policy allows its own server's address. They are the same for everybody; the API refuses the page.
+- **Local processes are not kept out**, as everywhere: a process of the same user can call the routes that make links or turn them on. `GHOSTDEV_ARTIFACT_LINKS=off` takes links away for good, against a mistake, not against such a process.
 
 ## Accounts of the agent CLIs
 

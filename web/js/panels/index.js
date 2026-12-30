@@ -76,6 +76,11 @@ import('../database/index.js')
   .then((module) => module.init((panel) => register(panel, panels.length)))
   .then(renderTools)
   .catch((error) => console.warn('Databases not loaded:', error.message));
+// Pages and documents agents publish (ghostdev artifact), after the browser.
+import('../artifacts/index.js')
+  .then((module) => module.init((panel) => register(panel, panels.length)))
+  .then(renderTools)
+  .catch((error) => console.warn('Artifacts not loaded:', error.message));
 
 // Files for agents: the workspaces of the sidebar take them, and requests for files show up.
 import('../drop/app.js')

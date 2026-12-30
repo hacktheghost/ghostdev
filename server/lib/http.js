@@ -80,6 +80,7 @@ const METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE', 'PATCH']);
 // this person may; throws to refuse, or returns what the answer goes through (lib/access.js).
 function createRouter({ gate = null, authorize = null } = {}) {
   const table = new Map(); // path -> Map(method -> { handler, options })
+  const open = new Map();  // prefix -> handler, see publicRoute()
 
   // options.hook: machine-to-machine endpoint, exempt from the X-Ghostdev header.
   // options.agent: auth(req) for agent routes; it replaces that header and sets req.agent.
@@ -94,6 +95,15 @@ function createRouter({ gate = null, authorize = null } = {}) {
     table.set(path, entry);
   }
 
+  // Reading what lies below a prefix, for whoever asks: no session, and also from a page of
+  // another origin. handler(req, res, rest) must find in `rest` a secret that names what may be
+  // read, and answers everything else alike. Only GET and HEAD, and only this exact prefix.
+  function publicRoute(prefix, handler) {
+    if (!/^\/([a-z0-9-]+\/){2,}$/.test(prefix)) throw new Error(`invalid public prefix ${prefix}`);
+    if (open.has(prefix)) throw new Error(`route already registered: ${prefix}`);
+    open.set(prefix, handler);
+  }
+
   // A handler's return value is sent as JSON; return undefined only after writing to `res`.
   async function dispatch(req, res) {
     const q = req.url.indexOf('?');
@@ -102,6 +112,7 @@ function createRouter({ gate = null, authorize = null } = {}) {
     const reading = req.method === 'GET' || req.method === 'HEAD';
     const entry = table.get(path);
     const match = entry && entry.get(reading ? 'GET' : req.method);
+    if (reading) for (const [prefix, handler] of open) if (path.startsWith(prefix)) { await handler(req, res, path.slice(prefix.length)); return; }
 
     if (req.headers['sec-fetch-site'] === 'cross-site') throw new HttpError(403, 'cross-site request refused', { code: 'request.crossSite', params: {} });
     if (gate) gate(req, res, path, match);
@@ -120,11 +131,12 @@ function createRouter({ gate = null, authorize = null } = {}) {
     if (result !== undefined && !res.headersSent && !res.writableEnded) sendJson(res, 200, result);
   }
 
-  // Every route with what recognises its caller: 'agent', 'hook' or 'browser'.
+  // Every route with what recognises its caller: 'agent', 'hook', 'browser' or 'public'.
   const routes = () => [...table].flatMap(([path, entry]) => [...entry].map(([method, { options }]) => (
-    { method, path, kind: options.agent ? 'agent' : options.hook ? 'hook' : 'browser' })));
+    { method, path, kind: options.agent ? 'agent' : options.hook ? 'hook' : 'browser' })))
+    .concat([...open.keys()].map((prefix) => ({ method: 'GET', path: `${prefix}*`, kind: 'public' })));
 
-  return { route, dispatch, routes };
+  return { route, publicRoute, dispatch, routes };
 }
 
 module.exports = { HttpError, sendJson, sendError, readJson, bufferBody, createRouter, SMALL_BODY };

@@ -235,6 +235,25 @@ Guide: [files-drop.md](files-drop.md). Refused for agent tokens (403 `drops.agen
 - The event `drops` (`{ ws }`) says that requests or offers changed. Notices: `files.request`, `files.offer`.
 - A session that waits for files has `waitingFor: "files"` and the attention `needs-you` in `GET /sessions`.
 
+## Artifacts
+
+Guide: [artifacts.md](artifacts.md). Refused for agent tokens (403 `artifacts.agent`), except the page.
+
+| Path | Body | Returns |
+|---|---|---|
+| `GET /artifacts[?ws=]` | | `{ artifacts, links: { enabled, locked, origin }, limits }` |
+| `POST /artifacts/open` | `{ id, version? }` | `{ path, version }`: the address of the page for this browser, below `/api/`; 12 hours, or until its session ends |
+| `GET /artifacts/page/<secret>/<file>` | | The page. No session needed. 404 for anything unknown, expired or withdrawn |
+| `GET /artifacts/download?id=&version=` | | The file, or a `.zip` of the folder |
+| `POST /artifacts/comment` | `{ id, version, text }` | The comment is stored and the agent told |
+| `POST /artifacts/comment/remove` | `{ id, comment }` | |
+| `POST /artifacts/remove` | `{ id }` | |
+| `POST /artifacts/links` | `{ enabled }` | Share links on or off for the server; 409 `artifacts.linksLocked` with `GHOSTDEV_ARTIFACT_LINKS=off` |
+| `POST /artifacts/share` | `{ id, version?, days? }` | `{ id, path, version, at, expires, live }`. `version` null: always the newest; `days` null: no end, else up to 365 |
+| `POST /artifacts/unshare` | `{ id, link }` | |
+
+The event `artifacts` (`{ ws }`) says that something changed. Notice: `artifact.published`.
+
 ## Pasted images
 
 The interface no longer uses these; they stay for other clients. Refused for agent tokens (403 `pastes.agent`) and when the file explorer is disabled or read-only.
@@ -702,6 +721,7 @@ Used by the [`ghostdev` command](agent-cli.md). They need `X-Ghostdev-Agent: <to
 | `/agent/inbox` (`unread=1`, `peek=1`) | `/agent/inbox/read`, `/agent/msg/send` |
 | `/agent/notify` (`id=`) | `/agent/notify` (`{ text?, files? }`) |
 | `/agent/files`, `/agent/files/request` (`id=`, `wait=` up to 25 s) | `/agent/files/request` (`{ what, accept?, max?, optional? }`), `/agent/files/cancel` (`{ id }`), `/agent/files/offer` (`{ paths, note? }`) |
+| `/agent/artifacts`, `/agent/artifacts/get` (`id=`), `/agent/artifacts/comments` (`id=`) | `/agent/artifacts/publish` (`{ path, title?, id? }`), `/agent/artifacts/remove` (`{ id }`) |
 | `/agent/crew` | `/agent/crew/delegate`, `/spawn`, `/report`, `/say` |
 | `/agent/plugins` | |
 | `/agent/checks`, `/agent/checks/run` | `/agent/checks/run` |

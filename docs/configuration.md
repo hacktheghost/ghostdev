@@ -180,6 +180,17 @@ Files [given to agents](files-drop.md):
 | `GHOSTDEV_FILES_REQUEST_HOURS` | `24` | How long a request of an agent stays open |
 | `GHOSTDEV_FILES_REQUEST_PENDING` | `5` | Open requests per workspace |
 
+[Artifacts](artifacts.md), the pages agents publish:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GHOSTDEV_ARTIFACT_LINKS` | | `off` forbids share links. Without it they are off until turned on in the app |
+| `GHOSTDEV_ARTIFACT_MAX_MB` | `25` | Largest version |
+| `GHOSTDEV_ARTIFACT_MAX_FILES` | `500` | Most files in a version |
+| `GHOSTDEV_ARTIFACT_VERSIONS` | `20` | Versions kept of each |
+| `GHOSTDEV_ARTIFACT_MAX` | `100` | Artifacts per workspace |
+| `GHOSTDEV_ARTIFACT_TOTAL_MB` | `500` | Everything a workspace has published |
+
 ## Host stats
 
 See [host-stats.md](host-stats.md).
