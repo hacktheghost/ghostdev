@@ -303,6 +303,8 @@ exports.register = (app) => {
   }
 
   const quoted = (text) => `'${oneLine(text).replace(/'/g, '’')}'`; // one word, should it ever reach a shell
+  // When each session last began a turn: a quick agent begins before deliver() has answered.
+  const prompted = new Map();
   // Lines that wait for an idle agent: reviews, and the brief of an agent that takes no prompt.
   async function pump() {
     if (feeding || stopped) return;
@@ -318,8 +320,9 @@ exports.register = (app) => {
         }
         if (r.feed && !r.feed.deliveredAt) {
           const by = called(agentNamed(all, r.to.agent), r.to.model);
+          const typedAt = Date.now();
           const res = await app.sessions.deliver({ s: r.from.s, text: quoted(`[ghostdev] ${by} reviewed your work at the request of your user. Read ${r.feed.file}, fix what is right in it, and say what you disagree with.`) });
-          if (res.delivered) save(r, { feed: Object.assign({}, r.feed, { deliveredAt: Date.now(), waiting: null }) });
+          if (res.delivered) save(r, { feed: Object.assign({}, r.feed, { deliveredAt: Date.now(), readAt: prompted.get(r.from.s) >= typedAt ? prompted.get(r.from.s) : null, waiting: null }) });
           else if (r.feed.waiting !== res.reason) save(r, { feed: Object.assign({}, r.feed, { waiting: res.reason }) });
         }
       }
@@ -332,6 +335,7 @@ exports.register = (app) => {
     timer = !stopped && pending() ? setTimeout(pump, RETRY_MS).unref() : null;
   }
   app.sessions.onPrompt((session) => {
+    prompted.set(session, Date.now());
     for (const r of records) if (r.kind === 'review' && r.to.s === session && r.changed) reopen(r);
     for (const r of records) if (r.from.s === session && r.feed && r.feed.deliveredAt && !r.feed.readAt) save(r, { feed: Object.assign({}, r.feed, { readAt: Date.now() }) });
   });
