@@ -15,7 +15,7 @@ import { anyDialogOpen } from '../ui/dialog.js';
 import { inlineActive, inlineInput } from '../ui/inline.js';
 import { toast } from '../ui/toast.js';
 import { createContentLayer, typing } from '../terminal/frames.js';
-import { attachItem } from '../terminal/paste-image.js';
+import { attachItem } from '../drop/index.js';
 import { narrow, coarsePointer } from '../terminal/keybar.js';
 import { displayName, looseName, sessionTooltip, setTabNameSource, terminalLabel } from '../sessions/labels.js';
 import { createRenderer } from './render.js';

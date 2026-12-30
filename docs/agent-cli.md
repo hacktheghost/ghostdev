@@ -21,6 +21,18 @@ Never print or pass on `GHOSTDEV_TOKEN`.
 | `ghostdev inbox [--unread] [--peek]` | Messages to you; `--peek` leaves them unread |
 | `ghostdev notify [TEXT] [--file PATH]... [--timeout S]` | Send a message and/or file(s) to the user's private Telegram chat(s) (`-` reads stdin; `--file` may be repeated) |
 
+## Files from and for the user
+
+Guide, options and exit statuses: [files-drop.md](files-drop.md#for-agents).
+
+| Command | Effect |
+|---|---|
+| `ghostdev files request <WHAT AND WHY> [--accept LIST] [--max N] [--optional] [--wait=S\|--no-wait]` | Ask the user for files and wait (100 s); prints their paths |
+| `ghostdev files wait <id> [--wait=S]` | Go on waiting, or read the answer |
+| `ghostdev files list` | Your requests, and what the user has put in this workspace |
+| `ghostdev files cancel <id>` | Withdraw a request |
+| `ghostdev files offer <PATH>... [--title TEXT]` | Hand files of this workspace to the user, to download |
+
 ## Ghost, the assistant
 
 Only in the session of [Ghost](assistant.md); every other session is refused (403, exit status 3).
@@ -99,6 +111,8 @@ A blocked address, a stale reference, a wait that ran out and a browser the user
 | 5 | Refused by the current state (claimed, waiting, a limit), or a check did not pass |
 | 6 | Sending too fast |
 | 7 | Server unreachable |
+| 8 | The user declined to give files |
+| 9 | No answer yet to a request for files (it stays open), or it expired |
 
 ## Permission prompts in Claude Code
 

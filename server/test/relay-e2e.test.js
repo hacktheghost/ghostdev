@@ -89,6 +89,27 @@ test('a paired phone uses the API, sends files, follows events and loads the app
   assert.ok(require('zlib').deflateSync(passed.subarray(0, 1 << 20)).length > (1 << 20) * 0.999);
 });
 
+test('a large file dropped on a phone goes through in pieces, also when the connection is cut on the way', async () => {
+  const { app } = await stack();
+  const phone = await paired(app);
+  const dir = P.join(h.root, 'from-phone');
+  fs.mkdirSync(dir);
+  const body = crypto.randomBytes(40 << 20), PIECE = 4 << 20;
+  const { json: begun } = await phone.fetch('/api/drops/begin', { method: 'POST', body: { dir: 'from-phone', items: [{ path: 'video.mov', size: body.length }] } });
+  let cuts = 0;
+  for (let at = 0; at < body.length;) {
+    const sending = phone.fetch(`/api/drops/chunk?id=${begun.id}&n=0&at=${at}`, { method: 'PUT', body: body.subarray(at, at + PIECE) });
+    if ((at / PIECE) % 4 === 1) { cuts++; setTimeout(() => phone.client.interrupt(), 5); }
+    const sent = await sending;
+    assert.strictEqual(sent.status, 200, sent.text);
+    at = sent.json.have;
+  }
+  assert.strictEqual(cuts, 3);
+  assert.strictEqual((await phone.fetch('/api/drops/finish', { method: 'POST', body: { id: begun.id } })).status, 200);
+  assert.deepStrictEqual(fs.readdirSync(dir), ['video.mov']);
+  assert.ok(fs.readFileSync(P.join(dir, 'video.mov')).equals(body));
+});
+
 test('a pairing code works once, for a while, and only as it was shown', async () => {
   const { app } = await stack();
   const first = (await app.post('/relay/pair', {})).json;

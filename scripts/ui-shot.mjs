@@ -36,6 +36,12 @@
 //   --compose TEXT[|TEXT...]
 //                      a phone keyboard composing in the focused field: each TEXT replaces the
 //                      composition so far, the last one is committed
+//   --drag SEL|PATH[|PATH...]
+//                      files of this machine dragged from outside the page and held over SEL
+//   --drop SEL|PATH[|PATH...]
+//                      the same, and let go there
+//   --files PATH[|PATH...]
+//                      choose files in the file picker the page has just opened
 //   --key Alt+C        press a key, with Ctrl, Alt, Shift or Meta
 //   --type TEXT        insert TEXT into the focused element
 //   --eval JS          evaluate JS in the page (promises are awaited); the value is reported
@@ -60,7 +66,7 @@ const { findBrowser, keyEvent, launchBrowser, pressKey } = cdpLib;
 
 // The top bar is in the static HTML: wait until main.js has attached its handlers too.
 const READY = 'html[data-ready="true"] #topbar';
-const STEP_FLAGS = new Set(['wait', 'click', 'hover', 'swipe', 'compose', 'key', 'type', 'eval', 'sleep', 'shot']);
+const STEP_FLAGS = new Set(['wait', 'click', 'hover', 'swipe', 'compose', 'key', 'type', 'eval', 'sleep', 'shot', 'drag', 'drop', 'files']);
 const VALUE_FLAGS = new Set(['width', 'height', 'out', 'timeout', 'chromium', 'allow']);
 const BOOL_FLAGS = new Set(['full', 'no-sandbox', 'reduced-motion', 'help', 'touch']);
 
@@ -192,6 +198,7 @@ async function main() {
         }
       });
       await Promise.all([send('Page.enable'), send('Runtime.enable'), send('Network.enable'), send('Log.enable')]);
+      if (opts.steps.some((s) => s.do === 'files')) await send('Page.setInterceptFileChooserDialog', { enabled: true });
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
       if (phone) await send('Emulation.setTouchEmulationEnabled', { enabled: true });
       if (opts.reducedMotion) await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
@@ -265,6 +272,14 @@ async function main() {
             await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(x2, y2) });
           }
           await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        } else if (step.do === 'drag' || step.do === 'drop') {
+          const [selector, ...files] = step.value.split('|');
+          const { x, y } = await visible(selector);
+          const data = { items: [], files: files.map((f) => path.resolve(f)), dragOperationsMask: 1 };
+          for (const type of ['dragEnter', 'dragOver', 'dragOver', ...(step.do === 'drop' ? ['drop'] : [])]) await send('Input.dispatchDragEvent', { type, x, y, data });
+        } else if (step.do === 'files') {
+          const { result } = await send('Runtime.evaluate', { expression: '[...document.querySelectorAll("input[type=file]")].pop()' });
+          await send('DOM.setFileInputFiles', { files: step.value.split('|').map((f) => path.resolve(f)), objectId: result.objectId });
         } else if (step.do === 'click') {
           await visible(step.value);
           await evaluate(`document.querySelector(${JSON.stringify(step.value)}).scrollIntoView({ block: 'nearest', inline: 'nearest' })`);

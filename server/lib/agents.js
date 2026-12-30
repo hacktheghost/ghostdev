@@ -37,6 +37,7 @@ const BUILTINS = [
     readOnly: ['--permission-mode', 'manual', '--disallowedTools', 'Edit,Write,NotebookEdit'],
     modelArg: 'flag:--model', detect: 'claude-hooks',
     provider: 'anthropic', chat: 'claude', endOptions: true, usage: 'statusline',
+    filePath: 'mention', // code.claude.com/docs/en/common-workflows: "Reference files and directories" with @
     features: { images: true, mcp: true, subagents: true, plan: true, sandbox: true, webSearch: true, imageGeneration: false },
     // The first message of its Agent SDK, which lists the models of the account. Without settings:
     // no hook of the user runs, and nothing is kept of the session.

@@ -5,7 +5,7 @@
 import { $, h, icon, iconButton, setAttr, setClass, setText } from '../core/dom.js';
 import { t, addStrings, onLang } from '../i18n/index.js';
 import * as store from '../core/store.js';
-import { sessionStatus } from '../core/status.js';
+import { activity, sessionStatus } from '../core/status.js';
 import { settings, saveSetting, onSetting } from '../core/settings.js';
 import { schedule } from '../core/emitter.js';
 import { keyLabel } from '../core/platform.js';
@@ -27,6 +27,8 @@ import { messageSend } from '../chat/keys.js';
 import { hasChat } from '../chat/model.js';
 import { modelPicker } from '../agents/index.js';
 import { can as agentCan } from '../agents/model.js';
+import { dropZone, give } from '../drop/index.js';
+import { cardList } from '../drop/requests.js';
 import chatStrings from '../chat/i18n.js';
 import strings from './i18n.js';
 import { createMascot } from './mascot.js';
@@ -172,6 +174,8 @@ function buildFab() {
   fab.addEventListener('click', (e) => { if (e.detail === 0) toggle(); });
   fab.addEventListener('contextmenu', (e) => e.preventDefault());
   document.body.append(fab);
+  // A file held over the button opens the panel, which takes it.
+  fab.addEventListener('dragenter', (e) => { if (e.dataTransfer?.types.includes('Files')) setOpen(true, { focus: false }); });
 }
 
 // ---- the panel ---------------------------------------------------------------
@@ -196,6 +200,7 @@ function buildPanel() {
   const banner = h('div', { class: 'gh-banner', hidden: true });
   const waiting = h('div', { class: 'gh-waiting', hidden: true });
   const confirms = h('div', { class: 'gh-confirms', hidden: true });
+  const files = cardList({ limit: 3 });
   const intro = h('div', { class: 'gh-intro', hidden: true });
   const chatBox = h('div', { class: 'gh-chat' });
   const dockBox = h('div', { class: 'gh-dockbox' });
@@ -254,12 +259,20 @@ function buildPanel() {
   talk.addEventListener('contextmenu', (e) => e.preventDefault());
 
   panel = h('aside', { id: 'ghost-panel', class: 'gh-panel', role: 'dialog', 'aria-modal': 'false', tabindex: '-1', hidden: true },
-    head, banner, waiting, confirms, intro, chatBox, dockBox, voiceSlot, actions, first, composerBox, note);
+    head, banner, waiting, confirms, files.el, intro, chatBox, dockBox, voiceSlot, actions, first, composerBox, note);
   panel.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !e.defaultPrevented) { e.stopPropagation(); if (listener?.listening) listener.cancel(); else close(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea, select, button, a, summary, [tabindex="0"]')) return;
     if (chat?.dock.key(e)) return;
     if (e.key.length === 1 && e.key !== ' ') focusInput();
+  });
+  // Files for Ghost: into its message, starting it first when it is not running.
+  dropZone(panel, () => {
+    if (chat) return chat.composer.zone();
+    if (!ghostStatus().enabled) return null;
+    return { text: () => t('drop_over', { to: t('ghost_name') }), take: async (items) => {
+      try { await data.open(); mountChat(); if (chat) give(chat.composer.zone(), items); } catch (e) { fail(e); }
+    } };
   });
   document.body.append(panel);
   parts = { mascot, big, name, line, speakBtn, menuBtn, closeBtn, banner, waiting, confirms, intro, chatBox, dockBox, voiceSlot, talk, quick, actions, first, firstInput, firstSend, composerBox, note, growFirst };
@@ -327,6 +340,7 @@ function showTerminal() {
 function unmountChat() {
   if (!chat) return;
   for (const off of chat.offs) off();
+  chat.composer.destroy();
   chat.thread.destroy();
   chat.store.destroy();
   chat = null;
@@ -341,7 +355,7 @@ function mountChat() {
   unmountChat();
   if (!session || !panel) return;
   const info = () => store.session(session);
-  const status = () => sessionStatus(info());
+  const status = () => activity(info());
   const agent = () => t('ghost_name');
   const cs = createChatStore(session, { startedAt: () => info()?.since || 0 });
   const thread = createThread({
@@ -357,6 +371,7 @@ function mountChat() {
   parts.chatBox.replaceChildren(thread.el);
   parts.dockBox.replaceChildren(dock.el);
   parts.composerBox.replaceChildren(composer.el);
+  composer.takesFiles(thread.el);
 
   const seen = new Set();
   const mountedAt = Date.now();
@@ -567,7 +582,7 @@ function goTo(session) {
 
 function renderWaiting(waiting) {
   const own = ghostStatus().workspaceId;
-  const others = waiting.sessions.filter((s) => s.workspaceId !== own);
+  const others = waiting.sessions.filter((s) => s.workspaceId !== own && s.waitingFor !== 'files'); // those have a card
   parts.waiting.hidden = !others.length;
   const sig = others.map((s) => s.name + ':' + (s.asked ? 'q' : 'a')).join('|') + '#' + document.documentElement.lang;
   if (parts.waiting.dataset.sig === sig) return;

@@ -50,13 +50,15 @@ export function createRow(row, api) {
   return node;
 }
 
+// Files are all that is waited for: no dialog to answer.
+const asksFiles = (sessions) => { const asking = sessions.filter((s) => s.attention === 'needs-you'); return asking.length > 0 && asking.every((s) => s.waitingFor === 'files'); };
 const noteFor = (row) => {
   const ws = row.ws;
   if (ws.status === 'creating') return { text: stepText(ws.step), cls: 'creating' };
   if (ws.status === 'error') return { text: t('failed'), cls: 'error' };
   const busy = row.sessions.find((s) => s.state === 'busy');
   switch (row.state) {
-    case 'perms': return { text: t('needsPermission'), cls: 'perms' };
+    case 'perms': return { text: t(asksFiles(row.sessions) ? 'drop_waitingShort' : 'needsPermission'), cls: 'perms' };
     case 'input': return { text: t('agentIdle'), cls: 'input' };
     case 'error': return { text: t('stoppedError'), cls: 'error' };
     case 'done': return { text: t('finished'), cls: 'done' };

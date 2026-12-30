@@ -199,9 +199,32 @@ The request body is the file. It is written to a temporary file and renamed into
 | `/fs/delete` | `{ path }` | `{ ok }` | Recursive; removes symlinks without following them |
 | `/fs/fetch-url` | `{ path, url }` | `{ ok, name, size }` | See [file-explorer.md](file-explorer.md) for limits |
 
+## Files given to agents
+
+Guide: [files-drop.md](files-drop.md). Refused for agent tokens (403 `drops.agent`). What stores files is refused when the file explorer is disabled or read-only.
+
+| Path | Body | Returns |
+|---|---|---|
+| `GET /drops` | | `{ enabled, folder, keepDays, limits, requests, offers }`: the limits in bytes, the open requests and offers |
+| `POST /drops/begin` | `{ s \| ws \| request \| dir, items: [{ path, size }] }` | `{ id, files }`. `path` may have folders. `dir`: a folder of the file explorer |
+| `PUT /drops/chunk?id=&n=&at=` | raw bytes of file `n` from offset `at` | `{ have }`; 409 `drops.offset` with `have` when `at` is not where the file ends |
+| `GET /drops/state?id=` | | `{ id, files: [{ have, size }] }`, to go on after a cut |
+| `POST /drops/finish` | `{ id, note?, anyway? }` | `{ id, files, entries }`. Answers the request, if it was for one; 409 `drops.notAccepted` or `drops.moreThanAsked` without `anyway` |
+| `POST /drops/cancel` | `{ id }` | `{ ok }`; what had arrived is deleted |
+| `POST /drops/insert` | `{ s, id \| paths \| urls, draft? }` | `{ inserted: true, text }` or `{ inserted: false, reason }`. Types the paths without Enter; `draft`: only returns the text |
+| `POST /drops/remove` | `{ id }` | `{ ok }`; deletes the files of a drop |
+| `POST /drops/decline` | `{ request, reason? }` | The request |
+| `GET /drops/offer?id=&n=` | | The bytes of an offered file, as a download |
+| `POST /drops/offer/dismiss` | `{ id }` | `{ ok }` |
+
+- An upload nobody sends anything for is given up after 30 minutes (404 `drops.gone`).
+- 413 `drops.tooLarge`, `drops.totalTooLarge` and `drops.tooMany`, and 507 `fs.noSpace`, come from `begin`, before any byte is sent.
+- The event `drops` (`{ ws }`) says that requests or offers changed. Notices: `files.request`, `files.offer`.
+- A session that waits for files has `waitingFor: "files"` and the attention `needs-you` in `GET /sessions`.
+
 ## Pasted images
 
-Images pasted or dropped on a terminal. Refused for agent tokens (403 `pastes.agent`) and when the file explorer is disabled or read-only.
+The interface no longer uses these; they stay for other clients. Refused for agent tokens (403 `pastes.agent`) and when the file explorer is disabled or read-only.
 
 | Path | Body | Returns |
 |---|---|---|
@@ -622,6 +645,7 @@ Used by the [`ghostdev` command](agent-cli.md). They need `X-Ghostdev-Agent: <to
 | `/agent/tasks`, `/agent/tasks/get` | `/agent/tasks/add`, `/claim`, `/done`, `/block`, `/release` |
 | `/agent/inbox` (`unread=1`, `peek=1`) | `/agent/inbox/read`, `/agent/msg/send` |
 | `/agent/notify` (`id=`) | `/agent/notify` (`{ text?, files? }`) |
+| `/agent/files`, `/agent/files/request` (`id=`, `wait=` up to 25 s) | `/agent/files/request` (`{ what, accept?, max?, optional? }`), `/agent/files/cancel` (`{ id }`), `/agent/files/offer` (`{ paths, note? }`) |
 | `/agent/crew` | `/agent/crew/delegate`, `/spawn`, `/report`, `/say` |
 | `/agent/checks`, `/agent/checks/run` | `/agent/checks/run` |
 | `/agent/browser/status` | `/agent/browser/open`, `/snapshot`, `/click`, `/type`, `/press`, `/select`, `/hover`, `/scroll`, `/wait`, `/back`, `/forward`, `/reload`, `/resize`, `/tabs`, `/tab`, `/close`, `/console`, `/network`, `/screenshot`, `/eval` |

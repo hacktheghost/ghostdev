@@ -155,6 +155,17 @@ See [file-explorer.md](file-explorer.md).
 | `GHOSTDEV_MAX_UPLOAD_MB` | `2048` | Largest upload |
 | `GHOSTDEV_FETCH_URL` | `true` | "Download from URL" |
 
+Files [given to agents](files-drop.md):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GHOSTDEV_DROP_MAX_MB` | `1024` | Largest file; never above `GHOSTDEV_MAX_UPLOAD_MB` |
+| `GHOSTDEV_DROP_TOTAL_MB` | `4096` | Most in one go |
+| `GHOSTDEV_DROP_MAX_FILES` | `1000` | Most files in one go |
+| `GHOSTDEV_DROP_KEEP_DAYS` | `30` | Days until they are deleted; `0` keeps them |
+| `GHOSTDEV_FILES_REQUEST_HOURS` | `24` | How long a request of an agent stays open |
+| `GHOSTDEV_FILES_REQUEST_PENDING` | `5` | Open requests per workspace |
+
 ## Host stats
 
 See [host-stats.md](host-stats.md).
