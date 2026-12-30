@@ -84,6 +84,7 @@ function content(model, api) {
 function banner(ws) {
   if (ws.status === 'creating') return { cls: 'creating', nodes: [h('span', { class: 'dot st-busy' }), h('span', { text: t('creatingStep', { step: stepText(ws.step) }) })] };
   if (ws.status === 'error') return { cls: 'error', nodes: [h('span', { class: 'dot st-error' }), h('span', { class: 'banner-text', text: ws.error || t('unknownError') })] };
+  if (ws.status === 'archived') return { cls: 'archived', nodes: [h('span', { class: 'banner-text', text: t('archivedTitle', { name: ws.name }) })] };
   return null;
 }
 
@@ -107,7 +108,7 @@ export function createStates(stateEl, bannerEl, api) {
       if (stateEl.previousElementSibling) stateEl.previousElementSibling.inert = full;
     }
     const info = tabCount && ws ? banner(ws) : null;
-    const bsig = info ? JSON.stringify([ws.id, ws.status, ws.step, ws.error, document.documentElement.lang]) : '';
+    const bsig = info ? JSON.stringify([ws.id, ws.status, ws.name, ws.step, ws.error, document.documentElement.lang]) : '';
     if (bsig === bannerKey) return;
     bannerKey = bsig;
     bannerEl.hidden = !info;
@@ -116,7 +117,7 @@ export function createStates(stateEl, bannerEl, api) {
       const actions = ws.status === 'error' ? [
         button(t('retry'), () => api.retry(ws.id)),
         button(t('deleteWorkspaceShort'), () => api.remove(ws.id)),
-      ] : [];
+      ] : ws.status === 'archived' ? [button(t('restore'), () => api.restore(ws.id))] : [];
       bannerEl.replaceChildren(...info.nodes, h('span', { class: 'spacer' }), ...actions);
     }
   };

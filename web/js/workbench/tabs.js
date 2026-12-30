@@ -41,7 +41,7 @@ function updateTab(node, id, active, api) {
   setAttr(node.main, 'aria-label', info.label || info.tooltip);
   setAttr(node.main, 'aria-selected', active ? 'true' : 'false');
   setAttr(node.main, 'tabindex', active ? '0' : '-1');
-  setAttr(node.close, 'title', t('closeTab'));
+  setAttr(node.close, 'title', t(info.kind === 'panel' ? 'closeTabShort' : 'closeTab'));
   setAttr(node.close, 'aria-label', t('closeTabNamed', { name: info.title }));
   setAttr(node.more, 'aria-label', t('tabMenuNamed', { name: info.title }));
 }

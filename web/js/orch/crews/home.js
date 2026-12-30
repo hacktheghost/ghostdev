@@ -6,7 +6,7 @@ import { toast } from '../../ui/toast.js';
 import { button, option, stateBlock, when } from '../ui.js';
 import { errorText } from '../text.js';
 import * as data from './data.js';
-import { isOpenMission } from './model.js';
+import { isOpenMission, takes } from './model.js';
 import { missionStatus, portrait, projectName, roleName } from './ui.js';
 import { openCrewView } from './views.js';
 import { confirmDeleteCrew, openCrewEditor } from './editor.js';
@@ -44,10 +44,21 @@ function homeView(root) {
         button(t('or_crAssignMission'), () => assign({ crewId: prefs.crew || undefined, projectId: prefs.project || undefined }), { kind: 'primary' }))),
     body);
 
+  // Rebuilt only when something changed: a phone closes the list of a select that is.
+  function fillFilter(select, all, list, value) {
+    const sig = JSON.stringify([all, list]);
+    if (select.dataset.sig !== sig) {
+      select.dataset.sig = sig;
+      select.replaceChildren(option('', all), ...list.map(([id, name]) => option(id, name)));
+    }
+    if (select.value !== value) select.value = value;
+  }
   function paintFilters() {
-    const crews = [...data.crews.values()];
-    crewFilter.replaceChildren(option('', t('or_crAllCrews'), !prefs.crew), ...crews.map((c) => option(c.id, c.name, c.id === prefs.crew)));
-    projectFilter.replaceChildren(option('', t('or_crAllProjects'), !prefs.project), ...store.projects().map((p) => option(p.id, p.name, p.id === prefs.project)));
+    // A crew or project that is gone would go on hiding everything, with nothing chosen to undo.
+    if (data.status.crews === 'ready' && !data.crews.has(prefs.crew)) prefs.crew = '';
+    if (store.data.loaded.projects && !store.project(prefs.project)) prefs.project = '';
+    fillFilter(crewFilter, t('or_crAllCrews'), [...data.crews.values()].map((c) => [c.id, c.name]), prefs.crew);
+    fillFilter(projectFilter, t('or_crAllProjects'), store.projects().map((p) => [p.id, p.name]), prefs.project);
     crewFilter.hidden = projectFilter.hidden = prefs.tab !== 'missions';
   }
 
@@ -85,40 +96,47 @@ function homeView(root) {
         portrait(m.avatar, m.name, { size: 's' }), h('span', { text: m.name }),
         h('span', { class: 'muted', text: m.lead ? t('or_crLead') : roleName(m.role) })))),
       h('div', { class: 'cr-crew-actions' },
-        button(t('or_crAssignMission'), () => assign({ crewId: crew.id, projectId: prefs.project || undefined }), { kind: 'or-mini primary' }),
+        button(t('or_crAssignMission'), () => assign({ crewId: crew.id, projectId: takes(crew, prefs.project) ? prefs.project : undefined }), { kind: 'or-mini primary' }),
         button(t('or_crEdit'), () => openCrewEditor(crew.id), { kind: 'or-mini' }),
         pause,
         iconButton('trash', t('or_crDelete', { name: crew.name }), () => confirmDeleteCrew(crew))));
+  }
+
+  // A running mission is heard of every few seconds. What looks the same stays: a row replaced
+  // under a finger loses the tap.
+  function put(node) {
+    if (body.childElementCount === 1 && body.firstElementChild.isEqualNode(node)) return;
+    const focused = body.contains(document.activeElement) ? document.activeElement.closest('[data-id]')?.dataset.id : null;
+    body.replaceChildren(node);
+    if (focused) body.querySelector(`[data-id="${CSS.escape(focused)}"] button, button[data-id="${CSS.escape(focused)}"]`)?.focus();
   }
 
   function paint() {
     paintFilters();
     for (const el of tabs) el.setAttribute('aria-pressed', String(el.dataset.tab === prefs.tab));
     const kind = prefs.tab;
-    if (data.status[kind] === 'loading') { body.replaceChildren(stateBlock(t('loading'), { kind: 'loading' })); return; }
+    if (data.status[kind] === 'loading') { put(stateBlock(t('loading'), { kind: 'loading' })); return; }
     if (data.status[kind] === 'error') {
-      body.replaceChildren(stateBlock(errorText(data.status.error), { kind: 'error', actions: [button(t('retry'), () => { data.loadCrews(); data.loadMissions(); })] }));
+      put(stateBlock(errorText(data.status.error), { kind: 'error', actions: [button(t('retry'), () => { data.loadCrews(); data.loadMissions(); })] }));
       return;
     }
-    const focused = body.contains(document.activeElement) ? document.activeElement.closest('[data-id]')?.dataset.id : null;
     if (kind === 'crews') {
       const list = [...data.crews.values()].sort((a, b) => a.name.localeCompare(b.name));
-      body.replaceChildren(list.length ? h('ul', { class: 'cr-list' }, list.map(crewRow))
+      put(list.length ? h('ul', { class: 'cr-list' }, list.map(crewRow))
         : stateBlock(t('or_crNoCrews'), { art: 'crews-empty', actions: [button(t('or_crNew'), () => openCrewEditor(), { kind: 'primary' })] }));
     } else {
       const list = [...data.missions.values()]
         .filter((m) => (!prefs.crew || m.crew === prefs.crew) && (!prefs.project || m.project === prefs.project))
         .sort((a, b) => Number(isOpenMission(b)) - Number(isOpenMission(a)) || b.createdAt - a.createdAt);
       const empty = data.missions.size ? t('or_crNoneMatch') : t('or_crNoMissions');
-      body.replaceChildren(list.length ? h('ul', { class: 'cr-list' }, list.map(missionRow))
-        : stateBlock(empty, { actions: [button(t('or_crAssignMission'), () => assign({ crewId: prefs.crew || undefined }), { kind: 'primary' })] }));
+      put(list.length ? h('ul', { class: 'cr-list' }, list.map(missionRow))
+        : stateBlock(empty, { actions: [button(t('or_crAssignMission'), () => assign({ crewId: prefs.crew || undefined, projectId: prefs.project || undefined }), { kind: 'primary' })] }));
     }
-    if (focused) body.querySelector(`[data-id="${CSS.escape(focused)}"] button, button[data-id="${CSS.escape(focused)}"]`)?.focus();
   }
 
   let frame = 0;
   const later = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; paint(); }); };
-  const offs = [data.on('crews', later), data.on('missions', later)];
+  const offs = [data.on('crews', later), data.on('missions', later), store.on('projects', later)];
   views.add(paint);
   paint();
   return { destroy() { views.delete(paint); cancelAnimationFrame(frame); for (const off of offs) off(); } };

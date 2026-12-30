@@ -20,10 +20,11 @@ import { requestChangesView } from '../panels/changes.js';
 import { setIssuePicker } from '../workspaces/new-dialog.js';
 import strings from './i18n.js';
 import { createForgeBrowser } from './list.js';
+import { isShown } from '../diff/dom.js';
 
 const forgeByProject = new Map(); // projectId -> GET /git/forge result
 const probing = new Set();
-let mountedView = null;
+const mounted = new Set(); // { root, view() } of each browser tab that is open
 
 function uncover() {
   closeDrawer();
@@ -87,23 +88,23 @@ export function openForgeBrowser({ projectId, kind = 'issues', focusSearch = fal
         onTitle: (title) => handle?.setTitle(title),
       });
       let view = build({ projectId: targetProject, kind, focusSearch });
-      mountedView = view;
+      const entry = { root, view: () => view };
+      mounted.add(entry);
       const offLang = onLang(() => {
         view?.destroy?.();
         view = build({ projectId: targetProject, kind, focusSearch: false });
-        mountedView = view;
       });
       return {
         destroy() {
           offLang();
-          if (mountedView === view) mountedView = null;
+          mounted.delete(entry);
           view?.destroy?.();
           root.remove();
         },
       };
     },
-  });
-  mountedView?.configure({ projectId: targetProject, kind, focusSearch });
+  }, wb.placeOf(targetProject, 'forge:forge:browser'));
+  [...mounted].find((m) => isShown(m.root))?.view()?.configure({ projectId: targetProject, kind, focusSearch });
   return handle;
 }
 

@@ -6,6 +6,7 @@ import * as store from '../../core/store.js';
 import { refresh } from '../../core/live.js';
 import { t } from '../../i18n/index.js';
 import { askDialog } from '../../ui/dialog.js';
+import { toast } from '../../ui/toast.js';
 import * as wb from '../../workbench/index.js';
 import * as panels from '../../panels/host.js';
 import { button, isShown, stateBlock, when } from '../ui.js';
@@ -22,20 +23,17 @@ import { createFeed } from './feed.js';
 
 // A mission's office belongs with the mission: it opens in the workspace of its lead, which is
 // in the mission's project, and the app goes there. Opened from somewhere else it would sit
-// among the tabs of another project. Only a mission without a lead opens where the user is.
-const places = new Map(); // view key -> the workspace it was opened in
+// among the tabs of another project. A mission whose lead is gone opens like any other view of
+// its project (wb.placeOf).
 export async function openOffice(id) {
   const key = 'office:' + id;
   const lead = () => data.missions.get(id)?.lead;
   // A mission just assigned: its lead's workspace is a moment ahead of the list of workspaces.
   for (let i = 0; i < 2 && lead() && !store.workspace(lead()); i++) await refresh('workspaces').catch(() => {});
-  const where = lead() && store.workspace(lead()) ? lead() : undefined;
-  const at = where || wb.currentKey();
-  if (places.has(key) && places.get(key) !== at) closeView(key);
-  places.set(key, at);
   openCrewView({
     key,
-    where,
+    where: lead() && store.workspace(lead()) ? lead() : undefined,
+    project: data.missions.get(id)?.project,
     title: () => data.missions.get(id)?.title || t('or_crOffice'),
     icon: 'or-crew',
     build: (root) => officeView(root, id, key),
@@ -65,10 +63,21 @@ function officeView(root, id, key) {
   const requests = h('div', { class: 'cr-requests' });
   const you = h('span', { class: 'cr-you', text: '' });
   const team = createTeam({
-    terminal: (row) => (row.session ? wb.openSession(row.session) : wb.select(row.ws)),
-    diff: (row) => { wb.select(row.ws); panels.open('changes'); },
+    terminal: (row) => {
+      if (!there(row)) return;
+      if (row.session && (store.session(row.session) || store.lost(row.session))) wb.openSession(row.session);
+      // Without its agent's session: another terminal of that workspace, not this same tab.
+      else if (!wb.showTerminal(row.ws)) toast(t('noTerminalsShort'));
+    },
+    diff: (row) => { if (there(row)) { wb.select(row.ws); panels.open('changes'); } },
     task: (taskId) => openBoard(data.missions.get(id)?.project, { task: taskId }),
   });
+  // The workspace of a member can be deleted while its card stays.
+  const there = (row) => {
+    if (store.workspace(row.ws)) return true;
+    toast(t('or_wsGone'), 'error');
+    return false;
+  };
   const feed = createFeed();
   const teamPane = h('div', { class: 'cr-team' }, you, requests, team.el);
   const switcher = h('div', { class: 'cr-seg cr-pane-switch', role: 'group' }, ['team', 'activity'].map((pane) => {
