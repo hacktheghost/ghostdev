@@ -104,6 +104,22 @@ Off unless a port and an origin are set. See [workspaces.md](workspaces.md#previ
 | `GHOSTDEV_PUBLIC_ORIGIN` | none | Address(es) of the app; a preview origin equal to one is refused |
 | `GHOSTDEV_PREVIEW_HOST_PORT` | `7690` | Docker only: host port for previews. The mapping is commented out in `docker-compose.yml` |
 
+## Agent browser
+
+See [agent-browser.md](agent-browser.md). Where pages may go is set in the interface, not here.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GHOSTDEV_BROWSER_BIN` | found on the `PATH` or where installers put it | Chromium, Chrome or Edge to use; `off` turns agent browsers off |
+| `GHOSTDEV_BROWSER_MAX` | `3` | Browsers at once |
+| `GHOSTDEV_BROWSER_TABS` | `8` | Tabs in one browser |
+| `GHOSTDEV_BROWSER_IDLE_MINUTES` | `15` | Close one nobody uses or watches |
+| `GHOSTDEV_BROWSER_MAX_MEMORY_MB` | `1536` | Close one that uses more (Linux) |
+| `GHOSTDEV_BROWSER_MIN_FREE_MB` | `500` | Start none when less memory is free (Linux, Windows) |
+| `GHOSTDEV_BROWSER_DOWNLOAD_MB` | `50` | Largest download |
+| `GHOSTDEV_BROWSER_NAVIGATION_MS` | `30000` | Wait for a page |
+| `GHOSTDEV_BROWSER_NO_SANDBOX` | none | `1` starts Chromium without its sandbox, for containers that cannot have one |
+
 ## Files
 
 See [file-explorer.md](file-explorer.md).
