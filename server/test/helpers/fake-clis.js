@@ -63,10 +63,10 @@ require(${JSON.stringify(codex)});
 
 // The agent CLIs with no fake of their own: a program that writes down its command line, says so
 // and waits. Enough to see how each is started and started again.
-function writeRecorders(bin, commands) {
+function writeRecorders(bin, commands, { version = '1.0.99' } = {}) {
   for (const command of commands) {
     nodeProgram(bin, command, `
-if (['--version', 'version'].includes(process.argv[2])) { console.log('1.0.0'); process.exit(0); }
+if (['--version', 'version'].includes(process.argv[2])) { console.log(${JSON.stringify(version)}); process.exit(0); }
 ${RECORD}
 console.log('stand-in ${command} ' + process.argv.slice(2).join(' '));
 process.stdin.on('end', () => process.exit(0)).resume();

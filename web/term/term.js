@@ -10,12 +10,14 @@
  *
  * Messages (the subset of ttyd's): the server sends "0" output, "1" window title, "2"
  * preferences as JSON; the page sends its size as JSON first, then "0" input and "1" a new
- * size as JSON. Design: docs/adr/0001-desktop-app.md, sections 5.4 and 6.
+ * size as JSON. When the ticket says `echo`, a message that is only "?" comes back as it is
+ * (server/modules/machines/shared.js). Design: docs/adr/0001-desktop-app.md, sections 5.4 and 6.
  */
 (function () {
-  var OUTPUT = 0x30, TITLE = 0x31, PREFERENCES = 0x32;
+  var OUTPUT = 0x30, TITLE = 0x31, PREFERENCES = 0x32, ECHO = 0x3f;
   var ENDED = 4000, NOT_RUNNING = 4004;
   var RETRY_MIN = 1000, RETRY_MAX = 15000, ENDED_WAIT = 5000;
+  var AWAY = 10000, UNANSWERED = 3000, ANSWER = 5000;
 
   var query = new URLSearchParams(location.search);
   var session = query.get('arg') || '';
@@ -41,6 +43,44 @@
 
   var socket = null, wait = RETRY_MIN, timer = null, connected = false, seen = false, told = false;
 
+  // A socket can say it is open and be dead, for many minutes: a phone suspended the page, or
+  // its network changed. Asked when there is a reason to doubt; no answer in time, and it is
+  // given up as if it had closed. Not on a socket of this same computer (no `echo`).
+  var echoes = false, hiddenAt = 0, unanswered = null, verdict = null;
+  function heard() {
+    clearTimeout(unanswered);
+    clearTimeout(verdict);
+    unanswered = verdict = null;
+  }
+  function ask() {
+    if (!echoes || !connected || verdict || document.hidden || !socket || socket.readyState !== 1) return;
+    clearTimeout(unanswered);
+    unanswered = null;
+    var asked = socket, due = Date.now() + ANSWER;
+    send(ECHO, '');
+    verdict = setTimeout(function () {
+      verdict = null;
+      if (socket !== asked || document.hidden) return;
+      // The device slept through the wait: what arrived has not been read yet.
+      if (Date.now() - due > 2000) return ask();
+      asked.close();
+      closed({ code: 1006 }, asked);
+      wait = RETRY_MIN;
+      later(0);
+    }, ANSWER);
+  }
+  function typed() {
+    if (!echoes || unanswered || verdict) return;
+    unanswered = setTimeout(function () { unanswered = null; ask(); }, UNANSWERED);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { hiddenAt = Date.now(); heard(); return; }
+    if (hiddenAt && Date.now() - hiddenAt > AWAY) ask();
+    hiddenAt = 0;
+  });
+  window.addEventListener('online', function () { ask(); });
+  if (navigator.connection && navigator.connection.addEventListener) navigator.connection.addEventListener('change', function () { ask(); });
+
   function send(type, text) {
     if (!socket || socket.readyState !== 1) return;
     var body = encoder.encode(text);
@@ -58,7 +98,7 @@
     term.write('\r\n\x1b[2m[' + text + ']\x1b[0m\r\n');
   };
 
-  term.onData(function (data) { send(OUTPUT, data); });
+  term.onData(function (data) { send(OUTPUT, data); typed(); });
   term.onBinary(function (data) {
     if (!socket || socket.readyState !== 1) return;
     var message = new Uint8Array(data.length + 1);
@@ -81,9 +121,11 @@
   }
 
   function receive(event) {
+    if (this !== socket) return;
+    heard();
     var data = event.data;
     var bytes = typeof data === 'string' ? encoder.encode(data) : new Uint8Array(data);
-    if (!bytes.length) return;
+    if (!bytes.length || bytes[0] === ECHO) return;
     if (!connected) attached();
     var rest = bytes.subarray(1);
     if (bytes[0] === OUTPUT) term.write(rest);
@@ -100,7 +142,9 @@
     wait = Math.min(wait * 2, RETRY_MAX);
   }
 
-  function closed(event) {
+  function closed(event, from) {
+    if ((from || this) !== socket) return undefined; // given up before it said so
+    heard();
     socket = null;
     if (event.code === NOT_RUNNING) return say('workspace session is not running', 'not-running');
     if (event.code === ENDED) {
@@ -140,7 +184,9 @@
       // Another machine is only there once something of it arrives: this server opens first.
       if (!relayed) attached();
       ws.send(size());
-      term.focus();
+      // In the app the keyboard is for the app to give (frames.js, "ready"): taking it at every
+      // connection closed whatever menu was open and interrupted who was typing elsewhere.
+      if (window.parent === window) term.focus();
     });
     ws.addEventListener('message', receive);
     ws.addEventListener('close', closed);
@@ -156,6 +202,7 @@
       return response.json().then(function (body) {
         // Said here so that keys are not offered; the server drops them whatever this page does.
         if (shared) { term.options.disableStdin = !!body.readOnly; document.documentElement.dataset.readonly = String(!!body.readOnly); }
+        echoes = !!body.echo;
         attach(body.url, body.ticket);
       });
     }).catch(retry);

@@ -69,8 +69,7 @@ function plain(args) {
 
 test('every built-in agent is started again with the resume flag of its own CLI', async () => {
   const expected = {
-    gemini: ['--resume', 'latest', '--skip-trust'], opencode: ['--continue'], copilot: ['--continue'], qwen: ['--continue'],
-    kiro: ['chat', '--resume'], pi: ['--continue'], antigravity: ['--continue']
+    gemini: ['--resume', 'latest', '--skip-trust'], opencode: ['--continue'], kiro: ['chat', '--resume'], antigravity: ['--continue']
   };
   const made = {};
   for (const agent of Object.keys(expected)) made[agent] = await ready({ name: agent, agent });
@@ -83,6 +82,79 @@ test('every built-in agent is started again with the resume flag of its own CLI'
     assert.deepStrictEqual([now.workspaceId, now.was], [made[agent].id, made[agent].sessions[0]]);
     assert.deepStrictEqual(plain(await argv(now.session)), expected[agent], agent);
   }
+});
+
+// What Qwen Code leaves on disk (0.34.0): `said` for one in which something was said.
+function qwenChat(session, id, said) {
+  const chats = P.join(box.env.HOME, '.qwen', 'projects', `-${session}`, 'chats');
+  fs.mkdirSync(chats, { recursive: true });
+  fs.writeFileSync(P.join(chats, `${id}.runtime.json`), '{}');
+  if (said) fs.writeFileSync(P.join(chats, `${id}.jsonl`), '{}\n');
+}
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+test('Qwen Code, Copilot and Pi are started with an id and continue that very conversation', async () => {
+  const back = { qwen: '--resume', copilot: '--session-id', pi: '--session-id' };
+  for (const agent of Object.keys(back)) {
+    const ws = await ready({ name: agent + ' talks', agent });
+    const sessions = [ws.sessions[0], await open(ws.id, { agent })];
+    const ids = [];
+    for (const session of sessions) {
+      const args = await argv(session);
+      assert.deepStrictEqual([args.length, args[0]], [2, '--session-id'], agent);
+      assert.match(args[1], UUID);
+      ids.push(args[1]);
+      if (agent === 'qwen') qwenChat(session, args[1], true);
+    }
+    assert.notStrictEqual(ids[0], ids[1]);
+    await reboot();
+    assert.deepStrictEqual((await pending()).map((p) => p.how), ['conversation', 'conversation'], agent);
+    const restored = await resume();
+    for (const [i, session] of sessions.entries()) assert.deepStrictEqual(await argv(restored.find((r) => r.was === session).session), [back[agent], ids[i]], agent);
+    // And once more: the id goes on with the conversation.
+    await reboot();
+    const again = await resume();
+    assert.deepStrictEqual(await argv(again.find((r) => restored.find((x) => x.session === r.was).was === sessions[0]).session), [back[agent], ids[0]], agent);
+    for (const s of await app.get('/sessions')) await app.post('/sessions/kill', { s: s.name });
+  }
+});
+
+test('the id comes with the other options; asking for the latest conversation takes none', async () => {
+  const ws = await ready({ name: 'options', agent: 'qwen', permission: 'auto', model: 'qwen4-max', prompt: 'hello' });
+  const first = await argv(ws.sessions[0]);
+  assert.deepStrictEqual([first[0], ...first.slice(2)], ['--session-id', '--approval-mode', 'auto-edit', '--model', 'qwen4-max', '--prompt-interactive', 'hello']);
+  assert.deepStrictEqual(await argv(await open(ws.id, { agent: 'qwen', resume: true })), ['--continue']);
+});
+
+test('a Qwen Code session in which nothing was said starts empty; one whose files are elsewhere continues the latest', async () => {
+  const ws = await ready({ name: 'silent', agent: 'qwen' });
+  const silent = (await argv(ws.sessions[0]))[1];
+  qwenChat(ws.sessions[0], silent, false);
+  const other = await ready({ name: 'elsewhere', agent: 'qwen' });
+  await reboot();
+  assert.deepStrictEqual(Object.fromEntries((await pending()).map((p) => [p.session, p.how])), { [ws.sessions[0]]: 'new', [other.sessions[0]]: 'latest' });
+  const restored = await resume();
+  const args = await argv(restored.find((r) => r.was === ws.sessions[0]).session);
+  assert.strictEqual(args[0], '--session-id');
+  assert.notStrictEqual(args[1], silent, 'an id is for one conversation');
+  assert.deepStrictEqual(await argv(restored.find((r) => r.was === other.sessions[0]).session), ['--continue']);
+});
+
+test('a version without the option is started without it, and continues the latest', async () => {
+  const old = P.join(box.tmp, 'old-bin');
+  fs.mkdirSync(old, { recursive: true });
+  writeRecorders(old, ['qwen', 'copilot', 'pi'], { version: '0.10.0' });
+  await app.close();
+  app = await box.boot(Object.assign({}, ENV, { GHOSTDEV_AGENT_PATH: old }));
+  try {
+    for (const agent of ['qwen', 'copilot', 'pi']) {
+      const ws = await ready({ name: `old ${agent}`, agent });
+      assert.deepStrictEqual(await argv(ws.sessions[0]), [], agent);
+    }
+    await reboot({ GHOSTDEV_AGENT_PATH: old });
+    assert.deepStrictEqual((await pending()).map((p) => p.how), ['latest', 'latest', 'latest']);
+    for (const r of await resume()) assert.deepStrictEqual(await argv(r.session), ['--continue']);
+  } finally { await app.close(); app = await box.boot(ENV); }
 });
 
 test('Claude Code sessions of one workspace each resume their own conversation, one at a time', async () => {
@@ -213,7 +285,7 @@ test('the setting: resume everything when the server starts', async () => {
   assert.deepStrictEqual((await app.get('/sessions/restore/settings')).auto, false, 'off unless asked for');
   for (const body of [{ auto: 'yes' }, { sleepMinutes: 7 }]) assert.strictEqual((await app.post('/sessions/restore/settings', body)).status, 400);
   assert.strictEqual((await app.post('/sessions/restore/settings', { auto: true })).json.auto, true);
-  const ws = await ready({ name: 'by itself', agent: 'pi' });
+  const ws = await ready({ name: 'by itself', agent: 'opencode' });
   await reboot();
   const now = await waitFor(async () => { const s = (await app.workspace(ws.id)).sessions; return s.length && s[0] !== ws.sessions[0] && s[0]; }, { what: 'the session' });
   assert.deepStrictEqual(await argv(now), ['--continue']);

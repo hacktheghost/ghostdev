@@ -80,7 +80,7 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
   let isWorktree = () => true;
   let isHome = () => false;
 
-  // agent: { id, name, detect }; command(settingsFile, { pluginDir, trustedDir }) -> { argv, stdin }
+  // agent: { id, name, detect }; command(settingsFile, { pluginDir, trustedDir }) -> { argv, stdin, conversation }
   // options: { permission, model, account } the agent was started with, kept to start it again
   // alike; { conversation, resumed, was } when it continues an earlier session (restore.js). accountFor(agentId, account) -> { account, env, settings } (accounts.js).
   async function start({ workspaceId, agent, cwd, command, setup, prompted = false, options = {} }) {
@@ -103,7 +103,8 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
       if (options.was && options.was.length) record.was = options.was;
       try {
         const settingsFile = agent.detect === 'claude-hooks' ? await hookSettings.write(record, cwd) : null;
-        const { argv, stdin } = await command(settingsFile, { pluginDir: files.skillDir, trustedDir });
+        const { argv, stdin, conversation } = await command(settingsFile, { pluginDir: files.skillDir, trustedDir });
+        if (conversation) record.claudeSessionId = conversation;
         if (signedIn.settings) addSettings(argv, signedIn.settings);
         if (platform === 'win32') assertWindowsLaunch(agent, argv, stdin);
         const shared = { GHOSTDEV_SESSION: session, GHOSTDEV_WORKSPACE: workspaceId, GHOSTDEV_API: baseUrl() };

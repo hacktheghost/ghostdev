@@ -145,10 +145,12 @@ const HELP = `usage: ghostdev <command> [options]
   plugins show <id>               what a plugin brings and asks for
   plugins install <ID|FOLDER|GIT ADDRESS>
                                   from the catalog, a folder or a repository; it stays off
-  plugins enable <id> [--project P] [--user] [--confirm DIGEST]
+  plugins enable <id> [--project P] [--agent A[,B]] [--user] [--confirm DIGEST]
                                   shows what it asks for and waits for a yes on the terminal;
                                   without one, --confirm takes the digest it printed. P: the
                                   project (name or id) its skills and MCP servers go to;
+                                  --agent: which agents get them (claude, codex, antigravity,
+                                  gemini, qwen, pi, kiro; claude when not said);
                                   --user: skills go to your own configuration
   plugins disable <id> [--project P] [--user]
   plugins update <id> [--confirm DIGEST]
@@ -1030,6 +1032,18 @@ function connectAsUser(env, flags) {
 
 const KINDS = { theme: 'theme', panel: 'panel', skill: 'skill', mcp: 'MCP server' };
 const PANEL_MAY = { workspace: 'know the name, project, branch and state of the workspace on screen', storage: 'keep up to 64 KB in the browser', notify: 'show short messages' };
+// `agents`: what is written for each (GET /plugins/writes).
+function printWrites(agents) {
+  for (const a of agents) {
+    out(`  for ${line(a.name)}:`);
+    for (const w of a.writes) {
+      out(`    writes ${line(w.path)}`);
+      if (w.text) for (const l of w.text.split('\n')) out(`      ${safe(l)}`);
+    }
+    if (a.skipsSkills) out('    its skills are left out: this agent has no place for them that ghostdev knows');
+    for (const problem of a.problems) out(`    not possible: ${line(problem.message)}`);
+  }
+}
 function printPlugin(p) {
   out(`${line(p.name)} ${line(p.version)}  (${p.id})${p.author ? `  by ${line(p.author)}` : ''}`);
   out(`  ${line(p.description)}`);
@@ -1040,13 +1054,13 @@ function printPlugin(p) {
     for (const may of p.panel.permissions) out(`    may ${PANEL_MAY[may] || may}`);
   }
   for (const s of p.skills) {
-    out(`  skill "${line(s.name)}": writes .claude/skills/${s.name}/ (${s.files.map((f) => line(f.name) + (f.script ? ' [script]' : '')).join(', ')})`);
+    out(`  skill "${line(s.name)}" (${s.files.map((f) => line(f.name) + (f.script ? ' [script]' : '')).join(', ')})`);
     if (s.allowedTools.length) out(`    lets the agent use without asking: ${s.allowedTools.map(line).join(', ')}`);
     if (s.hooks) out('    has hooks: commands run by themselves while it is in use');
     if (s.commands) out('    runs commands when it is loaded');
   }
   for (const s of p.servers) {
-    out(`  MCP server "${line(s.name)}": adds it to .mcp.json; the agent ${s.command ? `runs: ${[s.command, ...s.args].map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : JSON.stringify(safe(a)))).join(' ')}` : `connects to: ${line(s.url)}`}`);
+    out(`  MCP server "${line(s.name)}": the agent ${s.command ? `runs: ${[s.command, ...s.args].map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : JSON.stringify(safe(a)))).join(' ')}` : `connects to: ${line(s.url)}`}`);
     for (const v of s.values) out(`    ${line(v.name)}: ${line(v.value)}`);
     for (const v of s.secrets) out(`    needs ${v.name}: ${line(v.label)}`);
     if (s.reads.length) out(`    reads from the agent's environment: ${s.reads.join(', ')}`);
@@ -1067,7 +1081,7 @@ async function confirmed(question, digest, flags, command) {
 async function plugins(argv, env) {
   const flags = {}, words = [];
   for (let i = 0; i < argv.length; i++) {
-    const m = /^--(project|confirm|url|state-dir|user|json|help)(?:=([\s\S]*))?$/.exec(argv[i]);
+    const m = /^--(project|agent|confirm|url|state-dir|user|json|help)(?:=([\s\S]*))?$/.exec(argv[i]);
     if (!m) {
       if (/^-/.test(argv[i])) throw usage(`unknown option ${argv[i]}`);
       words.push(argv[i]);
@@ -1114,10 +1128,21 @@ async function plugins(argv, env) {
     if (flags.user) where.scope = 'user';
   } else if (flags.user) throw usage('--user goes with --project, one of the projects it is for');
 
+  const agents = flags.agent === undefined ? ['claude'] : flags.agent.split(',').map((a) => a.trim()).filter(Boolean);
+  const writesFor = async (ids, next = false) => {
+    if (next ? !found.targets.length : !found.needsProject || found.damaged) return [];
+    const all = (await api.get(`/plugins/writes?id=${encodeURIComponent(id)}${next ? '&next=1' : ''}`)).agents;
+    const unknown = ids && ids.find((a) => !all.some((x) => x.id === a));
+    if (ids && (unknown || !ids.length)) throw usage(`--agent is one or more of: ${all.map((a) => a.id).join(', ')}`);
+    return ids ? all.filter((a) => ids.includes(a.id)) : all;
+  };
+
   if (action === 'show') {
+    const writes = await writesFor(flags.agent === undefined ? null : agents);
     return [found, () => {
       if (found.damaged) return out('its files were changed since it was installed: update or remove it');
       printPlugin(found);
+      printWrites(writes);
       const places = found.targets.map((t) => (t.scope === 'user' ? 'your own configuration' : line(t.projectName || t.project)));
       return out(`  ${found.enabled ? `enabled${places.length ? ` in: ${places.join(', ')}` : ''}` : 'not enabled'}`);
     }];
@@ -1126,16 +1151,20 @@ async function plugins(argv, env) {
   if (action === 'enable') {
     if (found.damaged) throw new Failure(EXIT.CONFLICT, 'its files were changed since it was installed: update or remove it');
     if (found.needsProject && !where.project) throw usage('say in which project: --project NAME');
-    if (!flags.json) printPlugin(found);
-    const digest = await confirmed('Enable it?', found.digest, flags, `enable ${id}${flags.project !== undefined ? ` --project ${JSON.stringify(flags.project)}` : ''}${flags.user ? ' --user' : ''}`);
-    const done = await api.post('/plugins/enable', { id, digest, ...where });
+    const writes = await writesFor(agents);
+    if (!flags.json) { printPlugin(found); printWrites(writes); }
+    const digest = await confirmed('Enable it?', found.digest, flags, `enable ${id}${flags.project !== undefined ? ` --project ${JSON.stringify(flags.project)}` : ''}${flags.agent !== undefined ? ` --agent ${agents.join(',')}` : ''}${flags.user ? ' --user' : ''}`);
+    const done = await api.post('/plugins/enable', { id, digest, ...where, ...(found.needsProject ? { agents } : {}) });
     return [done, () => out(`enabled ${id}${done.servers.some((s) => s.secrets.length) ? '; its secrets are read from the environment of the agent (Settings > Plugins can store them)' : ''}`)];
   }
   if (action === 'update') {
     // With --confirm the version that was shown is already waiting.
     const look = flags.confirm === undefined ? await api.post('/plugins/update', { id }, SLOW_MS) : null;
     if (look && !look.changed) return [look, () => out(`${id} is up to date`)];
-    if (look && !flags.json) printPlugin(look.next);
+    if (look && !flags.json) {
+      printPlugin(look.next);
+      printWrites((await writesFor(null, true)).filter((a) => found.targets.some((x) => x.agents.includes(a.id))));
+    }
     const digest = await confirmed('Use this version?', look && look.next.digest, flags, `update ${id}`);
     const done = await api.post('/plugins/update', { id, digest }, SLOW_MS);
     return [done, () => { out(`${id} is now ${done.version}${done.enabled || !found.enabled ? '' : '; it is off: enable it again, for a project'}`); kept(done); }];

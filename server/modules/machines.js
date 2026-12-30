@@ -241,7 +241,7 @@ exports.register = (app, options = {}) => {
     if (tickets.size >= 200) throw fail(503, 'too many terminals are opening', 'machine.busy', { name: machine.name });
     const ticket = crypto.randomBytes(24).toString('base64url');
     tickets.set(ticket, { machine: machine.id, session: app.auth.sessionOf(req), until: now() + TICKET_MS });
-    return { url: '../api/machines/tty', ticket };
+    return { url: '../api/machines/tty', ticket, echo: true };
   });
 
   async function terminal(req, socket, head, query) {

@@ -103,7 +103,7 @@ test('a skill and an MCP server go into the project, with the secret hidden, and
 
   const secret = 'kit-secret-value-42';
   const on = await enable({ secrets: { kit: { KIT_TOKEN: secret } } });
-  assert.deepStrictEqual(ok(on).targets, [{ project: pid, projectName: 'shop', scope: 'project' }]);
+  assert.deepStrictEqual(ok(on).targets, [{ project: pid, projectName: 'shop', scope: 'project', agents: ['claude'] }]);
   assert.strictEqual(read(P.join(dir, '.claude/skills/tidy/run.sh')), '#!/bin/sh\necho hi\n');
   assertMode(P.join(dir, '.claude/skills/tidy/run.sh'), 0o755);
   const config = JSON.parse(read(P.join(dir, '.mcp.json'))).mcpServers;
@@ -222,6 +222,124 @@ test('agents, phones and, with the sign-in on, strangers are refused', async (t)
   ok(await locked.api('POST', '/plugins/remove', { body: { id: 'harbor' }, headers: { [auth.LOCAL_HEADER]: token } }));
 });
 
+// What is in the way of each file before, so that nothing else of it may change.
+const OWN = {
+  '.codex/config.toml': 'model = "gpt-5" # mine\n\n[mcp_servers.mine]\ncommand = "x"\n',
+  '.gemini/settings.json': '{\n  "ui": { "theme": "x" }\n}\n',
+  '.agents/mcp_config.json': '{\n    "mcpServers": {\n        "mine": { "serverUrl": "https://a.example" }\n    }\n}\n'
+};
+
+test('the other agents: each file as its CLI wants it, shown before, and out again', async (t) => {
+  const { app, kit, project, install, only } = await start(t);
+  const local = { command: 'npx', args: ['-y', 'tool@1.0.0'], env: { KIT_TOKEN: '${KIT_TOKEN}', MODE: 'fast' }, secrets: { KIT_TOKEN: 'Token of Kit' } };
+  const files = { 'ghostdev-plugin.json': { ...KIT, mcpServers: { kit: { ...SERVER, headers: { Authorization: 'Bearer ${KIT_TOKEN}' } }, local } } };
+  const made = await install('folder', kit(files));
+  const { dir, id: pid } = await project('shop');
+  for (const [path, text] of Object.entries(OWN)) write(P.join(dir, path), text);
+  const enable = (extra) => app.post('/plugins/enable', { id: 'kit', digest: made.digest, project: pid, ...extra });
+  const every = ['claude', 'codex', 'antigravity', 'gemini', 'qwen', 'pi', 'kiro'];
+  for (const agents of [[], ['nope'], ['codex', 'codex'], 'codex', [null], ['opencode']]) code(await enable({ agents }), 400, 'plugin.agents');
+
+  // Antigravity reads no variables: it needs the values, and nothing is written for anybody.
+  const without = code(await enable({ agents: every }), 409, 'harness.agentVariable');
+  assert.deepStrictEqual(without.params, { agent: 'Antigravity CLI', server: 'kit', names: 'KIT_TOKEN' });
+  for (const [path, text] of Object.entries(OWN)) assert.strictEqual(read(P.join(dir, path)), text);
+  assert.ok(!fs.existsSync(P.join(dir, '.agents/skills')) && !fs.existsSync(P.join(dir, '.mcp.json')));
+
+  const untyped = (await app.get('/plugins/writes?id=kit')).agents;
+  assert.deepStrictEqual(untyped.map((a) => a.id), every);
+  assert.deepStrictEqual(untyped.filter((a) => a.problems.length).map((a) => [a.id, a.problems.map((p) => p.code)]), [['antigravity', ['harness.agentVariable', 'harness.agentVariable']]]);
+  assert.strictEqual(untyped[1].writes[1].text, '[mcp_servers.kit]\nurl = "https://mcp.example/v1"\nbearer_token_env_var = "KIT_TOKEN"');
+  const shown = (await app.get('/plugins/writes?id=kit&typed=kit:KIT_TOKEN,local:KIT_TOKEN')).agents;
+  assert.ok(shown.every((a) => !a.problems.length));
+
+  const secret = 'kit-"secret"-42';
+  const on = ok(await enable({ agents: every, secrets: { kit: { KIT_TOKEN: secret }, local: { KIT_TOKEN: secret } } }));
+  assert.deepStrictEqual(on.targets[0].agents, every);
+  // What was shown is what was written, dots for the secret.
+  const servers = (path, key = 'mcpServers') => JSON.parse(read(P.join(dir, path)))[key];
+  for (const agent of shown) {
+    for (const w of agent.writes.filter((x) => x.text)) {
+      const real = JSON.stringify(secret).slice(1, -1);
+      if (w.path.endsWith('.toml')) assert.ok(read(P.join(dir, w.path)).includes(`${w.text.replace('••••••', real)}\n`), w.text);
+      else assert.deepStrictEqual(servers(w.path)[w.server], JSON.parse(w.text.replace('••••••', real)).mcpServers[w.server], agent.id);
+    }
+  }
+  const auth = { Authorization: `Bearer ${secret}` }, env = { KIT_TOKEN: secret, MODE: 'fast' }, args = ['-y', 'tool@1.0.0'];
+  assert.deepStrictEqual(servers('.gemini/settings.json'), { kit: { httpUrl: SERVER.url, headers: auth }, local: { command: 'npx', args, env } });
+  assert.deepStrictEqual(servers('.qwen/settings.json').kit, { httpUrl: SERVER.url, headers: auth });
+  assert.deepStrictEqual(servers('.pi/mcp.json').kit, { url: SERVER.url, headers: auth });
+  assert.deepStrictEqual(servers('.kiro/settings/mcp.json').kit, { url: SERVER.url, headers: auth });
+  assert.deepStrictEqual(servers('.agents/mcp_config.json').kit, { serverUrl: SERVER.url, headers: auth });
+  assert.ok(read(P.join(dir, '.codex/config.toml')).startsWith(OWN['.codex/config.toml']));
+  for (const root of ['.claude', '.agents']) assert.ok(fs.existsSync(P.join(dir, root, 'skills/tidy/run.sh')), root);
+  assert.ok(!(await app.api('GET', '/plugins')).text.includes('secret\\"-42'));
+
+  // An update keeps what was typed where the server is the same, and not where it is another.
+  let promised;
+  const version = async (servers2) => {
+    kit({ 'ghostdev-plugin.json': { ...KIT, version: '1.1.0', mcpServers: servers2 } });
+    const { next } = ok(await app.post('/plugins/update', { id: 'kit' }));
+    promised = (await app.get('/plugins/writes?id=kit&next=1')).agents;
+    return app.post('/plugins/update', { id: 'kit', digest: next.digest });
+  };
+  const moved = { ...local, args: ['-y', 'tool@2.0.0'] };
+  code(await version({ kit: { ...SERVER, headers: { Authorization: 'Bearer ${KIT_TOKEN}' } }, local: moved }), 409, 'harness.agentVariable'); // Antigravity would lose its token
+  assert.deepStrictEqual(servers('.gemini/settings.json').local.env, env, 'and nothing changed');
+  assert.deepStrictEqual(promised.find((a) => a.id === 'antigravity').problems.map((p) => p.params.server), ['local'], 'and it was said before');
+  ok(await version({ kit: { ...SERVER, headers: { Authorization: 'Bearer ${KIT_TOKEN}', 'X-New': 'a' } } }));
+  assert.deepStrictEqual(servers('.agents/mcp_config.json').kit, { serverUrl: SERVER.url, headers: { ...auth, 'X-New': 'a' } });
+  assert.ok(read(P.join(dir, '.codex/config.toml')).includes(`http_headers = { Authorization = ${JSON.stringify(`Bearer ${secret}`)}, X-New = "a" }`));
+  assert.ok(!servers('.gemini/settings.json').local);
+  assert.deepStrictEqual(promised.flatMap((a) => a.problems), []);
+  assert.ok(promised.find((a) => a.id === 'antigravity').writes.some((w) => (w.text || '').includes('Bearer ••••••')));
+
+  // What the user changed stays; the rest is as it was.
+  const pi = JSON.parse(read(P.join(dir, '.pi/mcp.json')));
+  pi.mcpServers.kit.enabled = false;
+  write(P.join(dir, '.pi/mcp.json'), pi);
+  fs.appendFileSync(P.join(dir, '.agents/skills/tidy/SKILL.md'), 'mine\n');
+  const off = ok(await app.post('/plugins/disable', { id: 'kit' }));
+  assert.deepStrictEqual(off.kept.sort(), ['.agents/skills/tidy/SKILL.md', '.pi/mcp.json: kit']);
+  assert.strictEqual(read(P.join(dir, '.codex/config.toml')), OWN['.codex/config.toml']);
+  assert.strictEqual(read(P.join(dir, '.agents/mcp_config.json')), OWN['.agents/mcp_config.json']);
+  assert.ok(!fs.existsSync(P.join(dir, '.claude/skills/tidy')));
+  assert.strictEqual((await only()).enabled, false);
+});
+
+test('a file of another agent that cannot be changed stops everything, and the home folder is nobody\'s project', async (t) => {
+  const { app, box, kit, project, install } = await start(t);
+  const made = await install('folder', kit({ 'ghostdev-plugin.json': { ...KIT, mcpServers: { kit: { command: 'npx' } } } }));
+  const { dir, id: pid } = await project('shop');
+  const enable = (extra) => app.post('/plugins/enable', { id: 'kit', digest: made.digest, project: pid, agents: ['claude', 'codex', 'gemini'], ...extra });
+  for (const [path, text] of [['.codex/config.toml', 'mcp_servers = { a = { command = "x" } }\n'], ['.codex/config.toml', 'x = "open\n'], ['.gemini/settings.json', '{ // mine\n}'], ['.gemini/settings.json', '{"mcpServers":[]}']]) {
+    write(P.join(dir, path), text);
+    code(await enable(), 409, 'harness.agentFile');
+    assert.strictEqual(read(P.join(dir, path)), text);
+    assert.ok(!fs.existsSync(P.join(dir, '.mcp.json')) && !fs.existsSync(P.join(dir, '.claude/skills')) && !fs.existsSync(P.join(dir, '.agents')));
+    fs.rmSync(P.join(dir, path));
+  }
+  write(P.join(dir, '.codex/config.toml'), '[mcp_servers."kit"]\ncommand = "other"\n');
+  assert.deepStrictEqual(code(await enable(), 409, 'harness.exists').params, { path: '.codex/config.toml: kit' });
+  fs.rmSync(P.join(dir, '.codex'), { recursive: true });
+
+  // The last file cannot be written: the first ones are put back.
+  const files = require('../modules/harness/files');
+  const real = files.write;
+  files.write = async (ctx, info, ...rest) => { if (info.path === '.gemini/settings.json') throw Object.assign(new Error('full'), { code: 'ENOSPC' }); return real(ctx, info, ...rest); };
+  try { assert.strictEqual((await enable()).status, 507); } finally { files.write = real; }
+  for (const path of ['.mcp.json', '.codex/config.toml', '.claude/skills/tidy', '.agents/skills/tidy']) assert.ok(!fs.existsSync(P.join(dir, path)), path);
+
+  // .codex as a link to the user's own.
+  fs.mkdirSync(P.join(box.env.HOME, '.codex'), { recursive: true });
+  if (process.platform !== 'win32') {
+    fs.rmSync(P.join(dir, '.codex'), { recursive: true, force: true });
+    fs.symlinkSync(P.join(box.env.HOME, '.codex'), P.join(dir, '.codex'));
+    code(await enable({ agents: ['codex'] }), 403, 'harness.outside');
+    assert.deepStrictEqual(fs.readdirSync(P.join(box.env.HOME, '.codex')), []);
+  }
+});
+
 test('ghostdev plugins: from a shell of the user, and only to look from a workspace', async (t) => {
   const { app, box, boot, kit, project, state } = await start(t);
   const cli = (args, { env = {}, server = app } = {}) => new Promise((resolve) => {
@@ -248,6 +366,13 @@ test('ghostdev plugins: from a shell of the user, and only to look from a worksp
   await said(['enable', 'kit', '--project', 'shop', '--confirm', digest]);
   assert.ok(fs.existsSync(P.join(dir, '.claude/skills/tidy/SKILL.md')));
   assert.match(await said(['show', 'kit']), /enabled in: shop/);
+  await said(['disable', 'kit', '--project', pid]);
+  const codex = await cli(['enable', 'kit', '--project', 'shop', '--agent', 'claude,codex']);
+  for (const part of ['.codex/config.toml', '[mcp_servers.kit]', 'bearer_token_env_var = "KIT_TOKEN"', '.agents/skills/tidy']) assert.ok(codex.out.includes(part), `${part} in ${codex.out}`);
+  assert.match(codex.err, /--agent claude,codex --confirm/);
+  await said(['enable', 'kit', '--project', 'shop', '--agent', 'claude,codex', '--confirm', digest]);
+  assert.ok(read(P.join(dir, '.codex/config.toml')).includes('[mcp_servers.kit]'));
+  assert.strictEqual((await cli(['enable', 'kit', '--project', 'shop', '--agent', 'nope', '--confirm', digest])).status, 2);
   assert.deepStrictEqual(JSON.parse(await said(['list', '--json'])).plugins.map((x) => [x.id, x.enabled]), [['harbor', false], ['kit', true]]);
   assert.match(await said(['update', 'kit']), /up to date/);
   await said(['disable', 'kit', '--project', pid]);

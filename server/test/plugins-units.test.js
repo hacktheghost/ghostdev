@@ -218,3 +218,53 @@ test('the plugins of the catalog are sound, and no other machine reaches plugins
   assert.deepStrictEqual([...new Set(kinds)].sort(), ['panel', 'skill', 'theme']);
   for (const path of ['/plugins', '/plugins/install', '/plugins/page']) assert.strictEqual(sharedPath(path), false);
 });
+
+// ---- the files of the other agents ----
+const others = require('../modules/harness/mcp-agents');
+const toml = require('../modules/harness/toml');
+
+test('an MCP server as each agent takes it, or why not', () => {
+  const entry = (id, config, secrets) => { try { return others.entryFor(others.agentOf(id), { name: 's', config, secrets }); } catch (e) { return e.code; } };
+  const http = { type: 'http', url: 'https://h/${PATH_ID}', headers: { Authorization: 'Bearer ${T}', 'X-A': '${A}', 'X-B': 'b ${B}' } };
+  const local = { command: 'run', args: ['--a'], env: { T: '${T}', U: '${V}', W: '${W:-x}' } };
+  assert.deepStrictEqual(entry('claude', http), http);
+  assert.deepStrictEqual(entry('gemini', local), local);
+  assert.strictEqual(entry('codex', http), 'harness.agentVariable');
+  const plain = { ...http, url: 'https://h/' };
+  assert.strictEqual(entry('codex', plain), 'harness.agentVariable', 'a variable inside a text has no place');
+  assert.deepStrictEqual(entry('codex', plain, { B: 'x' }), { url: 'https://h/', http_headers: { 'X-B': 'b x' }, env_http_headers: { 'X-A': 'A' }, bearer_token_env_var: 'T' });
+  assert.strictEqual(entry('codex', local), 'harness.agentVariable', 'nor has another name, or a default');
+  assert.deepStrictEqual(entry('codex', { command: 'run', env: { T: '${T}', M: 'm' } }), { command: 'run', args: [], env: { M: 'm' }, env_vars: ['T'] });
+  assert.strictEqual(entry('qwen', local), 'harness.agentVariable', 'no defaults there');
+  assert.strictEqual(entry('pi', http), 'harness.agentVariable', 'not in the address');
+  assert.deepStrictEqual(entry('kiro', plain), { url: 'https://h/', headers: http.headers });
+  assert.deepStrictEqual(entry('antigravity', plain, { T: 't', A: 'a', B: 'b' }), { serverUrl: 'https://h/', headers: { Authorization: 'Bearer t', 'X-A': 'a', 'X-B': 'b b' } });
+  for (const [id, wanted] of [['claude', { type: 'sse', url: 'https://h/' }], ['gemini', { url: 'https://h/' }], ['qwen', { url: 'https://h/' }], ['codex', 'harness.agentSse'], ['antigravity', 'harness.agentSse'], ['pi', 'harness.agentSse'], ['kiro', 'harness.agentSse']]) {
+    assert.deepStrictEqual(entry(id, { type: 'sse', url: 'https://h/', headers: {} }), wanted, id);
+  }
+  // Text these CLIs would read as something else, a command in one case.
+  const typed = (id, value) => entry(id, { command: 'run', env: { T: '${T}' } }, { T: value });
+  assert.deepStrictEqual(['!id', 'a$HOME', 'a${HOME}', 'cost $5'].map((v) => typeof typed('pi', v)), ['string', 'string', 'string', 'string']);
+  assert.deepStrictEqual(['!id', 'a$HOME', '100%'].map((v) => typeof typed('gemini', v)), ['object', 'string', 'object']);
+  assert.deepStrictEqual(typed('codex', '$HOME "x" \\ \u007f'), { command: 'run', args: [], env: { T: '$HOME "x" \\ \u007f' } });
+});
+
+test('config.toml: a table goes in at the end and out again, whatever else is there', () => {
+  const entry = { command: 'npx', args: ['-y', 'a "b"', 'c\\d'], env: { 'A.B': '= "x", y = "z" }', N: '[mcp_servers.no]' } };
+  const own = ['', 'a = 1', 'a = 1\n', '# [mcp_servers.kit]\n', 'x = """\n[mcp_servers.kit]\n"""\ny = \'\'\'\n[mcp_servers.kit]\'\'\'\n', 'a = [\n  "]", # ]\n  { b = "}" }\n]\n[mcp_servers.mine]\ncommand = "x"\n[mcp_servers.mine.env]\nA = "1"\n',
+    '[[list]]\nn = 1\n[[list]]\nn = 2\n', 'a = 1\r\n[b]\r\nc = "d"\r\n', '\ufeffa = 1\n', 'd = 1979-05-27T07:32:00Z\nf = 1e3\n"quoted key" = true\na."b c".d = 1\n'];
+  for (const text of own) {
+    const made = toml.append(text, ['mcp_servers', 'kit'], entry);
+    assert.ok(made.startsWith(text));
+    const found = toml.tablesOf(made, ['mcp_servers']).get('kit');
+    assert.deepStrictEqual(found.table, entry, JSON.stringify(text));
+    const back = toml.cut(made, found);
+    assert.strictEqual(back, text && !text.endsWith('\n') ? `${text}\n` : text);
+    // Something added after it stays where it is.
+    const more = toml.cut(`${made}\n[later]\nz = 1\n`, toml.tablesOf(`${made}\n[later]\nz = 1\n`, ['mcp_servers']).get('kit'));
+    assert.ok(more.startsWith(text) && more.endsWith('[later]\nz = 1\n'), more);
+  }
+  const table = (text) => toml.tablesOf(text, ['mcp_servers']).get('kit');
+  for (const text of ['[mcp_servers.kit]\ncommand = "x" # mine\n', '[mcp_servers.kit]\ncommand = "x"\n[mcp_servers.kit.env]\nA = "1"\n', '[mcp_servers.kit]\nenabled = false\n', '[mcp_servers]\nkit = { command = "x" }\n', 'mcp_servers.kit.command = "x"\n', '[mcp_servers."kit"]\ncommand = "x"\n']) assert.strictEqual(table(text).table, null, text);
+  for (const text of ['mcp_servers = {}\n', '[[mcp_servers]]\n', 'a = "x\n', '[a\n', 'a = [1\n', 'nonsense\n', 'a = """x\n']) assert.throws(() => toml.tablesOf(text, ['mcp_servers']), toml.TomlError, text);
+});

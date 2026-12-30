@@ -22,8 +22,9 @@ const isAgent = (r) => r.argc > 0 && !isShell(r);
 // Not ended by itself or by the user, as far as anybody wrote down.
 const unended = (r) => r.exitCode === null || KILLED.has(r.exitCode);
 
+// accountEnv(agentId, account) -> what an account adds to the environment of its sessions.
 // keepStopped(workspaceId) -> true when something else (a finished mission) says no.
-function createRestore({ cfg, store, events, launches, tmux, workspaces, agents, notices, keepStopped = () => false }) {
+function createRestore({ cfg, store, events, launches, tmux, workspaces, agents, notices, accountEnv = () => ({}), keepStopped = () => false }) {
   const pending = new Map((store.get('restore') || []).map((p) => [p.session, p])); // session that is not running -> what ran there
   const loose = new Map(Object.entries(store.get('looseSessions') || {})); // sessions of no workspace: name -> { cwd, created }
   const closing = new Map(); // session ghostdev is ending or renaming -> when
@@ -69,6 +70,14 @@ function createRestore({ cfg, store, events, launches, tmux, workspaces, agents,
     if (isShell(r)) p.cwd = r.cwd || null;
     // Nothing was ever said in it: there is no conversation, and asking for one ends in an error.
     if (r.detect === 'claude-hooks' && r.turned === false) p.fresh = true;
+    const def = p.conversation ? agents.get(r.agent) : null;
+    if (def && def.kept) {
+      let env = cfg.env;
+      try { env = Object.assign({}, env, accountEnv(r.agent, r.account || undefined)); } catch (e) { /* an account that was removed */ }
+      const kept = def.kept(env, p.conversation);
+      if (kept === false) p.fresh = true;
+      if (kept === null) p.conversation = null; // the latest one of the folder, then
+    }
     return p;
   }
   const looseEntry = (session, l, now) => ({ session, workspaceId: null, agent: 'shell', cwd: l.cwd || null, created: l.created, lostAt: now, reason: 'restart', was: [] });

@@ -1,6 +1,6 @@
 # Search and replace, the conflict view and the image diff, looked at in a browser
 
-Checked on 2026-12-29 with headless Chromium, at 1440 and 390 px, against a throwaway stack (`scripts/ui-stack.sh`: private tmux socket, temporary state and files root).
+Checked on 2026-12-29, and the further image cases on 2026-12-30, with headless Chromium, at 1440 and 390 px, against a throwaway stack (`scripts/ui-stack.sh`: private tmux socket, temporary state and files root).
 
 ```sh
 scripts/ui-stack.sh --open --demo -- node scripts/ui-editor-check.mjs --out docs/qa/img/editor
@@ -17,6 +17,9 @@ scripts/ui-stack.sh --open --demo -- node scripts/ui-editor-check.mjs --out docs
 | Confirmed (390 only, it changes the files) | "Replaced 6 results in 2 files."; the list is searched again and shows what is left; the editor tab that had `router.js` open shows the new text ([390](img/editor-search-done-390.png)). On disk: both files rewritten, the match left out and the unchecked file untouched, the ignored file untouched |
 | Changed image, side by side | Before and after with dimensions and size ([1440](img/editor-image-side-1440.png), [390](img/editor-image-side-390.png)) |
 | Slider, divider moved to 35% | The old image left of the divider, the new one right of it; the clip follows the divider (`inset(0px 65% 0px 0px)`) ([1440](img/editor-image-slider-1440.png), [390](img/editor-image-slider-390.png)) |
+| Added, deleted | The one side there is, with dimensions and size, and nothing to compare |
+| Damaged PNG, PNG over 5 MB, `data.bin` | "cannot be shown", "too large to show here", and "Binary file." with 4 B → 6 B |
+| SVG with a script and an `onload` | Both sides as `<img>`, the script did not run; **Picture** shows its text and comes back |
 | Conflicted `settings.ini` | Two conflicts, each with base, ours and theirs in three columns (stacked at 390), "Conflicts decided: 0 of 2", save disabled ([1440](img/editor-conflict-1440.png), [390](img/editor-conflict-390.png)) |
 | Theirs for the first, both for the second | Each block shows its result, "2 of 2", save enabled ([1440](img/editor-conflict-chosen-1440.png), [390](img/editor-conflict-chosen-390.png)) |
 | File with markers, then Three-way view | The file with its markers and both buttons; coming back keeps the two choices ([1440](img/editor-conflict-markers-1440.png), [390](img/editor-conflict-markers-390.png)) |

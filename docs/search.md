@@ -56,4 +56,6 @@ Good to know:
 
 A changed image (PNG, JPEG, GIF, WebP, SVG, BMP, ICO, AVIF) in the diff viewer is shown **side by side**, before and after, each with its dimensions and size. When both versions exist, **Slider** lays one over the other with a divider: the old image to its left, the new one to its right. Drag the divider, click anywhere in the image, or use the arrow keys while it has the focus. The choice of mode is remembered.
 
+An added or deleted image shows the one side there is. An SVG is shown as a picture too, always through `<img>`, where its scripts do not run and nothing it links to is loaded; **Picture** in the header switches between the drawing and its text, which is where single hunks are staged and notes are left. An image over 5 MB, or one the browser cannot read, says so in its place. A binary file that is no image says that it is binary, with the size before and after.
+
 Both images are scaled to the same box, so the slider compares positions faithfully only when the two versions have the same proportions.

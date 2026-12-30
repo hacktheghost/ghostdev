@@ -17,6 +17,7 @@ What is written here was checked in desktop Chromium at phone sizes with touch e
 | Keyboard | The app is sized to the visible part of the screen, so the terminal's last lines, the key bar and the message box stay above the keyboard. Opening or closing a drawer, sheet or dialog never opens the keyboard: a tap on a terminal or a field does |
 | First run | With no workspace yet the drawer opens by itself once, with what to do first: add a project, install an agent |
 | Safe areas | The top bar, the key bar, sheets and the drawer keep clear of the notch and the home indicator (`viewport-fit=cover`, `env(safe-area-inset-*)`) |
+| Lost connections | Terminals reconnect by themselves, also when the connection died without a word (a suspended app, another network): it is checked on coming back after more than 10 s, when the network changes, and when what is typed gets no answer for 3 s; without a sign of life within 4 s more it is made again. The check has tmux draw the screen once more; the session is not touched |
 | Notifications | [Web Push](push.md), also with the app closed |
 | Dictation | The microphone key and button, where the browser can recognize speech: [dictation.md](dictation.md) |
 

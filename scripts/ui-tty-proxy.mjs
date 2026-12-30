@@ -9,6 +9,8 @@
 //
 // For checks of a lost connection (scripts/ui-reconnect-check.mjs), what a network does:
 //   POST /__proxy/drop   cuts every open terminal connection, without a closing handshake
+//   POST /__proxy/stall  every open terminal connection stays open and carries nothing any more,
+//                        either way and without a word; new ones work
 //   POST /__proxy/down   refuses everything from now on (and cuts), POST /__proxy/up ends that
 import http from 'node:http';
 import net from 'node:net';
@@ -33,6 +35,8 @@ function headersFor(req) {
 }
 
 const terminals = new Set();
+// Terminals of the app's own page too (web/term): its websockets are the server's.
+const isTerminal = (url) => isTty(url) || /^\/api\/(machines|shared)\/tty\?/.test(url);
 let down = false;
 const drop = () => { for (const socket of terminals) socket.destroy(); };
 
@@ -41,6 +45,7 @@ const proxy = http.createServer(async (req, res) => {
     const what = req.url.slice(9);
     if (what === 'down') down = true;
     if (what === 'up') down = false;
+    if (what === 'stall') for (const socket of terminals) socket.stall();
     if (what === 'drop' || what === 'down') drop();
     res.writeHead(204).end();
     return;
@@ -62,7 +67,7 @@ proxy.on('upgrade', async (req, socket, head) => {
   socket.on('error', () => socket.destroy());
   const no = await asked(req);
   if (no) { socket.end(`HTTP/1.1 ${no} ${http.STATUS_CODES[no]}\r\nConnection: close\r\n\r\n`); return; }
-  if (tty) { terminals.add(socket); socket.on('close', () => terminals.delete(socket)); }
+  if (isTerminal(req.url)) { terminals.add(socket); socket.on('close', () => terminals.delete(socket)); }
   const own = headersFor(req);
   const out = net.connect(tty ? ttyd : server, '127.0.0.1', () => {
     let text = `${req.method} ${req.url} HTTP/1.1\r\n`;
@@ -74,6 +79,15 @@ proxy.on('upgrade', async (req, socket, head) => {
     out.write(head);
     out.pipe(socket).pipe(out);
   });
-  for (const [a, b] of [[out, socket], [socket, out]]) { a.on('error', () => b.destroy()); a.on('close', () => b.destroy()); }
+  let stalled = false;
+  socket.stall = () => {
+    stalled = true;
+    out.unpipe(socket);
+    socket.unpipe(out);
+    out.resume();
+    socket.resume();
+  };
+  // The end of the server's side is one of the things a stalled connection does not tell.
+  for (const [a, b] of [[out, socket], [socket, out]]) { a.on('error', () => a.destroy()); a.on('close', () => { if (!stalled || a === socket) b.destroy(); }); }
 });
 proxy.listen(listen, '127.0.0.1');

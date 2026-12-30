@@ -4,7 +4,7 @@
  * whoever reaches it, so they never do: nginx refuses them /tty (GET /auth/check), and their
  * terminals pass through here.
  *
- *   POST /shared/ticket { s }   access.js has checked that the session is shared; -> { url, ticket, readOnly }
+ *   POST /shared/ticket { s }   access.js has checked that the session is shared; -> { url, ticket, echo, readOnly }
  *   websocket /shared/tty?t=    one use, 30 seconds, and only with the cookie that asked for it
  *
  * Whether somebody may type is read from who they are when the socket opens, and nothing the
@@ -17,7 +17,7 @@ const { STATUS_CODES } = require('http');
 const { HttpError, readJson } = require('./http');
 const { SESSION_RE } = require('./launches');
 const { accept } = require('../modules/relay/ws');
-const { join } = require('../modules/machines/shared');
+const { join, isEcho } = require('../modules/machines/shared');
 const { attachTtyd, withToken, MAX_MESSAGE } = require('../modules/shared/attach-tty');
 
 const TICKET_MS = 30 * 1000;
@@ -54,7 +54,7 @@ function onlyWatching(conn) {
   const on = conn.on.bind(conn);
   return new Proxy(conn, {
     get(target, key) {
-      if (key === 'on') return (type, fn) => on(type, type === 'message' ? (data) => { const kept = pass(data); if (kept) fn(kept); } : fn);
+      if (key === 'on') return (type, fn) => on(type, type === 'message' ? (data) => { if (isEcho(data)) { conn.send(data); return; } const kept = pass(data); if (kept) fn(kept); } : fn);
       const value = target[key];
       return typeof value === 'function' ? value.bind(target) : value;
     }
@@ -78,7 +78,7 @@ function registerSharedTty(route, { cfg, auth, access, sessions, terminal, upgra
     if (tickets.size >= MAX_TICKETS) throw refuse(503, 'too many terminals are opening', 'shared.busy');
     const ticket = crypto.randomBytes(24).toString('base64url');
     tickets.set(ticket, { key, session: s, until: now() + TICKET_MS });
-    return { url: '../api/shared/tty', ticket, readOnly: person.role === 'viewer' };
+    return { url: '../api/shared/tty', ticket, echo: true, readOnly: person.role === 'viewer' };
   });
 
   // Who may have this terminal now; null for nobody.

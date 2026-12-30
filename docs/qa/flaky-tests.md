@@ -172,6 +172,29 @@ Same host. "Before" and "after" are 20 runs of one file, four at a time, next to
 
 ---
 
+## Fourth round (2026-12-30): two browser checks
+
+`scripts/ui-roots-check.mjs` and `scripts/ui-pick-check.mjs` had each timed out once at the end of a long sequence. "Before" ran from a copy of the commit before the fix; "busy" is three runs at a time beside 30 busy loops (load 42 to 51). Other people's stacks were running on the machine during all of it, so no run had it entirely to itself.
+
+| Check | Before | After, one at a time | After, busy |
+|---|---|---|---|
+| `ui-roots-check` | 7/10 fail | 0/10 | 0/15 |
+| `ui-pick-check` | 0/10; busy 1/15 | 0/10 | 0/15 |
+
+### 14. `ui-roots-check.mjs` — "timeout (while --click-if #more-settings)": a defect of the product
+
+- **Cause:** a terminal took the keyboard whenever its connection opened or came back (`terminal.focus()` in ttyd's page and in `web/term/term.js`). The interface sees a frame take the focus as the window losing it, and closes the open menu. The check opens the menu of the top bar while the first terminal is still connecting; a person met the same thing at every reconnection, and lost the focus of the field they were typing in.
+- **How shown:** with a menu open, `POST /__proxy/drop` closed it every time, at 1440 and at 390 px. `ui-reconnect-check.mjs` now has that case and one with a text field; both fail on the code before the fix.
+- **Fix (product):** `web/js/terminal/frames.js` makes the call of that moment do nothing. The interface gives the keyboard itself when a terminal is ready, and not while a menu or dialog is open or on a touch screen.
+- **Fix (driver):** `--click` and `--click-if` of `ui-shot.mjs` waited until the timeout of the whole run for an element that had been there and went away. They say so after 10 s.
+
+### 15. `ui-pick-check.mjs` — "timeout (while --wait .or-port)": only load
+
+- **Cause:** two races of the check with a page that is still loading, seen by recording the state of the page when it got stuck (4 times, five pages at a time beside 30 busy loops). Panels come with their modules, and the menu of all panels was opened before Browser was in it (3); or the tabs moved between measuring where to click and clicking, and Files got the click (1).
+- **Fix (checks):** `ui-pick-check`, `ui-preview-check` and `ui-agent-browser-check` wait, for up to 30 s, until the panel is there. `ui-shot.mjs` clicks once the element has stopped moving and is what the click would reach, for up to 3 s. A panel that never comes, or a step that hangs, still fails.
+
+---
+
 ## Full suite check
 
 After the first round: `cd server && node --test` passed with 636 tests, 635 pass, 0 fail, 1 skipped (`terminal-host.test.js`, which needs `GHOSTDEV_HOST_BIN`).

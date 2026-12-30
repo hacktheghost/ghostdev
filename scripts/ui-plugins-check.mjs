@@ -12,6 +12,7 @@
 //   PREFIX-panel-W.png     the note panel in use
 //   PREFIX-probe-W.png     the panel that tries what it must not
 //   PREFIX-kit-W.png       a skill and an MCP server: files, command, secret, project
+//   PREFIX-agents-W.png    the same with three agents chosen: what each gets
 //   PREFIX-installed-W.png the section with all of them
 //   PREFIX-refused-W.png   a folder that is no plugin
 // It checks through the API and on disk what each step left. Exit status: 0, or 1 when a step or
@@ -159,19 +160,30 @@ for (const width of widths) {
   const [project] = await api('GET', '/projects');
   shot(width, [...fromFolder(kitDir), ...reviewed('kit'), ...says('.ask-command', 'npx -y "kit mcp"'), ...says('.plugin-part .is-warn', 'Bash(rm *)'), ...says('.plugin-part .is-warn', 'run.sh'),
     '--click', '.plugin-source summary', ...says('.plugin-file', 'Tidy up.'), '--shot', `${out}-kit`,
+    // Claude Code alone at first. Antigravity needs the value, and can be chosen once it is typed.
+    ...sees(`document.querySelector('#plugin-agent-claude').checked && document.querySelectorAll('#plugin-agents input:checked').length === 1`, 'Claude Code to be the one chosen'),
+    ...sees(`document.querySelector('#plugin-agent-antigravity').disabled`, 'Antigravity to wait for the value'), ...says('[data-agent="antigravity"] .is-warn', 'KIT_TOKEN'),
+    '--click', '#plugin-agent-claude', ...sees(`document.querySelector('#plugin-ok').disabled`, 'Enable to be off without an agent'), '--click', '#plugin-agent-claude', ...sees(`!document.querySelector('#plugin-ok').disabled`, 'and on with one'),
+    '--click', '#plugin-agent-codex', ...says('[data-agent="codex"] pre', '[mcp_servers.kit]'), ...says('[data-agent="codex"] pre', 'env_vars = ["KIT_TOKEN"]'), ...says('[data-agent="codex"]', '.agents/skills/tidy/'),
     '--eval', `(() => { const s = document.getElementById('plugin-place'); s.selectedIndex = [...s.options].findIndex((o) => o.text === ${JSON.stringify(project.name)}); return s.value; })()`,
-    '--click', '#plugin-secret-kit-KIT_TOKEN', '--type', `tok-${width}`, ...accept, ...says('.plugin-targets', project.name), '--sleep', '300', '--shot', `${out}-installed`]);
+    '--click', '#plugin-secret-kit-KIT_TOKEN', '--type', `tok-${width}`,
+    ...sees(`!document.querySelector('#plugin-agent-antigravity').disabled`, 'Antigravity to be there now'), '--click', '#plugin-agent-antigravity', ...says('[data-agent="antigravity"] pre', '••••••'), ...says('[data-agent="codex"] pre', 'env = { KIT_TOKEN = "••••••" }'),
+    ...sees(`document.querySelector('.plugin-review .form-body').scrollWidth <= document.querySelector('.plugin-review .form-body').clientWidth`, 'nothing to be wider than the dialog'), '--shot', `${out}-agents`,
+    ...accept, ...says('.plugin-targets', project.name), ...says('.plugin-targets', 'Claude Code, Codex, Antigravity CLI'), '--sleep', '300', '--shot', `${out}-installed`]);
   const mcp = join(project.path, '.mcp.json'), skill = join(project.path, '.claude/skills/tidy/SKILL.md');
   expect(`${width}: the skill is in the project`, existsSync(skill));
   expect(`${width}: and the MCP server with its token`, existsSync(mcp) && JSON.parse(readFileSync(mcp, 'utf8')).mcpServers.kit.env.KIT_TOKEN === `tok-${width}`);
+  const others = ['.codex/config.toml', '.agents/mcp_config.json', '.agents/skills/tidy/SKILL.md'].map((p) => join(project.path, p));
+  expect(`${width}: Codex and Antigravity have theirs`, others.every(existsSync) && others.slice(0, 2).every((p) => readFileSync(p, 'utf8').includes(`tok-${width}`)));
   expect(`${width}: which the server does not tell`, !JSON.stringify(await api('GET', '/plugins')).includes(`tok-${width}`));
 
   // ---- an update shown first, a refusal, and everything out again ----
   write(kitDir, { 'ghostdev-plugin.json': { ...JSON.parse(readFileSync(join(kitDir, 'ghostdev-plugin.json'), 'utf8')), version: '1.1.0' } });
-  shot(width, [...settings('plugins'), '--click', act('kit', 'update'), '--wait', '#plugin-review[open]', ...says('.plugin-change', 'From 1.0.0 to 1.1.0'), ...accept, ...says('.plugin-row[data-plugin="kit"]', '1.1.0'),
+  shot(width, [...settings('plugins'), '--click', act('kit', 'update'), '--wait', '#plugin-review[open]', ...says('.plugin-change', 'From 1.0.0 to 1.1.0'), ...says('[data-agent="antigravity"] pre', '••••••'), ...accept, ...says('.plugin-row[data-plugin="kit"]', '1.1.0'),
     '--click', '#pl-location', '--type', plainDir, '--click', '#pl-add', ...says('.plugin-add .form-error', 'ghostdev-plugin.json'), '--shot', `${out}-refused`], ['plugins/install 404', 'status of 404']);
   expect(`${width}: the token outlives the update`, JSON.parse(readFileSync(mcp, 'utf8')).mcpServers.kit.env.KIT_TOKEN === `tok-${width}`);
   shot(width, [...settings('plugins'), '--click', act('kit', 'remove'), '--click', 'dialog[open] .ask .btn.danger', ...sees(`!document.querySelector('#pl-installed [data-plugin="kit"]')`, 'it to be gone')]);
+  expect(`${width}: nor for the other agents`, !existsSync(others[2]) && !readFileSync(others[0], 'utf8').trim() && !readFileSync(others[1], 'utf8').includes('kit'));
   expect(`${width}: nothing of it is left in the project`, !existsSync(skill) && !Object.keys(JSON.parse(readFileSync(mcp, 'utf8')).mcpServers || {}).length);
   for (const { id } of (await api('GET', '/plugins')).plugins) await api('POST', '/plugins/remove', { id });
 }

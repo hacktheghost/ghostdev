@@ -37,7 +37,7 @@ export function asks(p) {
   }
   for (const s of p.skills) {
     out.push({ kind: 'skill', title: 'pl_k_skill', name: s.name, lines: [
-      { key: 'pl_a_skill', vars: { path: `.claude/skills/${s.name}/` } },
+      { key: 'pl_a_skill' },
       ...(s.allowedTools.length ? [{ key: 'pl_a_tools', vars: { tools: s.allowedTools.join(', ') }, warn: true }] : []),
       ...(s.hooks ? [{ key: 'pl_a_hooks', warn: true }] : []),
       ...(s.commands ? [{ key: 'pl_a_commands', warn: true }] : []),
@@ -53,6 +53,9 @@ export function asks(p) {
   }
   return out;
 }
+
+/** The agents a plugin is enabled for, wherever it is: Claude Code when it is not yet. */
+export const agentsOf = (p) => { const ids = new Set((p.targets || []).flatMap((x) => x.agents || ['claude'])); return ids.size ? [...ids] : ['claude']; };
 
 /** Where a plugin that goes into projects can still go: [{ project, name, scope }]. */
 export function placesFor(p, projects) {

@@ -155,7 +155,7 @@ POST /artifacts/remove POST /artifacts/links POST /artifacts/share POST /artifac
 GET /sessions/restore/settings POST /sessions/restore/settings
 GET /desktop/update POST /desktop/update POST /desktop/update/check
 GET /db/files POST /db/save POST /db/test POST /db/remove
-GET /plugins GET /plugins/places GET /plugins/file GET /plugins/page POST /plugins/install POST /plugins/enable POST /plugins/disable POST /plugins/update POST /plugins/remove
+GET /plugins GET /plugins/places GET /plugins/writes GET /plugins/file GET /plugins/page POST /plugins/install POST /plugins/enable POST /plugins/disable POST /plugins/update POST /plugins/remove
 `.trim().split(/\s+(?=[A-Z]+ \/)/);
 
 // Signing in and out, for anybody: auth.js looks after these itself.

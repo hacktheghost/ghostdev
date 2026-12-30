@@ -319,6 +319,13 @@ exec '${process.execPath}' '${path.join(root, 'server', 'test', 'fake-agent.js')
   await home.until('an answer after the cut', `${terminalText}.includes('back-44')`, 45000);
   expect('after the cut the same terminal goes on by itself', true);
   await home.shot('back');
+  // The connection of this page dies without a word: open, and carrying nothing.
+  await fetch(new URL('/__proxy/stall', origin), { method: 'POST' });
+  await home.eval(type('lost\r'));
+  await sleep(12000);
+  await home.eval(type('echo alive-$((50+5))\r'));
+  await home.until('an answer after a silent end', `${terminalText}.includes('alive-55')`, 20000);
+  expect('a connection that died without a word is noticed, and made again', true);
   await home.send('Page.reload');
   await sleep(500);
   await home.until('the app after a reload', READY);

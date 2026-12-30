@@ -336,6 +336,10 @@ async function useTerminal(a, b, id, session, extra = async () => {}) {
   await waitFor(() => t.text().includes('remote-42'), { what: 'the answer of the shell' });
   t.resize(101, 33);
   await waitFor(() => { shell('stty size'); return t.text().includes('33 101') || t.text().includes('32 101'); }, { interval: 300, what: 'the new size' });
+  // The page's question whether the connection lives: answered by this server.
+  const before = t.text().length;
+  t.conn.send('?');
+  await waitFor(() => t.text().slice(before).includes('?'), { what: 'the echo' });
   await extra(t, shell);
   return t;
 }

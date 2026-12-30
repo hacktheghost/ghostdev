@@ -75,6 +75,10 @@ const created = await api('POST', '/workspaces/create', { kind: 'dir', path: 'de
 const ws = await until('the workspace', async () => (await api('GET', '/workspaces')).find((w) => w.id === created.id && w.status === 'ready'));
 await until('the port in the list', async () => (await api('GET', `/preview/ports?ws=${ws.id}`)).ports.some((p) => p.port === port));
 
+// Panels come with their modules, one by one: on a busy machine the menu of all panels can be opened
+// before this one is in it. Its tab is in the page from then on, shown or not.
+const registered = (id) => `new Promise((done, fail) => { const end = Date.now() + 30000; (function look() {
+  if (document.getElementById('panel-tab-${id}')) done(true); else if (Date.now() > end) fail(new Error('the panel ${id} never came')); else setTimeout(look, 100); })(); })`;
 const select = `import('/js/workbench/index.js').then((m) => { m.select(${JSON.stringify(ws.id)}); return m.currentWorkspace()?.name; })`;
 const terminal = `fetch('/api/sessions/peek?s=${ws.sessions[0]}&lines=200', { headers: { 'X-Ghostdev': '1' } }).then((r) => r.json()).then((j) => (j.text.match(/Selector: #plan-pro/g) || []).length + ' message(s) in the terminal')`;
 const pickState = `JSON.stringify({ bar: document.querySelector('.or-pick').hidden ? 'hidden' : document.querySelector('.or-pick').dataset.stage, pressed: document.querySelector('.or-browser-pick').getAttribute('aria-pressed') })`;
@@ -82,7 +86,7 @@ const run = spawnSync(process.execPath, [join(here, 'ui-shot.mjs'), entry, '--wi
   '--eval', select,
   '--eval', `document.querySelector('#right')?.offsetParent ? 'panel open' : (document.querySelector('#right-toggle').click(), 'opened panel')`,
   // The tab, or where it does not fit the menu of all panels.
-  '--click', '#panel-tab-preview || #right-more', '--click-if', '#panel-menu-preview', '--wait', '.or-port',
+  '--eval', registered('preview'), '--click', '#panel-tab-preview || #right-more', '--click-if', '#panel-menu-preview', '--wait', '.or-port',
   '--click', '.or-port .btn.primary', '--wait', '.or-browser-frame', '--sleep', '1500',
   // The page has been posting forged picks all along: without the mode on, nothing listens.
   '--eval', pickState,

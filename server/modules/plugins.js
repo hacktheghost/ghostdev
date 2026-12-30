@@ -17,6 +17,7 @@ const { MARK: PHONE } = require('./relay/upstream');
 const manifests = require('./plugins/manifest');
 const { collect, folderReader, gitReader, gitUrl } = require('./plugins/source');
 const { review } = require('./plugins/review');
+const { AGENTS, agentOf, keptNames, preview } = require('./harness/mcp-agents');
 
 const fsp = fs.promises;
 const MAX_PLUGINS = 100;
@@ -101,7 +102,7 @@ exports.register = (app) => {
   async function view(record) {
     const base = {
       id: record.id, source: record.source, installedAt: record.installedAt, updatedAt: record.updatedAt, enabled: record.enabled, digest: record.digest,
-      targets: record.targets.map((t) => ({ project: t.project, projectName: (app.projects.get(t.project) || {}).name || null, scope: t.scope }))
+      targets: record.targets.map((t) => ({ project: t.project, projectName: (app.projects.get(t.project) || {}).name || null, scope: t.scope, agents: t.agents || ['claude'] }))
     };
     try { return Object.assign(base, review(await load(folderOf(record.id), record.digest))); } catch (e) {
       if (!(e instanceof app.HttpError)) throw e;
@@ -152,7 +153,15 @@ exports.register = (app) => {
     if (!found) throw fail(503, 'the agent setup module is not running', 'plugin.noHarness');
     return found;
   };
-  const wanted = ({ manifest, files }, secrets = {}) => ({
+  // { server: [NAME] } of `target` as a change to `manifest` leaves it.
+  const stillTyped = (target, manifest) => Object.fromEntries(manifest.servers.map((s) => {
+    const was = target.servers.find((x) => x.name === s.name);
+    const names = Object.entries(target.typed || {}).filter(([name]) => name === s.name).flatMap(([, x]) => x);
+    return [s.name, keptNames(was && was.config, s.config, names)];
+  }).filter(([, names]) => names.length));
+
+  const wanted = ({ manifest, files }, secrets = {}, agents = ['claude']) => ({
+    agents,
     skills: manifest.skills.map((skill) => ({
       name: skill.name,
       files: Object.fromEntries([...files].filter(([path]) => path.startsWith(`${skill.path}/`)).map(([path, bytes]) => [path.slice(skill.path.length + 1), bytes]))
@@ -186,7 +195,7 @@ exports.register = (app) => {
     for (const target of targets) {
       try { kept.push(...(await bundles().apply(req, target, { remove: target })).kept); } catch (e) {
         if (!e.extra || !['harness.project', 'harness.outside'].includes(e.extra.code)) throw e;
-        kept.push(...target.skills.map((s) => `.claude/skills/${s.name}`), ...target.servers.map((s) => `.mcp.json: ${s.name}`));
+        kept.push(...target.skills.map((s) => `${s.root || '.claude/skills'}/${s.name}`), ...target.servers.map((s) => `${agentOf(s.agent).file}: ${s.name}`));
       }
       record.targets = record.targets.filter((t) => t !== target);
       save(record); // what is out is out, also when the next one fails
@@ -237,7 +246,7 @@ exports.register = (app) => {
   });
 
   app.route('POST', '/plugins/enable', async (req) => {
-    const { id, digest, project, scope = 'project', secrets } = await bodyOf(req);
+    const { id, digest, project, scope = 'project', secrets, agents = ['claude'] } = await bodyOf(req);
     return change(async () => {
       const record = recordOf(id);
       if (digest !== record.digest) throw fail(409, 'the plugin is not the one that was shown: look at it again', 'plugin.moved');
@@ -248,8 +257,15 @@ exports.register = (app) => {
         if (!['project', 'user'].includes(scope)) throw fail(400, 'scope is project or user', 'plugin.scope');
         if (scope === 'user' && found.manifest.servers.length) throw fail(400, 'MCP servers are added to one project', 'plugin.mcpScope');
         if (record.targets.some((t) => (scope === 'user' ? t.scope === 'user' : t.scope === scope && t.project === project))) throw fail(409, 'it is enabled there already', 'plugin.enabledThere');
-        const done = await bundles().apply(req, { project, scope }, { add: wanted(found, typed) });
-        record.targets.push({ project, scope, skills: done.skills, servers: done.servers });
+        const known = Array.isArray(agents) && agents.length && new Set(agents).size === agents.length && agents.every((a) => typeof a === 'string' && agentOf(a));
+        if (!known || (scope === 'user' && agents.join() !== 'claude')) throw fail(400, `agents is a list of: ${AGENTS.map((a) => a.id).join(', ')}; in your own configuration only claude`, 'plugin.agents');
+        // Nothing would be written for it, and yet it would be listed.
+        const idle = agents.map(agentOf).find((a) => !a.skills && !found.manifest.servers.length);
+        if (idle) throw fail(400, `${idle.name} takes nothing this plugin has`, 'plugin.agentNothing', { agent: idle.name });
+        const done = await bundles().apply(req, { project, scope }, { add: wanted(found, typed, agents) });
+        // The names of what was typed, not the values: an update says what becomes of them.
+        const names = Object.fromEntries(Object.entries(typed).map(([server, values]) => [server, Object.keys(values)]));
+        record.targets.push({ project, scope, agents, typed: names, skills: done.skills, servers: done.servers });
       } else if (project !== undefined) throw fail(400, 'this plugin is not for one project', 'plugin.noProject');
       record.enabled = true;
       save(record);
@@ -299,9 +315,9 @@ exports.register = (app) => {
       const kept = [];
       if (!fits) kept.push(...await withdraw(req, record, [...record.targets]));
       for (const target of record.targets) {
-        const done = await bundles().apply(req, target, { remove: target, add: wanted(next) });
+        const done = await bundles().apply(req, target, { remove: target, add: wanted(next, {}, target.agents) });
         kept.push(...done.kept);
-        Object.assign(target, { skills: done.skills, servers: done.servers });
+        Object.assign(target, { typed: stillTyped(target, next.manifest), skills: done.skills, servers: done.servers });
         save(record);
       }
       await store(next.files, folderOf(id));
@@ -335,6 +351,25 @@ exports.register = (app) => {
       try { projects.push(await bundles().place(id)); } catch (e) { if (!e.extra) throw e; } // its folder is not there now
     }
     return { projects };
+  });
+
+  // What enabling writes, per agent: the very text, for the confirmation. `next` as below; `typed`
+  // (SERVER:NAME, with commas between) says which secrets will be typed: they are dots here.
+  app.route('GET', '/plugins/writes', async (req, res, query) => {
+    const record = recordOf(query.get('id'));
+    const next = query.get('next') === '1' && record.staged;
+    const { manifest } = next ? await load(stagedOf(record.id), record.staged.digest) : await load(folderOf(record.id), record.digest);
+    const typed = Object.create(null);
+    if (next) for (const target of record.targets) for (const [name, names] of Object.entries(stillTyped(target, manifest))) typed[name] = names;
+    for (const [server, name] of (query.get('typed') || '').split(',').filter(Boolean).slice(0, 100).map((v) => v.split(':'))) (typed[server] = typed[server] || []).push(name);
+    const installed = new Set((await app.agents.list()).filter((a) => a.available).map((a) => a.id));
+    return {
+      agents: AGENTS.filter((a) => a.skills || manifest.servers.length).map((agent) => {
+        const { writes, problems } = preview(agent, manifest.servers, typed);
+        const skills = manifest.skills.map((s) => (agent.skills ? { path: `${agent.skills}/${s.name}/`, skill: s.name } : null)).filter(Boolean);
+        return { id: agent.id, name: agent.name, installed: installed.has(agent.id), writes: [...skills, ...writes], problems, skipsSkills: !agent.skills && manifest.skills.length > 0 };
+      })
+    };
   });
 
   // A file as text, to read before saying yes; `next` for the version an update would bring.
