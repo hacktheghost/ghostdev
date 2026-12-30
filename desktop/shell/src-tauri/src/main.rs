@@ -10,10 +10,11 @@ use std::thread;
 use std::time::Duration;
 
 use ghostdev_supervisor::i18n::{text, Lang, Text};
-use ghostdev_supervisor::{deeplink, default_state_dir, nav, Config, Error, Event, Layout, QuitDecision, QuitMode, QuitPolicy, Supervisor};
+use ghostdev_supervisor::{deeplink, default_state_dir, external, nav, Config, Error, Event, Layout, QuitDecision, QuitMode, QuitPolicy, Supervisor};
 use serde_json::json;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
+use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 /// The main window: first the bundled start page, then the gateway.
@@ -38,8 +39,7 @@ impl Shell {
 
 /// A window on a bundled page. `boot` is what the page finds in
 /// `window.__GHOSTDEV_SHELL__`. It may only navigate to the bundled pages and to the
-/// gateway on loopback; links to anywhere else are cancelled (opening them in the
-/// system browser belongs to the bridge, T4.3 of docs/desktop-plan.md).
+/// gateway on loopback; a link to anywhere else opens in the system browser.
 fn local_window(app: &AppHandle, label: &str, page: &str, boot: serde_json::Value, size: (f64, f64)) -> tauri::Result<WebviewWindow> {
     let script = format!("window.__GHOSTDEV_SHELL__ = {boot};");
     WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
@@ -47,6 +47,12 @@ fn local_window(app: &AppHandle, label: &str, page: &str, boot: serde_json::Valu
         .inner_size(size.0, size.1)
         .initialization_script(&script)
         .on_navigation(|url| nav::allowed(url.as_str(), None))
+        // Links open with window.open (web/js/core/external.js). No window of ours is made for
+        // them: the address goes to the user's browser, or nowhere when it is not a web address.
+        .on_new_window(|url, _features| {
+            let _ = external::open(url.as_str());
+            NewWindowResponse::Deny
+        })
         .build()
 }
 
