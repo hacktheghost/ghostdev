@@ -11,7 +11,7 @@ const auth = require('../lib/auth');
 const { findRepos } = require('../lib/projects');
 const { createHarness } = require('./helpers/server-harness');
 const { createMachine, pairMachines } = require('./helpers/machines-stack');
-const { needsTmux, assertMode } = require('./helpers/platform');
+const { WIN, assertMode, needsSymlinks } = require('./helpers/platform');
 
 const code = (res, status, wanted) => {
   assert.deepStrictEqual([res.status, res.json && res.json.code], [status, wanted], res.text);
@@ -59,7 +59,7 @@ test('what can never be allowed, on Windows and macOS', () => {
     '\\\\.\\PhysicalDrive0', '\\\\?\\GLOBALROOT\\Device', '\\\\?\\C:\\Windows']) assert.strictEqual(why(path), 'root.system', path);
   for (const path of ['C:\\Users\\Other', 'c:\\users\\other\\code', 'C:\\Users\\Public']) assert.strictEqual(why(path), 'root.otherHome', path);
   for (const path of ['C:\\Users', 'C:\\Users\\Dev', 'c:\\USERS\\dev\\.ghostdev\\accounts']) assert.strictEqual(why(path), 'root.state', path);
-  assert.strictEqual(why('C:\\Users\\Dev\\.ssh'), 'root.secrets');
+  for (const path of ['.ssh', 'AppData\\Roaming\\gnupg', 'appdata\\local\\microsoft\\Credentials\\x', 'AppData\\Roaming\\Microsoft\\Protect']) assert.strictEqual(why(`C:\\Users\\Dev\\${path}`), 'root.secrets', path);
   for (const path of ['D:\\', 'D:\\code', 'd:/code/app', 'C:\\work', 'C:\\Users\\Dev\\code', '\\\\nas\\share\\code', '\\\\?\\D:\\code', 'D:\\Windows tools']) assert.strictEqual(why(path), null, path);
 
   const mac = { platform: 'darwin', stateDir: '/Users/dev/.ghostdev', homes: ['/Users/dev'], uid: 501, ownerOf: () => 0 };
@@ -73,7 +73,21 @@ test('typed paths: ~, quotes and drives', () => {
   const linux = (s) => roots.expand(s, { home: '/home/dev', platform: 'linux' });
   assert.deepStrictEqual(['~', '~/code/', ' /opt/x/ ', '~other/x', '"a"'].map(linux), ['/home/dev', '/home/dev/code/', '/opt/x/', '~other/x', '"a"']);
   const win = (s) => roots.expand(s, { home: 'C:\\Users\\Dev', platform: 'win32' });
-  assert.deepStrictEqual(['~', '~\\code', '~/code', '"D:\\my code"', 'D:/code'].map(win), ['C:\\Users\\Dev', 'C:\\Users\\Dev\\code', 'C:\\Users\\Dev\\code', 'D:\\my code', 'D:/code']);
+  assert.deepStrictEqual(['~', '~\\code', '~/code', '"D:\\my code"', 'D:/code', 'd:'].map(win), ['C:\\Users\\Dev', 'C:\\Users\\Dev\\code', 'C:\\Users\\Dev\\code', 'D:\\my code', 'D:/code', 'd:\\']);
+});
+
+test('the way to an allowed folder, whichever separator, case or "~" is typed', () => {
+  const win = (typed) => roots.leadingTo(['D:\\Work\\root', 'C:\\Users\\Dev\\code'], typed, { home: 'C:\\Users\\Dev', platform: 'win32' }).map((r) => r.shown);
+  assert.deepStrictEqual(win('D:\\Work\\'), ['D:\\Work\\root']);
+  assert.deepStrictEqual(win('D:\\Work/'), ['D:\\Work/root']);
+  assert.deepStrictEqual(win('d:/work/ro'), ['d:/work/root']);
+  assert.deepStrictEqual(win('d:/'), ['d:/Work\\root']);
+  assert.deepStrictEqual(['d', 'D:'].map(win), [['D:\\Work\\root'], ['D:\\Work\\root']]);
+  assert.deepStrictEqual(['~/', '~\\co'].map(win), [['~/code'], ['~\\code']]);
+  assert.strictEqual(win('~').length, 2);
+  assert.deepStrictEqual(['E:/', '/', 'D:\\Works/'].map(win), [[], [], []]);
+  const linux = (typed) => roots.leadingTo(['/srv/Work', '/home/dev/code'], typed, { home: '/home/dev', platform: 'linux' }).map((r) => r.shown);
+  assert.deepStrictEqual(['/srv/', '/SRV/w', '~/c', '/srv\\'].map(linux), [['/srv/Work'], ['/srv/Work'], ['~/code'], []]);
 });
 
 test('shown paths: the main root as ever, the others with their id, and nothing in between', (t) => {
@@ -110,7 +124,7 @@ test('GHOSTDEV_EXTRA_ROOTS: a list, with what may not be in it left out and said
 
 // ---- the API ----
 
-test('the owner\'s case: a folder outside, refused with help, allowed, opened as a folder', { skip: needsTmux }, async (t) => {
+test('the owner\'s case: a folder outside, refused with help, allowed, opened as a folder', async (t) => {
   const { box, app } = await start(t);
   const refused = code(await app.post('/projects/add', { path: `${box.outside}/`, name: 'Colibri' }), 403, 'folder.outside');
   assert.deepStrictEqual(refused.params, { path: box.outside, allowed: [box.root] });
@@ -183,17 +197,23 @@ test('each refusal of a typed path says what it is', async (t) => {
   assert.strictEqual(code(await add('~/'), 403, 'folder.outside').params.path, box.home);
 });
 
-test('only what was shown is allowed: links, system folders, state and covered folders are refused', async (t) => {
+test('only what was shown is allowed: links, system folders, state and covered folders are refused', { skip: needsSymlinks() }, async (t) => {
   const { box, app } = await start(t);
   const link = P.join(box.root, 'link');
   fs.symlinkSync(box.outside, link);
   assert.strictEqual(ok(await app.post('/roots/check', { path: link })).path, box.outside);
   assert.strictEqual(code(await app.post('/roots/add', { path: link }), 409, 'root.moved').params.path, box.outside);
-  const toEtc = P.join(box.root, 'innocent');
-  fs.symlinkSync('/etc', toEtc);
-  assert.strictEqual(ok(await app.post('/roots/check', { path: toEtc })).refused.code, 'root.system');
-  code(await app.post('/roots/add', { path: '/etc' }), 403, 'root.system');
-  code(await app.post('/roots/add', { path: '/' }), 403, 'root.system');
+  // The real ones of this machine, spelled as the system does (a check answers with that).
+  const env = (name) => fs.realpathSync.native(process.env[name]);
+  const system = WIN ? [env('SystemRoot'), P.join(env('SystemRoot'), 'System32'), env('ProgramFiles'), env('ProgramData'), `${process.env.SystemDrive}\\`] : ['/etc', '/'];
+  const toSystem = P.join(box.root, 'innocent');
+  fs.symlinkSync(system[0], toSystem);
+  assert.strictEqual(ok(await app.post('/roots/check', { path: toSystem })).refused.code, 'root.system');
+  for (const path of system) code(await app.post('/roots/add', { path }), 403, 'root.system');
+  if (WIN) {
+    for (const path of [`${system[0].toLowerCase()}/`, process.env.SystemDrive.toLowerCase()]) assert.strictEqual(ok(await app.post('/roots/check', { path })).refused.code, 'root.system', path);
+    code(await app.post('/roots/add', { path: env('PUBLIC') }), 403, 'root.otherHome');
+  }
   code(await app.post('/roots/add', { path: box.env.GHOSTDEV_STATE_DIR }), 403, 'root.state');
   code(await app.post('/roots/add', { path: box.tmp }), 403, 'root.state');
   code(await app.post('/roots/add', { path: P.join(box.outside, 'missing') }), 404, 'folder.notFound');
@@ -203,7 +223,7 @@ test('only what was shown is allowed: links, system folders, state and covered f
   assert.strictEqual((await app.get('/roots')).roots.length, 1);
 });
 
-test('files in another root: every operation, links out refused, protected folders out of reach', async (t) => {
+test('files in another root: every operation, links out refused, protected folders out of reach', { skip: needsSymlinks() }, async (t) => {
   const { box, app } = await start(t);
   const { id } = await allow(app, box.outside);
   const at = (path = '') => `//${id}${path && `/${path}`}`;
@@ -237,7 +257,7 @@ test('files in another root: every operation, links out refused, protected folde
   assert.ok(fs.existsSync(P.join(box.outside, 'CLAUDE.md')));
 });
 
-test('protected folders and the list itself stay out of reach; a root inside a root is not moved', async (t) => {
+test('protected folders and the list itself stay out of reach; a root inside a root is not moved', { skip: needsSymlinks() }, async (t) => {
   const box = createHarness('gdroots-');
   const state = P.join(box.root, 'state');
   const { app } = await start(t, { GHOSTDEV_STATE_DIR: state }, { box });
@@ -262,7 +282,7 @@ test('protected folders and the list itself stay out of reach; a root inside a r
   ok(await nested.post('/fs/delete', { path: `//${wide.id}/root/sub` }));
 });
 
-test('a project outside the main root: found, worktrees in the one place for them, git, search and harness', { skip: needsTmux }, async (t) => {
+test('a project outside the main root: found, worktrees in the one place for them, git, search and harness', async (t) => {
   const { box, app } = await start(t);
   box.git(box.outside, 'init', '-q');
   box.git(box.outside, 'add', '-A');
@@ -291,7 +311,7 @@ test('a project outside the main root: found, worktrees in the one place for the
   assert.ok(!fs.existsSync(ws.path));
 });
 
-test('worktrees may live in a configured root; elsewhere they are refused', { skip: needsTmux }, async (t) => {
+test('worktrees may live in a configured root; elsewhere they are refused', async (t) => {
   const box = createHarness('gdroots-');
   const trees = P.join(box.outside, 'trees');
   const { app } = await start(t, { GHOSTDEV_EXTRA_ROOTS: box.outside, GHOSTDEV_WORKTREES_DIR: trees }, { box });
@@ -310,7 +330,7 @@ test('worktrees may live in a configured root; elsewhere they are refused', { sk
   code(await elsewhere.post('/workspaces/create', { projectId: other.id, name: 'two' }), 400, 'workspace.worktreesOutside');
 });
 
-test('the list survives a restart; a folder replaced by a link is no longer in it', async (t) => {
+test('the list survives a restart; a folder replaced by a link is no longer in it', { skip: needsSymlinks() }, async (t) => {
   const { box, app } = await start(t);
   await allow(app, box.outside);
   await app.close();
@@ -334,7 +354,14 @@ test('suggestions for a path field stay in the allowed folders', async (t) => {
   assert.deepStrictEqual(await of(''), [{ path: box.root, repo: false }]);
   assert.deepStrictEqual(await of(`${box.root}/`), [{ path: `${box.root}/demo`, repo: true }]);
   assert.deepStrictEqual(await of(`${box.root}/.h`), [{ path: `${box.root}/.hidden`, repo: false }]);
-  assert.deepStrictEqual(await of(`${box.tmp}/`), [{ path: box.root, repo: false }], 'the way to a root, not its neighbours');
+  assert.deepStrictEqual(await of(`${box.tmp}/`), [{ path: `${box.tmp}/root`, repo: false }], 'the way to a root, not its neighbours');
+  if (WIN) {
+    assert.deepStrictEqual(await of(`${box.tmp}\\`), [{ path: box.root, repo: false }]);
+    assert.deepStrictEqual(await of(`${box.root}\\`), [{ path: `${box.root}\\demo`, repo: true }]);
+    const typed = box.root.toLowerCase().replace(/\\/g, '/');
+    assert.deepStrictEqual(await of(`${typed}/d`), [{ path: `${typed}/demo`, repo: true }]);
+    assert.strictEqual(ok(await app.post('/projects/add', { path: `${typed}/demo/` })).path, P.join(box.root, 'demo'));
+  }
   assert.deepStrictEqual(await of('/etc/'), []);
   assert.deepStrictEqual(await of('~/'), [], 'the home is outside here');
   await allow(app, box.outside);
@@ -361,7 +388,7 @@ test('who may allow a folder: not a phone, not an agent, and with the sign-in on
   ok(await closed.api('POST', '/roots/add', { body: { path: box.outside }, headers: { cookie } }));
 });
 
-test('another ghostdev cannot see or change the list, only be told that a folder is outside', { skip: needsTmux }, async (t) => {
+test('another ghostdev cannot see or change the list, only be told that a folder is outside', async (t) => {
   const a = await createMachine('home'), b = await createMachine('away');
   t.after(async () => { await a.close(); await b.close(); });
   const { id } = await pairMachines(a, b);
@@ -370,7 +397,7 @@ test('another ghostdev cannot see or change the list, only be told that a folder
   assert.deepStrictEqual((await b.get('/roots')).roots, []);
 });
 
-test('files dropped on the explorer in another root, and named to an agent from there', { skip: needsTmux }, async (t) => {
+test('files dropped on the explorer in another root, and named to an agent from there', async (t) => {
   const { box, app } = await start(t);
   const { id } = await allow(app, box.outside);
   const drop = ok(await app.post('/drops/begin', { dir: `//${id}/site`, items: [{ path: 'a.txt', size: 2 }] }));

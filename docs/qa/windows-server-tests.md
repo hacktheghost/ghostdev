@@ -201,6 +201,22 @@ One bug found while porting: a stand-in that read one line with `readline` resol
 - Skips: 52 expected. Of the 67, 14 were tests with the POSIX stand-ins (`accounts` 10, `handoff` 2, `agent-codex-e2e` 1, `usage-codex` 1) and one is the Qwen test. "qwen: an unreadable home…" stays skipped.
 - The Qwen test: "did not open (none)" means the typed line did not start the stand-in, or Git Bash took more than 25 seconds.
 
+## 2026-12-29: the run with 1037 tests
+
+977 passed, 3 failed, 57 skipped. The six failures of the run before are gone. The fixes below have not run on Windows yet.
+
+| Test | Cause | How sure | What was done |
+|---|---|---|---|
+| "only what was shown is allowed…" (`roots.test.js`) | The test links to `/etc`, which Windows does not have | In the log | Test: the Windows folder, System32, Program Files, ProgramData, the system drive and `C:\Users\Public` of the machine itself |
+| "suggestions for a path field…" (`roots.test.js`) | `D:\a\_temp\x/` was compared as text with `D:\a\_temp\x\root` | In the log and the code | **Product**: `leadingTo` in `lib/roots.js` takes either separator, any case and `~/`, and answers in the spelling that was typed; the field drops what does not continue its text |
+| "after a cut the same event stream…" (`relay-e2e.test.js`) | The test cuts every 100 ms. When the phone was not back from the last cut yet, there was nothing to cut and one connection fewer. The events all arrived: that is asserted one line before | Reproduced on Linux under load: 3 of 12 runs, 0 of 12 after | Test: it waits for the connection before it cuts it |
+
+Also in the product: `D:` typed alone means the drive, not the folder the server is in on it (`expand`); and the folders below `AppData` where Windows and GnuPG keep keys cannot be allowed, as `.ssh` cannot.
+
+A drive other than the system's may be allowed whole (`D:\`), on purpose.
+
+Five tests of `roots.test.js` were skipped as tests of tmux and are not: they pass on the session host and run on Windows from now on. **52 skips are expected.** They are the project, worktree and file-drop paths outside the main root, so failures of their own are possible.
+
 ## Installing agent CLIs
 
 `agent-setup-units.test.js` runs everywhere and checks the Windows plans, commands, launchers and messages as text; its test of `PATH` folders is POSIX only. `agent-setup-e2e.test.js` is skipped on Windows (its stand-in `npm` and `node` are POSIX scripts). So nothing of this has run on Windows. To try there by hand:

@@ -87,10 +87,11 @@ async function resolveShownEntry(cfg, shown) {
 
 const homeOf = (env) => env.HOME || os.homedir();
 
-// "~", and on Windows the quotes that "Copy as path" puts around it.
+// "~", and on Windows the quotes that "Copy as path" puts around it, and a drive without its "\", which
+// would mean the folder this process happens to be in on that drive.
 function expand(input, { home, platform = process.platform }) {
   let text = String(input).trim();
-  if (platform === 'win32') text = text.replace(/^"(.*)"$/, '$1');
+  if (platform === 'win32') text = text.replace(/^"(.*)"$/, '$1').replace(/^[a-z]:$/i, '$&\\');
   const path = platform === 'win32' ? P.win32 : P.posix;
   return /^~(?=$|\/)/.test(text) || (platform === 'win32' && text.startsWith('~\\')) ? path.join(home, text.slice(1)) : text;
 }
@@ -124,18 +125,33 @@ async function assertUsable(real) {
   try { await fsp.access(real, fs.constants.R_OK | fs.constants.X_OK); } catch (e) { throw refuse(403, `no permission to open ${real}`, 'folder.denied', { path: real }); }
 }
 
+const cutOf = (text, platform) => Math.max(text.lastIndexOf('/'), platform === 'win32' ? text.lastIndexOf('\\') : -1) + 1;
+
+// Those of `paths` that what is typed leads to: [{ path, shown }], `shown` spelled the way it is
+// ("~/", or on Windows either separator), since the field only offers what continues its text.
+function leadingTo(paths, typed, { home, platform = process.platform }) {
+  const win = platform === 'win32';
+  const plain = (text) => { const full = expand(text, { home, platform }); return win ? full.replace(/\//g, '\\') : full; };
+  const starts = (path, start) => (win ? path.toLowerCase().startsWith(start.toLowerCase()) : path.startsWith(start));
+  const prefix = typed === '~' ? '' : plain(typed).toLowerCase();
+  const head = typed.slice(0, cutOf(typed, platform));
+  const start = head && plain(head);
+  return paths.filter((path) => path.toLowerCase().startsWith(prefix))
+    .map((path) => ({ path, shown: starts(path, start) ? head + path.slice(start.length) : path }));
+}
+
 // Folders that continue what is typed, spelled the way it is: [{ path, repo }].
 async function suggestFolders(cfg, typed) {
   const text = typeof typed === 'string' && !typed.includes('\0') ? typed.trimStart() : '';
-  const cut = Math.max(text.lastIndexOf('/'), process.platform === 'win32' ? text.lastIndexOf('\\') : -1) + 1;
+  const cut = cutOf(text, process.platform);
+  const home = homeOf(cfg.env || {});
   const isRepo = (dir) => fsp.lstat(P.join(dir, '.git')).then(() => true, () => false);
-  const starts = async (prefix) => Promise.all(allRoots(cfg).filter((r) => r.path.toLowerCase().startsWith(prefix.toLowerCase()))
-    .map(async (r) => ({ path: r.path, repo: await isRepo(r.path) })));
-  if (!cut) return starts(text === '~' ? '' : text);
+  const roots = () => Promise.all(leadingTo(allRoots(cfg).map((r) => r.path), text, { home }).map(async ({ path, shown }) => ({ path: shown, repo: await isRepo(path) })));
+  if (!cut) return roots();
   const head = text.slice(0, cut), tail = text.slice(cut).toLowerCase();
   let dir;
-  try { dir = await fsp.realpath(P.resolve(cfg.filesRoot, expand(head, { home: homeOf(cfg.env || {}) }))); } catch (e) { return []; }
-  if (!allows(cfg, dir)) return starts(text);
+  try { dir = await fsp.realpath(P.resolve(cfg.filesRoot, expand(head, { home }))); } catch (e) { return []; }
+  if (!allows(cfg, dir)) return roots();
   if (isPrivate(dir) || cfg.filesEnabled === false) return [];
   const entries = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
   const names = entries.filter((e) => e.isDirectory() && (tail.startsWith('.') || !e.name.startsWith('.')) && e.name.toLowerCase().includes(tail) && !isPrivate(P.join(dir, e.name)))
@@ -154,6 +170,8 @@ const HOLDERS = ['/', '/usr', '/usr/local', '/var', '/private', '/Volumes', '/ru
 // The system's too, but a service has its home there.
 const SERVICES = ['/var/lib', '/var/log', '/var/spool', '/var/cache', '/var/db', '/var/mail', '/var/backups', '/var/run', '/var/lock'];
 const SECRETS = ['.ssh', '.gnupg', '.aws', '.kube', '.password-store'];
+// Where Windows and its GnuPG keep keys and saved passwords.
+const WIN_SECRETS = ['Roaming\\gnupg', ...['Roaming', 'Local'].flatMap((part) => ['Credentials', 'Crypto', 'Protect', 'Vault'].map((name) => `${part}\\Microsoft\\${name}`))].map((name) => `AppData\\${name}`);
 const WIN_SYSTEM = new Set(['windows', 'winnt', 'program files', 'program files (x86)', 'programdata', '$recycle.bin', '$windows.~bt', '$winreagent',
   'system volume information', 'recovery', 'boot', 'efi', 'perflogs', 'msocache', 'documents and settings', 'config.msi']);
 
@@ -186,7 +204,7 @@ function neverRoot(real, { platform = process.platform, stateDir, homes = [], ui
   } else if (HOLDERS.some(is) || SYSTEM.some((dir) => under(dir))) return system();
 
   if (stateDir && (mineAt(stateDir) || under(real, stateDir))) return no('root.state', `${real} holds the data and keys of ghostdev itself`);
-  for (const home of mine) if (SECRETS.some((name) => mineAt(path.join(home, name)))) return no('root.secrets', `${real} holds your keys`);
+  for (const home of mine) if ([...SECRETS, ...(platform === 'win32' ? WIN_SECRETS : [])].some((name) => mineAt(path.join(home, name)))) return no('root.secrets', `${real} holds your keys`);
   if (mine.some(mineAt)) return null;
 
   if (platform === 'win32') return onSystemDrive && segments[0] === 'users' ? otherHome() : null;
@@ -330,6 +348,6 @@ function createRoots({ env = {}, filesRoot, stateDir, log = (line) => console.er
 }
 
 module.exports = {
-  createRoots, neverRoot, expand, rootOf, allows, allRoots, extraRoots, locate, cleanShown, shownPath,
+  createRoots, neverRoot, expand, leadingTo, rootOf, allows, allRoots, extraRoots, locate, cleanShown, shownPath,
   resolveShown, resolveShownDir, resolveShownEntry, realFolder, confineFolder, suggestFolders
 };
