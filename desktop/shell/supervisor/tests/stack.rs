@@ -14,8 +14,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use ghostdev_supervisor::{
-    find_in_path, http_status, read_host_json, server_env, Config, Error, Event, HostClient, HostOrigin, Layout, QuitDecision, QuitMode,
-    QuitPolicy, Supervisor,
+    find_in_path, http_status, read_host_json, reveal, server_env, Config, Error, Event, HostClient, HostOrigin, Layout, QuitDecision,
+    QuitMode, QuitPolicy, Supervisor,
 };
 use serde_json::{json, Value};
 
@@ -281,6 +281,15 @@ fn starts_like_the_dev_script_and_stops_in_order() {
     assert_eq!(get(port, &path, None).0, 403);
     assert_eq!(get(port, "/api/sessions", Some(&cookie)).0, 200);
     assert_eq!(get(port, "/", Some(&cookie)).0, 200);
+
+    // "Show in folder": the page gets a ticket, and the shell the path, once.
+    let file = scratch.home().join("a b.txt");
+    fs::write(&file, "").unwrap();
+    let api = Api { port, cookie: cookie.clone() };
+    let ticket = api.post("/api/fs/reveal", json!({ "path": "a b.txt" }))["ticket"].as_str().unwrap().to_string();
+    assert_eq!(plain(reveal::path_of(port, &ticket).unwrap()), plain(file.canonicalize().unwrap()));
+    assert!(reveal::path_of(port, &ticket).is_err(), "a ticket works once");
+    assert_ne!(api.try_post("/api/fs/reveal", json!({ "path": "no-such.txt" })).0, 200);
 
     // One instance per state directory.
     assert!(matches!(Supervisor::start(scratch.config()), Err(Error::AlreadyRunning)));

@@ -70,7 +70,7 @@ function createGuards() {
   };
 }
 
-function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models = null, gitStats, notices, hooks, agentAuth, auth = null, upgrades = null, front = () => null,
+function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models = null, gitStats, notices, hooks, agentAuth, auth = null, upgrades = null, reveal = null, front = () => null,
   hookSettings, terminal, inspector, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags(),
   succeeded = createFlags(), needsUser = createNeeds(), conversations = createConversations() }) {
   const key = (k) => `mod:${name}:${k}`;
@@ -188,6 +188,8 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     },
     // onUpgrade(path, fn(req, socket, head, query)): websockets on this server's port, which
     // nothing has authenticated; returns what removes it. clients(): pages with an event stream.
+    // Tickets for the desktop shell to show a file in its folder (reveal.js).
+    reveal: reveal ? { issue: reveal.issue } : null,
     server: { onUpgrade: (path, fn) => (upgrades ? upgrades.on(path, fn) : () => {}), clients: () => (events.clientCount ? events.clientCount() : 0) },
     // Where this server listens: { origin, gateway, cookie, wsPort() }, null before it does.
     // gateway: it serves the interface too (GHOSTDEV_WEB_ROOT), and `cookie` opens it.

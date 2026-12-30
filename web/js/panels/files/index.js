@@ -3,6 +3,7 @@
 import { h, icon, iconButton, setText } from '../../core/dom.js';
 import * as store from '../../core/store.js';
 import { post } from '../../core/api.js';
+import { canReveal, reveal } from '../../core/external.js';
 import { settings, saveSetting, onSetting } from '../../core/settings.js';
 import { ago, bytes, fold } from '../../core/format.js';
 import { t } from '../../i18n/index.js';
@@ -236,6 +237,7 @@ function mount(container, firstCtx) {
       !isDir && IMAGE_EXT.test(entry.name) && { label: t('view'), icon: 'eye', action: () => showImage(rel, entry) },
       !isDir && !BINARY_EXT.test(entry.name) && { label: t(rw ? 'edit' : 'view'), icon: 'edit', action: () => editFile(rel, entry, { openTab: ctx.openTab, within: ctx.workspace?.path }) },
       !isDir && { label: t('download'), icon: 'download', action: () => download(rel, entry) },
+      canReveal() && { label: t('revealFile'), icon: 'folder', action: () => reveal('fs/reveal', { path: rel }) },
       { label: t('insertPath'), icon: 'terminal', action: () => insertPath(rel) },
       isDir && { label: t('cdHere'), icon: 'right', action: () => cdTo(rel) },
       { label: t('copyPath'), icon: 'copy', action: () => copyPath(rel) },

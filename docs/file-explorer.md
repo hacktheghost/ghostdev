@@ -11,6 +11,7 @@ The folder button (or `Alt`+`E`) opens a panel next to the terminal. Drag its ed
 - Download a file, or fetch one from a URL into the current folder.
 - Preview images. Edit text files; `Ctrl`/`Cmd`+`S` saves, and closing with unsaved changes asks first.
 - From an item's menu: copy its path, type the path into the active terminal, or `cd` into a folder (only when the active tab is at a shell, not inside Claude).
+- In the desktop application: **Show in folder** opens the system's file manager with the item selected (on Linux, the folder it is in).
 
 The editor opens UTF-8 text up to 2 MB and keeps CRLF line endings. Larger or binary files are offered as downloads.
 

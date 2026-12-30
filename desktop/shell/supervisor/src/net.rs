@@ -10,6 +10,42 @@ pub fn free_port() -> io::Result<u16> {
     Ok(listener.local_addr()?.port())
 }
 
+/// `GET <path>` on `127.0.0.1:<port>`; the status and the body, at most `limit` bytes. The
+/// answer must be a plain one (`Content-Length`, no chunks), as the server's own routes for
+/// the shell send.
+pub fn http_get(port: u16, path: &str, timeout: Duration, limit: usize) -> io::Result<(u16, Vec<u8>)> {
+    let bad = |what: &str| io::Error::new(io::ErrorKind::InvalidData, what.to_string());
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let mut stream = TcpStream::connect_timeout(&address, timeout)?;
+    stream.set_read_timeout(Some(timeout))?;
+    stream.set_write_timeout(Some(timeout))?;
+    let request = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes())?;
+    const HEAD: usize = 16 * 1024;
+    let mut answer = Vec::new();
+    stream.take((HEAD + limit) as u64).read_to_end(&mut answer)?;
+    let end = answer.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| bad("not an HTTP response"))?;
+    let head = std::str::from_utf8(&answer[..end]).map_err(|_| bad("not an HTTP response"))?;
+    let mut lines = head.split("\r\n");
+    let status = lines
+        .next()
+        .and_then(|line| line.strip_prefix("HTTP/"))
+        .and_then(|line| line.split_ascii_whitespace().nth(1))
+        .and_then(|code| code.parse::<u16>().ok())
+        .ok_or_else(|| bad("not an HTTP response"))?;
+    let length = lines
+        .filter_map(|line| line.split_once(':'))
+        .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+        .and_then(|(_, value)| value.trim().parse::<usize>().ok());
+    let body = answer.split_off(end + 4);
+    match length {
+        Some(length) if length == body.len() && length <= limit => Ok((status, body)),
+        // The status of a refusal is enough; its body may come in chunks.
+        _ if status != 200 => Ok((status, Vec::new())),
+        _ => Err(bad("the answer is cut off, too long or in chunks")),
+    }
+}
+
 /// `GET <path>` on `127.0.0.1:<port>`; the HTTP status. Enough for `/api/healthz`.
 pub fn http_status(port: u16, path: &str, timeout: Duration) -> io::Result<u16> {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
@@ -78,6 +114,17 @@ mod tests {
         assert_eq!(http_status(serve_once(b"HTTP/1.1 503 Service Unavailable\r\n\r\n"), "/x", timeout).unwrap(), 503);
         assert!(http_status(serve_once(b"SSH-2.0-OpenSSH\r\n"), "/x", timeout).is_err());
         assert!(http_status(serve_once(b""), "/x", timeout).is_err());
+    }
+
+    #[test]
+    fn reads_a_body_of_known_length() {
+        let get = |reply| http_get(serve_once(reply), "/x", Duration::from_secs(2), 10);
+        assert_eq!(get(b"HTTP/1.1 200 OK\r\ncontent-length: 4\r\n\r\n{\"a\"").unwrap(), (200, b"{\"a\"".to_vec()));
+        assert_eq!(get(b"HTTP/1.1 403 Forbidden\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nx\r\n0\r\n\r\n").unwrap(), (403, Vec::new()));
+        assert!(get(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\ncut").is_err());
+        assert!(get(b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n12345678901").is_err());
+        assert!(get(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n").is_err());
+        assert!(get(b"SSH-2.0-OpenSSH\r\n").is_err());
     }
 
     #[test]

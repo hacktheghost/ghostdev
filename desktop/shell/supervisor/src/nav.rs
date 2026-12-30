@@ -24,9 +24,14 @@ pub fn allowed(url: &str, port: Option<u16>) -> bool {
     }
 }
 
+/// `true` for a page of the gateway on `port`, and not for one of the application's own.
+pub fn gateway(url: &str, port: u16) -> bool {
+    url.get(..7).is_some_and(|scheme| scheme.eq_ignore_ascii_case("http://")) && !url[7..].starts_with("tauri.") && allowed(url, Some(port))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::allowed;
+    use super::{allowed, gateway};
 
     #[test]
     fn own_pages_and_the_gateway_pass() {
@@ -43,6 +48,22 @@ mod tests {
             assert!(allowed(url, None), "{url}");
         }
         assert!(allowed("http://127.0.0.1:4100/", Some(4100)));
+    }
+
+    #[test]
+    fn the_gateway_is_one_port() {
+        assert!(gateway("http://127.0.0.1:4100/#/x", 4100));
+        for url in [
+            "",
+            "about:blank",
+            "tauri://localhost/",
+            "http://tauri.localhost/",
+            "http://127.0.0.1:4101/",
+            "http://127.0.0.1:4100@evil.example/",
+            "h\u{e4}ttp://",
+        ] {
+            assert!(!gateway(url, 4100), "{url}");
+        }
     }
 
     #[test]

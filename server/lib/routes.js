@@ -2,7 +2,7 @@
 // Core routes: health, stats, events, notices, usage, tmux sessions and the file explorer.
 const { HttpError, readJson } = require('./http');
 const fsapi = require('./fsapi');
-const { resolveShownDir } = require('./roots');
+const { resolveShown, resolveShownDir } = require('./roots');
 const { fetchToDir } = require('./fetchurl');
 const { createShellRegistry } = require('./shells');
 
@@ -43,7 +43,7 @@ function registerCore(route, { version, tmuxSocket = null, stats, sessions, even
 }
 
 // All confined to the allowed folders (roots.js), symlinks included.
-function registerFiles(route, cfg, { isBlockedAddress }) {
+function registerFiles(route, cfg, { isBlockedAddress, reveal }) {
   const guard = (write, handler) => (req, res, query) => {
     if (!cfg.filesEnabled) throw new HttpError(403, 'file explorer disabled', { code: 'files.disabled', params: {} });
     if (write && !cfg.filesRw) throw new HttpError(403, 'read-only mode', { code: 'files.readOnly', params: {} });
@@ -53,6 +53,8 @@ function registerFiles(route, cfg, { isBlockedAddress }) {
 
   route('GET', '/fs/list', guard(false, (req, res, query) => fsapi.list(cfg, query.get('path'))));
   route('GET', '/fs/read', guard(false, async (req, res, query) => { await fsapi.read(cfg, req, res, query); }));
+  // Desktop application: { path } -> { ticket } for the shell, which opens the system's file manager.
+  route('POST', '/fs/reveal', guard(false, async (req) => reveal.issue(await resolveShown(cfg, (await readJson(req)).path))));
   route('PUT', '/fs/upload', guard(true, (req, res, query) => fsapi.upload(cfg, req, query)));
   json('/fs/save', fsapi.save, SAVE_BODY);
   json('/fs/create', fsapi.create);

@@ -38,7 +38,7 @@ function createServer(options = {}) {
     else app.dispatch(req, res).catch((e) => sendError(req, res, e));
   });
   if (cfg.webRoot) {
-    gateway = createGateway({ cfg, dispatch: app.dispatch, terminal: app.terminal, webRoot: cfg.webRoot, enterKey: cfg.enterKey, port: () => server.address().port, auth: app.auth });
+    gateway = createGateway({ cfg, dispatch: app.dispatch, terminal: app.terminal, webRoot: cfg.webRoot, enterKey: cfg.enterKey, port: () => server.address().port, auth: app.auth, reveal: app.reveal });
     server.gateway = gateway;
   }
   app.upgrades.attach(server, gateway);

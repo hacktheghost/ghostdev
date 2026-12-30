@@ -33,6 +33,7 @@ const { createModels } = require('./models');
 const chatAdapters = require('../modules/chat/adapters');
 const { createRestore } = require('./restore');
 const { createMonitor } = require('./monitor');
+const { createReveal } = require('./reveal');
 const { registerCore, registerFiles } = require('./routes');
 const { registerWork } = require('./routes-work');
 const { loadModules, createFlags, createNeeds } = require('./modules');
@@ -181,7 +182,8 @@ function createApp(cfg, version, options = {}) {
   const tmuxSocket = tmux.kind === 'tmux' ? (tmux.socketName || cfg.tmuxSocketName || 'default') : null;
   const stats = createStats(cfg, { version, resolvePath, tmuxSocket, touchScroll: tmux.touchScroll });
   registerCore(router.route, { version, tmuxSocket, stats, sessions, events, notices, usage, watching, restore });
-  registerFiles(router.route, cfg, { isBlockedAddress: options.isBlockedAddress || isBlockedAddress });
+  const reveal = createReveal({ cfg });
+  registerFiles(router.route, cfg, { isBlockedAddress: options.isBlockedAddress || isBlockedAddress, reveal });
   const agentVersions = createAgentVersions({ cfg, agents, resolvePath, terminal: tmux, events,
     sessionsOf: (id) => launches.all().filter((r) => r.agent === id && r.exitCode === null).map((r) => r.session) });
   registerWork(router.route, { cfg, agents, agentVersions, models, projects, workspaces, gitStats, changed: () => { sessions.refresh(); poke(); } });
@@ -190,7 +192,7 @@ function createApp(cfg, version, options = {}) {
   auth.routes(router.route);
   const modules = loadModules(options.modulesDir || P.join(__dirname, '..', 'modules'),
     { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models, gitStats, notices, hooks, hookSettings, terminal: tmux, inspector,
-      quietFinish: quietTurns, succeeded, keepStopped, needsUser, auth, upgrades, front: () => front, agentAuth: createAgentAuth({ launches, workspaces }) });
+      quietFinish: quietTurns, succeeded, keepStopped, needsUser, auth, upgrades, reveal, front: () => front, agentAuth: createAgentAuth({ launches, workspaces }) });
 
   let stopping = null;
   return {
@@ -198,6 +200,7 @@ function createApp(cfg, version, options = {}) {
     terminal: tmux,
     auth,
     upgrades,
+    reveal,
     routes: router.routes,
     modules,
     // Parts used by the tests.

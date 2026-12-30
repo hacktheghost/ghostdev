@@ -3,6 +3,7 @@
 // server, and their paths into the prompt of the agent they were given to. docs/files-drop.md.
 import { h, icon, iconButton, setText } from '../core/dom.js';
 import { get, post } from '../core/api.js';
+import { canReveal, reveal } from '../core/external.js';
 import { bytes } from '../core/format.js';
 import * as store from '../core/store.js';
 import { copyWithToast } from '../ui/clipboard.js';
@@ -162,8 +163,12 @@ export async function attach(zone, items) {
   const cancel = () => { upload.cancel(); card.dismiss(); };
   let saved = null;
 
+  // Not for a session of another machine: its files are there.
+  const show = () => reveal('drops/reveal', { id: saved.id });
+  const shows = () => (canReveal() && !zone.session?.includes('@') && !zone.workspace?.includes('@') ? [['revealFile', show]] : []);
+
   const insert = async () => {
-    const buttons = [['drop_insert', insert], ['drop_copy', copy], ['drop_remove', remove]];
+    const buttons = [['drop_insert', insert], ['drop_copy', copy], ...shows(), ['drop_remove', remove]];
     try {
       const answer = await post('drops/insert', { s: zone.session, id: saved.id, draft: !!zone.insert }, { timeout: 30000 });
       if (zone.insert) { zone.insert(answer.text); card.say('done', () => t('drop_inBox'), buttons.slice(1)); }
@@ -186,7 +191,7 @@ export async function attach(zone, items) {
       saved = await upload.finish();
       card.onClose = null;
       if (zone.session) await insert();
-      else card.say('done', () => t('drop_stored', { folder: limits.folder }), [['drop_copy', copy], ['drop_remove', remove]]);
+      else card.say('done', () => t('drop_stored', { folder: limits.folder }), [['drop_copy', copy], ...shows(), ['drop_remove', remove]]);
     } catch (e) {
       if (e instanceof Cancelled) return;
       // What is there already stays for half an hour: trying again goes on from it.

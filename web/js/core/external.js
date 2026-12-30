@@ -1,6 +1,10 @@
 // Every link out of the app and every download goes through here. A desktop shell can offer
-// window.ghostdevShell = { openExternal(url), download(url, name) } to hand them to the
-// system; in a browser, links open a new tab and downloads save as usual.
+// window.ghostdevShell = { openExternal(url), download(url, name), reveal(ticket) } to hand them
+// to the system; in a browser, links open a new tab and downloads save as usual.
+import { post } from './api.js';
+import { t } from '../i18n/index.js';
+import { toast } from '../ui/toast.js';
+
 const shell = () => window.ghostdevShell;
 const absolute = (url) => new URL(url, document.baseURI).href;
 
@@ -23,6 +27,17 @@ export function download(url, name = '') {
   document.body.append(a);
   a.click();
   a.remove();
+}
+
+// "Show in folder": only the desktop application can, and its server is always the one of this
+// machine. The server checks the path and gives a ticket for it; the shell gets nothing else.
+// `endpoint`: fs/reveal or drops/reveal.
+export const canReveal = () => typeof shell()?.reveal === 'function';
+export async function reveal(endpoint, body) {
+  try {
+    const { ticket } = await post(endpoint, body);
+    await shell().reveal(ticket);
+  } catch (e) { toast(t('revealFailed', { error: e?.message || String(e) }), 'error'); }
 }
 
 // Links anywhere in the app (panels included) that would leave it.

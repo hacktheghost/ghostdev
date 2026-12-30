@@ -1,3 +1,6 @@
 fn main() {
-    tauri_build::build()
+    // Naming the commands makes each one need a permission (`allow-<command>`), also on the
+    // bundled pages: capabilities/ says which window has which.
+    let commands = tauri_build::AppManifest::new().commands(&["quit_keep", "quit_stop", "quit_cancel", "reveal"]);
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands)).expect("cannot prepare the ghostdev application");
 }

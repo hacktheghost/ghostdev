@@ -197,6 +197,7 @@ The request body is the file. It is written to a temporary file and renamed into
 | `/fs/rename` | `{ path, to }` | `{ ok, name }` | `to` is a name, not a path |
 | `/fs/move` | `{ path, toDir }` | `{ ok }` | 409 if the target exists |
 | `/fs/delete` | `{ path }` | `{ ok }` | Recursive; removes symlinks without following them |
+| `/fs/reveal` | `{ path }` | `{ ticket }` | For the desktop application, which trades the ticket for the path at `GET /api/local/reveal?ticket=` (once, 15 s) and shows it in the system's file manager. 409 `reveal.off` without the gateway |
 | `/fs/fetch-url` | `{ path, url }` | `{ ok, name, size }` | See [file-explorer.md](file-explorer.md) for limits |
 
 ## Files given to agents
@@ -213,6 +214,7 @@ Guide: [files-drop.md](files-drop.md). Refused for agent tokens (403 `drops.agen
 | `POST /drops/cancel` | `{ id }` | `{ ok }`; what had arrived is deleted |
 | `POST /drops/insert` | `{ s, id \| paths \| urls, draft? }` | `{ inserted: true, text }` or `{ inserted: false, reason }`. Types the paths without Enter; `draft`: only returns the text |
 | `POST /drops/remove` | `{ id }` | `{ ok }`; deletes the files of a drop |
+| `POST /drops/reveal` | `{ id }` or `{ offer, n }` | `{ ticket }`, as `/fs/reveal`: for the first of what was given, or an offered file |
 | `POST /drops/decline` | `{ request, reason? }` | The request |
 | `GET /drops/offer?id=&n=` | | The bytes of an offered file, as a download |
 | `POST /drops/offer/dismiss` | `{ id }` | `{ ok }` |

@@ -4,7 +4,7 @@
 import { h, icon, iconButton, setText } from '../core/dom.js';
 import { apiUrl, post } from '../core/api.js';
 import { createEmitter } from '../core/emitter.js';
-import { download } from '../core/external.js';
+import { canReveal, download, reveal } from '../core/external.js';
 import { bytes, span } from '../core/format.js';
 import { subscribe } from '../core/live.js';
 import * as store from '../core/store.js';
@@ -67,12 +67,14 @@ function requestCard(r) {
 
 function offerCard(o) {
   const save = (n) => download(apiUrl('drops/offer', { id: o.id, n }), o.files[n].name);
+  const local = canReveal() && !machineOf(o.session);
   return h('section', { class: 'dr-ask is-offer', 'data-offer': o.id, 'aria-label': t('drop_offers', { agent: agentName(o.session) }) },
     h('div', { class: 'dr-ask-head' }, agentMark(store.session(o.session)?.agent, 'small'),
       h('div', { class: 'dr-ask-title' }, h('strong', { text: t('drop_offers', { agent: agentName(o.session) }) }), h('bdi', { class: 'dr-where', text: whereOf(o.session, o.workspaceId) })),
       iconButton('x', t('dismiss'), () => post('drops/offer/dismiss', { id: o.id }).catch(fail))),
     o.note ? h('p', { class: 'dr-what', dir: 'auto', text: o.note }) : null,
     h('ul', { class: 'dr-files' }, o.files.map((f, n) => h('li', {}, h('bdi', { class: 'dr-name', text: f.name }), h('span', { class: 'dr-meta', text: bytes(f.size) }),
+      local ? iconButton('folder', t('revealFile') + ': ' + f.name, () => reveal('drops/reveal', { offer: o.id, n })) : null,
       h('button', { type: 'button', class: 'btn', 'aria-label': t('drop_downloadName', { name: f.name }), onclick: () => save(n) }, icon('download'), h('span', { text: t('download') }))))));
 }
 

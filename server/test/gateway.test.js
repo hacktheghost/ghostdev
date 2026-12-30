@@ -10,6 +10,7 @@ const P = require('path');
 const http = require('http');
 const { createGateway, CSP_UI } = require('../lib/gateway');
 const { HttpError } = require('../lib/http');
+const { createReveal, TICKET_MS } = require('../lib/reveal');
 const { createHarness } = require('./helpers/server-harness');
 const { HOST_BACKEND } = require('./helpers/platform');
 
@@ -47,7 +48,7 @@ test.after(() => {
 });
 
 // A gateway on its own port. The stand-in router answers with the URL it was given.
-async function boot({ enterKey = '', terminal, cfg = {} } = {}) {
+async function boot({ enterKey = '', terminal, cfg = {}, reveal } = {}) {
   const seen = [];
   const dispatch = async (req, res) => {
     seen.push(`${req.method} ${req.url}`);
@@ -60,7 +61,7 @@ async function boot({ enterKey = '', terminal, cfg = {} } = {}) {
   servers.push(server);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
-  gateway = createGateway({ cfg, dispatch, terminal, webRoot: root, enterKey, port: () => port });
+  gateway = createGateway({ cfg, dispatch, terminal, webRoot: root, enterKey, port: () => port, reveal });
   // `path` goes out as written: no normalising of dots or escapes by the client.
   const request = (method, path, headers = {}, body) => new Promise((resolve, reject) => {
     const req = http.request({ host: '127.0.0.1', port, method, path, headers, agent: false }, (res) => {
@@ -252,6 +253,29 @@ test('terminal ticket: from the backend, for the page of this origin', async () 
   assert.deepStrictEqual([none.status, none.json.code], [501, 'gateway.noTerminal']);
 });
 
+test('a ticket is traded for a path once, without the cookie and without the router', async () => {
+  let at = 1000;
+  const inside = P.join(root, 'app.css');
+  const reveal = createReveal({ cfg: { webRoot: root, filesRoot: root }, now: () => at });
+  const gw = await boot({ enterKey: 'k', reveal });
+  const trade = (ticket) => gw.get(`/api/local/reveal?ticket=${ticket}`);
+  const { ticket } = await reveal.issue(inside);
+  assert.match(ticket, /^[0-9a-f]{48}$/); // what the shell takes for a ticket (reveal.rs)
+  const r = await trade(ticket);
+  assert.deepStrictEqual([r.status, r.json, r.headers['cache-control']], [200, { path: inside }, 'no-store']);
+  assert.strictEqual(Number(r.headers['content-length']), JSON.stringify({ path: inside }).length, 'the shell reads no chunks');
+  for (const spent of [ticket, '', 'x']) assert.deepStrictEqual([(await trade(spent)).status, (await trade(spent)).json.code], [403, 'reveal.ticket']);
+  const late = (await reveal.issue(inside)).ticket;
+  at += TICKET_MS;
+  assert.strictEqual((await trade(late)).status, 403);
+  assert.deepStrictEqual(gw.seen, []);
+  // Links resolved, and in an allowed folder; and only where there is a shell.
+  await assert.rejects(reveal.issue(P.join(root, 'link.txt')), { status: 403 });
+  await assert.rejects(reveal.issue(P.join(root, 'nope')), { code: 'ENOENT' });
+  await assert.rejects(createReveal({ cfg: { filesRoot: root } }).issue(inside), { status: 409 });
+  assert.strictEqual((await (await boot()).get('/api/local/reveal?ticket=x')).status, 403);
+});
+
 test('in front of the real server: the interface, the API with its own guards, loopback only', async () => {
   const box = createHarness('gdgwe-');
   try {
@@ -275,6 +299,15 @@ test('in front of the real server: the interface, the API with its own guards, l
 
     assert.strictEqual((await call('GET', '/api/stats', { Cookie })).json.version, require('../package.json').version);
     assert.ok(Array.isArray((await call('GET', '/api/sessions', { Cookie })).json));
+    // A file of the explorer, for the shell to show; an agent cannot ask, nor anyone for what is outside.
+    fs.writeFileSync(P.join(box.root, 'a b.txt'), '');
+    const post = (path, body, headers) => call('POST', path, Object.assign({ Cookie, 'X-Ghostdev': '1' }, headers), body);
+    const { ticket: shown } = (await post('/api/fs/reveal', { path: 'a b.txt' })).json;
+    assert.deepStrictEqual((await call('GET', `/api/local/reveal?ticket=${shown}`)).json, { path: P.join(box.root, 'a b.txt') });
+    assert.strictEqual((await post('/api/fs/reveal', { path: '../outside' })).status, 404);
+    assert.strictEqual((await post('/api/fs/reveal', { path: 'none' })).status, 404);
+    assert.strictEqual((await call('POST', '/api/fs/reveal', { 'X-Ghostdev': '1' }, { path: 'a b.txt' })).status, 401);
+    assert.strictEqual((await post('/api/drops/reveal', { id: 'none' })).json.code, 'drops.notFound');
     // The router's own guards still apply behind the gateway.
     const noHeader = await call('POST', '/api/sessions/send', { Cookie }, { s: 'x', text: 'y' });
     assert.deepStrictEqual([noHeader.status, noHeader.json.code], [403, 'request.header']);

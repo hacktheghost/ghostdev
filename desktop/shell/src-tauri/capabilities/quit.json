@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "quit",
+  "description": "The buttons of the Quit question.",
+  "local": true,
+  "windows": ["quit"],
+  "permissions": ["allow-quit-keep", "allow-quit-stop", "allow-quit-cancel"]
+}

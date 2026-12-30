@@ -11,9 +11,10 @@ use std::time::Duration;
 
 use ghostdev_supervisor::i18n::{text, Lang, Text};
 use ghostdev_supervisor::{
-    deeplink, default_state_dir, external, nav, Config, Error, Event, Layout, QuitDecision, QuitMode, QuitPolicy, Supervisor,
+    deeplink, default_state_dir, external, nav, reveal, Config, Error, Event, Layout, QuitDecision, QuitMode, QuitPolicy, Supervisor,
 };
 use serde_json::json;
+use tauri::ipc::CapabilityBuilder;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::webview::NewWindowResponse;
@@ -25,6 +26,15 @@ const MAIN: &str = "main";
 const ERROR: &str = "error";
 /// The Quit question (owner decision P1).
 const QUIT: &str = "quit";
+
+/// What the interface finds as `window.ghostdevShell` (web/js/core/external.js), on the
+/// gateway's pages only, and not in a frame: on Windows the scripts of a window run there too.
+const BRIDGE: &str = r#"
+if (window.top === window && location.protocol === 'http:' && location.hostname === '127.0.0.1') {
+  const invoke = window.__TAURI_INTERNALS__.invoke;
+  Object.defineProperty(window, 'ghostdevShell', { value: Object.freeze({ reveal: (ticket) => invoke('reveal', { ticket }) }) });
+}
+"#;
 
 const POLL_EVERY: Duration = Duration::from_millis(300);
 
@@ -43,7 +53,8 @@ impl Shell {
 /// `window.__GHOSTDEV_SHELL__`. It may only navigate to the bundled pages and to the
 /// gateway on loopback; a link to anywhere else opens in the system browser.
 fn local_window(app: &AppHandle, label: &str, page: &str, boot: serde_json::Value, size: (f64, f64)) -> tauri::Result<WebviewWindow> {
-    let script = format!("window.__GHOSTDEV_SHELL__ = {boot};");
+    let bridge = if label == MAIN { BRIDGE } else { "" };
+    let script = format!("window.__GHOSTDEV_SHELL__ = {boot};{bridge}");
     WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
         .title("ghostdev")
         .inner_size(size.0, size.1)
@@ -70,8 +81,16 @@ fn show(app: &AppHandle) {
 }
 
 /// Load the gateway in the main window. The address carries the one-time key.
+/// The page may call one command, `reveal`: the capability names this port and no other, and
+/// is added here because the port is new at every start of the server. One of an earlier port
+/// cannot be taken back, so the command compares the address again.
 fn enter(app: &AppHandle, url: &str) {
     let (Some(window), Ok(url)) = (app.get_webview_window(MAIN), Url::parse(url)) else { return };
+    let origin = url.origin().ascii_serialization();
+    let gateway = CapabilityBuilder::new(format!("gateway-{}", url.port().unwrap_or(0))).local(false).remote(origin).window(MAIN);
+    if let Err(error) = app.add_capability(gateway.permission("allow-reveal")) {
+        eprintln!("[shell] \"Show in folder\" will not work: {error}");
+    }
     let _ = window.navigate(url);
 }
 
@@ -153,7 +172,7 @@ fn request_quit(app: &AppHandle) {
 }
 
 /// The three buttons of the Quit question. Only that window, on a bundled page, may
-/// call them: the gateway's pages are remote content with no capability, and this
+/// call them: the gateway's pages have a capability for `reveal` alone, and this
 /// check does not rely on that alone.
 fn from_quit_window(window: &WebviewWindow) -> bool {
     window.label() == QUIT && window.url().is_ok_and(|url| !url.as_str().starts_with("http://127.0.0.1"))
@@ -186,6 +205,19 @@ fn quit_stop(window: WebviewWindow) {
 #[tauri::command]
 fn quit_cancel(window: WebviewWindow) {
     answer_quit(window, None);
+}
+
+/// Show a file in the system's file manager: the one `ticket` stands for, which the server
+/// gave to the page after checking the path (`ghostdev_supervisor::reveal`). `async` keeps it
+/// off the main thread: it waits for the server.
+#[tauri::command(async)]
+fn reveal(window: WebviewWindow, ticket: String) -> Result<(), String> {
+    let port = window.state::<Shell>().supervisor().as_ref().map(Supervisor::port);
+    let ours = |port: u16| window.label() == MAIN && window.url().is_ok_and(|url| nav::gateway(url.as_str(), port));
+    match port {
+        Some(port) if ours(port) => reveal::path_of(port, &ticket).and_then(|path| reveal::show(&path)).map_err(|e| e.to_string()),
+        _ => Err("not from the interface".into()),
+    }
 }
 
 /// A `ghostdev://open?...` link among the arguments of a start. For now it brings the
@@ -229,7 +261,7 @@ fn main() {
         // placeholder until owner decision P2 (who holds the signing key).
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Shell::default())
-        .invoke_handler(tauri::generate_handler![quit_keep, quit_stop, quit_cancel])
+        .invoke_handler(tauri::generate_handler![quit_keep, quit_stop, quit_cancel, reveal])
         .setup(|app| {
             let handle = app.handle().clone();
             local_window(&handle, MAIN, "index.html", json!({}), (1280.0, 800.0))?;

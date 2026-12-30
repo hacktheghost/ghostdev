@@ -347,6 +347,7 @@ Guide: [files-drop.md](files-drop.md).
 - **Who sees them.** An agent's token lists and reads the requests and files of its own workspace only. That is a limit of the API, not of the disk: agents run as the same user and can read each other's folders.
 - **Commits.** The inbox ignores itself for git. `git add -f` still takes a file.
 - **Flooding.** Limits per file, per drop and per number of files, 20 uploads at once, 64 MB left free on the disk, 5 open requests and 10 open offers per workspace.
+- **"Show in folder"** (desktop application). The page gets a ticket from the server, which resolves links and refuses what is not in an allowed folder; the shell takes only tickets and asks the server for the path, so a script in the page cannot make it open one of its choosing. The ticket works once, for 15 seconds, and is traded without the access cookie. The file itself is never opened.
 - **Offers** take regular files inside the workspace, resolved again at download, and are always sent as a download.
 
 ## Accounts of the agent CLIs

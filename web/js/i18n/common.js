@@ -21,6 +21,8 @@ export default {
   copyPath: ['Copy path', 'Copiar ruta', 'Copiar caminho', 'Copier le chemin'],
   del: ['Delete', 'Eliminar', 'Excluir', 'Supprimer'],
   dismiss: ['Dismiss', 'Descartar', 'Dispensar', 'Ignorer'],
+  revealFile: ['Show in folder', 'Mostrar en la carpeta', 'Mostrar na pasta', 'Afficher dans le dossier'],
+  revealFailed: ['Could not show it in its folder. {error}', 'No se pudo mostrar en su carpeta. {error}', 'Não foi possível mostrar na pasta. {error}', 'Impossible de l’afficher dans son dossier. {error}'],
   download: ['Download', 'Descargar', 'Baixar', 'Télécharger'],
   edit: ['Edit', 'Editar', 'Editar', 'Modifier'],
   justNow: ['just now', 'ahora mismo', 'agora mesmo', 'à l’instant'],

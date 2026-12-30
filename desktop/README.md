@@ -51,7 +51,12 @@ Environment of the server, on top of the inherited one with the script's `unset`
 
 Output of both children is appended to `<state>/logs/host.log` and `server.log`; the error page shows the end of it.
 
-`ghostdev-desktop` adds only the window parts: the main window (start page, then the gateway; navigation limited by `nav::allowed` to the bundled pages and `http://127.0.0.1:<port>`), a tray icon with Open and Quit, the single-instance plugin, the `ghostdev://` scheme, the updater plugin, and the Quit question.
+`ghostdev-desktop` adds only the window parts: the main window (start page, then the gateway; navigation limited by `nav::allowed` to the bundled pages and `http://127.0.0.1:<port>`), `window.ghostdevShell.reveal` for "Show in folder", a tray icon with Open and Quit, the single-instance plugin, the `ghostdev://` scheme, the updater plugin, and the Quit question.
+
+**"Show in folder".** The page never names a path to the shell. It asks the server for a ticket (`POST /api/fs/reveal` or `/api/drops/reveal`), which checks that the file is in an allowed folder, and calls the command `reveal` with it. The shell trades the ticket for the path at `GET /api/local/reveal` (once, within 15 seconds) and runs `explorer.exe /select,"…"`, `open -R` or, on Linux, `xdg-open` on the folder (`supervisor/src/reveal.rs`). Permissions:
+
+- `build.rs` names the application's commands, so each needs a permission. `capabilities/quit.json` gives the three Quit commands to the Quit window alone.
+- The gateway's pages get `allow-reveal` and nothing else, from a capability added at run time for `http://127.0.0.1:<port>` in the main window. The command compares the window's address with the server's port again.
 
 ### Decisions left to the owner
 
@@ -135,6 +140,7 @@ On Linux (this machine has no WebKitGTK, no pkg-config and no display):
 
 ## Not verified
 
+- **"Show in folder".** The ticket, the check and the command lines are tested on Linux (`reveal.rs`, `tests/stack.rs`, `server/test/gateway.test.js`), and the shell type-checks for Windows. No file manager has been opened by it: that Explorer selects the file, `open -R` and the call from the page need a machine of each system.
 - **Files dropped on the window.** `disable_drag_drop_handler` should leave them to the page on Windows ([files-drop.md](../docs/files-drop.md)); no window has been tried.
 - **The application has never been linked or run**, on any system. `cargo check -p ghostdev-desktop` on Linux stops at `libdbus-sys` (no pkg-config), as expected. Type-checking for `windows-gnu` says the calls exist with those types; it says nothing about behaviour, and CI builds for `windows-msvc`.
 - `.github/workflows/desktop.yml`: the steps up to the host's tests and the installer build have run (see "State on Windows"). The stack test step, the `server-tests` job and the `core.autocrlf` step are new and have not run; their PowerShell was not executed or parsed by PowerShell.
@@ -149,7 +155,7 @@ On Linux (this machine has no WebKitGTK, no pkg-config and no display):
 1. Whether the installer `cargo tauri build` produces has everything in place: the resource map (`server/`, `web/`, `bin/` with `bin/win/` in it, `agent-skill/` end up in the resource directory under those names; the `.cmd` files keep CRLF), the icons taken from `web/brand/`, `externalBin` with the two sidecars, `installMode: currentUser`.
 2. Where things land after install, and that `Layout::bundled` matches: sidecars next to `ghostdev.exe` without the triple, resources in `resource_dir()`.
 3. The window: the start page shows, `navigate` to the gateway works and the cookie from the 302 is kept by WebView2; `on_navigation` really blocks other origins; closing hides; the tray menu works; Quit asks.
-4. That the gateway's pages cannot call the Quit commands. The design says no (no capability names a remote URL, and the commands check the window label and URL); it needs one attempt from the developer console.
+4. That the gateway's pages can call `reveal`, and cannot call the Quit commands. The design says so (the one capability for a remote URL has `allow-reveal` only, and the commands check the window label and URL); it needs one attempt of each from the developer console. The gateway's Content-Security-Policy does not list Tauri's `ipc:` address, so Tauri has to fall back to `postMessage`, as it does by itself.
 5. `ghostdev://open?...` after install: the registry entry, the link arriving as an argument to the first instance through the single-instance plugin.
 6. Children: no console window flashes; `node.exe` exits when its stdin closes; the host survives the application's exit with "keep running" (no Job Object of the shell or the installer kills it) and is adopted at the next start through the named pipe; `File::try_lock` refuses a second instance.
 7. A named pipe has no read timeout in `control.rs`: a host that accepts and never answers would block the caller. Still open: overlapped I/O or a watchdog thread. Opening the pipe does have a limit now: `ERROR_PIPE_BUSY` is tried again until the timeout.
@@ -161,7 +167,7 @@ On Linux (this machine has no WebKitGTK, no pkg-config and no display):
 
 - `desktop/shell/{supervisor,src-tauri,ui}` instead of `desktop/app`, so that the logic is a crate without GUI dependencies.
 - The server is given a port chosen by the supervisor, as the dev script does, not `GHOSTDEV_STATS_PORT=0` with a ready line: the server prints the configured port, not the bound one. The supervisor retries on another port if the server exits early.
-- Not here, and still to do from T4.1–T4.5: the bridge (`window.ghostdevShell`, downloads, notifications, attention), delivering a deep link's workspace and session to the interface (it is parsed and the window comes forward), the tray's agent count, Reload and Settings, the prerequisites page, autostart, window state. "Running agents" at Quit is the host's session count, not the working agents of `GET /api/sessions`.
+- Not here, and still to do from T4.1–T4.5: the rest of the bridge (`window.ghostdevShell` has `reveal` only; downloads, notifications, attention), delivering a deep link's workspace and session to the interface (it is parsed and the window comes forward), the tray's agent count, Reload and Settings, the prerequisites page, autostart, window state. "Running agents" at Quit is the host's session count, not the working agents of `GET /api/sessions`.
 - Links that leave the application (`window.open`) are caught by the window's new-window handler and opened in the system browser by `external::open` of the supervisor crate: http and https only, through `rundll32 url.dll,FileProtocolHandler` on Windows, without a shell. The check and the command line are tested; that WebView2 calls the handler for these links, and that the browser opens, needs a Windows machine. `mailto:` links are refused.
 - The host is started with `--idle-exit 600`, not `0`: a host left by "keep running" ends by itself ten minutes after its last session.
 - The state directory is the server's default, `~/.ghostdev` (`%USERPROFILE%\.ghostdev`). On a machine that also runs the tmux install both would share it; whether the desktop application should use its own (`%LOCALAPPDATA%\ghostdev`) is open.

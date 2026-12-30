@@ -52,6 +52,8 @@ The text of the request is the agent's. Do not give a password or a key because 
 
 An agent can also hand you files: that card has a **Download** button for each.
 
+In the desktop application, that card and the one of files you have given also have **Show in folder**, which opens the system's file manager there. Not for a session of another machine.
+
 ## For agents
 
 ```sh

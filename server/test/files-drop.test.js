@@ -296,6 +296,9 @@ test('files offered to the user: of the workspace only, and still so when they a
   assert.deepStrictEqual([got.status, got.text, got.headers['content-type'], got.headers['x-content-type-options']], [200, '<script>1</script>', 'text/plain; charset=utf-8', 'nosniff']);
   assert.match(got.headers['content-disposition'], /^attachment;/);
   for (const path of [P.join(ctx.box.tmp, 'outside.txt'), P.join(one.dir, 'README.md'), '../../..', '.']) assert.notStrictEqual((await cli(two, ['offer', path])).code, 0, path);
+  // Only the desktop application has a shell to show it: the rest is in gateway.test.js.
+  assert.strictEqual((await app.post('/drops/reveal', { offer: offer.id, n: 0 })).json.code, 'reveal.off');
+  assert.strictEqual((await app.post('/drops/reveal', { offer: offer.id, n: 1 })).status, 404);
   if (!WIN) {
     fs.rmSync(P.join(two.dir, 'result.html'));
     fs.symlinkSync(P.join(ctx.box.tmp, 'outside.txt'), P.join(two.dir, 'result.html'));

@@ -11,6 +11,7 @@
  *   POST /drops/finish { id, note?, anyway? } -> { id, files, entries }
  *   POST /drops/cancel { id }
  *   POST /drops/insert { s, id | paths | urls, draft? } -> { inserted, text } | { inserted: false, reason }
+ *   POST /drops/reveal { id } | { offer, n } -> { ticket }  for the desktop shell (lib/reveal.js)
  *   POST /drops/remove { id }
  *   POST /drops/decline { request, reason? }
  *   GET  /drops/offer?id&n                   the bytes of an offered file
@@ -248,6 +249,15 @@ exports.register = (app) => {
     if (settings.keepMs) await drop((r) => at - r.at > settings.keepMs);
   }
 
+  // The first of what was given, or one offered file.
+  app.route('POST', '/drops/reveal', guard(async (req) => {
+    const { id, offer: offered, n = 0 } = await app.readJson(req);
+    if (offered !== undefined) return app.reveal.issue(await offeredFile(offered, n));
+    const record = records().find((r) => r.id === id);
+    if (!record) throw refuse(404, 'drops.notFound', 'no such files');
+    return app.reveal.issue(record.entries[0].path);
+  }, { write: false }));
+
   app.route('POST', '/drops/remove', guard(async (req) => {
     const { id } = await app.readJson(req);
     if (!records().some((r) => r.id === id)) throw refuse(404, 'drops.notFound', 'no such files');
@@ -271,13 +281,23 @@ exports.register = (app) => {
     return answer;
   }, { write: false }));
 
-  app.route('GET', '/drops/offer', guard(async (req, res, query) => {
-    const offer = offers().find((o) => o.id === query.get('id'));
-    const file = offer && offer.files[Number(query.get('n'))];
+  // -> { ws, rel } of an offered file.
+  function offerOf(id, n) {
+    const offer = offers().find((o) => o.id === id);
+    const file = offer && offer.files[Number(n)];
     if (!file || !app.workspaces.get(offer.ws)) throw refuse(404, 'drops.notFound', 'no such files');
+    return { ws: offer.ws, rel: file.rel };
+  }
+  async function offeredFile(id, n) {
+    const { ws, rel } = offerOf(id, n);
+    return resolveIn(await fsp.realpath(app.workspaces.path(ws)), rel);
+  }
+
+  app.route('GET', '/drops/offer', guard(async (req, res, query) => {
+    const { ws, rel } = offerOf(query.get('id'), query.get('n'));
     // Resolved again: what was a file of the workspace may be a link out of it by now.
-    const root = await fsp.realpath(app.workspaces.path(offer.ws));
-    await fsapi.read({ filesRoot: root }, req, res, new URLSearchParams({ path: file.rel, dl: '1' }));
+    const root = await fsp.realpath(app.workspaces.path(ws));
+    await fsapi.read({ filesRoot: root }, req, res, new URLSearchParams({ path: rel, dl: '1' }));
   }, { write: false }));
 
   app.route('POST', '/drops/offer/dismiss', guard(async (req) => {

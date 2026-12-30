@@ -16,6 +16,7 @@ pub mod nav;
 mod net;
 mod paths;
 mod quit;
+pub mod reveal;
 mod state;
 mod supervisor;
 

@@ -70,9 +70,10 @@ function segments(urlPath) {
  * ticket(origin) -> { url, ticket } opens the terminal websocket, and wsPort names its port.
  * enterKey: the one-time key that buys the access cookie; without one no cookie is asked for.
  * port(): the port the server listens on.
+ * reveal: the tickets of "Show in folder" (reveal.js).
  * auth: the built-in sign-in (auth.js), asked here for what the router never sees.
  */
-function createGateway({ cfg, dispatch, terminal = {}, webRoot, enterKey = '', port, auth = null }) {
+function createGateway({ cfg, dispatch, terminal = {}, webRoot, enterKey = '', port, auth = null, reveal = null }) {
   const root = realpathSync(webRoot);
   const termRoot = P.join(root, 'term');
   const secret = crypto.randomBytes(32).toString('base64url');
@@ -170,6 +171,15 @@ function createGateway({ cfg, dispatch, terminal = {}, webRoot, enterKey = '', p
       keyLeft = '';
       res.writeHead(302, { 'Set-Cookie': `${COOKIE}=${secret}; HttpOnly; SameSite=Strict; Path=/`, Location: '/', 'Cache-Control': 'no-store' });
       res.end();
+      return undefined;
+    }
+    // The shell, which has no cookie, trades a ticket the page got for the path to show.
+    if (path === '/api/local/reveal') {
+      const found = req.method === 'GET' && reveal ? reveal.take(query.get('ticket') || '') : null;
+      if (!found) throw refuse(403, 'the ticket is wrong, used or too old', 'reveal.ticket');
+      const body = Buffer.from(JSON.stringify({ path: found }));
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': body.length, 'Cache-Control': 'no-store' });
+      res.end(body);
       return undefined;
     }
     // 5. Everything below is the user's.
