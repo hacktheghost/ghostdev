@@ -212,7 +212,8 @@ async function main() {
       };
       // Poll: the app never goes "idle", and a selector can be there before any event says so.
       // Rejects through the run's own timeout.
-      const visible = async (selector) => {
+      const visible = async (selector, within = Infinity) => {
+        const end = Date.now() + within;
         const probe = `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null;
           const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; })()`;
         for (;;) {
@@ -220,7 +221,26 @@ async function main() {
           const at = await evaluate(probe).catch((e) => { if (/SyntaxError|not a valid selector/.test(e.message)) throw e; return null; });
           if (at) return at;
           if (stopped) throw new Error('stopped');
+          if (Date.now() > end) throw new Error(`${selector} was there and went away before it could be clicked`);
           await sleep(100);
+        }
+      };
+      // Where to click: once SEL has stopped moving (a sheet sliding in, tabs that make room for one
+      // more) and is what a click there would reach. On a busy machine a place measured a moment
+      // too early is somebody else's when the click arrives. After 3 s it is clicked anyway.
+      const settled = async (selector) => {
+        for (const end = Date.now() + 3000; ;) {
+          const at = await evaluate(`new Promise((done) => {
+            const place = () => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; const r = el.getBoundingClientRect(); return { el, x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width }; };
+            const a = place();
+            setTimeout(() => { const b = place(); if (!b) { done(null); return; }
+              const hit = document.elementFromPoint(b.x, b.y);
+              done({ x: b.x, y: b.y, still: !!a && a.el === b.el && a.x === b.x && a.y === b.y && a.w === b.w && !!hit && (b.el.contains(hit) || hit.contains(b.el) || !!hit.closest('label')) }); }, 60);
+          })`).catch(() => null);
+          if (at && (at.still || Date.now() > end)) return at;
+          if (Date.now() > end) return visible(selector, 10000);
+          if (stopped) throw new Error('stopped');
+          await sleep(40);
         }
       };
       const shot = async (prefix) => {
@@ -293,8 +313,10 @@ async function main() {
             await sleep(100);
           }
           if (!target) continue;
-          await evaluate(`document.querySelector(${JSON.stringify(target)}).scrollIntoView({ block: 'nearest', inline: 'nearest' })`);
-          const { x, y } = await visible(target);
+          // It was seen: gone now, it was closed or drawn again, and only the latter comes back.
+          await evaluate(`document.querySelector(${JSON.stringify(target)})?.scrollIntoView({ block: 'nearest', inline: 'nearest' })`);
+          await visible(target, 10000);
+          const { x, y } = await settled(target);
           await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
           await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
           await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });

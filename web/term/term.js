@@ -184,7 +184,9 @@
       // Another machine is only there once something of it arrives: this server opens first.
       if (!relayed) attached();
       ws.send(size());
-      term.focus();
+      // In the app the keyboard is for the app to give (frames.js, "ready"): taking it at every
+      // connection closed whatever menu was open and interrupted who was typing elsewhere.
+      if (window.parent === window) term.focus();
     });
     ws.addEventListener('message', receive);
     ws.addEventListener('close', closed);

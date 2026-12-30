@@ -229,7 +229,19 @@ export function createContentLayer(root, hooks) {
         this.addEventListener('open', () => {
           item.held = document.activeElement;
           item.opening = true;
-          setTimeout(() => { item.opening = false; item.held = null; }, 0);
+          // ttyd focuses its terminal now. The app has given the keyboard already ("ready") or has
+          // a reason not to: a menu is open (it closes when a frame takes the focus), somebody is
+          // typing elsewhere, or it is a phone. So that one call does nothing.
+          const { term } = win;
+          const own = term && Object.getOwnPropertyDescriptor(term, 'focus');
+          if (term) term.focus = () => {};
+          setTimeout(() => {
+            item.opening = false;
+            item.held = null;
+            if (own) Object.defineProperty(term, 'focus', own); else if (term) delete term.focus;
+            if (item.wanted) term?.focus();
+            item.wanted = false;
+          }, 0);
         });
       }
       send(data) {
@@ -355,7 +367,8 @@ export function createContentLayer(root, hooks) {
     // Not item.el.focus(): Chrome then keeps naming that frame as the focused one after a
     // click in another terminal, and a dialog closed later would give the keyboard back to it.
     item.el.contentWindow?.focus();
-    term?.focus?.();
+    if (item.opening) item.wanted = true; // see the 'open' listener
+    else term?.focus?.();
   }
 
   function applyFontSize() {

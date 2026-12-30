@@ -75,12 +75,16 @@ const ws = await until('the workspace', async () => (await api('GET', '/workspac
 await api('POST', '/sessions/send', { s: ws.sessions[0], text: `'${process.execPath}' '${join(files, 'dev-server.cjs')}' ${port}`, enter: true });
 await until('the port in the list', async () => (await api('GET', `/preview/ports?ws=${ws.id}`)).ports.some((p) => p.port === port));
 
+// Panels come with their modules, one by one: on a busy machine the menu of all panels can be opened
+// before this one is in it. Its tab is in the page from then on, shown or not.
+const registered = (id) => `new Promise((done, fail) => { const end = Date.now() + 30000; (function look() {
+  if (document.getElementById('panel-tab-${id}')) done(true); else if (Date.now() > end) fail(new Error('the panel ${id} never came')); else setTimeout(look, 100); })(); })`;
 const select = `import('/js/workbench/index.js').then((m) => { m.select(${JSON.stringify(ws.id)}); return m.currentWorkspace()?.name; })`;
 const shown = (sel) => `!!document.querySelector(${JSON.stringify(sel)})`;
 const run = spawnSync(process.execPath, [join(here, 'ui-shot.mjs'), entry, '--width', widths, '--timeout', '90000', '--allow', 'tty/ticket 501',
   '--eval', select,
   '--eval', `document.querySelector('#right')?.offsetParent ? 'panel open' : (document.querySelector('#right-toggle').click(), 'opened panel')`,
-  '--click', '#panel-tab-preview || #right-more', '--click-if', '#panel-menu-preview', '--wait', '.or-port', '--shot', `${out}-ports`,
+  '--eval', registered('preview'), '--click', '#panel-tab-preview || #right-more', '--click-if', '#panel-menu-preview', '--wait', '.or-port', '--shot', `${out}-ports`,
   '--click', '.or-port .btn.primary', '--wait', '.or-browser-frame', '--sleep', '1500',
   '--eval', `document.querySelector('.or-browser-frame').src.replace(/gdp_ticket=.*/, 'gdp_ticket=…')`,
   '--eval', `[document.querySelector('.or-browser-port').value, document.querySelector('.or-browser-path').value].join(' ')`,

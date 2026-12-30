@@ -77,6 +77,10 @@ const q = JSON.stringify;
 const does = (command, to = 'last.txt') => `fetch('/api/sessions/send', { method: 'POST', headers: { 'X-Ghostdev': '1', 'Content-Type': 'application/json' }, body: ${q(JSON.stringify({ s: agent, text: `${cli} ${command} > '${file(to)}' 2>&1`, enter: true }))} }).then((r) => r.status)`;
 const holds = (what, js) => `(async () => { for (const end = Date.now() + 15000; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) if (${js}) return ${q(what)}; throw new Error(${q('not so: ' + what)} + ' | ' + document.querySelector('.ab-view')?.innerText.slice(0, 300)); })()`;
 const tab = (text) => holds(`the page's title is ${text}`, `[...document.querySelectorAll('.ab-tab')].some((n) => n.innerText.trim() === ${q(text)})`);
+// Panels come with their modules, one by one: on a busy machine the menu of all panels can be opened
+// before this one is in it. Its tab is in the page from then on, shown or not.
+const registered = (id) => `new Promise((done, fail) => { const end = Date.now() + 30000; (function look() {
+  if (document.getElementById('panel-tab-${id}')) done(true); else if (Date.now() > end) fail(new Error('the panel ${id} never came')); else setTimeout(look, 100); })(); })`;
 const mode = (name) => holds(`mode ${name}`, `document.querySelector('.ab-view:not([hidden])')?.dataset.mode === ${q(name)}`);
 const picture = `.ab-stage:not(.is-empty) .ab-canvas`;
 
@@ -87,7 +91,7 @@ for (const width of widths) {
   const run = spawnSync(process.execPath, [join(here, 'ui-shot.mjs'), entry, '--width', width, '--timeout', '120000', '--allow', 'tty/ticket 501', '--allow', 'browser/do 409',
     '--eval', `import('/js/workbench/index.js').then((m) => { m.select(${q(ws.id)}); return m.currentWorkspace()?.name; })`,
     '--eval', `document.querySelector('#right')?.offsetParent ? 'panel open' : (document.querySelector('#right-toggle').click(), 'opened panel')`,
-    '--click', '#panel-tab-agent-browser || #right-more', '--click-if', '#panel-menu-agent-browser', '--wait', '.ab-fill .or-state', '--eval', mode('closed'), '--shot', `${out}-empty`,
+    '--eval', registered('agent-browser'), '--click', '#panel-tab-agent-browser || #right-more', '--click-if', '#panel-menu-agent-browser', '--wait', '.ab-fill .or-state', '--eval', mode('closed'), '--shot', `${out}-empty`,
 
     // The agent opens a page and works on it.
     '--eval', does(`open ${url}${phone ? ' --size phone' : ''}`), '--wait', picture, '--eval', tab('Orders'),

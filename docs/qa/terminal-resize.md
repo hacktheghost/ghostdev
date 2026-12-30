@@ -28,5 +28,7 @@ If it is ever seen again, `tmux capture-pane -p -t NAME` *while it is on screen*
 
 `scripts/ui-stack.sh --ttyd --open -- node scripts/ui-reconnect-check.mjs` takes the connection
 away from real terminals the ways a phone and a network do (cut without a closing handshake, cut
-while the page is hidden, a server that is away, a session that ended) and fails when a terminal
-asks for the Enter key or does not come back by itself. The policy is `web/js/terminal/reconnect.js`.
+while the page is hidden, a connection that stays open and carries nothing, a server that is away, a
+session that ended) and fails when a terminal asks for the Enter key, does not come back by itself, or
+takes the keyboard from an open menu or a field when it does. The policy is
+`web/js/terminal/reconnect.js`, and `pulse.js` for the silent ones.

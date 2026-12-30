@@ -4,7 +4,7 @@
 //
 //   scripts/ui-stack.sh --ttyd --open -- node scripts/ui-reconnect-check.mjs
 //
-// It fails when a terminal asks for the Enter key ("Press ⏎ to Reconnect"), when what is typed
+// It fails when a terminal that comes back takes the keyboard from a menu or a field, when a terminal asks for the Enter key ("Press ⏎ to Reconnect"), when what is typed
 // after a loss does not reach tmux, when a connection that died without a word is not noticed, when something is tried while the page is hidden, when a
 // server that is away is not said to be, when a session that ended is started again without
 // being asked, and on an uncaught exception in the page.
@@ -144,6 +144,23 @@ try {
     if (!back || await asked(name)) fail(`cut: ${name} ${back ? 'asks for Enter' : 'did not come back'}`);
     else pass(`cut: ${name} came back by itself`);
   }
+
+  // Coming back, a terminal does not take the keyboard: an open menu stays, and so does a field.
+  await page.show('one');
+  const keyboard = () => page.evaluate(`(() => { const f = ${page.frame('one')}; return document.activeElement === f && f.contentDocument.activeElement?.className.includes('xterm-helper-textarea'); })()`);
+  if (await keyboard()) pass('shown: the terminal has the keyboard'); else fail('shown: the terminal does not have the keyboard');
+  await page.evaluate("import('/js/ui/menu.js').then((m) => m.openMenu([{ id: 'check-item', label: 'x', action() {} }], 200, 200))");
+  await proxy('drop');
+  if (!await reaches('one', 8000)) fail('menu: one did not come back');
+  await sleep(500);
+  if (await page.evaluate("document.activeElement?.id === 'check-item'")) pass('menu: open and in use while a terminal came back'); else fail('menu: a terminal that came back closed it');
+  await page.evaluate("import('/js/ui/menu.js').then((m) => m.closeMenu(true))");
+  await page.evaluate("(() => { const i = document.createElement('input'); i.id = 'check-field'; document.body.append(i); i.focus(); i.lost = 0; i.addEventListener('blur', () => { i.lost++; }); })()");
+  await proxy('drop');
+  if (!await reaches('one', 8000)) fail('field: one did not come back');
+  await sleep(500);
+  if (await page.evaluate("(() => { const i = document.getElementById('check-field'); return document.activeElement === i && !i.lost; })()")) pass('field: kept the keyboard while a terminal came back'); else fail('field: a terminal that came back took the keyboard');
+  await page.evaluate("document.getElementById('check-field').remove()");
 
   // 2. Cut while the page is hidden: nothing until it is in view again.
   await page.show('one');
