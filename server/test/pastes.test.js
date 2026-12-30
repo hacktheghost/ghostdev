@@ -49,13 +49,15 @@ test.before(async () => {
   fs.writeFileSync(script, RAW);
   await ctx.ok(app.post('/agents/save', { id: 'raw', name: 'Raw', command: process.execPath, args: [script], detect: 'activity', promptArg: 'none' }));
 });
-test.after(() => ctx.cleanup());
+test.after(() => { browser.destroy(); return ctx.cleanup(); });
 
-// Raw bytes, as the browser sends them.
+// Raw bytes, as the browser sends them. The connection is kept, as a browser does: closed with
+// part of a refused body unread, Windows drops the answer too (see api.test.js).
+const browser = new http.Agent({ keepAlive: true, maxSockets: 1 });
 function upload(query, data, headers = { 'X-Ghostdev': '1' }) {
   return new Promise((resolve, reject) => {
     const req = http.request({
-      host: '127.0.0.1', port: app.port, method: 'POST', path: `/pastes/upload?${query}`, agent: false,
+      host: '127.0.0.1', port: app.port, method: 'POST', path: `/pastes/upload?${query}`, agent: browser,
       headers: Object.assign({ 'Content-Type': 'application/octet-stream', 'Content-Length': data.length }, headers)
     }, (res) => {
       const chunks = [];

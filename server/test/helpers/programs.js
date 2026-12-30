@@ -42,7 +42,7 @@ class GhostdevTestLauncher {
 }
 `;
 
-const PROBE = 'process.stdout.write(JSON.stringify(process.argv.slice(2))); process.exit(7);';
+const PROBE = 'process.stdout.write(JSON.stringify([...process.argv.slice(2), require("fs").readFileSync(0, "utf8")])); process.exit(7);';
 const PROBE_ARGS = ['plain', 'two words', 'a "quoted" one', '100% & !x! ^', '', 'line\nbreak', 'back\\slash\\'];
 
 function writeLaunched(launcher, dir, name, source) {
@@ -74,8 +74,8 @@ function windowsLauncher() {
         const built = spawnSync(csc, ['/nologo', '/optimize+', '/target:exe', '/out:launcher.exe', 'launcher.cs'], { cwd: work, encoding: 'utf8', timeout: 120000, windowsHide: true });
         if (built.status !== 0 || !fs.existsSync(P.join(work, 'launcher.exe'))) return null;
         const probe = writeLaunched(P.join(work, 'launcher.exe'), work, 'probe', PROBE);
-        const ran = spawnSync(probe, PROBE_ARGS, { encoding: 'utf8', timeout: 60000, windowsHide: true });
-        if (ran.status !== 7 || ran.stdout !== JSON.stringify(PROBE_ARGS)) return null;
+        const ran = spawnSync(probe, PROBE_ARGS, { input: 'standard input', encoding: 'utf8', timeout: 60000, windowsHide: true });
+        if (ran.status !== 7 || ran.stdout !== JSON.stringify([...PROBE_ARGS, 'standard input'])) return null;
         fs.mkdirSync(dir, { recursive: true });
         try { fs.renameSync(P.join(work, 'launcher.exe'), exe); } catch (e) { if (!fs.existsSync(exe)) return null; }
       } finally { fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }

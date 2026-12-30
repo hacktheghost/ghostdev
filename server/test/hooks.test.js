@@ -3,7 +3,7 @@
 // and how sessions end.
 const test = require('node:test');
 const assert = require('node:assert');
-const { assertMode } = require('./helpers/platform');
+const { WIN, assertMode } = require('./helpers/platform');
 const fs = require('fs');
 const P = require('path');
 const { createHarness, waitFor, FAKE_AGENT } = require('./helpers/server-harness');
@@ -42,7 +42,9 @@ test('hooks drive the state, the notices and the unread mark; the status line fe
   assert.match(settings.statusLine.command, /ghostdev-statusline/);
   // The SessionStart hook is bin/ghostdev-hook (the fake agent runs it); nothing needs curl.
   const hookMeta = hooksFile(session).replace(/\.json$/, '.hook.json');
-  assert.match(settings.hooks.SessionStart[0].hooks[0].command, /^'[^']*node[^']*' '[^']*bin\/ghostdev-hook' --meta '[^']*\.hook\.json'$/);
+  const command = settings.hooks.SessionStart[0].hooks[0].command;
+  if (WIN) assert.strictEqual(command, `ghostdev-hook ${session}`); // the launcher of bin/win on the session's PATH
+  else assert.match(command, /^'[^']*node[^']*' '[^']*bin\/ghostdev-hook' --meta '[^']*\.hook\.json'$/);
   assertMode(hookMeta, 0o600);
   assert.deepStrictEqual(Object.keys(JSON.parse(fs.readFileSync(hookMeta, 'utf8'))), ['url', 'token']);
   assert.strictEqual(fs.existsSync(hooksFile(session).replace(/\.json$/, '.curl')), false);
