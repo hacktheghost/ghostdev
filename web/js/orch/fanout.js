@@ -254,7 +254,7 @@ export function openFanout(preset = {}, onCreated = () => {}) {
   });
 
   if (!usableAgents().length && store.data.loaded.agents) {
-    form.replaceChildren(stateBlock(t('or_noAgents'), { actions: [button(t('manageAgents'), () => { dialog.close(); openAgents(); })] }),
+    form.replaceChildren(stateBlock(t('or_noAgents'), { art: 'agents-empty', actions: [button(t('manageAgents'), () => { dialog.close(); openAgents(); })] }),
       h('div', { class: 'form-actions' }, cancel));
   } else renderVariants();
   refresh('agents');

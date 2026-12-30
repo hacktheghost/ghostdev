@@ -1,10 +1,10 @@
 // Three jobs: show a plain offline page when the server cannot be reached, keep a chosen
 // background image once it has been downloaded, and show the notifications the server pushes
 // (docs/push.md). The API and the terminals are never intercepted.
-const CACHE = 'ghostdev-offline-2';
+const CACHE = 'ghostdev-offline-3';
 const IMAGES = 'ghostdev-backgrounds-1';
 const PAGE = 'offline.html';
-const ASSETS = [PAGE, 'offline.js', 'css/offline.css', 'ghost-mark.png'];
+const ASSETS = [PAGE, 'offline.js', 'css/offline.css', 'ghost-mark.png', 'img/art/offline.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE)

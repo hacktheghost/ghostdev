@@ -8,6 +8,7 @@ import { closeThen, createDialog, openDialog } from '../ui/dialog.js';
 import { machineName } from '../machines/index.js';
 import { coarsePointer } from '../terminal/keybar.js';
 import { backgroundText, contextPct, sessionLabel, stateText } from './labels.js';
+import { createArt } from '../fx/art.js';
 
 const PRIORITY = { perms: 0, error: 1, done: 2, busy: 3, input: 4, shell: 5 };
 const byUrgency = (a, b) => ((PRIORITY[store.sessionStatus(a)] ?? 6) - (PRIORITY[store.sessionStatus(b)] ?? 6)) || a.name.localeCompare(b.name);
@@ -20,13 +21,14 @@ export function openSessionsSheet(api) {
   let cursor = 0;
 
   const filter = h('input', { type: 'search', id: 'sessions-filter', placeholder: t('filterSessions'), 'aria-label': t('filterSessions') });
+  const emptyArt = h('div', { id: 'sessions-empty-art', hidden: true });
   const empty = h('p', { id: 'sessions-empty', class: 'muted pad', hidden: true });
   const list = h('ul', { id: 'sessions-list' });
   const dialog = createDialog('sheet',
     h('div', { class: 'dialog-head' },
       h('h2', { id: 'sessions-title', text: t('allSessions') }),
       iconButton('x', t('close'), () => dialog.close())),
-    filter, empty, list);
+    filter, emptyArt, empty, list);
   dialog.id = 'sessions';
   dialog.tabIndex = -1;
   dialog.setAttribute('aria-labelledby', 'sessions-title');
@@ -97,6 +99,15 @@ export function openSessionsSheet(api) {
       if (list.children[i] !== row.el) list.insertBefore(row.el, list.children[i] || null);
     });
     empty.hidden = shown > 0;
+    emptyArt.hidden = shown > 0;
+    if (!shown) {
+      const artId = sessions.size ? 'search-empty' : 'no-sessions';
+      if (emptyArt.dataset.art !== artId) {
+        const art = createArt(artId, 'fx-art is-compact is-alive');
+        emptyArt.dataset.art = artId;
+        emptyArt.replaceChildren(...(art ? [art] : []));
+      }
+    }
     setText(empty, t(sessions.size ? 'noMatches' : 'noSessions'));
     markCursor();
   }

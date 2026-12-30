@@ -20,4 +20,24 @@
     e.preventDefault();
     location.reload();
   });
+  // Upgrade to the 3D-clay raster when allowed; offline.svg stays precached as fallback.
+  const img = document.getElementById('offline-art');
+  if (img && !(navigator.connection && navigator.connection.saveData)) {
+    const pic = document.createElement('picture');
+    const avif = document.createElement('source');
+    avif.type = 'image/avif';
+    avif.srcset = 'img/art/offline-1x.avif 1x, img/art/offline-2x.avif 2x';
+    const webp = document.createElement('source');
+    webp.type = 'image/webp';
+    webp.srcset = 'img/art/offline-1x.webp 1x, img/art/offline-2x.webp 2x';
+    const next = document.createElement('img');
+    next.src = 'img/art/offline-1x.webp';
+    next.alt = '';
+    next.setAttribute('aria-hidden', 'true');
+    next.width = 220;
+    next.height = 140;
+    next.addEventListener('error', () => { pic.replaceWith(img); }, { once: true });
+    pic.append(avif, webp, next);
+    img.replaceWith(pic);
+  }
 })();

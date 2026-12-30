@@ -9,6 +9,7 @@ import { LANGS, lang, onLang, setLang, t } from '../i18n/index.js';
 import { askDialog } from '../ui/dialog.js';
 import { fail, toast } from '../ui/toast.js';
 import { closeMenu, closePopovers } from '../ui/menu.js';
+import { createRasterPicture } from '../fx/art.js';
 
 const LANG_NAMES = { en: 'English', es: 'Español', pt: 'Português', fr: 'Français' };
 const ENDED = 'ghost.dev.auth.ended'; // sessionStorage: when this tab's session ended under it
@@ -52,9 +53,14 @@ function showScreen(notice) {
     h('div', { class: 'field-block' }, userLabel, user),
     h('div', { class: 'field-block' }, passwordLabel, h('div', { class: 'login-password' }, password, reveal)),
     error, submit);
+  const useHero = !navigator?.connection?.saveData && (document.documentElement.dataset.fx || 'full') === 'full';
+  const mark = useHero
+    ? (createRasterPicture('hero-signin', { className: 'login-hero', eager: true })
+      || h('img', { class: 'login-mark', src: 'ghost-mark.png', alt: '', width: '56', height: '56' }))
+    : h('img', { class: 'login-mark', src: 'ghost-mark.png', alt: '', width: '56', height: '56' });
   const dialog = h('dialog', { class: 'login', 'aria-labelledby': 'login-title' },
     h('main', { class: 'login-card' },
-      h('img', { class: 'login-mark', src: 'ghost-mark.png', alt: '', width: '56', height: '56' }),
+      mark,
       title, note, form,
       h('div', { class: 'login-foot' }, language)));
 

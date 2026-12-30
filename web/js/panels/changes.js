@@ -18,6 +18,7 @@ import { errorText, existingStore, storeFor } from '../diff/store.js';
 import { conflictRegions } from '../diff/model.js';
 import { summarize } from '../diff/state.js';
 import { baseName, compareEntries, dirKey, fileKey, groupKey, visibleRows } from '../diff/tree.js';
+import { createArt } from '../fx/art.js';
 import { prTabSummary } from '../forge/model.js';
 import { notRepoKey } from '../diff/failures.js';
 import strings from './changes.i18n.js';
@@ -395,12 +396,14 @@ function createPanelView(root, ctx) {
     notice.replaceChildren(failureBlock(t, mine, { handlers: recoveryHandlers(store), onDismiss: () => { store.state.failure = null; updateNotice(); } }));
   }
 
-  function stateBlock(box, message, actions = [], { error = false } = {}) {
-    const sig = JSON.stringify([message, error, actions.map((a) => a.textContent)]);
+  function stateBlock(box, message, actions = [], { error = false, art = '' } = {}) {
+    const sig = JSON.stringify([message, error, art, actions.map((a) => a.textContent)]);
     box.hidden = false;
     if (box.dataset.sig === sig) return;
     box.dataset.sig = sig;
-    box.replaceChildren(h('p', { class: error ? 'ch-failure-text' : 'muted', role: error ? 'alert' : 'status', text: message }), ...actions);
+    const illustration = art ? createArt(art, 'fx-art is-compact is-alive') : null;
+    box.replaceChildren(...(illustration ? [illustration] : []),
+      h('p', { class: error ? 'ch-failure-text' : 'muted', role: error ? 'alert' : 'status', text: message }), ...actions);
   }
 
   function renderChanges() {
@@ -423,12 +426,12 @@ function createPanelView(root, ctx) {
     truncated.hidden = !s.truncated;
     truncated.textContent = s.truncated ? t('git_truncated') : '';
     if (rows.length) { changesState.hidden = true; return; }
-    if (s.files?.length) { stateBlock(changesState, t('git_noMatches')); return; }
+    if (s.files?.length) { stateBlock(changesState, t('git_noMatches'), [], { art: 'search-empty' }); return; }
     const base = store.baseRef();
     const compare = base && s.branch !== shortRef(base)
       ? h('button', { type: 'button', class: 'btn', text: t('git_compareAction', { base: shortRef(base) }), onclick: () => show('compare') })
       : null;
-    stateBlock(changesState, t('git_clean'), compare ? [compare] : []);
+    stateBlock(changesState, t('git_clean'), compare ? [compare] : [], { art: 'changes-empty' });
   }
 
   function renderCompare() {
@@ -445,7 +448,7 @@ function createPanelView(root, ctx) {
     const entries = compareEntries(data.files);
     const needle = store.state.filter.trim().toLowerCase();
     const rows = visibleRows({ compare: entries }, { mode: store.prefs.get('mode'), collapsed: store.state.collapsed, filter: needle, order: ['compare'], headers: false, limit: fileLimit });
-    if (!entries.length) { stateBlock(compareState, t('git_compareEmpty', { base: shortRef(base) })); return; }
+    if (!entries.length) { stateBlock(compareState, t('git_compareEmpty', { base: shortRef(base) }), [], { art: 'changes-empty' }); return; }
     const totals = data.totals || entries.reduce((sum, e) => ({ insertions: sum.insertions + (e.insertions || 0), deletions: sum.deletions + (e.deletions || 0) }), { insertions: 0, deletions: 0 });
     compareSummary.replaceChildren(
       h('span', { text: t('git_compareSummary', { files: t(entries.length === 1 ? 'git_files1' : 'git_files', { n: entries.length }), base: shortRef(base) }) }),
