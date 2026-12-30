@@ -250,7 +250,7 @@ dialog:focus { outline: none; }
 .toast { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; }
 .toast .toast-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .toast.is-error { border-color: color-mix(in srgb, var(--danger) 70%, var(--line)); }
-@media (max-width: 799px), (pointer: coarse) and (max-height: 500px) and (max-width: 960px) {
+@media (max-width: 799px), (pointer: coarse) and (max-width: 999px) {
   .toasts { inset: calc(var(--app-top, 0px) + var(--bar) + env(safe-area-inset-top) + 6px) 12px auto 12px; width: auto; }
 }
 
@@ -276,27 +276,34 @@ dialog:focus { outline: none; }
   background: var(--chrome-bg);
   touch-action: manipulation;
 }
+/* The phone's keyboard covers the home indicator: no room is kept for it (app/shell.js). */
+.keyboard-open .keybar { padding-bottom: 4px; }
+.keyboard-open body.app:has(> .keybar[hidden]) .frame { padding-bottom: 0; }
 .keybar .key { min-width: 0; height: 44px; padding: 0 2px; overflow: hidden; }
 .keybar .key .icon { width: 18px; height: 18px; }
-.keybar .key[data-key="up"] { grid-area: 1 / 7; }
-.keybar .key[data-key="enter"] { grid-area: 1 / 8; }
-.keybar .key[data-key="left"] { grid-area: 2 / 6; }
-.keybar .key[data-key="down"] { grid-area: 2 / 7; }
-.keybar .key[data-key="right"] { grid-area: 2 / 8; }
+/* With all of them there, Enter is in the corner and the arrows are set as on a keyboard. */
+.keybar.is-clustered .key[data-key="up"] { grid-area: 1 / 7; }
+.keybar.is-clustered .key[data-key="enter"] { grid-area: 1 / 8; }
+.keybar.is-clustered .key[data-key="left"] { grid-area: 2 / 6; }
+.keybar.is-clustered .key[data-key="down"] { grid-area: 2 / 7; }
+.keybar.is-clustered .key[data-key="right"] { grid-area: 2 / 8; }
 @media (min-width: 640px) {
-  .keybar { grid-template-columns: repeat(16, minmax(0, 1fr)); }
+  .keybar { grid-template-columns: repeat(var(--keys, 16), minmax(0, 1fr)); }
   .keybar .key { height: 40px; }
-  .keybar .key[data-key] { grid-area: auto; }
-  .keybar .key[data-key="left"] { order: 1; }
-  .keybar .key[data-key="down"] { order: 2; }
-  .keybar .key[data-key="up"] { order: 3; }
-  .keybar .key[data-key="right"] { order: 4; }
-  .keybar .key[data-key="enter"] { order: 5; }
+  .keybar.is-clustered .key[data-key] { grid-area: auto; }
+  .keybar.is-clustered .key[data-key="left"] { order: 1; }
+  .keybar.is-clustered .key[data-key="down"] { order: 2; }
+  .keybar.is-clustered .key[data-key="up"] { order: 3; }
+  .keybar.is-clustered .key[data-key="right"] { order: 4; }
+  .keybar.is-clustered .key[data-key="enter"] { order: 5; }
 }
 @media (min-width: 640px) and (pointer: fine) { .keybar .key { height: 32px; } }
 .key { flex: 1 0 auto; min-width: 40px; height: 36px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); font: 13px var(--mono); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .key:active { background: var(--surface-2); }
 .key[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+/* Locked: underlined, as the light of a Caps Lock; the lock is also in the key's name. */
+.key[aria-pressed] { position: relative; }
+.key[data-held="locked"]::after { content: ""; position: absolute; left: 22%; right: 22%; bottom: 5px; height: 3px; border-radius: 2px; background: var(--accent-ink); }
 /* The ring is drawn inside the key (the bar clips what is outside): on the accent it needs the ink. */
 .key[aria-pressed="true"]:focus-visible { outline-color: var(--accent-ink); }
 

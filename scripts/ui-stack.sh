@@ -25,13 +25,15 @@
 #   --relay        a relay of its own (relay/server.js) on a free loopback port, and remote access
 #                  through it (UI_STACK_RELAY, and UI_STACK_RELAY_PID to take it down)
 #   --host-terminal  terminals of the session host instead of tmux: needs GHOSTDEV_HOST_BIN
+#   --ttyd         real terminals: ttyd attached to this stack's tmux with config/tmux.conf, and
+#                  a small proxy in front that puts it at /tty/ (UI_STACK_ORIGIN is the proxy)
 #   --keep         keep the temporary folder on exit
 #
 # Everything started here is stopped on exit: the server, the tmux server, the folder.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0 RELAY=0 HOST_TERMINAL=0
+FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0 RELAY=0 HOST_TERMINAL=0 TTYD=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --fake-usage) FAKE_USAGE=1 ;;
@@ -44,9 +46,10 @@ while [[ $# -gt 0 ]]; do
     --auth) AUTH=1 ;;
     --relay) RELAY=1 ;;
     --host-terminal) HOST_TERMINAL=1 ;;
+    --ttyd) TTYD=1 ;;
     --keep) KEEP=1 ;;
     --) shift; break ;;
-    -h|--help) sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "ui-stack: unknown option $1" >&2; exit 2 ;;
   esac
   shift
@@ -54,6 +57,7 @@ done
 for tool in node tmux git; do
   command -v "$tool" >/dev/null 2>&1 || { echo "ui-stack: $tool not found on PATH" >&2; exit 1; }
 done
+[[ "$TTYD" -eq 0 ]] || command -v ttyd >/dev/null 2>&1 || { echo "ui-stack: --ttyd needs ttyd on PATH" >&2; exit 1; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/ghostdev-ui-stack.XXXXXX")"
 TMP_HOME="$WORK/home" STATE_DIR="$WORK/state" FILES_ROOT="$WORK/files" TMUX_DIR="$WORK/tmux" BIN_DIR="$WORK/bin"
@@ -61,7 +65,7 @@ mkdir -p "$TMP_HOME" "$FILES_ROOT" "$BIN_DIR"
 mkdir -m 0700 -p "$STATE_DIR" "$TMUX_DIR"
 TMUX_SOCKET=""
 
-SERVER_PID="" REGISTRY_PID="" RELAY_PID="" HOST_PID=""
+SERVER_PID="" REGISTRY_PID="" RELAY_PID="" HOST_PID="" TTYD_PID="" PROXY_PID=""
 CLEANED=0
 cleanup() {
   local rc=$?
@@ -76,6 +80,8 @@ cleanup() {
   fi
   [[ -z "$RELAY_PID" ]] || kill -TERM "$RELAY_PID" 2>/dev/null || true
   [[ -z "$HOST_PID" ]] || kill -TERM "$HOST_PID" 2>/dev/null || true
+  [[ -z "$PROXY_PID" ]] || kill -TERM "$PROXY_PID" 2>/dev/null || true
+  [[ -z "$TTYD_PID" ]] || kill -TERM "$TTYD_PID" 2>/dev/null || true
   [[ -z "$REGISTRY_PID" ]] || kill -TERM "$REGISTRY_PID" 2>/dev/null || true
   # Only this stack's private tmux server (derived from STATE_DIR, inside TMUX_DIR).
   if [[ -n "$TMUX_SOCKET" && "$TMUX_SOCKET" != "default" ]]; then
@@ -94,7 +100,7 @@ unset TMUX TMUX_PANE GHOSTDEV_TMUX_SOCKET GHOSTDEV_TMUX_USER GHOSTDEV_HOST_ENDPO
   GHOSTDEV_TERMINAL GHOSTDEV_URL GHOSTDEV_WS GHOSTDEV_TOKEN GHOSTDEV_SESSION \
   GHOSTDEV_WORKSPACE GHOSTDEV_API GHOSTDEV_CLI GHOSTDEV_SKILL GHOSTDEV_AGENT_HINT \
   GHOSTDEV_HOST_STATS_MODULE GHOSTDEV_FAKE_AGENT GHOSTDEV_AGENT_REGISTRY GHOSTDEV_AGENT_UPDATES \
-  GHOSTDEV_AGENT_PATH
+  GHOSTDEV_AGENT_PATH GHOSTDEV_SHELL GHOSTDEV_TTYD_PORT GHOSTDEV_CHECK_ORIGIN
 
 TMUX_SOCKET="$(node -e 'console.log(require(process.argv[1]).loadConfig({ HOME: process.argv[2], GHOSTDEV_STATE_DIR: process.argv[3] }).tmuxSocket)' \
   "$ROOT/server/lib/config.js" "$TMP_HOME" "$STATE_DIR")"
@@ -179,6 +185,9 @@ if [[ "$PREVIEW" -eq 1 ]]; then
 fi
 [[ "$OPEN" -eq 1 ]] || ENTER_KEY="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64url"))')"
 
+# tmux reads it when this stack's first session starts its server.
+[[ "$TTYD" -eq 0 ]] || cp "$ROOT/config/tmux.conf" "$TMP_HOME/.tmux.conf"
+
 AUTH_MODE=off
 if [[ "$AUTH" -eq 1 ]]; then
   AUTH_MODE=password
@@ -228,10 +237,27 @@ for _ in $(seq 200); do
   sleep 0.1
 done
 
+if [[ "$TTYD" -eq 1 ]]; then
+  free_port() { node -e 'const s = require("net").createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); });'; }
+  TTYD_PORT="$(free_port)"
+  env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" TERM=xterm-256color LANG=C.UTF-8 \
+    GHOSTDEV_STATE_DIR="$STATE_DIR" GHOSTDEV_TMUX_SOCKET="$TMUX_SOCKET" GHOSTDEV_TTYD_PORT="$TTYD_PORT" \
+    "$ROOT/config/ghostdev-ttyd" >"$WORK/ttyd.log" 2>&1 &
+  TTYD_PID=$!
+  PROXY_PORT="$(free_port)"
+  node "$ROOT/scripts/ui-tty-proxy.mjs" "$PROXY_PORT" "$PORT" "$TTYD_PORT" >"$WORK/proxy.log" 2>&1 &
+  PROXY_PID=$!
+  ORIGIN="http://127.0.0.1:${PROXY_PORT}"
+  for _ in $(seq 100); do
+    node -e 'fetch(process.argv[1] + "/tty/").then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))' "$ORIGIN" && break
+    sleep 0.1
+  done
+fi
+
 # The enter address trades the one-time key for the access cookie and lands on the app.
 export UI_STACK_URL="$ORIGIN/"
 [[ -z "$ENTER_KEY" ]] || UI_STACK_URL="$ORIGIN/api/local/enter?k=$ENTER_KEY"
-export UI_STACK_ORIGIN="$ORIGIN" UI_STACK_WORK="$WORK" UI_STACK_FILES="$FILES_ROOT" UI_STACK_PREVIEW_ORIGIN="$PREVIEW_ORIGIN"
+export UI_STACK_ORIGIN="$ORIGIN" UI_STACK_WORK="$WORK" UI_STACK_FILES="$FILES_ROOT" UI_STACK_TMUX_SOCKET="$TMUX_DIR/tmux-$(id -u)/$TMUX_SOCKET" UI_STACK_TTYD="$TTYD" UI_STACK_PREVIEW_ORIGIN="$PREVIEW_ORIGIN"
 
 if [[ $# -gt 0 ]]; then
   "$@"

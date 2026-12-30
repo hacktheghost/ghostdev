@@ -1,8 +1,10 @@
 // The frame around the workbench: sidebar (a drawer on small screens), resizable columns and
 // the visual viewport, so the on-screen keyboard never covers the terminal.
 import { $ } from '../core/dom.js';
-import { settings, saveSetting } from '../core/settings.js';
-import { narrow } from '../terminal/keybar.js';
+import { readStore, settings, saveSetting, writeStore } from '../core/settings.js';
+import * as store from '../core/store.js';
+import { anyDialogOpen } from '../ui/dialog.js';
+import { coarsePointer, narrow } from '../terminal/keybar.js';
 import { resizer } from '../ui/resizer.js';
 import * as sidebar from '../sidebar/index.js';
 import * as wb from '../workbench/index.js';
@@ -10,6 +12,7 @@ import * as wb from '../workbench/index.js';
 const SIDEBAR = [208, 440];
 const RIGHT_MIN = 280;
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+const FIRST_KEY = 'ghost.dev.firstSteps';
 let drawer = false;
 
 const setVar = (name, px) => document.documentElement.style.setProperty(name, Math.round(px) + 'px');
@@ -31,7 +34,7 @@ export function toggleSidebar() {
     drawer = !drawer;
     applySidebar();
     if (drawer) sidebar.focus();
-    else wb.focusTerminal();
+    else $('nav-toggle').focus({ preventScroll: true });
     return;
   }
   const open = !settings.sidebarOpen;
@@ -43,8 +46,10 @@ export function toggleSidebar() {
 
 export function closeDrawer() {
   if (!drawer) return;
+  const hadFocus = $('sidebar').contains(document.activeElement);
   drawer = false;
   applySidebar();
+  if (hadFocus) $('nav-toggle').focus({ preventScroll: true });
 }
 
 export function revealSidebar() {
@@ -54,12 +59,23 @@ export function revealSidebar() {
 
 const maxRight = () => Math.max(RIGHT_MIN, window.innerWidth * 0.6);
 
+// The app is as big as the part of the screen that can be seen. While a keyboard slides in the
+// browser may report every step: one change per frame, so a terminal is not laid out (and its
+// program not told) more often than that is shown.
+const tallest = new Map(); // by width: the height without a keyboard
+let fitting = 0;
 export function fitViewport() {
   const vv = window.visualViewport;
   if (!vv || vv.scale > 1.01) return;
-  document.documentElement.style.setProperty('--app-height', vv.height + 'px');
-  document.documentElement.style.setProperty('--app-top', vv.offsetTop + 'px');
+  const root = document.documentElement;
+  const height = Math.round(vv.height), width = Math.round(vv.width);
+  tallest.set(width, Math.max(height, tallest.get(width) || 0));
+  root.style.setProperty('--app-height', vv.height + 'px');
+  root.style.setProperty('--app-top', vv.offsetTop + 'px');
+  // Browser bars come and go by some 60 px; no keyboard is under 120.
+  root.classList.toggle('keyboard-open', coarsePointer.matches && tallest.get(width) - height > 120);
 }
+const fitSoon = () => { if (!fitting) fitting = requestAnimationFrame(() => { fitting = 0; fitViewport(); }); };
 
 export function init() {
   setVar('--sidebar-width', clamp(settings.sidebarWidth, ...SIDEBAR));
@@ -92,8 +108,19 @@ export function init() {
 
   narrow.addEventListener('change', () => { drawer = false; applySidebar(); });
   applySidebar();
+  // Nothing to work on yet: the first steps are in the drawer, and a phone would only show an
+  // empty shell. Once per browser; whoever wants just the shell closes it.
+  const offerFirst = () => {
+    const { loaded, workspaces, supported } = store.data;
+    if (!loaded.workspaces || !loaded.projects) return;
+    for (const stop of waiting) stop();
+    if (!supported || workspaces.size || !narrow.matches || readStore(FIRST_KEY)) return;
+    writeStore(FIRST_KEY, true);
+    if (!drawer && !anyDialogOpen()) toggleSidebar();
+  };
+  const waiting = [store.on('workspaces', offerFirst), store.on('projects', offerFirst)];
 
   fitViewport();
-  window.visualViewport?.addEventListener('resize', fitViewport);
-  window.visualViewport?.addEventListener('scroll', fitViewport);
+  window.visualViewport?.addEventListener('resize', fitSoon);
+  window.visualViewport?.addEventListener('scroll', fitSoon);
 }

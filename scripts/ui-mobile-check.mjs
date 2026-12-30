@@ -2,11 +2,15 @@
 // Looks at every surface of the interface at phone sizes, as a touch screen, and fails on what
 // makes a phone hard to use. Run it inside a throwaway stack:
 //
-//   scripts/ui-stack.sh --open --demo --fake-clis --fake-usage --preview -- node scripts/ui-mobile-check.mjs [--out PREFIX] [--size 390x844,...] [--only NAME,...]
+//   scripts/ui-stack.sh --ttyd --open --demo --fake-clis --fake-usage --preview -- node scripts/ui-mobile-check.mjs [--out PREFIX] [--size 390x844,...] [--only NAME,...]
 //   scripts/ui-stack.sh --auth -- node scripts/ui-mobile-check.mjs      (the sign-in screen: the only surface there)
 //
-// Sizes (default): 360x740, 390x844, 430x932 upright, 844x390 on its side, and 390x380, which
-// is 390x844 with the on-screen keyboard open (the app sizes itself to the visual viewport).
+// Sizes (default): 360x740, 390x844, 430x932 upright, 844x390 on its side, 390x380, which is
+// 390x844 with the on-screen keyboard open (the app sizes itself to the visual viewport), and
+// tablets: 768x1024 and 820x1180 upright (phone layout), 1180x820 on its side (columns).
+//
+// In a stack with real terminals (--ttyd) it then runs scripts/ui-touch-check.mjs, which uses
+// the terminal as a finger and a phone's keyboard do.
 //
 // At each size, on each surface, it fails on:
 //   - the document being wider than the screen (something overflows sideways);
@@ -14,6 +18,9 @@
 //     edge of the screen. ALLOW below lists the few exceptions, each with its reason;
 //   - a text field, text area or select whose text is under 16 px (iOS Safari zooms the page
 //     when such a field takes the focus);
+//   - a side panel sheet that does not cover the screen, or lets it show through;
+//   - text in a control with less contrast than WCAG AA asks (4.5:1, 3:1 for large text) against
+//     the colours behind it; a picture behind is not looked at, disabled controls are exempt;
 //   - an error on the console, an uncaught exception, a failed request.
 // It also reports, without failing, text set under 12 px.
 //
@@ -42,7 +49,7 @@ if (!origin || !entry || !work) {
 const args = process.argv.slice(2);
 const option = (name, fallback) => (args.includes(name) ? args[args.indexOf(name) + 1] : fallback);
 const out = option('--out', '/tmp/ghostdev-mobile');
-const sizes = option('--size', '360x740,390x844,430x932,844x390,390x380').split(',');
+const sizes = option('--size', '360x740,390x844,430x932,844x390,390x380,768x1024,820x1180,1180x820').split(',');
 const only = option('--only', '').split(',').filter(Boolean);
 const desktop = args.includes('--desktop');
 
@@ -60,9 +67,28 @@ const ALLOW = [
 const AUDIT = `window.__audit = (surface) => {
   const ALLOW = ${JSON.stringify(ALLOW.map((a) => a.sel))};
   const W = innerWidth, H = innerHeight;
-  const result = { surface, overflow: [], small: [], font: [], tiny: [] };
+  const result = { surface, overflow: [], small: [], font: [], tiny: [], faint: [] };
+  const paint = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const rgba = (css) => { paint.clearRect(0, 0, 1, 1); paint.fillStyle = css; paint.fillRect(0, 0, 1, 1); const d = paint.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+  const over = (top, under) => [0, 1, 2].map((i) => top[i] * top[3] + under[i] * (1 - top[3])).concat(1);
+  const light = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const contrast = (el) => {
+    const layers = [];
+    let faded = 1;
+    for (let p = el; p; p = p.parentElement) { const cs = getComputedStyle(p); layers.push(rgba(cs.backgroundColor)); faded *= Number(cs.opacity); if (layers[layers.length - 1][3] === 1) break; }
+    const back = layers.reverse().reduce((under, layer) => over(layer, under), [15, 17, 23, 1]);
+    const ink = rgba(getComputedStyle(el).color);
+    ink[3] *= faded;
+    const [a, b] = [light(over(ink, back)), light(back)].sort((x, y) => y - x);
+    return (a + 0.05) / (b + 0.05);
+  };
   const wide = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth);
   if (wide > W + 1) result.overflow.push('the document is ' + wide + ' px wide on a ' + W + ' px screen');
+  const sheet = document.querySelector('.right');
+  if (sheet && getComputedStyle(sheet).position === 'fixed' && sheet.getBoundingClientRect().height) {
+    const at = sheet.getBoundingClientRect();
+    if (at.left > 1 || at.right < W - 1 || rgba(getComputedStyle(sheet).backgroundColor)[3] < 1) result.overflow.push('the side panel is a sheet that does not cover the screen: ' + Math.round(at.left) + '..' + Math.round(at.right));
+  }
   const name = (el) => {
     const text = (el.getAttribute('aria-label') || el.textContent || el.getAttribute('placeholder') || '').trim().replace(/\\s+/g, ' ').slice(0, 28);
     return el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\\s+/).slice(0, 2).join('.') : '') + (text ? ' "' + text + '"' : '');
@@ -100,6 +126,15 @@ const AUDIT = `window.__audit = (surface) => {
     if (seen.has(target)) continue;
     seen.add(target);
     const w = Math.round(r.width * 10) / 10, h = Math.round(r.height * 10) / 10;
+    if (!el.matches(':disabled, [aria-disabled="true"]') && !el.querySelector(controls)) {
+      for (const part of [el, ...el.querySelectorAll('*')]) {
+        if (![...part.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim()) || part.closest('svg')) continue;
+        const box = part.getBoundingClientRect(), cs = getComputedStyle(part);
+        if (!box.width || cs.visibility !== 'visible') continue;
+        const px = parseFloat(cs.fontSize), ratio = contrast(part);
+        if (ratio < (px >= 24 || (px >= 18.66 && Number(cs.fontWeight) >= 700) ? 3 : 4.5)) result.faint.push(name(part) + ' ' + ratio.toFixed(2) + ':1');
+      }
+    }
     if (w < 40 || h < 40) result.small.push(name(target) + ' ' + w + 'x' + h);
     else if ((r.right > W + 1 || r.left < -1) && !scrolled(target)) result.overflow.push(name(target) + ' reaches ' + Math.round(r.left) + '..' + Math.round(r.right) + ' on a ' + W + ' px screen');
   }
@@ -220,6 +255,8 @@ if (user && password) {
     { name: 'restore-notice', steps: ['--eval', select, '--eval', restore, '--sleep', '300'], after: ['--eval', unrestore] },
     { name: 'terminal', steps: ['--eval', select, '--eval', face('terminal'), '--wait', 'iframe.content.terminal.on', '--sleep', '1000'] },
     { name: 'chat', steps: ['--eval', select, '--eval', face('chat'), '--wait', '.cv-input', '--sleep', '800'] },
+    // The pending approval opened: on a short screen it is one line until then.
+    { name: 'chat-request', steps: ['--eval', select, '--eval', face('chat'), '--eval', `(() => { const b = document.querySelector('.cv-card-fold'); if (!b?.offsetParent) return 'not folded'; b.click(); return 'opened'; })()`, '--sleep', '300'], after: ['--eval', `(() => { const b = document.querySelector('.cv-card-fold'); if (b?.offsetParent) b.click(); return 'folded'; })()`] },
     { name: 'chat-typing', steps: ['--eval', select, '--eval', face('chat'), '--click', '.cv-input', '--type', 'Make the header sticky\nand keep the logo on the left', '--sleep', '300'] },
     // A drawer on a narrow screen; on a wide one (a phone on its side) the sidebar is a column.
     { name: 'drawer', steps: ['--eval', select, '--eval', mod('app/shell.js', `m.revealSidebar(); return 'sidebar shown';`), '--wait', 'body.sidebar-open #sidebar:not([inert]) #ws-tree', '--sleep', '400'] },
@@ -228,6 +265,8 @@ if (user && password) {
     { name: 'more-menu', steps: ['--eval', `(() => { const b = document.getElementById('more-button'); if (!b.offsetParent) return 'no overflow menu at this width'; b.click(); return 'opened'; })()`, '--sleep', '400'] },
     { name: 'inbox', steps: ['--click', '#inbox-button', '--wait', '#inbox-pop:popover-open', '--sleep', '300'] },
     { name: 'settings', steps: ['--eval', mod('topbar/index.js', `m.openSettings(); return 'opened';`), '--wait', '#settings-pop:popover-open', '--sleep', '300'] },
+    { name: 'settings-end', steps: ['--eval', mod('topbar/index.js', `m.openSettings(); document.getElementById('push-test')?.closest('.pop'); document.getElementById('set-keys').scrollIntoView({ block: 'center' }); return 'opened';`), '--wait', '#settings-pop:popover-open', '--sleep', '300'] },
+    { name: 'key-editor', steps: ['--eval', mod('settings/keys.js', `m.openKeyEditor(); return 'opened';`), '--wait', 'dialog#key-editor[open]', '--sleep', '300'] },
     { name: 'agents', steps: ['--eval', mod('settings/agents.js', `m.openAgents(); return 'opened';`), '--wait', 'dialog[open]', '--sleep', '1200'] },
     { name: 'usage', steps: ['--eval', `document.getElementById('usage-pop').showPopover(); 'opened'`, '--sleep', '300'] },
     { name: 'status', steps: ['--eval', mod('topbar/index.js', `m.openStatus(); return 'opened';`), '--wait', '#status-pop:popover-open', '--sleep', '300'] },
@@ -264,12 +303,13 @@ for (const item of report.evals) {
 for (const { size, audits } of bySize.values()) {
   console.log(`\n== ${size}`);
   for (const a of audits) {
-    if (desktop) a.small = a.font = [];
-    const bad = a.overflow.length + a.small.length + a.font.length;
+    if (desktop) a.small = a.font = a.faint = [];
+    const bad = a.overflow.length + a.small.length + a.font.length + a.faint.length;
     findings += bad;
     console.log(`${bad ? 'FAIL' : 'ok  '} ${a.surface}${a.tiny.length ? `   (text under 12 px: ${a.tiny.join(', ')})` : ''}`);
     for (const line of a.overflow) console.log(`     overflow: ${line}`);
     for (const line of a.small) console.log(`     under 40x40: ${line}`);
+    for (const line of new Set(a.faint)) console.log(`     contrast: ${line}`);
     for (const line of a.font) console.log(`     field under 16 px: ${line}`);
   }
   if (audits.length < surfaces.length) console.log(`     (stopped after ${audits.length} of ${surfaces.length} surfaces)`);
@@ -279,4 +319,9 @@ const browser = [...report.consoleErrors.map((e) => `console (${e.width}): ${e.t
 console.log(`\n== browser\n${browser.length ? browser.join('\n') : 'no console errors, exceptions or failed requests'}`);
 console.log(`\n${surfaces.length} surfaces x ${sizes.length} sizes: ${findings} finding${findings === 1 ? '' : 's'}, ${browser.length} browser error${browser.length === 1 ? '' : 's'}; screenshots ${out}-NAME-SIZE.png`);
 if (report.failure) { console.error(`ui-mobile-check: the run stopped: ${report.failure}`); process.exit(2); }
-process.exit(findings || browser.length ? 1 : 0);
+let touch = 0;
+if (process.env.UI_STACK_TTYD === '1' && !user && !desktop && !only.length) {
+  console.log('\n== terminal by touch');
+  touch = spawnSync(process.execPath, [join(here, 'ui-touch-check.mjs'), '--out', out], { stdio: 'inherit' }).status;
+}
+process.exit(findings || browser.length || touch ? 1 : 0);

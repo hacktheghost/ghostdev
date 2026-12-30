@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const js = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const load = (path) => import('data:text/javascript,' + encodeURIComponent(readFileSync(join(js, path), 'utf8')));
-const { carry, createKinetic, SLOP, GLIDE_MS, WHEEL_LINES } = await load('terminal/touch-scroll.js');
+const { carry, createKinetic, SLOP, GLIDE_MS } = await load('terminal/touch-scroll.js');
 
 const CELL = 17;
 // A clock and a frame queue driven by hand: frames run when the test says time has passed.
@@ -33,10 +33,10 @@ function rig() {
 test('carry gives whole units and keeps the remainder', () => {
   const c = carry();
   assert.deepEqual([c.take(0.4), c.take(0.4), c.take(0.4), c.take(-1.5)], [0, 0, 1, -1]);
-  const wheel = carry(WHEEL_LINES);
+  const wheel = carry(3);
   let ticks = 0;
   for (let i = 0; i < 30; i++) ticks += wheel.take(1);
-  assert.equal(ticks, 30 / WHEEL_LINES);
+  assert.equal(ticks, 10);
 });
 
 test('a slow drag moves one line per cell of finger travel, either way', () => {
@@ -117,4 +117,22 @@ test('a flick against the glide does not inherit its speed', () => {
   single.kinetic.end();
   single.run(5000);
   assert.equal(r.lines() - up, single.lines());
+});
+
+test('a busy page that handles touches late still reads the speed of the finger', () => {
+  let queued = null;
+  let clock = 0, lines = 0;
+  const kinetic = createKinetic({ cell: () => CELL, scroll: (n) => { lines += n; }, schedule: (fn) => { queued = fn; return 1; }, cancel: () => { queued = null; }, now: () => clock });
+  kinetic.start(300, 0);
+  for (let i = 1; i <= 5; i++) { clock = i * 90; kinetic.move(300 + i * 40, i * 20); }
+  clock = 600;
+  kinetic.end(110);
+  assert.ok(queued, 'a flick of 2 px/ms glides, though its events took 600 ms to handle');
+});
+
+test('steps that are not whole lines add up to the lines the finger covered', () => {
+  const c = carry();
+  let sum = 0;
+  for (let i = 0; i < 120; i++) sum += c.take(0.1);
+  assert.equal(sum, 12);
 });

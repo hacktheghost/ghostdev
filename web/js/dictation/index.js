@@ -27,7 +27,7 @@ function saveLang(tag) {
 }
 
 // The sprite of index.html has no microphone: the symbol is added once, when first needed.
-function micIcon() {
+export function micIcon() {
   const sprite = $('i-blank')?.parentNode;
   if (sprite && !$('i-mic')) {
     const NS = 'http://www.w3.org/2000/svg';

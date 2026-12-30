@@ -5,6 +5,8 @@ import { lang, setLang, t } from '../i18n/index.js';
 import { keybarVisible, updateKeybar } from '../terminal/keybar.js';
 import { audioContext, beep, notificationsSupported } from '../app/attention.js';
 import { openAgents } from './agents.js';
+import { openKeyEditor } from './keys.js';
+import { hapticsOn, hapticsSupported, tick } from '../core/haptics.js';
 import { initPush, syncPush } from './push.js';
 import { initRelay } from './relay.js';
 import { closePopovers } from '../ui/menu.js';
@@ -63,6 +65,9 @@ export function syncSettings() {
   $('set-notif-finished').checked = !!settings.notifyFinished;
   syncPush();
   $('set-keybar').checked = keybarVisible();
+  $('set-keys').hidden = !keybarVisible();
+  $('set-haptics').checked = hapticsOn();
+  $('set-haptics').closest('label').hidden = !hapticsSupported() || !keybarVisible();
   $('set-hidden').checked = settings.showHidden;
   $('set-ctrlk').checked = settings.passCtrlK;
   // On a Mac Ctrl+K always reaches the terminal: the palette is on Command.
@@ -85,7 +90,9 @@ export function init({ shortcutList, onFontSize }) {
     if (e.target.checked) { audioContext(); setTimeout(beep, 50); }
   });
   $('set-notif-finished').addEventListener('change', (e) => saveSetting('notifyFinished', e.target.checked));
-  $('set-keybar').addEventListener('change', (e) => { saveSetting('keybar', e.target.checked); updateKeybar(); });
+  $('set-keybar').addEventListener('change', (e) => { saveSetting('keybar', e.target.checked); updateKeybar(); syncSettings(); });
+  $('set-keys').addEventListener('click', () => { closePopovers(); openKeyEditor(); });
+  $('set-haptics').addEventListener('change', (e) => { saveSetting('haptics', e.target.checked); tick(20); });
   $('set-hidden').addEventListener('change', (e) => saveSetting('showHidden', e.target.checked));
   $('set-ctrlk').addEventListener('change', (e) => saveSetting('passCtrlK', e.target.checked));
   $('set-layout').addEventListener('change', (e) => saveSetting('layoutDefault', e.target.value));

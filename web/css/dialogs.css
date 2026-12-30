@@ -30,7 +30,20 @@
 .agent-form { display: flex; flex-direction: column; gap: 12px; }
 .agent-form .form-actions { border-top: 0; padding: 0; }
 .agent-form textarea { font-family: var(--mono); font-size: 12.5px; }
-@media (max-width: 799px), (pointer: coarse) and (max-height: 500px) and (max-width: 960px) {
+/* The key bar's editor. */
+.key-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.key-presets .btn { flex: 1 1 90px; }
+.key-presets .btn[aria-pressed="true"] { background: var(--surface-2); border-color: var(--accent); }
+.key-list { border: 1px solid var(--line); border-radius: var(--radius); }
+.key-row { display: flex; align-items: center; gap: 4px; min-height: var(--row); padding: 2px 4px 2px 8px; }
+.key-row + .key-row { border-top: 1px solid var(--line); }
+.key-cap { flex: none; display: inline-grid; place-items: center; min-width: 48px; height: 28px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--radius); font: 13px var(--mono); }
+.key-cap .icon { width: 16px; height: 16px; }
+.key-name { flex: 1; min-width: 0; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.key-more { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 6px; }
+.key-more .key { height: 44px; min-width: 0; padding: 0 4px; }
+.key-more .key .icon { width: 18px; height: 18px; margin: auto; }
+@media (max-width: 799px), (pointer: coarse) and (max-width: 999px) {
   .form-dialog { width: 100vw; height: var(--app-height, 100%); max-height: none; top: var(--app-top, 0px); border: 0; border-radius: 0; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
   .form-dialog .form { flex: 1; min-height: 0; }
   .form-dialog .form-body { flex: 1; }

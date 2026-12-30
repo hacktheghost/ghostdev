@@ -19,6 +19,18 @@ const noServer = (e) => /no server running|error connecting to .*\((?:No such fi
 const noTarget = (e) => noServer(e) || /can't find|session not found|no such session/i.test(e.stderr || '');
 // tmux reads a trailing ";" in an argument as a command separator unless it is escaped.
 const escapeArg = (a) => (a.endsWith(';') ? a.slice(0, -1) + '\\;' : a);
+
+const TOUCH_KEYS = [['root', 'M-S-WheelUpPane'], ['root', 'M-S-WheelDownPane'], ['root', 'C-M-WheelUpPane'], ['root', 'C-M-WheelDownPane'],
+  ...['copy-mode', 'copy-mode-vi'].flatMap((table) => ['M-S-WheelUpPane', 'M-S-WheelDownPane', 'C-M-S-WheelDownPane'].map((key) => [table, key]))];
+function hasTouchBindings(listKeys) {
+  const bound = new Set();
+  for (const line of listKeys.split('\n')) {
+    const m = /^bind-key\s+(?:-r\s+)?-T\s+(\S+)\s+(\S+)/.exec(line);
+    if (m) bound.add(`${m[1]} ${m[2]}`);
+  }
+  return TOUCH_KEYS.every(([table, key]) => bound.has(`${table} ${key}`));
+}
+
 function createTmux(cfg) {
   const asUser = !cfg.canLaunch;
   const socket = cfg.tmuxSocket || (cfg.stateDir
@@ -187,6 +199,18 @@ function createTmux(cfg) {
     } catch (e) { return null; }
   }
 
+  // Whether this tmux has the bindings of config/tmux.conf that scroll one line for one wheel
+  // report of a finger drag (web/js/terminal/scroll-target.js sends them). An install with an
+  // older or a changed ~/.tmux.conf, or a tmux server that has not read the new one yet, has not.
+  const touchScroll = cached(10000, async () => {
+    // Terminals that run something else than tmux (config/ghostdev-ttyd) have no bindings.
+    const shell = String((cfg.env && cfg.env.GHOSTDEV_SHELL) || '').trim();
+    if (shell && !/^(?:\S*\/)?tmux(?:\s|$)/.test(shell)) return false;
+    // list-keys would start a server where none runs.
+    if (await serverStarted() === null) return false;
+    try { return hasTouchBindings(await run(['list-keys'])); } catch (e) { return false; }
+  });
+
   return {
     kind: 'tmux',
     socket,
@@ -194,6 +218,7 @@ function createTmux(cfg) {
     list,
     panePids,
     serverStarted,
+    touchScroll,
     capture,
     captureStyled,
     typeInto,
@@ -247,4 +272,4 @@ function createTmux(cfg) {
   };
 }
 
-module.exports = { createTmux, checkName, SESS_RE, resolveTmuxSocket, tmuxSocketName, tmuxSocketArgs };
+module.exports = { createTmux, hasTouchBindings, checkName, SESS_RE, resolveTmuxSocket, tmuxSocketName, tmuxSocketArgs };

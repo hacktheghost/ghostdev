@@ -17,13 +17,6 @@ const SAMPLE_MS = 100;
 const REST_MS = 70;
 
 /**
- * Wheel reports for programs that own the mouse (tmux, vim): they scroll a number of lines per
- * report that the page cannot ask for. tmux's copy mode takes 5, most full-screen programs 3.
- * Three keeps the first at least as fast as the finger and the second exact.
- */
-export const WHEEL_LINES = 3;
-
-/**
  * Whole units out of a stream of fractions: `take(1.4)` → 1, then `take(1.4)` → 1, then 2.
  * `per` is how many of the input make one unit.
  */
@@ -32,7 +25,8 @@ export function carry(per = 1) {
   return {
     take(amount) {
       rest += amount / per;
-      const whole = Math.trunc(rest);
+      // Many small moves add up to 11.999… where the finger covered 12.
+      const whole = Math.trunc(rest + Math.sign(rest) * 1e-6);
       rest -= whole;
       return whole;
     },
@@ -44,6 +38,8 @@ export function carry(per = 1) {
  * opts: cell() → height of one line in px; scroll(lines) with whole lines, positive when the
  * finger went down (older output comes into view); schedule(fn) → handle and cancel(handle),
  * the frame clock (requestAnimationFrame); now() in ms.
+ * start, move and end take the time of the touch itself (ms, the clock of now()): a page busy
+ * drawing handles touches late, and the speed of the finger must not depend on that.
  * Returns { start(y), move(y) → true once it is a scroll, end(), stop(), gliding() }.
  */
 export function createKinetic({ cell, scroll, schedule, cancel, now }) {
@@ -78,18 +74,17 @@ export function createKinetic({ cell, scroll, schedule, cancel, now }) {
   }
 
   return {
-    start(y) {
+    start(y, t = now()) {
       // A finger put down on a gliding terminal stops it; what speed it had is added to a
       // flick in the same direction, so repeated flicks cover a long scrollback.
       kept = speed;
       halt();
       startY = lastY = y;
       scrolling = false;
-      samples = [{ t: now(), y }];
+      samples = [{ t, y }];
     },
-    move(y) {
+    move(y, t = now()) {
       if (startY === null) return false;
-      const t = now();
       if (!scrolling) {
         if (Math.abs(y - startY) < SLOP) return false;
         scrolling = true;
@@ -103,12 +98,11 @@ export function createKinetic({ cell, scroll, schedule, cancel, now }) {
       while (samples.length > 2 && t - samples[0].t > SAMPLE_MS) samples.shift();
       return true;
     },
-    end() {
+    end(t = now()) {
       if (startY === null) return;
       startY = null;
       if (!scrolling) { kept = 0; return; }
       scrolling = false;
-      const t = now();
       const first = samples[0], last = samples[samples.length - 1];
       let v = 0;
       if (samples.length > 1 && t - last.t < REST_MS && last.t > first.t) v = (last.y - first.y) / (last.t - first.t);
@@ -117,7 +111,7 @@ export function createKinetic({ cell, scroll, schedule, cancel, now }) {
       v = Math.max(-MAX_SPEED, Math.min(MAX_SPEED, v));
       if (Math.abs(v) < MIN_SPEED * 4) return;
       speed = v;
-      lastFrame = t;
+      lastFrame = now();
       frame = schedule(step);
     },
     stop() { startY = null; scrolling = false; kept = 0; halt(); },

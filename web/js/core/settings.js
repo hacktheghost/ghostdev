@@ -19,7 +19,7 @@ export function writeStore(key, value) {
 }
 
 export const settings = {
-  fontSize: null, notifications: false, notifyFinished: false, sound: false, keybar: null, showHidden: false,
+  fontSize: null, notifications: false, notifyFinished: false, sound: false, keybar: null, keybarKeys: null, haptics: true, showHidden: false,
   sidebarOpen: true, sidebarWidth: 264, rightOpen: null, rightWidth: 380, rightPanel: null,
   passCtrlK: false, lastProject: null, lastAgent: null, lastPermission: 'manual', panels: {},
   background: 'deep-field-webb', translucency: null, backgroundDim: 0, layoutDefault: 'auto', lastLayout: 'tiles',

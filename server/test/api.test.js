@@ -94,6 +94,7 @@ test('healthz and stats', async () => {
   assert.strictEqual(s.label, 'testnode');
   assert.strictEqual(s.version, VERSION);
   assert.strictEqual(s.tmuxSocket, expectedSocket);
+  assert.strictEqual(s.touchScroll, false); // this HOME has no tmux.conf
   assert.strictEqual(s.filesRw, true);
   // Windows has no load average: the field is left out there (lib/stats.js).
   if (WIN) assert.strictEqual(s.ct.load, undefined);

@@ -153,7 +153,7 @@ function boardView(root, projectId) {
     return [s, { el, count, list, none }];
   }));
   const fill = h('div', { class: 'or-fill', hidden: true });
-  const keys = h('p', { class: 'or-keys muted', text: t('or_boardKeys') });
+  const keys = h('p', { class: 'or-keys keys-hint muted', text: t('or_boardKeys') });
   const live = h('p', { class: 'offscreen', role: 'status' });
   const main = h('div', { class: 'or-board-main' }, switcher, banner, fill, columns, keys, live);
   const split = h('div', { class: 'or-split' }, main);

@@ -5,7 +5,7 @@ import * as store from '../core/store.js';
 import { settings, saveSetting } from '../core/settings.js';
 import { schedule } from '../core/emitter.js';
 import { lang, t } from '../i18n/index.js';
-import { narrow } from '../terminal/keybar.js';
+import { coarsePointer, narrow } from '../terminal/keybar.js';
 import * as wb from '../workbench/index.js';
 import { panels, ready } from './index.js';
 import { createCtx, panelWorkspace } from './ctx.js';
@@ -15,6 +15,7 @@ const WIDE = window.matchMedia('(min-width: 1280px)');
 let aside = null;
 let tablist = null;
 let body = null;
+let opener = null; // what had the focus when the sheet opened
 let sheetOpen = false; // narrow screens: not remembered
 const mounted = new Map(); // id -> { el, instance }
 let signature = '';
@@ -36,8 +37,10 @@ export function activeId() {
 
 export function open(id) {
   if (id && hasPanel(id)) saveSetting('rightPanel', id);
-  if (narrow.matches) sheetOpen = true;
-  else saveSetting('rightOpen', true);
+  if (narrow.matches) {
+    if (!sheetOpen) opener = document.activeElement;
+    sheetOpen = true;
+  } else saveSetting('rightOpen', true);
   render(true);
 }
 export function close() {
@@ -45,7 +48,15 @@ export function close() {
   else saveSetting('rightOpen', false);
   const hadFocus = aside.contains(document.activeElement);
   render();
-  if (hadFocus) wb.focusTerminal();
+  if (!hadFocus) return;
+  if (!narrow.matches || !coarsePointer.matches) { wb.focusTerminal(); return; }
+  // The button that opened it is out of reach until the sheet has gone (render, above).
+  const back = opener;
+  opener = null;
+  schedule(() => {
+    const usable = back?.isConnected && back.tagName !== 'IFRAME' && back !== document.body && back.offsetParent && !back.closest('[inert]');
+    (usable ? back : $('more-button')).focus({ preventScroll: true });
+  });
 }
 export function toggle(id) {
   if (isOpen() && (!id || id === activeId())) close();
@@ -141,7 +152,11 @@ function renderNow(focusPanel) {
       const switched = record.el.hidden;
       for (const [other, entry] of mounted) entry.el.hidden = other !== id;
       if (!fresh && (switched || wasHidden)) guard(panel, 'shown', () => record.instance?.shown?.());
-      if (focusPanel && narrow.matches && !aside.contains(document.activeElement)) (record.el.querySelector('input, button, [tabindex]') || $('right-close')).focus({ preventScroll: true });
+      if (focusPanel && narrow.matches && !aside.contains(document.activeElement)) {
+        // Not a field on a touch screen: that would open the keyboard over the sheet.
+        const first = coarsePointer.matches ? tablist.querySelector('[aria-selected="true"]') : record.el.querySelector('input, button, [tabindex]');
+        (first || $('right-close')).focus({ preventScroll: true });
+      }
     }
   }
   for (const id of [...mounted.keys()]) if (!available().some((p) => p.id === id)) unmount(id);

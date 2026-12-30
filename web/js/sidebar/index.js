@@ -234,8 +234,11 @@ function renderNow() {
 export const render = () => schedule(renderNow);
 
 export function focus() {
+  // With no workspace yet, what to do first: on a short screen the row of a session is below it.
+  const first = $('side-empty').hidden ? null : $('side-empty').querySelector('.primary:not([hidden])');
   const current = items().find((x) => x.getAttribute('tabindex') === '0');
-  (current || filter).focus();
+  (first || current || filter).focus();
+  if (first) $('side-empty').scrollIntoView({ block: 'nearest' });
 }
 
 export function init({ onNavigate }) {

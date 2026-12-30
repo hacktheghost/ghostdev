@@ -29,9 +29,13 @@
 //                      once the app has wired itself, html[data-ready="true"] #topbar)
 //   --click SEL        wait for SEL, then click its centre
 //   --hover SEL        wait for SEL, then move the pointer to its centre
-//   --swipe X1,Y1,X2,Y2[,MS[,HOLD]]
+//   --swipe X1,Y1,X2,Y2[,MS[,HOLD[,REST]]]
 //                      a finger put down at X1,Y1, dragged to X2,Y2 over MS ms (default 300)
-//                      in steps of a frame, held still for HOLD ms (default 0: a flick), lifted
+//                      in steps of a frame, held still for HOLD ms (default 0: a flick), lifted.
+//                      REST ms at the start before it moves (default 0): a long press
+//   --compose TEXT[|TEXT...]
+//                      a phone keyboard composing in the focused field: each TEXT replaces the
+//                      composition so far, the last one is committed
 //   --key Alt+C        press a key, with Ctrl, Alt, Shift or Meta
 //   --type TEXT        insert TEXT into the focused element
 //   --eval JS          evaluate JS in the page (promises are awaited); the value is reported
@@ -53,7 +57,7 @@ import path from 'node:path';
 
 // The top bar is in the static HTML: wait until main.js has attached its handlers too.
 const READY = 'html[data-ready="true"] #topbar';
-const STEP_FLAGS = new Set(['wait', 'click', 'hover', 'swipe', 'key', 'type', 'eval', 'sleep', 'shot']);
+const STEP_FLAGS = new Set(['wait', 'click', 'hover', 'swipe', 'compose', 'key', 'type', 'eval', 'sleep', 'shot']);
 const VALUE_FLAGS = new Set(['width', 'height', 'out', 'timeout', 'chromium', 'allow']);
 const BOOL_FLAGS = new Set(['full', 'no-sandbox', 'reduced-motion', 'help', 'touch']);
 
@@ -81,7 +85,7 @@ function parseArgs(argv) {
   if (!opts.widths.length || opts.widths.some((w) => !Number.isInteger(w) || w < 200 || w > 8000)) throw new Error('--width takes whole numbers between 200 and 8000, comma-separated');
   if (!(opts.timeout > 0)) throw new Error('--timeout takes milliseconds');
   for (const s of opts.steps) if (s.do === 'sleep' && !(Number(s.value) >= 0)) throw new Error('--sleep takes milliseconds');
-  for (const s of opts.steps) if (s.do === 'swipe' && !/^-?\d+(\.\d+)?(,-?\d+(\.\d+)?){3,5}$/.test(s.value)) throw new Error('--swipe takes X1,Y1,X2,Y2[,MS[,HOLD]]');
+  for (const s of opts.steps) if (s.do === 'swipe' && !/^-?\d+(\.\d+)?(,-?\d+(\.\d+)?){3,6}$/.test(s.value)) throw new Error('--swipe takes X1,Y1,X2,Y2[,MS[,HOLD[,REST]]]');
   return opts;
 }
 
@@ -317,7 +321,11 @@ async function main() {
         else if (step.do === 'sleep') await sleep(Number(step.value));
         else if (step.do === 'shot') await shot(step.value);
         else if (step.do === 'type') await send('Input.insertText', { text: step.value });
-        else if (step.do === 'eval') report.evals.push({ width, js: step.value, value: await evaluate(step.value) });
+        else if (step.do === 'compose') {
+          const texts = step.value.split('|');
+          for (const text of texts) { await send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length }); await sleep(30); }
+          await send('Input.insertText', { text: texts[texts.length - 1] });
+        } else if (step.do === 'eval') report.evals.push({ width, js: step.value, value: await evaluate(step.value) });
         else if (step.do === 'key') {
           const event = keyEvent(step.value);
           await send('Input.dispatchKeyEvent', { type: event.text ? 'keyDown' : 'rawKeyDown', ...event });
@@ -326,9 +334,10 @@ async function main() {
           const { x, y } = await visible(step.value);
           await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
         } else if (step.do === 'swipe') {
-          const [x1, y1, x2, y2, ms = 300, hold = 0] = step.value.split(',').map(Number);
+          const [x1, y1, x2, y2, ms = 300, hold = 0, rest = 0] = step.value.split(',').map(Number);
           const point = (x, y) => [{ x: Math.round(x), y: Math.round(y), id: 1, radiusX: 8, radiusY: 8, force: 1 }];
           await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(x1, y1) });
+          if (rest > 0) await sleep(rest);
           const began = Date.now();
           for (;;) {
             const k = Math.min(1, (Date.now() - began) / Math.max(1, ms));
