@@ -117,8 +117,10 @@ async function main() {
   const computer = await page({ width: 1280, height: 900 });
   await computer.goto(origin);
   await computer.until('the app', READY);
-  await computer.eval("document.querySelector('#settings-pop').showPopover()");
-  await computer.click('#set-relay');
+  // Opened again until the button is there: a terminal that takes the focus as it loads closes
+  // an open popover.
+  await computer.until('the settings, open', "(() => { const p = document.querySelector('#settings-pop'); if (!p.matches(':popover-open')) p.showPopover(); const r = document.querySelector('#set-relay')?.getBoundingClientRect(); return !!r && r.width > 0 && r.height > 0; })()");
+  await computer.eval("document.querySelector('#set-relay').click()");
   await computer.until('the relay to be connected', "document.querySelector('.relay-state')?.dataset.state === 'online'");
   await computer.click('#relay-pair');
   await computer.until('the code', computer.seen('.relay-qr'));
