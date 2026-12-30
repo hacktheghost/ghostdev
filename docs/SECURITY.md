@@ -17,6 +17,7 @@ It must sit behind a reverse proxy that authenticates users and serves HTTPS, or
 2. A reverse proxy with TLS and a login (SSO, forward auth or basic auth). See [reverse-proxy.md](reverse-proxy.md).
 3. Built-in basic auth: `GHOSTDEV_BASIC_AUTH=user:password`. It covers the UI, the API and the terminal, and the preview port; only `/api/healthz` is open. Without TLS the password is sent in clear text. The password is stored for nginx as a SHA-512 crypt hash (`$6$`, 5000 rounds), which nginx computes on every request. There is no rate limiting or lockout, so use a long random password: nginx applies `limit_req` before it checks the password, so it can only slow every request of an address, logged in or not, and a preview loads hundreds of files at once. To lock out an address that keeps failing, run fail2ban with its `nginx-http-auth` jail on nginx's error log, or use a proxy with a login of its own. After changing it, run the installer again or recreate the container (`docker compose up -d`). To set it with the installer, use `--basic-auth-file` or the variable `GHOSTDEV_INSTALL_BASIC_AUTH`: the value of `--basic-auth` can be read in the process list while the installer runs, and stays in the shell history and the sudo log.
 4. The built-in sign-in: `GHOSTDEV_AUTH=password`. ghostdev's own sign-in page, a password kept as a scrypt hash, sessions that expire and can be ended, and a limit on attempts. See [Built-in sign-in](#built-in-sign-in). It needs TLS in front like everything else: without it the password and the session cookie travel in clear text.
+5. A login proxy whose user names ghostdev takes over: `GHOSTDEV_AUTH=proxy`. Way 2, with roles for several people. What it trusts and how it could be got around: [reverse-proxy.md](reverse-proxy.md#sign-in-by-the-proxy).
 
 When the proxy is on another machine and nginx therefore listens on the network, `--allow ADDR[,ADDR]` makes the native install answer only those client addresses (and localhost). It limits who can connect; it does not identify anyone.
 
@@ -24,7 +25,7 @@ When the proxy is on another machine and nginx therefore listens on the network,
 
 | Who calls | How it is recognised |
 |---|---|
-| Browser routes (`/api/...`) | **Nothing** by default; with `GHOSTDEV_AUTH=password`, the session cookie of the [built-in sign-in](#built-in-sign-in). In both cases there is also the header `X-Ghostdev: 1` on requests that change something, and refusal of requests the browser marks as cross-site, which protect a logged-in browser against other web sites and do not identify the caller |
+| Browser routes (`/api/...`) | **Nothing** by default; with `GHOSTDEV_AUTH=password`, the session cookie of the [built-in sign-in](#built-in-sign-in); with `GHOSTDEV_AUTH=proxy`, the user name in a header, believed only from the proxy's address and with a secret ([below](#sign-in-by-a-reverse-proxy)). In all cases there is also the header `X-Ghostdev: 1` on requests that change something, and refusal of requests the browser marks as cross-site, which protect a logged-in browser against other web sites and do not identify the caller |
 | Agent routes (`/api/agent/...`) | A secret token per session, accepted only from this machine and only while its workspace is not archived |
 | Claude Code hooks and status line | Another per-session token, accepted only from this machine |
 | A phone through the relay | Its own key, paired with a one-time code ([below](#remote-access-through-a-relay)) |
@@ -137,7 +138,7 @@ Off until the user adds a machine or lets one in. Guide: [machines.md](machines.
 
 ## Built-in sign-in
 
-Off by default (`GHOSTDEV_AUTH=off`): nothing below exists then, no route asks for anything new and no file is written. `GHOSTDEV_AUTH=password` turns it on; any other value stops the server at start instead of leaving it open. Setting it up: [configuration.md](configuration.md#built-in-sign-in).
+Off by default (`GHOSTDEV_AUTH=off`): nothing below exists then, no route asks for anything new and no file is written. `GHOSTDEV_AUTH=password` turns it on, `proxy` is [another way](#sign-in-by-a-reverse-proxy); any other value stops the server at start instead of leaving it open. Setting it up: [configuration.md](configuration.md#built-in-sign-in).
 
 One account, the Owner, is made on the server. The Owner can invite other people, each with a password and a role: Editor or Viewer. What each may do, how it is enforced and where it is not: [sharing.md](sharing.md). In short: **a Viewer is kept to looking by the server; an Editor has terminals and so everything the operating system user has.** What follows is the same for all of them unless it says otherwise.
 
@@ -160,7 +161,7 @@ With the sign-in on, the router asks for the session before it says anything abo
 |---|---|
 | `GET /healthz` | Liveness probes of Docker, systemd and monitors cannot sign in. It answers `ok`, the version and the name of the tmux socket, as it did under basic auth |
 | `GET /auth/status`, `POST /auth/login`, `POST /auth/logout` | The sign-in itself. `status` says whether the sign-in is on, whether a password is set and whether this browser is signed in; it names the user only to a signed-in browser |
-| `POST /auth/invite`, `POST /auth/accept` | Opening an invitation: the person has no password yet. Each needs the link's 256-bit secret, which works once and expires. See [sharing.md](sharing.md) |
+| `POST /auth/invite`, `POST /auth/accept` | Opening an invitation: the person has no password yet. Each needs the link's 256-bit secret, which works once and expires. A link for a new password is the same; the old password ends when it is made. See [sharing.md](sharing.md) |
 | `GET /auth/check` | nginx's question before it serves the terminal: `204` for the Owner, `403` for other people (their terminals go through the server), `401` without a session; no body. It says nothing a request to any other route would not |
 | `POST /hooks/claude`, `POST /hooks/statusline` | Called by Claude Code inside a session, which has no browser cookie. Each checks a per-session secret (`X-Ghostdev-Hook`) and is accepted only from this machine |
 | `/agent/*` (the `ghostdev` command of agents) | Called from inside workspace sessions. Each checks the per-session token (`X-Ghostdev-Agent`), only from this machine and only while the workspace is not archived; see [Agent tokens](#agent-tokens) |
@@ -187,6 +188,18 @@ The terminal and the previews are not served by the API, so each has its own lin
 - **The webhook path stays open by design** (it has its own secret), unlike under basic auth. Publishing only that path is still the advice.
 
 It can be combined with basic auth or a proxy's login: both must then pass.
+
+## Sign-in by a reverse proxy
+
+`GHOSTDEV_AUTH=proxy` replaces the password and the cookie by a user name in a header. Everything else above applies: the same routes stay open, the same roles, the same question of nginx before the terminal. In five lines:
+
+- A name counts only from an address in `GHOSTDEV_TRUSTED_PROXIES`, with `X-Ghostdev-Proxy-Secret`, each header exactly once. nginx removes both headers from everybody else, and the server checks address and secret itself.
+- The server does not start without an owner's name and a secret, or with a range of addresses that is nearly everybody.
+- Your proxy must set the header on every request from the identity provider's answer. If it passes on the client's own, anybody is the Owner. ghostdev cannot detect that.
+- Whoever controls user names at the provider controls who is the Owner.
+- The secret is in `/etc/ghostdev.env` (0600) and in the environment of the server, not in that of terminals, agents or git. A process of the same user, an Editor's included, can still read it.
+
+Every attempt that was thought of, and what stops it: [reverse-proxy.md](reverse-proxy.md#ways-around-it-and-what-stops-them).
 
 ## The gateway
 
@@ -302,7 +315,7 @@ While the user drives, the agent's commands are refused, and what was already be
 
 ## Databases
 
-[Connections to databases](database-panel.md) for the user, and for agents through `ghostdev db`. Whoever can use the interface can use them, with the account each one has.
+[Connections to databases](database-panel.md) for the user, and for agents through `ghostdev db`. Whoever can use the interface can use them, with the account each one has. Of the [people a project is shared with](sharing.md), an Editor runs statements, and a Viewer reads all rows of the connections that only read and is told neither address, user nor why one fails.
 
 ### What is enforced
 

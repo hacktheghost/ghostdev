@@ -42,9 +42,11 @@ curl -X PUT -H 'X-Ghostdev: 1' --data-binary @notes.txt \
 
 Only with `GHOSTDEV_AUTH=password` ([SECURITY.md](SECURITY.md#built-in-sign-in)). Every other route then answers `401` with `code: "auth.required"` until the browser has the session cookie; with the sign-in off these routes exist and change nothing.
 
+With `GHOSTDEV_AUTH=proxy` ([reverse-proxy.md](reverse-proxy.md#sign-in-by-the-proxy)) every request needs the proxy's headers instead, else `401 auth.proxyRequired`; `403 auth.notAdded` for a person the owner has not added, `403 auth.proxyName` for a name that cannot be kept. `/auth/login`, `/auth/invite` and `/auth/accept` answer `404 auth.off`.
+
 | Route | |
 |---|---|
-| `GET /auth/status` | `{ mode, authenticated }`; with the sign-in on also `configured` (a password is set), `proxiedTerminal`, and for a signed-in browser `user`, `expires`, `role` (`owner`, `editor`, `viewer`) and `routes`, the routes the role may use (`null` for the owner) |
+| `GET /auth/status` | `{ mode, authenticated }`; with the sign-in on also `configured` (a password is set), `proxiedTerminal`, and for a signed-in browser `user`, `expires`, `role` (`owner`, `editor`, `viewer`) and `routes`, the routes the role may use (`null` for the owner). With `proxy` also `signOutUrl`, and `problem` when this browser is not let in |
 | `POST /auth/login` | `{ user, password }`. Sets the session cookie (`gd_session`, or `__Host-gd_session` over https) and answers `{ ok, user, expires }`. `401 auth.invalid` for a wrong user or password alike, `429 auth.throttled` with `Retry-After` and `retryAfter` after too many attempts, `503 auth.notConfigured` when no password is set, `404 auth.off` when the sign-in is off |
 | `POST /auth/logout` | Ends the session of the cookie and clears it. Never an error |
 | `POST /auth/logout-all` | Ends every session; for anybody but the owner, only their own. Needs a session |
@@ -52,6 +54,8 @@ Only with `GHOSTDEV_AUTH=password` ([SECURITY.md](SECURITY.md#built-in-sign-in))
 | `POST /auth/invite`, `POST /auth/accept` | `{ token }`: who an invitation is for. `{ token, password }`: uses it up and signs in. No session needed |
 | `GET /people` | Owner. The people, their roles, projects and whether they are signed in |
 | `POST /people/invite`, `/people/update`, `/people/signout`, `/people/remove` | Owner. Invite (the answer has the token, once), change role or projects, end sessions, remove |
+| `POST /people/reset` | Owner. `{ id, hours? }`: ends the person's password and sessions now and answers a token like that of an invitation |
+| `POST /people/add` | Owner, only with `proxy`: `{ user, role, projects }`. There `invite` and `reset` answer `409 people.otherWay`, and so does `add` with `password` |
 | `GET /people/audit` | Owner. Who did what, newest first |
 | `POST /shared/ticket` | `{ s }` -> `{ url, ticket, readOnly }`: a terminal for somebody who is not the owner. `501 shared.noTerminal` with the session host |
 

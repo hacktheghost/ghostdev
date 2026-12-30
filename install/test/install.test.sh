@@ -58,7 +58,7 @@ check "--allow survives" grep -qx 'ALLOW=192.0.2.10' "$conf"
 # nginx asks the server before anything under /tty (the terminal is ttyd's, not the server's).
 cp "$site" "$tmp/site.off"
 check "without the sign-in nginx asks the server nothing" absent auth_request "$site"
-check "--auth takes password or off only" refused --auth basic
+check "--auth takes password, proxy or off only" refused --auth basic
 check "sign-in on" install_ --auth password
 check "the mode is written for the server" grep -qx 'GHOSTDEV_AUTH="password"' "$envf"
 tty_asks() { grep -A1 -F 'location ^~ /tty {' "$site" | grep -qx ' *auth_request /_ghostdev_auth;'; }
@@ -72,6 +72,63 @@ check "the installer says how to set the password" grep -q 'ghostdev auth set-pa
 check "re-run remembers the sign-in and changes nothing" unchanged
 check "sign-in off again" install_ --auth off
 check "the site is what it was before" cmp -s "$site" "$tmp/site.off"
+
+# Sign-in by the identity proxy in front: its headers count from its address only, and no other
+# client's reach the server, ttyd or a previewed program.
+check "proxy sign-in needs the owner's name" refused --auth proxy --sso-proxy 192.0.2.20
+check "and the address of the proxy" refused --auth proxy --sso-owner ada
+check "an address that is nearly everybody is refused" refused --auth proxy --sso-owner ada --sso-proxy 0.0.0.0/0
+check "a header name with a directive in it is refused" refused --auth proxy --sso-owner ada --sso-proxy 192.0.2.20 --sso-header 'X;return'
+check "an address with a directive in it is refused" refused --auth proxy --sso-owner ada --sso-proxy '192.0.2.20 1;} evil {'
+check "a sign-out address with a quote in it is refused" refused --auth proxy --sso-owner ada --sso-proxy 192.0.2.20 --sso-logout-url '/x"y'
+check "the --sso options without the mode are refused" refused --auth password --sso-owner ada
+check "nothing of a refused run was written" absent GHOSTDEV_AUTH_PROXY "$envf"
+check "nor in the site" cmp -s "$site" "$tmp/site.off"
+check "proxy sign-in on" install_ --auth proxy --sso-owner ada --sso-proxy 192.0.2.20,2001:db8::20 --sso-logout-url /outpost.goauthentik.io/sign_out
+sso_env() { grep -qx 'GHOSTDEV_AUTH="proxy"' "$envf" && grep -qx 'GHOSTDEV_AUTH_PROXY_OWNER="ada"' "$envf" && grep -qx 'GHOSTDEV_TRUSTED_PROXIES="192.0.2.20,2001:db8::20"' "$envf" \
+  && grep -qx 'GHOSTDEV_AUTH_PROXY_HEADER="X-authentik-username"' "$envf" && grep -qE '^GHOSTDEV_AUTH_PROXY_SECRET="[0-9a-f]{64}"$' "$envf"; }
+check "the settings are written for the server, with a secret made here" sso_env
+secret="$(sed -n 's/^GHOSTDEV_AUTH_PROXY_SECRET="\(.*\)"$/\1/p' "$envf")"
+check "the secret is in the settings only: not in the site, nor on the screen" bash -c '! grep -qF "$1" "$2" "$3"' _ "$secret" "$site" "$tmp/out"
+sso_geo() { sed -n '/^geo \$realip_remote_addr \$ghostdev_from_proxy {/,/^}/p' "$site" | tr -s ' \n' ' ' | grep -qF '{ default 0; 192.0.2.20 1; 2001:db8::20 1; }'; }
+check "the headers count from the proxy's addresses only" sso_geo
+# Every place that proxies says what becomes of both headers (a location with a line of its own inherits none).
+says_who() { awk '
+  /^server \{/ { inside = 1 }
+  /^ *location / { name = $0; own = proxied = person = proof = 0; open = 1 }
+  open && /proxy_pass/ { proxied = 1 }
+  open && /proxy_set_header/ { own = 1 }
+  open && /proxy_set_header X-authentik-username (\$ghostdev_person|"");/ { person = 1 }
+  open && /proxy_set_header X-Ghostdev-Proxy-Secret (\$ghostdev_proof|"");/ { proof = 1 }
+  inside && !open && /proxy_set_header X-authentik-username \$ghostdev_person;/ { server_person = 1 }
+  inside && !open && /proxy_set_header X-Ghostdev-Proxy-Secret \$ghostdev_proof;/ { server_proof = 1 }
+  open && /^    }/ { open = 0; if (proxied) { n++; if (own && !(person && proof)) { print "forgets: " name; bad = 1 } } }
+  END { exit (bad || !n || !server_person || !server_proof) }' "$1"; }
+check "no location passes on a header a client made up" says_who "$site"
+tty_blind() { sed -n '/location ^~ \/tty {/,/^    }/p' "$site" > "$tmp/ttyloc" && grep -qF 'auth_request /_ghostdev_auth;' "$tmp/ttyloc" && grep -qF 'proxy_set_header X-authentik-username "";' "$tmp/ttyloc" && grep -qF 'proxy_set_header X-Ghostdev-Proxy-Secret "";' "$tmp/ttyloc"; }
+check "the terminal asks the server, and never sees them" tty_blind
+if nginx="$(command -v nginx || ls /usr/sbin/nginx 2>/dev/null)"; then
+  mkdir -p "$tmp/ng"; printf 'error_log stderr;\npid %s/pid;\nevents {}\nhttp {\n  access_log off;\n  include %s;\n}\n' "$tmp/ng" "$site" > "$tmp/ng/nginx.conf"
+  # -t opens what it would listen on: a socket of its own instead of a port somebody may have.
+  sed -E "s|^( *listen +)[^ ;]*:8080|\1unix:$tmp/ng/sock|" "$site" > "$tmp/ng/site.conf"; sed -i "s|$site|$tmp/ng/site.conf|" "$tmp/ng/nginx.conf"
+  check "a real nginx takes the site" "$nginx" -t -e "$tmp/ng/error.log" -p "$tmp/ng" -c "$tmp/ng/nginx.conf"
+fi
+check "the installer says what the proxy has to send, and until when nobody gets in" grep -q 'Until it does, nobody gets in' "$tmp/out"
+check "re-run remembers it, keeps the secret and changes nothing" unchanged
+check "the secret is the same" grep -qF "$secret" "$envf"
+cp "$site" "$tmp/site.sso"
+sed -i '/ghostdev_proof;$/d' "$site"; echo '# mine' >> "$site"
+check "an edited site that lets clients name themselves stops the installer" bash -c '! "$@" 2> "$0" && grep -q "which --auth proxy needs" "$0"' "$tmp/err" "$repo/install/install.sh" --root "$root" --user "$user"
+cp "$tmp/site.sso" "$site"; rm -f "$site.ghostdev-new"
+check "another header and people who may just come in" install_ --sso-header Remote-User --sso-new-users viewer
+check "are written" bash -c 'grep -qx "GHOSTDEV_AUTH_PROXY_NEW_USERS=\"viewer\"" "$1" && grep -qF "proxy_set_header Remote-User \$ghostdev_person;" "$2" && grep -qF "\$http_remote_user" "$2" && ! grep -q authentik "$2"' _ "$envf" "$site"
+check "proxy sign-in off again" install_ --auth off
+check "the site is what it was without it" cmp -s "$site" "$tmp/site.off"
+# The image renders the same lines from the same file.
+sso_docker() { local t="$repo/docker/nginx.conf.tmpl"; grep -qF 'proxy-identity.sh' "$repo/Dockerfile" && grep -qF 'proxy-identity.sh' "$repo/docker/entrypoint.sh" \
+  && [ "$(grep -c 'IDENTITY_PASS}' "$t")" = "$(grep -c 'IDENTITY_PASS}' "$repo/install/nginx-ghostdev.conf.tmpl")" ] && [ "$(grep -c 'IDENTITY_NONE}' "$t")" = "$(grep -c 'IDENTITY_NONE}' "$repo/install/nginx-ghostdev.conf.tmpl")" ] \
+  && grep -qF '${IDENTITY_MAPS}' "$t" && grep -qF 'IDENTITY_NONE}' "$repo/docker/nginx-preview.conf.tmpl"; }
+check "in the Docker image too" sso_docker
 shared_tty() { # to the line that is only "}": a template has ${...} in it
   local site; site="$(sed -n '/location = \/api\/shared\/tty {/,/^ *}$/p' "$1")"
   [[ "$site" == *'proxy_set_header Upgrade $http_upgrade;'* && "$site" == *'/shared/tty;'* ]]

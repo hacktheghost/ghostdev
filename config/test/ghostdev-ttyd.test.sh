@@ -87,8 +87,8 @@ done
 
 printf '#!/bin/sh\nenv\n' > "$tmp/bin/printenv-shell"
 chmod +x "$tmp/bin/printenv-shell"
-run main GHOSTDEV_SHELL=printenv-shell GHOSTDEV_BASIC_AUTH=u:p GHOSTDEV_TELEGRAM_TOKEN=t TELEGRAM_BOT_TOKEN=t GHOSTDEV_PROXMOX_TOKEN_SECRET=s GHOSTDEV_RELAY_TOKEN=r
-secrets='^(GHOSTDEV_BASIC_AUTH|GHOSTDEV_TELEGRAM_TOKEN|TELEGRAM_BOT_TOKEN|GHOSTDEV_PROXMOX_TOKEN_SECRET|GHOSTDEV_RELAY_TOKEN)='
+run main GHOSTDEV_SHELL=printenv-shell GHOSTDEV_BASIC_AUTH=u:p GHOSTDEV_TELEGRAM_TOKEN=t TELEGRAM_BOT_TOKEN=t GHOSTDEV_PROXMOX_TOKEN_SECRET=s GHOSTDEV_RELAY_TOKEN=r GHOSTDEV_AUTH_PROXY_SECRET=p
+secrets='^(GHOSTDEV_BASIC_AUTH|GHOSTDEV_TELEGRAM_TOKEN|TELEGRAM_BOT_TOKEN|GHOSTDEV_PROXMOX_TOKEN_SECRET|GHOSTDEV_RELAY_TOKEN|GHOSTDEV_AUTH_PROXY_SECRET)='
 check "the environment was printed" grep -q '^PATH=' <<<"$out"
 # shellcheck disable=SC2016  # expanded by the inner bash
 check "secrets are not passed on" bash -c '! grep -qE "$2" <<<"$1"' _ "$out" "$secrets"

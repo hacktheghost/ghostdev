@@ -11,11 +11,11 @@ Docker reads `.env` next to `docker-compose.yml`. The native install reads `/etc
 | `GHOSTDEV_NODE_LABEL` | hostname | Name in the top bar |
 | `GHOSTDEV_SHOW_PUBLIC_IP` | `true` | Look up the public IP at api.ipify.org |
 | `GHOSTDEV_BASIC_AUTH` | none | `user:password`, no spaces, over the whole app |
-| `GHOSTDEV_AUTH` | `off` | `password`: ghostdev's own sign-in. See [Built-in sign-in](#built-in-sign-in) |
+| `GHOSTDEV_AUTH` | `off` | `password`: ghostdev's own sign-in. See [Built-in sign-in](#built-in-sign-in). `proxy`: the sign-in of the identity proxy in front. See [Sign-in by a reverse proxy](#sign-in-by-a-reverse-proxy) |
 | `GHOSTDEV_AUTH_SESSION_HOURS` | `720` | A session ends this long after signing in |
 | `GHOSTDEV_AUTH_IDLE_HOURS` | `168` | A session ends after this long without a request |
 | `GHOSTDEV_AUTH_PROXY_HOPS` | `1` | How many proxies of yours a request passes before the server (nginx is one). Decides which entry of `X-Forwarded-For` failed sign-ins are counted against; `0` ignores the header |
-| `GHOSTDEV_TRUSTED_PROXIES` | none | Addresses or CIDRs (comma-separated) of the reverse proxy that signs users in. Only requests through it have the user name from `X-Authentik-Username` or `X-Forwarded-User` recorded in the harness audit |
+| `GHOSTDEV_TRUSTED_PROXIES` | none | Addresses or CIDRs (comma-separated) of the reverse proxy that signs users in. Only requests through it have the user name from `X-Authentik-Username` or `X-Forwarded-User` recorded in the harness audit. With `GHOSTDEV_AUTH=proxy` this list decides whose user name counts, and the default is this machine |
 | `GHOSTDEV_CHECK_ORIGIN` | `true` | Refuse terminal websockets from another origin |
 | `GHOSTDEV_SHELL` | `tmux new-session -A -s` | Command a tab runs; the session name is appended. Ignored for `gw-` names |
 | `GHOSTDEV_STATS_PORT` | `9090` | Port of the ghostdev server |
@@ -48,6 +48,21 @@ Off by default. What it protects, what stays open and what it does not do: [SECU
 3. Serve it over HTTPS, and set `GHOSTDEV_PUBLIC_ORIGIN=https://...` so that the cookie is `Secure` whatever the proxy reports.
 
 Changing the password is step 1 again; it signs every session out, and so does `ghostdev auth logout-all`. `ghostdev auth status` says whether a password is set. No restart is needed for any of the three. Other people, with roles: [sharing.md](sharing.md). To turn the sign-in off: `--auth off` (or remove the variable) and run the installer again.
+
+## Sign-in by a reverse proxy
+
+`GHOSTDEV_AUTH=proxy`: ghostdev takes the user name from a header that an identity proxy (Authentik, Authelia, oauth2-proxy) sets. **Read what it relies on first**: [reverse-proxy.md](reverse-proxy.md#sign-in-by-the-proxy), with a worked example.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `GHOSTDEV_AUTH_PROXY_OWNER` | none, required | The Owner's user name at the identity provider, exactly |
+| `GHOSTDEV_AUTH_PROXY_SECRET` | none, required | 32 to 256 letters, digits, `-` and `_` that the proxy sends as `X-Ghostdev-Proxy-Secret`. The installer makes it; by hand, `openssl rand -hex 32`. Not passed to terminals or agents |
+| `GHOSTDEV_TRUSTED_PROXIES` | this machine | Addresses or CIDRs the proxy connects from. Required by the installer and by Docker |
+| `GHOSTDEV_AUTH_PROXY_HEADER` | `X-authentik-username` | The header with the user name |
+| `GHOSTDEV_AUTH_PROXY_NEW_USERS` | `refuse` | `viewer`: people the Owner has not added come in as Viewer, without projects |
+| `GHOSTDEV_AUTH_PROXY_LOGOUT_URL` | none | Where "Sign out" leads, such as `/outpost.goauthentik.io/sign_out`. Without it there is no such button |
+
+The nginx site changes with these, so run the installer again (or recreate the container) after changing them by hand. The server does not start when one is missing or wrong.
 
 ## Remote access
 
@@ -248,6 +263,7 @@ Do not configure these. Workspace sessions get `GHOSTDEV_URL`, `GHOSTDEV_WS`, `G
 | `--public-origin URL` | Address of the app (`GHOSTDEV_PUBLIC_ORIGIN`) |
 | `--basic-auth U:P`, `--no-basic-auth` | Password over the whole app; remove it |
 | `--auth password`, `--auth off` | ghostdev's own sign-in (`GHOSTDEV_AUTH`); the password is set with `ghostdev auth set-password` |
+| `--auth proxy` with `--sso-owner NAME`, `--sso-proxy LIST` | [Sign-in by a reverse proxy](#sign-in-by-a-reverse-proxy). Optional: `--sso-header NAME`, `--sso-new-users refuse\|viewer`, `--sso-logout-url URL` |
 | `--ttyd-version VER` | ttyd release (1.7.7) |
 | `--telegram-token T`, `--telegram-chat IDS` | Set up the bot |
 | `--dry-run` | Show what would change |
