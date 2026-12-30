@@ -231,7 +231,10 @@ exports.register = (app) => {
     const signal = gone(res);
     const body = await app.readJson(req, BODY);
     const { ws, key } = scopeOf(body.ws);
-    return handler(body, ws, connectionOf(key, body.id), signal);
+    const conn = connectionOf(key, body.id);
+    // Somebody who only looks sees the connections that can only be read (lib/access.js cuts the list too).
+    if (conn.writes && req.person && req.person.role === 'viewer') throw refuse(404, 'noConnection', 'no such connection');
+    return handler(body, ws, conn, signal);
   }));
 
   async function engines() {

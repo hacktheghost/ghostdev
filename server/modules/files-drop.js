@@ -26,7 +26,7 @@ const P = require('path');
 const crypto = require('crypto');
 const fsapi = require('../lib/fsapi');
 const { resolveIn, relBelow } = require('../lib/paths');
-const { resolveShown, resolveShownDir } = require('../lib/roots');
+const { cfgFor, resolveShown, resolveShownDir } = require('../lib/roots');
 const { promptPath, quotingOf } = require('../lib/agent-traits');
 const { createTyper } = require('./shared/type-paths');
 const { clip, oneLine, coded } = require('./orchestration/common');
@@ -73,6 +73,20 @@ exports.register = (app) => {
   const uploads = createUploads({ refuse, staleMs: settings.staleMs, parts: { list: () => app.store.get('parts') || [], set: (list) => app.store.set('parts', list) } });
   const requests = createRequests({ app, refuse, settings, changed });
 
+  // What somebody the server is shared with may name: things of a workspace shared with them, and
+  // of the uploads those they began themselves.
+  if (app.access) {
+    const placed = (list) => (id, view) => { const found = list().find((x) => x.id === id); return !!found && view.ws(found.ws); };
+    app.access.provide('drop', placed(records));
+    app.access.provide('offer', placed(offers));
+    app.access.provide('request', placed(requests.all));
+    app.access.provide('upload', (id, view) => {
+      const about = uploads.peek(id);
+      return !!about && !!view.id && about.by === view.id && (about.kind === 'folder' ? view.holds(about.dir) : view.ws(about.ws));
+    });
+  }
+  const byOf = (req) => (req.person ? req.person.id : '');
+
   const writable = () => {
     if (!cfg.filesEnabled) throw refuse(403, 'files.disabled', 'file explorer disabled');
     if (!cfg.filesRw) throw refuse(403, 'files.readOnly', 'read-only mode');
@@ -115,8 +129,8 @@ exports.register = (app) => {
     const body = await app.readJson(req, BEGIN_BODY);
     let drop;
     if (typeof body.dir === 'string') { // the file explorer: into that folder, for nobody in particular
-      const dir = await resolveShownDir(cfg, body.dir);
-      drop = await uploads.begin({ items: body.items, limits: FOLDER_LIMITS, dir, mode: 0o666, about: { kind: 'folder' } });
+      const dir = await resolveShownDir(cfgFor(cfg, req), body.dir);
+      drop = await uploads.begin({ items: body.items, limits: FOLDER_LIMITS, dir, mode: 0o666, about: { kind: 'folder', dir, by: byOf(req) } });
     } else {
       let ws = null, session = null, request = null;
       if (body.request !== undefined) {
@@ -131,7 +145,7 @@ exports.register = (app) => {
       else throw refuse(400, 'drops.noTarget', 'a session, a workspace or a folder is required');
       if (ws && !app.workspaces.get(ws)) throw refuse(404, 'workspace.notFound', 'no such workspace');
       const { dir, root } = await inboxOf(ws, session);
-      drop = await uploads.begin({ items: body.items, limits: settings, dir, mode, about: { kind: 'inbox', ws, session, request, root } });
+      drop = await uploads.begin({ items: body.items, limits: settings, dir, mode, about: { kind: 'inbox', ws, session, request, root, by: byOf(req) } });
     }
     return { id: drop.id, files: drop.items.map(() => ({ have: 0 })) };
   }));
@@ -172,7 +186,7 @@ exports.register = (app) => {
   // The shell that will read what is typed, or undefined where an agent does.
   const readerOf = (session) => (session.agent && session.agent !== 'shell' ? undefined : quotingOf(session.cmd));
 
-  async function named(session, body) {
+  async function named(session, body, own) {
     const form = formOf(session);
     const shell = readerOf(session);
     if (body.id !== undefined) {
@@ -184,7 +198,7 @@ exports.register = (app) => {
     if (Array.isArray(body.paths) && body.paths.length && body.paths.length <= 100) {
       const out = [];
       for (const rel of body.paths) {
-        const path = await resolveShown(cfg, rel);
+        const path = await resolveShown(own, rel);
         await fsp.access(path);
         if (/[\x00-\x1f\x7f]/.test(path)) throw refuse(400, 'fs.badName', 'invalid name'); // would press Enter
         out.push(promptPath(form, { path, image: /\.(png|jpe?g|gif|webp)$/i.test(path), shell }));
@@ -207,7 +221,7 @@ exports.register = (app) => {
   app.route('POST', '/drops/insert', guard(async (req) => {
     const body = await app.readJson(req);
     const session = await typer.sessionNamed(body.s);
-    const text = `${(await named(session, body)).join(' ')} `;
+    const text = `${(await named(session, body, cfgFor(cfg, req))).join(' ')} `;
     // The message box of the chat view puts it at its own cursor.
     if (body.draft === true) return { inserted: false, reason: 'draft', text };
     return typer.type(session, text);

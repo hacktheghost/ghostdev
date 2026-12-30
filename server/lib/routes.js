@@ -2,7 +2,7 @@
 // Core routes: health, stats, events, notices, usage, tmux sessions and the file explorer.
 const { HttpError, readJson } = require('./http');
 const fsapi = require('./fsapi');
-const { allows, extraRoots, onlyFolders, resolveShown, resolveShownDir } = require('./roots');
+const { allows, extraRoots, cfgFor, resolveShown, resolveShownDir } = require('./roots');
 const { fetchToDir } = require('./fetchurl');
 const { createShellRegistry } = require('./shells');
 
@@ -49,9 +49,8 @@ function registerCore(route, { version, tmuxSocket = null, stats, sessions, even
 }
 
 // All confined to the allowed folders (roots.js), symlinks included.
-// Somebody the server is shared with gets a configuration that allows the shared folders only.
 function registerFiles(route, cfg, { isBlockedAddress, reveal }) {
-  const cfgOf = (req) => (req.person && req.person.role !== 'owner' ? Object.assign(onlyFolders(cfg, req.folders || []), { filesRw: cfg.filesRw && req.person.role === 'editor' }) : cfg);
+  const cfgOf = (req) => cfgFor(cfg, req);
   const guard = (write, handler) => (req, res, query) => {
     if (!cfg.filesEnabled) throw new HttpError(403, 'file explorer disabled', { code: 'files.disabled', params: {} });
     if (write && !cfg.filesRw) throw new HttpError(403, 'read-only mode', { code: 'files.readOnly', params: {} });

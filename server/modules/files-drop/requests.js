@@ -124,7 +124,7 @@ function createRequests({ app, refuse, settings, changed, now = Date.now }) {
   }
 
   return {
-    ask, wait, tell, expire, pendingOf,
+    all, ask, wait, tell, expire, pendingOf,
     list: (agent) => { expire(); return all().filter((r) => r.ws === agent.workspaceId).map(agentView); },
     withdraw(agent, id) {
       const r = own(agent, id);

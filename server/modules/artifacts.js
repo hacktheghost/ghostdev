@@ -179,9 +179,13 @@ exports.register = (app, { now = Date.now } = {}) => {
   }
   const linkView = (l) => ({ id: l.id, path: `artifacts/page/${l.token}/`, version: l.version, at: l.at, expires: l.expires, live: live(l) });
   const userView = (a) => ({ id: a.id, workspaceId: a.ws, title: a.title, source: a.source || '.', session: a.session, at: a.at, versions: a.versions.map(versionView),
-    comments: a.comments.map(({ id, version, text, at, seen }) => ({ id, version, text, at, seen: !!seen })), links: a.links.map(linkView) });
+    comments: a.comments.map(({ id, version, text, at, seen, by }) => Object.assign({ id, version, text, at, seen: !!seen }, by ? { by: by.user } : {})), links: a.links.map(linkView) });
 
   // ---- for the interface ---------------------------------------------------------
+
+  if (app.access) app.access.provide('artifact', (id, view) => all().some((a) => a.id === id && view.ws(a.ws)));
+  // Somebody the server is shared with, or null: the Owner, or nobody in particular.
+  const guest = (req) => (req.person && req.person.role !== 'owner' ? { id: req.person.id, user: req.person.user } : null);
 
   const route = (method, path, handler) => app.route(method, path, coded(HttpError, async (req, res, query) => {
     if (req.headers['x-ghostdev-agent'] !== undefined) throw refuse(403, 'artifacts.agent', 'agents use "ghostdev artifact"');
@@ -221,19 +225,22 @@ exports.register = (app, { now = Date.now } = {}) => {
 
   route('POST', '/artifacts/remove', ({ id }) => serially(find(id).ws, () => remove(id)));
 
-  route('POST', '/artifacts/comment', ({ id, version, text }) => {
+  route('POST', '/artifacts/comment', ({ id, version, text }, req) => {
     const a = find(id), { n } = versionOf(a, version);
     const said = check.text(text, 'text', { max: MAX_COMMENT, required: true });
     if (a.comments.length >= MAX_COMMENTS) throw refuse(409, 'artifacts.tooManyComments', `an artifact takes ${MAX_COMMENTS} comments: delete some`, { max: MAX_COMMENTS });
-    const comment = { id: newId(), version: n, text: said, at: now(), seen: false, told: false };
+    const by = guest(req);
+    const comment = Object.assign({ id: newId(), version: n, text: said, at: now(), seen: false, told: false }, by ? { by } : {});
     patch(id, (x) => { x.comments.push(comment); });
     changed(a.ws);
     tell().catch((e) => console.error(`[artifacts] ${e.message}`));
     return { id: comment.id };
   });
-  route('POST', '/artifacts/comment/remove', ({ id, comment }) => {
-    const a = find(id);
-    if (!a.comments.some((c) => c.id === comment)) throw refuse(404, 'artifacts.noComment', 'no such comment');
+  route('POST', '/artifacts/comment/remove', ({ id, comment }, req) => {
+    const a = find(id), by = guest(req);
+    const found = a.comments.find((c) => c.id === comment);
+    if (!found) throw refuse(404, 'artifacts.noComment', 'no such comment');
+    if (by && !(found.by && found.by.id === by.id)) throw refuse(403, 'artifacts.notYours', 'only the owner deletes what somebody else wrote');
     patch(id, (x) => { x.comments = x.comments.filter((c) => c.id !== comment); });
     changed(a.ws);
     return { ok: true };
@@ -353,7 +360,7 @@ exports.register = (app, { now = Date.now } = {}) => {
       patch(a.id, (x) => { for (const c of x.comments) Object.assign(c, { seen: true, told: true }); });
       changed(a.ws);
     }
-    return { id: a.id, title: a.title, source: a.source || '.', latest: a.versions[a.versions.length - 1].n, comments: a.comments.map(({ version, text, at, seen }) => ({ version, text, at, new: !seen })) };
+    return { id: a.id, title: a.title, source: a.source || '.', latest: a.versions[a.versions.length - 1].n, comments: a.comments.map(({ version, text, at, seen, by }) => Object.assign({ version, text, at, new: !seen }, by ? { by: by.user } : {})) };
   });
   agentRoute('POST', '/agent/artifacts/remove', async (req, res, query, agent) => {
     const { id } = await app.readJson(req);

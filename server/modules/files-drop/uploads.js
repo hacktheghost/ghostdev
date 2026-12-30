@@ -176,6 +176,7 @@ function createUploads({ refuse, parts, staleMs, now = Date.now }) {
 
   return {
     begin, chunk, finish, find,
+    peek: (id) => (open.has(id) ? open.get(id).about : null),
     state: (id) => { const drop = find(id); drop.touched = now(); return { id: drop.id, files: drop.items.map((item) => ({ have: item.have, size: item.size })) }; },
     cancel: async (id) => { const drop = open.get(id); if (drop && !drop.finishing) await abandon(drop); },
     cancelWhere: async (match) => { for (const drop of [...open.values()]) if (!drop.finishing && match(drop.about)) await abandon(drop); },

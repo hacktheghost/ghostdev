@@ -196,8 +196,9 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
       epoch: () => (auth ? auth.epoch() : ''),
       onEnd: (fn) => (auth ? auth.onEnd(fn) : () => {})
     },
-    // What the central check (lib/access.js) cannot find out by itself: whose project a task is.
-    access: { provideTasks: (fn) => { if (access) access.provideTasks(fn); } },
+    // What the central check (lib/access.js) cannot find out by itself: provide(kind, fn(id, view))
+    // says whether the thing with that id is shared with the person of `view`.
+    access: { provide: (kind, fn) => { if (access) access.provide(kind, fn); } },
     // onUpgrade(path, fn(req, socket, head, query)): websockets on this server's port, which
     // nothing has authenticated; returns what removes it. clients(): pages with an event stream.
     // Tickets for the desktop shell to show a file in its folder (reveal.js).

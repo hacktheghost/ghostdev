@@ -35,6 +35,10 @@ const extraRoots = (cfg) => others(cfg).filter((r) => !cfg.only || cfg.only.some
 // The same configuration with nothing allowed but `folders` (real paths), whatever the roots
 // hold: for a person who shares some projects only (access.js). Paths keep their names.
 const onlyFolders = (cfg, folders) => Object.assign(Object.create(cfg), { only: folders });
+// The configuration for whoever sent `req`: everything for the Owner, and for somebody the server
+// is shared with the folders access.js found (none when its rule did not say `files`).
+const cfgFor = (cfg, req) => (req.person && req.person.role !== 'owner'
+  ? Object.assign(onlyFolders(cfg, req.folders || []), { filesRw: cfg.filesRw && req.person.role === 'editor' }) : cfg);
 const among = (cfg, abs) => !cfg.only || cfg.only.some((dir) => inside(dir, abs));
 
 // The root that holds `abs` (a real path): the main one before any other, so that what it holds
@@ -365,6 +369,6 @@ function createRoots({ env = {}, filesRoot, stateDir, log = (line) => console.er
 }
 
 module.exports = {
-  createRoots, onlyFolders, neverRoot, expand, leadingTo, rootOf, allows, allRoots, extraRoots, locate, cleanShown, shownPath,
+  createRoots, onlyFolders, cfgFor, neverRoot, expand, leadingTo, rootOf, allows, allRoots, extraRoots, locate, cleanShown, shownPath,
   resolveShown, resolveShownDir, resolveShownEntry, realFolder, confineFolder, suggestFolders
 };

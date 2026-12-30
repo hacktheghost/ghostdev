@@ -61,6 +61,16 @@ function createCrewSystem({ app, board, messages, valid }) {
     };
   }
 
+  // Somebody the server is shared with sees the missions of their projects, and the crews that
+  // are on one or could be given one there.
+  if (app.access) {
+    app.access.provide('mission', (id, view) => { const m = missions.peek(id); return !!m && view.project(m.project); });
+    app.access.provide('crew', (id, view) => {
+      const crew = crews.peek(id);
+      return !!crew && (crew.projects === 'all' || crew.projects.some(view.project) || missions.all().some((m) => m.crew === id && view.project(m.project)));
+    });
+  }
+
   get('/crews', () => crews.list());
   get('/crews/get', (query) => crews.view(crews.find(query.get('id'))));
   get('/crews/roles', () => roles.all());

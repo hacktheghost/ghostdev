@@ -24,8 +24,8 @@ const plain = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /*
  * What a rule says besides the role:
- *   q, b    { key: kind } of the query or the JSON body: ws, session, project, task. Every one
- *           that is there has to be shared; "?" after the kind: it may be missing, but one of the
+ *   q, b    { key: kind } of the query or the JSON body: ws, session, project, or a kind that a
+ *           module knows about (KINDS). Every one that is there has to be shared; "?" after the kind: it may be missing, but one of the
  *           rule's keys has to be there
  *   files   the handler gets the shared folders only (req.person, lib/routes.js)
  *   open    about nobody's work
@@ -35,11 +35,26 @@ const plain = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const ws = { q: { ws: 'ws' } }, inBody = { b: { ws: 'ws' } }, byId = { b: { id: 'ws' } }, task = { b: { id: 'task' } };
 const either = { q: { ws: 'ws?', project: 'project?' } }, eitherBody = { b: { ws: 'ws?', project: 'project?' } };
 const files = { files: true };
+const mission = { q: { id: 'mission' } };
 const list = (keep, shape) => ({ only: (answer, view) => answer.filter((item) => keep(item, view)).map((item) => (shape ? shape(item, view) : item)) });
 
 const projectShown = ({ id, name, path, defaultBase, setup, created }, view) => (view.role === 'editor' ? { id, name, path, defaultBase, setup, created } : { id, name, path, defaultBase, setup: null, created });
 // How an agent is started can hold what the Owner typed there; a Viewer starts none.
 const agentShown = (agent, view) => (view.role === 'editor' ? agent : { id: agent.id, name: agent.name, builtin: agent.builtin, provider: agent.provider, capabilities: agent.capabilities, available: agent.available });
+// Who the crew is, not how its agents are started nor what they are told.
+const crewShown = ({ id, name, description, projects, members, limits, approveSpawns, paused, createdAt, updatedAt }, view) => ({
+  id, name, description, projects: projects === 'all' ? 'all' : projects.filter(view.project), limits, approveSpawns, paused, createdAt, updatedAt,
+  members: members.map((m) => ({ id: m.id, name: m.name, role: m.role, avatar: m.avatar, lead: m.lead, canSpawn: m.canSpawn }))
+});
+// Share links open an artifact to anybody who has them: they are the Owner's to give.
+const artifactsShown = (answer, view) => Object.assign({}, answer, {
+  artifacts: answer.artifacts.filter((a) => view.ws(a.workspaceId)).map((a) => Object.assign({}, a, { links: [] })),
+  links: { enabled: false, locked: answer.links.locked, origin: null }
+});
+// A Viewer browses what can only be read (modules/database.js refuses the rest), and is not told where it is.
+const databasesShown = (answer, view) => (view.role === 'editor' ? answer
+  : Object.assign({}, answer, { connections: answer.connections.filter((c) => !c.writes).map(({ id, name, engine, writes }) => ({ id, name, engine, writes })) }));
+const dropsShown = (answer, view) => Object.assign({}, answer, { requests: answer.requests.filter((r) => view.ws(r.workspaceId)), offers: answer.offers.filter((o) => view.ws(o.workspaceId)) });
 const statsShown = ({ label, version, files: on, filesRw, touchScroll, ts }, view) => ({ label, version, files: on, filesRw: filesRw && view.role === 'editor', fetchUrl: false, touchScroll, ts });
 
 const VIEWER = {
@@ -59,7 +74,13 @@ const VIEWER = {
   'GET /checks': { q: { project: 'project' } }, 'GET /checks/status': ws, 'GET /checks/run': ws, 'GET /checks/runs': ws,
   'GET /timeline': { q: { ws: 'ws?', s: 'session?' } }, 'GET /timeline/summary': ws,
   'GET /chat/sessions': ws, 'GET /chat/steps': { q: { s: 'session' } }, 'GET /chat/step': { q: { s: 'session' } },
-  'GET /tasks': { q: { project: 'project' } }, 'GET /tasks/get': { q: { id: 'task' } }, 'GET /messages': { q: { project: 'project' } }
+  'GET /tasks': { q: { project: 'project' } }, 'GET /tasks/get': { q: { id: 'task' } }, 'GET /messages': { q: { project: 'project' } },
+  // Opening one makes an address for this browser and changes nothing.
+  'GET /artifacts': { open: true, only: artifactsShown }, 'GET /artifacts/download': { q: { id: 'artifact' } }, 'POST /artifacts/open': { b: { id: 'artifact' } },
+  'GET /db': { ...ws, only: databasesShown }, 'POST /db/tables': inBody, 'POST /db/table': inBody, 'POST /db/rows': inBody, // these read
+  'GET /crews': { open: true, ...list((c, view) => view.crew(c.id), crewShown) }, 'GET /crews/get': { q: { id: 'crew' }, only: crewShown },
+  'GET /crews/roles': { open: true }, 'GET /crews/templates': { open: true }, // the same on every server
+  'GET /crews/missions': { open: true, ...list((m, view) => view.project(m.project)) }, 'GET /crews/missions/get': mission, 'GET /crews/missions/activity': mission
 };
 
 const EDITOR = {
@@ -85,6 +106,18 @@ const EDITOR = {
   'POST /tasks/create': { b: { project: 'project' } }, 'POST /tasks/claim': { b: { id: 'task', ws: 'ws' } },
   'POST /tasks/update': task, 'POST /tasks/release': task, 'POST /tasks/complete': task, 'POST /tasks/approve': task, 'POST /tasks/delete': task,
   'POST /messages/send': { b: { project: 'project?', to: 'any' }, check(body, one) { if (body.to === 'all') one('project', body.project); else one('ws', body.to); } },
+  // One's own comments only: modules/artifacts.js.
+  'POST /artifacts/comment': { b: { id: 'artifact' } }, 'POST /artifacts/comment/remove': { b: { id: 'artifact' } },
+  'POST /db/query': inBody, 'POST /db/export': inBody,
+  'GET /drops': { open: true, only: dropsShown },
+  // Into a folder of the file explorer, or for a workspace.
+  'POST /drops/begin': { b: { ws: 'ws?', s: 'session?', request: 'request?' }, files: true, check(body) {
+    if (typeof body.dir !== 'string' && !body.ws && !body.s && !body.request) throw refuse(403, 'say which workspace this is about', 'auth.notShared');
+  } },
+  'PUT /drops/chunk': { q: { id: 'upload' } }, 'GET /drops/state': { q: { id: 'upload' } }, 'POST /drops/finish': { b: { id: 'upload' } }, 'POST /drops/cancel': { b: { id: 'upload' } },
+  'POST /drops/insert': { b: { s: 'session', id: 'drop?' }, files: true }, 'POST /drops/remove': { b: { id: 'drop' } },
+  'POST /drops/decline': { b: { request: 'request' } }, 'GET /drops/offer': { q: { id: 'offer' } }, 'POST /drops/offer/dismiss': { b: { id: 'offer' } },
+  'GET /preview/ports': ws, 'POST /preview/ticket': inBody, 'POST /preview/options': inBody,
   'POST /pastes/upload': { q: { ws: 'ws?', s: 'session?' } }, 'POST /pastes/insert': { b: { s: 'session' } }
 };
 
@@ -103,8 +136,7 @@ GET /automations GET /automations/runs POST /automations/save POST /automations/
 POST /automations/preview-schedule POST /automations/webhook/secret
 GET /browser/status GET /browser/stream GET /browser/settings POST /browser/drawn POST /browser/control POST /browser/input POST /browser/do POST /browser/stop POST /browser/settings
 GET /checkpoints/settings POST /checkpoints/settings POST /checks/save POST /checks/delete POST /checks/settings
-GET /drops GET /drops/state GET /drops/offer PUT /drops/chunk POST /drops/begin POST /drops/cancel POST /drops/finish POST /drops/insert POST /drops/reveal POST /drops/remove
-POST /drops/decline POST /drops/offer/dismiss
+POST /drops/reveal
 GET /handoff/options GET /handoff/draft GET /handoff/list GET /handoff/get POST /handoff/start POST /handoff/feed POST /handoff/unfeed POST /handoff/remove POST /handoff/model
 GET /harness GET /harness/starters GET /harness/file GET /harness/trash GET /harness/audit
 POST /harness/file/save POST /harness/item/create POST /harness/item/delete POST /harness/item/restore POST /harness/settings/patch
@@ -112,16 +144,15 @@ GET /machines POST /machines/add POST /machines/update POST /machines/remove POS
 GET /machines/call POST /machines/call PUT /machines/call DELETE /machines/call PATCH /machines/call POST /machines/ticket
 GET /fanout GET /fanout/get POST /fanout/create POST /fanout/pick POST /fanout/remove
 POST /messages/read POST /pastes/remove
-GET /crews GET /crews/get GET /crews/roles GET /crews/templates GET /crews/roster POST /crews/create POST /crews/update POST /crews/delete POST /crews/assign
-GET /crews/missions GET /crews/missions/get GET /crews/missions/activity POST /crews/missions/stop POST /crews/missions/resume POST /crews/missions/remove
+GET /crews/roster POST /crews/create POST /crews/update POST /crews/delete POST /crews/assign
+POST /crews/missions/stop POST /crews/missions/resume POST /crews/missions/remove
 GET /crews/requests POST /crews/requests/approve POST /crews/requests/deny
-GET /preview/ports POST /preview/ticket POST /preview/options
 GET /push/key POST /push/subscribe POST /push/unsubscribe POST /push/test
 GET /relay POST /relay/pair POST /relay/pair/cancel POST /relay/revoke POST /relay/rotate
 GET /roots POST /roots/check POST /roots/add POST /roots/remove
-GET /artifacts GET /artifacts/download POST /artifacts/open POST /artifacts/remove POST /artifacts/comment POST /artifacts/comment/remove POST /artifacts/links POST /artifacts/share POST /artifacts/unshare
+POST /artifacts/remove POST /artifacts/links POST /artifacts/share POST /artifacts/unshare
 GET /sessions/restore/settings POST /sessions/restore/settings
-GET /db GET /db/files POST /db/save POST /db/test POST /db/remove POST /db/tables POST /db/table POST /db/rows POST /db/query POST /db/export
+GET /db/files POST /db/save POST /db/test POST /db/remove
 GET /plugins GET /plugins/places GET /plugins/file GET /plugins/page POST /plugins/install POST /plugins/enable POST /plugins/disable POST /plugins/update POST /plugins/remove
 `.trim().split(/\s+(?=[A-Z]+ \/)/);
 
@@ -155,12 +186,19 @@ const EVENTS = {
   'project-removed': about('id', 'named'),
   notice: about('workspaceId', 'ws'),
   git: about('ws', 'ws'), checkpoint: about('ws', 'ws'), timeline: about('ws', 'ws'), chat: about('ws', 'ws'), 'check-run': about('ws', 'ws'),
-  checks: about('project', 'project'), task: about('project', 'project'), 'task-removed': about('project', 'project'), message: about('project', 'project')
+  checks: about('project', 'project'), task: about('project', 'project'), 'task-removed': about('project', 'project'), message: about('project', 'project'),
+  artifacts: about('ws', 'ws'), drops: about('ws', 'ws'),
+  database: (data, view) => (view.project(String(data.scope).replace(/^p:/, '')) ? data : undefined),
+  crew: (data, view) => (view.crew(data.id) ? crewShown(data, view) : undefined),
+  'crew-removed': (data) => ({ id: data.id }),
+  mission: about('project', 'project'), 'mission-removed': about('project', 'named'), 'mission-activity': about('mission', 'mission')
 };
+// What only the module that keeps them can place: provide(kind, fn(value, view) -> shared?).
+const KINDS = ['task', 'mission', 'crew', 'artifact', 'upload', 'drop', 'request', 'offer'];
 
 // parts: { cfg, projects, workspaces }. person: { user, role, projects } from auth.js.
 function createAccess({ cfg, projects, workspaces }) {
-  const tasks = { projectOf: () => null }; // set by the module that has the board
+  const provided = new Map(); // a kind nobody provides is shared with nobody
   const stateDir = realpathSoft(cfg.stateDir);
   // A project that holds ghostdev's own folder holds its keys: it is never shared.
   const shareable = (project) => !!project && !inside(project.path, stateDir);
@@ -168,6 +206,7 @@ function createAccess({ cfg, projects, workspaces }) {
   function viewOf(person) {
     const named = new Set(person.projects);
     const view = {
+      id: person.id,
       role: person.role,
       named: (id) => typeof id === 'string' && named.has(id),
       project: (id) => view.named(id) && shareable(projects.get(id)),
@@ -179,8 +218,12 @@ function createAccess({ cfg, projects, workspaces }) {
         const m = typeof name === 'string' ? SESSION_RE.exec(name) : null;
         return !!m && view.ws(m[1]);
       },
-      task: (id) => typeof id === 'string' && view.project(tasks.projectOf(id))
+      // Is this real path below a folder of theirs?
+      holds: (path) => typeof path === 'string' && foldersOf(person).some((folder) => inside(folder, path))
     };
+    for (const kind of KINDS) {
+      view[kind] = (value) => typeof value === 'string' && value !== '' && provided.has(kind) && provided.get(kind)(value, view) === true;
+    }
     return view;
   }
 
@@ -229,9 +272,11 @@ function createAccess({ cfg, projects, workspaces }) {
 
   return {
     authorize, shareable, viewOf,
-    // fn(task id) -> project id or null
-    provideTasks: (fn) => { tasks.projectOf = fn; }
+    provide(kind, fn) {
+      if (!KINDS.includes(kind)) throw new Error(`access: no kind ${kind}`);
+      provided.set(kind, fn);
+    }
   };
 }
 
-module.exports = { createAccess, RULES, EVENTS, ruleOf, routesFor, allows };
+module.exports = { createAccess, KINDS, RULES, EVENTS, ruleOf, routesFor, allows };

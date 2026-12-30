@@ -181,7 +181,7 @@ function showNoEntry() {
   const known = { 'auth.notAdded': 'auth_notAdded', 'auth.proxyName': 'auth_proxyName' }[status.problem] || 'auth_proxyRequired';
   const title = h('h1', { id: 'noentry-title' }), text = h('p', { class: 'login-notice', role: 'status', id: 'noentry-why' });
   const again = h('button', { type: 'button', class: 'btn primary wide', id: 'noentry-again', onclick: () => location.reload() });
-  const other = status.signOutUrl ? h('a', { class: 'btn wide', id: 'noentry-out', href: status.signOutUrl }) : null;
+  const other = status.signOutUrl ? h('button', { type: 'button', class: 'btn wide', id: 'noentry-out', onclick: () => location.assign(status.signOutUrl) }) : null;
   const relabel = () => {
     title.textContent = t('auth_noEntry');
     text.textContent = t(known, status.params || {});

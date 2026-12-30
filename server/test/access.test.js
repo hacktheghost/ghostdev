@@ -9,12 +9,13 @@ const { execFile, spawn } = require('child_process');
 const auth = require('../lib/auth');
 const People = require('../lib/people');
 const audit = require('../lib/audit');
-const { RULES, routesFor } = require('../lib/access');
+const { KINDS, RULES, routesFor } = require('../lib/access');
 const { viewerFilter } = require('../lib/shared-tty');
 const { connect } = require('../modules/relay/ws');
 const { whichSync } = require('../lib/exec');
 const { WIN, HOST_BACKEND, assertMode } = require('./helpers/platform');
 const { createHarness, waitFor } = require('./helpers/server-harness');
+const { needsSqlite, sqlitePath, sqliteExec, sqliteAll } = require('./helpers/databases');
 
 const h = createHarness('gdaccess-');
 const STATE = h.env.GHOSTDEV_STATE_DIR;
@@ -51,7 +52,7 @@ const denied = (res, code, what) => assert.deepStrictEqual([res.status, res.json
 
 test.before(async () => {
   await auth.setPassword(STATE, { user: OWNER, password: PASSWORD, scrypt: { N: 1 << 14 } });
-  app = await h.boot({ GHOSTDEV_AUTH: 'password' }, { authNow: now });
+  app = await h.boot({ GHOSTDEV_AUTH: 'password', PATH: `${process.env.PATH}${P.delimiter}${sqlitePath()}` }, { authNow: now });
   owner = as(cookieOf(await login(OWNER)));
   h.repo('mine', { 'README.md': 'shared\n', '.env': 'K=1\n' });
   h.repo('other', { 'README.md': 'private\n' });
@@ -69,6 +70,36 @@ test.before(async () => {
   task = await need('/tasks/create', { project: mine.id, title: 'shared task' });
   foreignTask = await need('/tasks/create', { project: other.id, title: 'private task' });
 });
+// One of everything a module keeps, in a workspace: published, offered and asked for by its agent,
+// given by the owner, and a mission of a crew that is for that project only.
+let features = null;
+const featured = () => { features = features || (async () => ({ ours: await everything(mine, ws, session), theirs: await everything(other, foreign, foreignSession) }))(); return features; };
+async function everything(project, w, s) {
+  const need = async (promise) => { const res = await promise; assert.strictEqual(res.status, 200, res.text); return res.json; };
+  const token = fs.readFileSync(P.join(STATE, 'run', s, 'env', 'GHOSTDEV_TOKEN'), 'utf8');
+  const agent = (path, body) => need(app.api('POST', path, { body, headers: { 'X-Ghostdev-Agent': token, 'X-Ghostdev': '0' } }));
+  const made = { ws: w.id, project: project.id, session: s, task: (project === mine ? task : foreignTask).id, agent };
+  made.artifact = (await agent('/agent/artifacts/publish', { path: 'README.md' })).id;
+  made.offer = (await agent('/agent/files/offer', { paths: ['README.md'], note: `of ${project.name}` })).id;
+  made.request = (await agent('/agent/files/request', { what: `a file for ${project.name}` })).id;
+  made.drop = await give(owner, { ws: w.id }, 'dropped.txt');
+  made.upload = (await need(owner.post('/drops/begin', { ws: w.id, items: [{ path: 'waiting.txt', size: 5 }] }))).id;
+  made.crew = (await need(owner.post('/crews/create', { name: `Crew of ${project.name}`, projects: [project.id], members: [{ name: 'lead', role: 'lead', agent: 'fake', lead: true, instructions: 'what only the owner reads' }] }))).id;
+  const mission = await need(owner.post('/crews/assign', { crew: made.crew, project: project.id, title: `Mission of ${project.name}`, body: 'Say hello.' }));
+  made.mission = mission.id;
+  await waitFor(async () => (await owner.get('/workspaces')).json.some((x) => x.id === mission.lead && x.status === 'ready'), { what: 'the lead' });
+  return made;
+}
+async function give(person, where, name, text = 'hello') {
+  const begun = await person.post('/drops/begin', Object.assign({ items: [{ path: name, size: text.length }] }, where));
+  assert.strictEqual(begun.status, 200, begun.text);
+  const { id } = begun.json;
+  assert.strictEqual((await person.api('PUT', `/drops/chunk?id=${id}&n=0&at=0`, text)).status, 200);
+  const done = await person.post('/drops/finish', { id });
+  assert.strictEqual(done.status, 200, done.text);
+  return id;
+}
+
 test.after(async () => { if (app) await app.close(); await h.cleanup(); });
 
 // ---- the table ----
@@ -80,11 +111,13 @@ test('every browser route says which role it needs, and the table names no route
   assert.deepStrictEqual([...RULES.keys()].filter((r) => !routes.includes(r)), [], 'no such routes');
 });
 
+// What a viewer posts, and changes nothing: a ticket to watch, an address to read, what a table holds.
+const LOOKS = ['POST /shared/ticket', 'POST /artifacts/open', 'POST /db/tables', 'POST /db/table', 'POST /db/rows'];
 test('below the owner every rule says what it is about, and a viewer changes nothing', () => {
   for (const [route, rule] of RULES) {
     if (rule.least === 'owner' || rule.least === 'anybody') continue;
     assert.ok(rule.open || rule.files || rule.q || rule.b, `${route} has no scope`);
-    if (rule.least === 'viewer') assert.ok(route.startsWith('GET ') || route === 'POST /shared/ticket', `${route} for a viewer`);
+    if (rule.least === 'viewer') assert.ok(route.startsWith('GET ') || LOOKS.includes(route), `${route} for a viewer`);
   }
   assert.strictEqual(routesFor('owner'), null);
   assert.ok(!routesFor('viewer').includes('POST /sessions/send') && routesFor('editor').includes('POST /sessions/send'));
@@ -119,8 +152,10 @@ test('over the wire: each role is refused every route above it', async () => {
 
 test('over the wire: what is not shared is refused on every route, and so is saying nothing', async () => {
   const person = await join('scoped', 'editor');
-  const theirs = { ws: foreign.id, project: other.id, session: foreignSession, task: foreignTask.id };
-  const ours = { ws: ws.id, project: mine.id, session, task: task.id };
+  const { ours, theirs } = await featured();
+  // An upload is of whoever began it: the owner's own, in a shared workspace, is not theirs either.
+  const mineToo = Object.assign({}, ours, { upload: (await person.post('/drops/begin', { ws: ws.id, items: [{ path: 'x', size: 1 }] })).json.id });
+  for (const kind of KINDS) assert.ok(typeof mineToo[kind] === 'string' && typeof theirs[kind] === 'string', kind);
   let count = 0;
   for (const [route, rule] of RULES) {
     if (rule.least === 'owner' || (!rule.q && !rule.b)) continue;
@@ -132,11 +167,14 @@ test('over the wire: what is not shared is refused on every route, and so is say
     const keys = Object.entries(rule.q || rule.b).map(([key, kind]) => [key, kind === 'any' ? 'ws' : kind.replace('?', '')]);
     denied(await ask({}), 'auth.notShared', `${route} about nothing`);
     // One that is not shared among others that are.
-    for (const [wrong] of keys) denied(await ask(Object.fromEntries(keys.map(([key, kind]) => [key, (key === wrong ? theirs : ours)[kind]]))), 'auth.notShared', `${route} with ${wrong} of another project`);
+    for (const [wrong] of keys) denied(await ask(Object.fromEntries(keys.map(([key, kind]) => [key, (key === wrong ? theirs : mineToo)[kind]]))), 'auth.notShared', `${route} with ${wrong} of another project`);
     if (rule.b) for (const bad of [[ws.id], { id: ws.id }, 7, true]) denied(await ask(Object.fromEntries(keys.map(([key]) => [key, bad]))), 'auth.notShared', `${route} with ${JSON.stringify(bad)}`);
     count += 1;
   }
-  assert.ok(count > 60);
+  assert.ok(count > 90);
+  denied(await person.get(`/drops/state?id=${ours.upload}`), 'auth.notShared', 'what the owner is sending');
+  assert.strictEqual((await person.get(`/drops/state?id=${mineToo.upload}`)).status, 200);
+  assert.strictEqual((await person.post('/drops/cancel', { id: mineToo.upload })).status, 200);
   denied(await person.post('/messages/send', { to: 'all', body: 'x' }), 'auth.notShared', 'a message to everybody');
   denied(await person.post('/messages/send', { to: 'all', project: other.id, body: 'x' }), 'auth.notShared', 'a message to another project');
   denied(await person.post('/workspaces/create', { projectId: mine.id, kind: 'dir', path: 'other', agent: 'shell' }), 'auth.role', 'a plain folder');
@@ -145,11 +183,16 @@ test('over the wire: what is not shared is refused on every route, and so is say
 
 test('lists and events hold the shared projects only', async () => {
   const person = await join('lists', 'viewer');
+  const theirs = (await featured()).theirs;
   const ids = async (path, key) => (await person.get(path)).json.map((x) => x[key]);
   assert.deepStrictEqual(await ids('/projects', 'id'), [mine.id]);
-  assert.deepStrictEqual(await ids('/workspaces', 'id'), [ws.id]);
-  assert.deepStrictEqual(await ids('/sessions', 'name'), [session]);
-  assert.deepStrictEqual(await ids(`/tasks?project=${mine.id}`, 'id'), [task.id]);
+  const all = (await owner.get('/workspaces')).json; // the leads of the missions have theirs
+  const own = all.filter((w) => w.projectId === mine.id).map((w) => w.id);
+  assert.ok(own.includes(ws.id) && own.length < all.length);
+  assert.deepStrictEqual((await ids('/workspaces', 'id')).sort(), own.sort());
+  const names = await ids('/sessions', 'workspaceId');
+  assert.ok(names.includes(ws.id) && names.every((id) => own.includes(id)));
+  assert.ok((await ids(`/tasks?project=${mine.id}`, 'id')).includes(task.id));
   assert.strictEqual((await person.get(`/tasks/get?id=${task.id}`)).json.title, 'shared task');
   assert.strictEqual((await person.get(`/sessions/peek?s=${session}`)).status, 200);
   assert.strictEqual((await person.get(`/git/status?ws=${ws.id}`)).status, 200);
@@ -170,9 +213,152 @@ test('lists and events hold the shared projects only', async () => {
   await waitFor(() => raw.includes('public-note') && raw.includes('public-task'), { what: 'the shared events' });
   assert.doesNotMatch(raw, /secret-|event: usage/);
   assert.ok(!raw.includes(foreign.id) && !raw.includes(foreignSession));
+  for (const kind of ['artifact', 'offer', 'request', 'drop', 'crew', 'mission']) assert.ok(!raw.includes(theirs[kind]), kind);
   // Removed: the stream ends by itself.
   await gone(person);
   await waitFor(() => events.includes('closed'), { what: 'the stream to end' });
+});
+
+// ---- what modules keep ----
+
+// The events of a page of theirs, as text.
+async function listen(person) {
+  const s = { raw: '' };
+  const req = require('http').get({ host: '127.0.0.1', port: app.port, path: '/events', headers: { Cookie: person.cookie } }, (res) => res.on('data', (c) => { s.raw += c; }));
+  req.on('error', () => {});
+  s.close = () => req.destroy();
+  await waitFor(() => s.raw.includes('event: sessions'), { what: 'the first event' });
+  return s;
+}
+
+test('artifacts: a viewer reads those of the shared projects, an editor comments, links stay the owner\'s', async () => {
+  const { ours, theirs } = await featured();
+  const viewer = await join('art-viewer', 'viewer'), editor = await join('art-editor', 'editor');
+  assert.strictEqual((await owner.post('/artifacts/links', { enabled: true })).status, 200);
+  const link = (await owner.post('/artifacts/share', { id: ours.artifact })).json;
+  const words = await owner.post('/artifacts/comment', { id: ours.artifact, version: 1, text: 'by the owner' });
+  const seen = await viewer.get('/artifacts');
+  assert.deepStrictEqual(seen.json.artifacts.map((a) => a.id), [ours.artifact]);
+  assert.ok(!seen.text.includes(link.path.split('/')[2]) && !seen.text.includes(theirs.artifact));
+  assert.deepStrictEqual([seen.json.artifacts[0].links, seen.json.links.enabled], [[], false]);
+  assert.deepStrictEqual((await viewer.get(`/artifacts?ws=${foreign.id}`)).json.artifacts, []);
+  const { path } = (await viewer.post('/artifacts/open', { id: ours.artifact })).json;
+  assert.match((await app.api('GET', `/${path}`)).text, /shared/);
+  assert.strictEqual((await viewer.get(`/artifacts/download?id=${ours.artifact}`)).text, 'shared\n');
+  denied(await viewer.post('/artifacts/comment', { id: ours.artifact, version: 1, text: 'x' }), 'auth.role', 'a comment of a viewer');
+
+  const stream = await listen(viewer);
+  const said = (await editor.post('/artifacts/comment', { id: ours.artifact, version: 1, text: 'by the editor', by: { id: 'x', user: OWNER } })).json;
+  await waitFor(() => stream.raw.includes('event: artifacts'), { what: 'the event' });
+  stream.close();
+  assert.deepStrictEqual((await editor.get('/artifacts')).json.artifacts[0].comments.map((c) => [c.text, c.by]), [['by the owner', undefined], ['by the editor', 'art-editor']]);
+  // Theirs they take back, the owner's they do not.
+  denied(await editor.post('/artifacts/comment/remove', { id: ours.artifact, comment: words.json.id }), 'artifacts.notYours', 'the owner\'s comment');
+  assert.strictEqual((await editor.post('/artifacts/comment/remove', { id: ours.artifact, comment: said.id })).status, 200);
+  // The address of a page ends with who asked for it.
+  await gone(viewer);
+  assert.strictEqual((await app.api('GET', `/${path}`)).status, 404);
+  await gone(editor);
+});
+
+test('files for agents: an editor gives, answers and fetches in the shared projects, and nowhere else', async () => {
+  const { ours, theirs } = await featured();
+  const editor = await join('drop-editor', 'editor'), second = await join('drop-second', 'editor');
+  const { requests, offers } = (await editor.get('/drops')).json;
+  assert.deepStrictEqual([requests.map((r) => r.id), offers.map((o) => o.id)], [[ours.request], [ours.offer]]);
+  assert.strictEqual((await editor.get(`/drops/offer?id=${ours.offer}&n=0`)).text, 'shared\n');
+  const mineRoot = P.join(app.server.config.filesRoot, 'mine'), otherRoot = P.join(app.server.config.filesRoot, 'other');
+  const stream = await listen(second);
+  const id = await give(editor, { ws: ws.id }, 'from-editor.txt');
+  assert.ok(fs.existsSync(P.join(mineRoot, '.ghostdev', 'inbox', 'from-editor.txt')));
+  // Into a folder of the file explorer: theirs only, whatever else the request names.
+  await give(editor, { dir: 'mine' }, 'into-folder.txt');
+  assert.ok(fs.existsSync(P.join(mineRoot, 'into-folder.txt')));
+  for (const where of [{ dir: 'other' }, { dir: 'other', ws: ws.id }, { dir: 'mine/../other' }, { dir: '' }, { dir: P.dirname(STATE) }]) {
+    const res = await editor.post('/drops/begin', Object.assign({ items: [{ path: 'x.txt', size: 1 }] }, where));
+    assert.ok(res.status >= 400 && res.status < 500, `${JSON.stringify(where)}: ${res.status}`);
+  }
+  // An upload is of whoever began it.
+  const begun = (await editor.post('/drops/begin', { ws: ws.id, items: [{ path: 'half.txt', size: 5 }] })).json.id;
+  for (const res of [await second.api('PUT', `/drops/chunk?id=${begun}&n=0&at=0`, 'evil!'), await second.post('/drops/finish', { id: begun }), await second.post('/drops/cancel', { id: begun })]) denied(res, 'auth.notShared', 'the upload of somebody else');
+  assert.strictEqual((await editor.post('/drops/cancel', { id: begun })).status, 200);
+  // Named to a session: what is theirs, and files of their folders.
+  assert.match((await editor.post('/drops/insert', { s: session, id, draft: true })).json.text, /from-editor\.txt/);
+  assert.strictEqual((await editor.post('/drops/insert', { s: session, paths: ['mine/README.md'], draft: true })).status, 200);
+  assert.ok((await editor.post('/drops/insert', { s: session, paths: ['other/README.md'], draft: true })).status >= 400);
+  denied(await editor.post('/drops/insert', { s: session, id: theirs.drop, draft: true }), 'auth.notShared', 'files of another project');
+  assert.strictEqual((await editor.post('/drops/decline', { request: ours.request, reason: 'no' })).status, 200);
+  assert.strictEqual((await editor.post('/drops/remove', { id })).status, 200);
+  await waitFor(() => stream.raw.includes('event: drops'), { what: 'the event' });
+  stream.close();
+  assert.ok(!fs.existsSync(P.join(mineRoot, '.ghostdev', 'inbox', 'from-editor.txt')));
+  assert.deepStrictEqual(fs.readdirSync(otherRoot).filter((n) => n.endsWith('.txt')), []);
+  await gone(editor);
+  await gone(second);
+});
+
+test('databases: a viewer browses what is read only, an editor asks, and nobody else sees a password', { skip: needsSqlite }, async () => {
+  const viewer = await join('db-viewer', 'viewer'), editor = await join('db-editor', 'editor');
+  const file = P.join(app.server.config.filesRoot, 'mine', 'shop.db');
+  sqliteExec(file, "CREATE TABLE items (name TEXT); INSERT INTO items VALUES ('lamp');");
+  const save = async (body) => { const res = await owner.post('/db/save', body); assert.strictEqual(res.status, 200, res.text); return res.json.id; };
+  const reads = await save({ ws: ws.id, name: 'reads', engine: 'sqlite', file: 'shop.db' });
+  const writes = await save({ ws: ws.id, name: 'writes', engine: 'sqlite', file: 'shop.db', writes: true });
+  const secret = await save({ ws: ws.id, name: 'far', engine: 'postgres', host: '127.0.0.1', port: 1, database: 'x', user: 'sam', password: 'pg-password' });
+  const hidden = await save({ ws: foreign.id, name: 'hidden', engine: 'postgres', host: '127.0.0.1', port: 1, database: 'x', user: 'sam', password: 'pg-password' });
+  const list = await viewer.get(`/db?ws=${ws.id}`);
+  assert.deepStrictEqual(list.json.connections, [{ id: reads, name: 'reads', engine: 'sqlite', writes: false }, { id: secret, name: 'far', engine: 'postgres', writes: false }]);
+  const asked = await editor.get(`/db?ws=${ws.id}`);
+  assert.deepStrictEqual(asked.json.connections.map((c) => c.name), ['reads', 'writes', 'far']);
+  assert.ok(!asked.text.includes('pg-password'));
+  const rows = (person, id, more) => person.post('/db/rows', Object.assign({ ws: ws.id, id, name: 'items' }, more));
+  assert.deepStrictEqual((await rows(viewer, reads)).json.rows, [['lamp']]);
+  assert.strictEqual((await viewer.post('/db/tables', { ws: ws.id, id: reads })).json.tables[0].name, 'items');
+  for (const path of ['/db/tables', '/db/table', '/db/rows']) assert.strictEqual((await viewer.post(path, { ws: ws.id, id: writes, name: 'items' })).status, 404, path);
+  denied(await viewer.post('/db/query', { ws: ws.id, id: reads, sql: 'SELECT 1' }), 'auth.role', 'a statement of a viewer');
+  // The connection of another project, named with a workspace of this one.
+  assert.strictEqual((await rows(editor, hidden)).status, 404);
+  assert.strictEqual((await editor.post('/db/query', { ws: ws.id, id: writes, sql: "INSERT INTO items VALUES ('chair')" })).status, 200);
+  assert.ok((await editor.post('/db/query', { ws: ws.id, id: reads, sql: "INSERT INTO items VALUES ('table')" })).status >= 400);
+  assert.strictEqual(sqliteAll(file, 'SELECT count(*) AS n FROM items')[0].n, 2);
+  for (const path of ['/db/save', '/db/test', '/db/remove']) denied(await editor.post(path, { ws: ws.id, id: reads }), 'auth.role', path);
+  const stream = await listen(viewer);
+  await owner.post('/db/remove', { ws: foreign.id, id: hidden });
+  for (const id of [reads, writes, secret]) await owner.post('/db/remove', { ws: ws.id, id });
+  await waitFor(() => stream.raw.includes('event: database'), { what: 'the event' });
+  stream.close();
+  assert.ok(!stream.raw.includes(other.id));
+  await gone(viewer);
+  await gone(editor);
+});
+
+test('crews: a viewer sees the missions of the shared projects, and not what the crews are told', async () => {
+  const { ours, theirs } = await featured();
+  const viewer = await join('crew-viewer', 'viewer'), editor = await join('crew-editor', 'editor');
+  const everywhere = (await owner.post('/crews/create', { name: 'For all', members: [{ name: 'lead', role: 'lead', agent: 'fake', lead: true, instructions: 'what only the owner reads' }] })).json;
+  const crews = await viewer.get('/crews');
+  assert.deepStrictEqual(crews.json.map((c) => c.id), [ours.crew, everywhere.id]);
+  assert.deepStrictEqual(Object.keys(crews.json[0].members[0]).sort(), ['avatar', 'canSpawn', 'id', 'lead', 'name', 'role']);
+  assert.ok(!crews.text.includes('what only the owner reads'));
+  assert.ok(!(await viewer.get(`/crews/get?id=${ours.crew}`)).text.includes('what only the owner reads'));
+  const missions = await viewer.get('/crews/missions');
+  assert.deepStrictEqual(missions.json.map((m) => m.id), [ours.mission]);
+  assert.deepStrictEqual((await viewer.get(`/crews/missions?project=${other.id}`)).json, []);
+  assert.strictEqual((await viewer.get(`/crews/missions/get?id=${ours.mission}`)).json.title, 'Mission of mine');
+  assert.ok((await viewer.get(`/crews/missions/activity?id=${ours.mission}`)).json.entries.length > 0);
+  for (const person of [viewer, editor]) {
+    for (const [path, body] of [['/crews/assign', { crew: ours.crew, project: mine.id, title: 'x' }], ['/crews/missions/stop', { id: ours.mission }], ['/crews/update', { id: ours.crew, name: 'x' }]]) denied(await person.post(path, body), 'auth.role', path);
+  }
+  const stream = await listen(viewer);
+  for (const one of [theirs, ours]) assert.strictEqual((await owner.post('/crews/missions/stop', { id: one.mission })).status, 200);
+  for (const one of [theirs, ours]) assert.strictEqual((await owner.post('/crews/missions/remove', { id: one.mission })).status, 200);
+  await owner.post('/crews/update', { id: ours.crew, description: 'told to all' });
+  await waitFor(() => /event: mission-removed/.test(stream.raw) && stream.raw.includes('told to all'), { what: 'the events' });
+  stream.close();
+  assert.ok(stream.raw.includes('event: mission-activity') && stream.raw.includes(ours.mission));
+  assert.ok(!stream.raw.includes(theirs.mission) && !stream.raw.includes(theirs.crew) && !stream.raw.includes('what only the owner reads'));
+  await gone(viewer);
+  await gone(editor);
 });
 
 test('files: the folders of the shared projects, whatever the path says', async () => {
