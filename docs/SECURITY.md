@@ -176,7 +176,7 @@ Not covered: another program running as the same user can read the server's memo
 
 ## Agents running without asking
 
-- Every Claude Code session that ghostdev starts gets allow rules for `ghostdev status`, `peers`, `inbox`, `task list`, `task show`, `checks` and `crew` (read only), and for the `ghostdev browser` commands that only look: `status`, `tabs`, `snapshot`, `screenshot`, `console`, `network` and `wait`. The ones that act (`open`, `click`, `type`, …) follow the session's permission mode. Reading the inbox marks messages as read.
+- Every Claude Code session that ghostdev starts gets allow rules for `ghostdev status`, `peers`, `inbox`, `task list`, `task show`, `checks` and `crew` (read only). Reading the inbox marks messages as read.
 - Sessions of the members and helpers of a running or stopped crew mission also get allow rules for `ghostdev delegate`, `spawn`, `report`, `crew say`, `task block`, `check`, `checks` and `msg send`, when the crew's `autoAllowCrewCommands` setting is on (the default). Claude Code refuses command substitution, chaining and redirection through those rules (verified against a real session on 2026-12-28; a different Claude Code version may behave differently).
 - With those rules an agent can, without a prompt: run the project's checks, which execute project-defined commands on code the agent may just have changed; hand work to a crew member configured with a **wider permission mode than the lead's**; and write to other agents. Spawned helpers get the permission mode of whoever starts them, members get their own.
 - Rules are written when a session starts. Changing the setting or ending the mission does not change sessions that are already running.
@@ -243,7 +243,7 @@ They are **not** a limit on the agent. An agent has a shell, and with `curl` it 
 - **Downloads** are written to the state directory first, stopped at the size limit, then copied to `.ghostdev/browser/downloads` in the workspace under a cleaned name, never over an existing file, without execute permission. Nothing opens them. Symbolic links are resolved, so a repository cannot send downloads or screenshots elsewhere.
 - **Each workspace has its own process and profile** (mode 0700, below the state directory). An agent's commands reach the browser of the workspace its token belongs to; nothing in the request can name another. The browser is started without ghostdev's environment variables and is controlled over a pipe, so there is no debugging port.
 - **The picture and the input** are browser routes: behind the same sign-in and `X-Ghostdev` rules as the terminals, and refused to agent tokens. Only a panel that is showing the browser can take over.
-- `browser eval` is off until the user allows it.
+- `browser eval` is off until the user allows it. No `ghostdev browser` command is among those agents may [run without asking](#agents-running-without-asking): they follow the session's permission mode.
 
 The snapshot tells the agent that what follows was written by the page. That is a reminder, not a protection: text in a page can still mislead an agent. Prefer the narrower modes for agents that run without asking.
 

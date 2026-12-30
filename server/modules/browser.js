@@ -31,7 +31,6 @@ const MAX_WAIT_S = 120, WAIT_S = 15;
 const KEEP_SHOTS = 60;
 const MAX_VIEWERS = 6;
 const WS_ID = /^[a-z0-9]{8}$/;
-const READ_COMMANDS = ['browser status', 'browser tabs', 'browser snapshot', 'browser screenshot', 'browser console', 'browser network', 'browser wait'];
 
 const INSTALL = {
   linux: 'install Chromium (Debian, Ubuntu: apt install chromium) or Google Chrome',
@@ -461,9 +460,6 @@ exports.register = (app, options = {}) => {
     return act(slot, (actions) => actions.wait(text(body.for, 'for', 20), body.value === undefined ? undefined : text(body.value, 'value', 2000), { ms, stop: () => slot.control === 'user' || res.destroyed }), { queue: false, verb: 'wait' });
   });
 
-  // They only read the browser of the agent's own workspace.
-  app.agents.allowCommands(() => READ_COMMANDS);
-
   // ---- for the panel ---------------------------------------------------------------------------------
 
   const guard = (handler) => async (req, res, query) => {
@@ -640,4 +636,3 @@ exports.register = (app, options = {}) => {
   return { slots, sweep, installed };
 };
 exports.readInput = readInput;
-exports.READ_COMMANDS = READ_COMMANDS;

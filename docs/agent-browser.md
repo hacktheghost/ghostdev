@@ -61,7 +61,7 @@ page: http://localhost:3000/welcome  "Welcome"  [t1]
 - Screenshots go to `.ghostdev/browser/shots` in the workspace (the newest 60 are kept), downloads to `.ghostdev/browser/downloads`. git ignores the folder.
 - While you drive, every command is refused with exit status 5; `ghostdev browser wait user` waits for you to hand back.
 
-All commands are in [agent-cli.md](agent-cli.md#the-browser). `status`, `tabs`, `snapshot`, `screenshot`, `console`, `network` and `wait` run without a permission prompt in Claude Code sessions; the ones that act follow the session's permission mode.
+All commands are in [agent-cli.md](agent-cli.md#the-browser). They follow the session's permission mode: in a session that asks, Claude Code asks for them like for any other command, until you allow `ghostdev browser` there.
 
 ## For you
 

@@ -29,7 +29,7 @@ export default {
   ab_agentDrives: ['The agent is driving', 'El agente está al mando', 'O agente está no controle', 'L’agent est aux commandes'],
   ab_agentIdle: ['The agent has the browser', 'El agente tiene el navegador', 'O agente está com o navegador', 'L’agent a le navigateur'],
   ab_youDrive: ['You are driving', 'Tú estás al mando', 'Você está no controle', 'Vous êtes aux commandes'],
-  ab_youDriveHint: ['The agent waits. What you type is hidden from it, but the page can read it.', 'El agente espera. No ve lo que escribes, pero la página sí puede leerlo.', 'O agente espera. Ele não vê o que você digita, mas a página pode ler.', 'L’agent attend. Il ne voit pas ce que vous saisissez, mais la page peut le lire.'],
+  ab_youDriveHint: ['The agent waits. Do not type passwords into pages it made.', 'El agente espera. No escribas contraseñas en páginas hechas por él.', 'O agente espera. Não digite senhas em páginas feitas por ele.', 'L’agent attend. Ne saisissez pas de mot de passe dans une page qu’il a faite.'],
   ab_otherDrives: ['You are driving in another window', 'Estás al mando en otra ventana', 'Você está no controle em outra janela', 'Vous êtes aux commandes dans une autre fenêtre'],
   ab_take: ['Take over', 'Tomar el control', 'Assumir o controle', 'Prendre la main'],
   ab_takeHere: ['Take over here', 'Tomar el control aquí', 'Assumir aqui', 'Prendre la main ici'],
