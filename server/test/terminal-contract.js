@@ -245,6 +245,15 @@ function runContract(label, { make, shell: sh, supports = {}, skip: skipAll = fa
     }
   });
 
+  contract('14b the default shell, in a folder', async ({ backend, dir, find }) => {
+    await backend.newShell('one', { cwd: dir });
+    await waitFor(async () => ((await find('one')) || {}).cwd === dir, 'the shell to be in its directory');
+    await assert.rejects(backend.newShell('one', { cwd: dir }), (e) => e.status === 409 && e.extra.code === 'session.exists');
+    // When the program that holds the sessions started: not after its first session.
+    const started = await backend.serverStarted();
+    assert.ok(started > 0 && Math.floor(started) <= (await find('one')).created);
+  });
+
   contract('15 a session ends with its process', async ({ backend, shell, find }) => {
     await shell('one');
     await backend.send({ s: 'one', text: 'exit', enter: true });

@@ -91,6 +91,26 @@ function focusedActive(layout) {
   return find(layout.root);
 }
 
+// `s` is a session started in place of one that ended; `s.was` are the names that had, newest
+// first. Its tab, or the mark of its closed tab, passes on. Returns the id of the tab, or null.
+// A tab the new session has already (added by another page of this browser) wins.
+export function succeed(layout, s) {
+  const before = new Set(s.was);
+  if ([...layout.closed].some((name) => before.has(name))) {
+    for (const name of before) layout.closed.delete(name);
+    layout.closed.add(s.name);
+  }
+  const tabs = [...layout.tabs.values()].filter((x) => x.kind === 'terminal');
+  if (tabs.some((x) => x.session === s.name)) return null;
+  for (const name of s.was) {
+    const tab = tabs.find((x) => x.session === name);
+    if (!tab) continue;
+    tab.session = s.name;
+    return tab.id;
+  }
+  return null;
+}
+
 export const dropLayout = (key) => writeStore(PREFIX + key, undefined);
 
 // Forget layouts of workspaces that no longer exist.

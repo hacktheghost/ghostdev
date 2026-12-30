@@ -23,21 +23,25 @@ function registerCore(route, { version, tmuxSocket = null, stats, sessions, even
   route('GET', '/notices', (req, res, query) => notices.since(query.get('since'), query.get('limit')));
   route('GET', '/events', async (req, res) => {
     if (usage.watch) usage.watch();
-    const initial = [['sessions', await sessions.list()], ['usage', usage.get()]];
+    const list = await sessions.list();
+    // What is not running first: a page keeps the tabs of those sessions.
+    const initial = [['restore', await restore.view()], ['sessions', list], ['usage', usage.get()]];
     events.attach(req, res, initial);
   });
 
-  route('GET', '/sessions', () => sessions.list());
+  route('GET', '/sessions', (req, res, query) => (query.get('fresh') === '1' ? sessions.listNow() : sessions.list()));
   route('GET', '/sessions/peek', (req, res, query) => sessions.peek(query.get('s'), query.get('lines')));
   route('POST', '/sessions/kill', async (req) => sessions.kill((await readJson(req)).s));
   route('POST', '/sessions/rename', async (req) => { const j = await readJson(req); return sessions.rename(j.s, j.to); });
   route('POST', '/sessions/send', async (req) => sessions.send(await readJson(req)));
   // A clean repaint for the pages that show a session, and the sizes tmux has for them.
   route('POST', '/sessions/redraw', async (req) => sessions.redraw((await readJson(req)).s));
-  // Agent sessions that died with the machine: list them, start them again, or forget them.
+  // Sessions that died with the machine and agents that sleep: list them, start them again, or forget them.
   route('GET', '/sessions/restore', () => restore.view());
   route('POST', '/sessions/restore', async (req) => restore.run(await readJson(req)));
   route('POST', '/sessions/restore/dismiss', async (req) => restore.dismiss(await readJson(req)));
+  route('GET', '/sessions/restore/settings', () => restore.settings());
+  route('POST', '/sessions/restore/settings', async (req) => restore.configure(await readJson(req)));
   // A page says which sessions it has on screen (none when it is hidden).
   route('POST', '/sessions/watching', async (req) => watching.report(await readJson(req)));
 }

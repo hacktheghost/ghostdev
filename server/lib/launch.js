@@ -82,7 +82,7 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
 
   // agent: { id, name, detect }; command(settingsFile, { pluginDir, trustedDir }) -> { argv, stdin }
   // options: { permission, model, account } the agent was started with, kept to start it again
-  // alike. accountFor(agentId, account) -> { account, env, settings } (accounts.js).
+  // alike; { conversation, resumed, was } when it continues an earlier session (restore.js). accountFor(agentId, account) -> { account, env, settings } (accounts.js).
   async function start({ workspaceId, agent, cwd, command, setup, prompted = false, options = {} }) {
     assertCanLaunch(cfg);
     const taken = (await tmux.list()).map((s) => s.name);
@@ -96,9 +96,11 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
       const signedIn = accountFor(agent.id, options.account);
       const record = {
         session, workspaceId, agent: agent.id, detect: agent.detect, token: crypto.randomBytes(24).toString('base64url'), agentToken: crypto.randomBytes(24).toString('base64url'),
-        created: 0, argc: 0, paneId: null, exitCode: null, claudeSessionId: null, usage: null, prompted,
-        permission: options.permission || null, model: options.model || null, account: signedIn.account
+        created: 0, argc: 0, paneId: null, exitCode: null, claudeSessionId: options.conversation || null, usage: null, prompted,
+        permission: options.permission || null, model: options.model || null, account: signedIn.account,
+        turned: !!options.resumed // whether its conversation has anything in it
       };
+      if (options.was && options.was.length) record.was = options.was;
       try {
         const settingsFile = agent.detect === 'claude-hooks' ? await hookSettings.write(record, cwd) : null;
         const { argv, stdin } = await command(settingsFile, { pluginDir: files.skillDir, trustedDir });

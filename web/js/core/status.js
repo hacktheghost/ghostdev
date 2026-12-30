@@ -34,7 +34,7 @@ export const needsYou = (info) => info?.attention === 'needs-you';
 export const failed = (info) => sessionStatus(info) === 'error';
 
 // The most telling state among several: what needs the user, what broke, what works.
-const RANK = { perms: 6, error: 5, busy: 4, done: 3, input: 2, shell: 1, unknown: 0 };
+const RANK = { perms: 6, error: 5, busy: 4, done: 3, input: 2, shell: 1, stopped: 0.5, unknown: 0 };
 export const rank = (status) => RANK[status] ?? 0;
 export function aggregate(statuses) {
   let best = null;

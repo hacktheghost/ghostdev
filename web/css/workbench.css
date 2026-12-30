@@ -126,6 +126,7 @@ body.no-terminals .view-tree .group-bar { visibility: hidden; }
   .view-tree + .view-state, .view-tree + .view-state.full { inset: 0; }
   body.no-terminals.in-workspace .topbar-tabs { display: none; }
 }
+.stopped-view { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 24px; }
 .state-card { margin: auto; width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 12px; }
 .state-card h1 { overflow-wrap: anywhere; }
 .state-card p { line-height: 1.5; }

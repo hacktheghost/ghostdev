@@ -72,7 +72,7 @@ function createGuards() {
 
 function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models = null, gitStats, notices, hooks, agentAuth, auth = null, upgrades = null, reveal = null, front = () => null,
   hookSettings, terminal, inspector, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags(),
-  succeeded = createFlags(), needsUser = createNeeds(), conversations = createConversations() }) {
+  succeeded = createFlags(), needsUser = createNeeds(), conversations = createConversations(), keepAwake = createFlags() }) {
   const key = (k) => `mod:${name}:${k}`;
   return {
     route: (method, path, handler) => router.route(method, path, handler),
@@ -203,6 +203,8 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     // Workspaces whose agents must not be started again after a reboot (a finished mission):
     // add(fn(workspaceId) -> boolean).
     keepStopped,
+    // add(fn): fn(workspaceId) -> true while its idle agents must not be put to sleep (lib/hibernate.js).
+    keepAwake,
     // Sessions whose work another one took over: add(fn(session) -> boolean).
     succeeded,
     // Sessions that wait for the user in a way only a module knows (files asked for):
@@ -219,7 +221,7 @@ function loadModules(dir, deps) {
   catch (e) { if (e.code !== 'ENOENT') console.error(`[modules] ${e.message}`); return []; }
 
   const shared = Object.assign({ beforeComplete: createGuards(), humanWaits: createHumanWaits(), quietFinish: createFlags(), keepStopped: createFlags(),
-    succeeded: createFlags(), needsUser: createNeeds(), conversations: createConversations() }, deps);
+    succeeded: createFlags(), keepAwake: createFlags(), needsUser: createNeeds(), conversations: createConversations() }, deps);
   const loaded = [];
   for (const file of files) {
     const name = file.slice(0, -3);

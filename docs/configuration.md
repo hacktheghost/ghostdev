@@ -80,7 +80,7 @@ Using other ghostdev servers from this one has no variables: it is off until a m
 | `GHOSTDEV_AGENT_MODELS` | on | `off`: never ask an agent CLI for its models; the table that comes with ghostdev is used. See [handoff.md](handoff.md#models) |
 | `GHOSTDEV_DEFAULT_SHELL` | `auto` | Shell of new terminals, and on Windows of check commands: `auto`, one of `bash`, `zsh`, `pwsh`, `powershell`, `cmd`, `gitbash`, or the absolute path of a shell. `auto` is `$SHELL` when it is bash or zsh, else bash; on Windows PowerShell 7 when installed, else Windows PowerShell. A shell that is not installed falls back to `auto`. Until the desktop app's terminal backend exists, this only changes what `GET /shells` reports: terminals are still started by tmux |
 | `GHOSTDEV_SHELL_INIT` | on | `off` starts PowerShell and cmd terminals without the prompt hook that reports the current folder (Windows only) |
-| `GHOSTDEV_RESTORE_SESSIONS` | `ask` | Agent sessions that died in a reboot: `ask` (the web UI offers to restore them), `auto` (started again when the server starts) or `off`. See below |
+| `GHOSTDEV_RESTORE_SESSIONS` | `ask` | Sessions that died in a reboot: `ask` (the web UI offers to resume them, and its setting may resume all at startup), `auto` (always resumed when the server starts) or `off`. `auto` and `off` take the setting away from the web UI. See [resume.md](resume.md) |
 | `GHOSTDEV_CLI_BIN` | the installed `ghostdev` | The command given to agents |
 | `GHOSTDEV_SKILL_DIR` | the installed skill | Claude Code skill given to agents; `off` leaves it out |
 | `GHOSTDEV_HOOK_BIN` | the installed `ghostdev-hook` | Command hook that reports the start of a Claude Code session |
@@ -234,18 +234,5 @@ Do not configure these. Workspace sessions get `GHOSTDEV_URL`, `GHOSTDEV_WS`, `G
 
 ## Sessions after a reboot
 
-tmux sessions do not survive a reboot, so the agents of every workspace are gone when the machine comes back. When the server starts it compares the sessions it had started with what tmux still has. An agent session counts as lost when its tmux session is gone and the agent had not ended by itself: no exit status was recorded, or only that of a shutdown signal (129, 137, 143).
+What `GHOSTDEV_RESTORE_SESSIONS` decides, what is brought back and how, and the setting that puts idle agents to sleep: [resume.md](resume.md).
 
-With `GHOSTDEV_RESTORE_SESSIONS=ask` (the default) the web UI shows a notice with a **Restore** button; the offer is kept until it is answered, across server restarts. With `auto` the sessions are started again as soon as the server is up. With `off` nothing is recorded.
-
-A restored session is a new tmux session in the same workspace folder, with the same agent, permission mode and model. The agent is started with its resume arguments when it has them (`resumeArgs`: `claude --continue`, `codex resume --last`, `gemini --resume latest`, `opencode --continue`, or what a custom agent declares), otherwise with its normal command and no prompt. Claude Code is given the conversation of the lost session (`--resume <id>`) when ghostdev knows it.
-
-Never restored:
-
-- sessions closed from ghostdev, sessions whose agent had exited, and plain shells;
-- sessions closed in tmux itself while the server was not running (`tmux kill-session`, a closed pane): the tmux server that held them is still the one that was running when they started, so no reboot took them. On Windows, where there is no tmux, this case is not told apart;
-- workspaces that are archived, deleted, still being created or failed, and those where the same agent was started again meanwhile;
-- workspaces whose crew missions are all finished, failed or stopped;
-- more than one session per workspace and agent when they would resume the same conversation (the latest one comes back).
-
-A tmux session killed by hand while the server was down looks the same as one lost in a reboot; dismiss the offer in that case.

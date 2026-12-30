@@ -29,7 +29,7 @@ function parse(argv) {
 }
 
 function rollout(options) {
-  const id = crypto.randomUUID();
+  const id = /^[0-9a-f-]{36}$/.test(options.resume || '') ? options.resume : crypto.randomUUID();
   const now = new Date();
   const stamp = now.toISOString();
   const dir = P.join(process.env.CODEX_HOME || P.join(process.env.HOME || os.homedir(), '.codex'), 'sessions', ...stamp.slice(0, 10).split('-'));

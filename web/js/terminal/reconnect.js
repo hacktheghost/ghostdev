@@ -13,8 +13,8 @@ export const GIVE_UP = 10000;
 // A notice only for a loss that lasts: most are over before it could be read.
 export const QUIET = 700;
 
-// probe(): 'here' (the server has the session), 'gone' (it answers, without it) or
-// 'unreachable'. say(state): 'ok' | 'reconnecting' | 'offline' | 'ended'. reload(): the frame
+// probe(asked): 'here' (the server has the session), 'gone' (it answers, without it) or
+// 'unreachable'; `asked` when the user pressed the button. say(state): 'ok' | 'reconnecting' | 'offline' | 'ended'. reload(): the frame
 // again, from nothing.
 export function createLink({ probe, hidden, say, reload, later = setTimeout, cancel = clearTimeout }) {
   let pending = null, attempt = 0, timer = null, stable = null, watchdog = null, quiet = null, trying = false, shown = 'ok';
@@ -44,7 +44,7 @@ export function createLink({ probe, hidden, say, reload, later = setTimeout, can
     if (hidden() && !force) return; // wake() comes when it is in view again
     trying = true;
     let found;
-    try { found = await probe(); } catch (e) { found = 'unreachable'; }
+    try { found = await probe(force); } catch (e) { found = 'unreachable'; }
     trying = false;
     if (!pending) return;
     if (found === 'unreachable') { tell('offline'); schedule(); return; }

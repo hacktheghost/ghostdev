@@ -146,6 +146,7 @@ input.inline[type="text"] { height: 24px; padding: 0 5px; border-color: var(--ac
 .dot.st-perms { background: var(--warn); }
 .dot.st-error { background: var(--danger); }
 .dot.st-shell { background: transparent; border: 1.5px solid var(--text-3); }
+.dot.st-stopped { border-radius: 2px; background: transparent; border: 1.5px solid var(--text-3); }
 .dot.st-idle, .dot.st-archived { background: transparent; border: 1.5px solid var(--line-strong); }
 .dot.st-unknown { background: transparent; border: 1.5px dotted var(--text-3); }
 .dot.st-creating { background: transparent; border: 1.5px solid var(--text-3); border-right-color: transparent; animation: turn 1s linear infinite; }

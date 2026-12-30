@@ -8,6 +8,7 @@ import { fail, toast } from '../ui/toast.js';
 import * as wb from '../workbench/index.js';
 import { looseName, sessionLabel, sessionNameFor } from './labels.js';
 import { openPeek, peekNextWaiting } from './peek.js';
+import { forgetSessions } from './stopped.js';
 import { closeSessionsSheet, openSessionsSheet } from './sheet.js';
 
 export async function renameSession(session, newName, originTabId) {
@@ -42,6 +43,7 @@ export async function renameSessionDialog(session) {
 }
 
 export async function killSession(session) {
+  if (store.lost(session)) { await forgetSessions([session]); return; } // nothing runs there
   const ok = await askDialog({
     title: t('killTitle', { name: sessionLabel(session) }),
     body: t('killBody'),

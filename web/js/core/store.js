@@ -130,6 +130,37 @@ export function sessionsByWorkspace() {
 }
 export const looseSessions = () => allSessions().filter((s) => !s.workspaceId);
 
+// ---- sessions that are not running and can be started again (sessions/stopped.js) ----
+const LEAVING = 15000;
+let lostList = new Map(); // session -> { session, workspaceId, agent, reason, how, ... }, this server's only
+let lostHeard = false;
+// Just started again or forgotten elsewhere: a tab waits this long for the session that takes
+// its place before it goes.
+const leaving = new Map();
+/** `dropped`: names the user forgot here, which nothing will replace. */
+export function setLost(list, dropped = []) {
+  if (!Array.isArray(list)) return;
+  const next = new Map(list.map((p) => [p.session, p]));
+  const changed = !lostHeard || !sameMap(lostList, next) || dropped.length > 0;
+  for (const name of lostList.keys()) if (!next.has(name)) leaving.set(name, Date.now());
+  for (const name of dropped) leaving.delete(name);
+  lostList = next;
+  lostHeard = true;
+  if (!changed) return;
+  if (leaving.size) setTimeout(() => { if (keepsPlaces()) return; emit('sessions', { previous: data.sessions, first: false }); }, LEAVING + 50);
+  emit('sessions', { previous: data.sessions, first: false });
+}
+function keepsPlaces() {
+  for (const [name, at] of leaving) if (Date.now() - at >= LEAVING) leaving.delete(name);
+  return leaving.size > 0;
+}
+export const lostKnown = () => lostHeard;
+export const allLost = () => [...lostList.values()].filter((p) => !session(p.session));
+export const lost = (name) => (session(name) ? null : lostList.get(name) || null);
+export const lostOf = (workspaceId) => allLost().filter((p) => p.workspaceId === workspaceId).sort((a, b) => sessionNumber(a.session) - sessionNumber(b.session));
+/** Whether the tab of a session that is not listed keeps its place. */
+export const keepsPlace = (name) => lostList.has(name) || (keepsPlaces() && leaving.has(name));
+
 // ---- state helpers ----
 export { aggregate, agentAtWork, needsYou, rank, sessionStatus } from './status.js';
 export function workspaceState(ws, sessions = sessionsOf(ws.id)) {

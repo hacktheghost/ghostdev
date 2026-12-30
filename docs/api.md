@@ -154,17 +154,21 @@ All fields except `s` are optional. They are sent in that order: text, keys, Ent
 
 `{ "s": "g-api" }` returns `{ "ok": true, "clients": [{ "cols": 160, "rows": 91 }] }`. tmux paints the whole screen again for every client attached to the session (`refresh-client`); nothing is resized and the program inside is not told. `clients` holds the size tmux has for each, so that a page can tell whether its own got there. Empty when nobody is attached or there is no such session, and always with the desktop app's own terminals.
 
-### Sessions lost in a reboot
+### Sessions that can be resumed
 
-Agent sessions whose tmux session disappeared while the server was down (see [configuration.md](configuration.md#sessions-after-a-reboot)).
+Sessions that ended with the machine, tmux or the session host, and agents put to sleep (see [resume.md](resume.md)).
 
 | Endpoint | Body | Returns |
 |---|---|---|
-| `GET /sessions/restore` | | `{ mode, pending }`. `mode` is `off`, `ask` or `auto`; each pending entry is `{ session, workspaceId, workspace, agent, agentName, resume, lostAt }`: the lost session name, the workspace name, and whether the agent will resume its conversation |
-| `POST /sessions/restore` | `{ sessions? }` | Starts the pending sessions again (all, or the lost session names given). `{ restored: [{ was, session, workspaceId, agent, resumed }], failed: [{ session, workspaceId, agent, error, code }], pending }`. A failure also raises a `session.restoreFailed` notice and is not offered again |
-| `POST /sessions/restore/dismiss` | `{ sessions? }` | Forgets them without starting anything. `{ ok, pending }` |
+| `GET /sessions/restore` | | `{ mode, pending }`. `mode` is `off`, `ask` or `auto`; each pending entry is `{ session, workspaceId, workspace, agent, agentName, how, resume, reason, cwd, lostAt }`. `how` says what starting it again does: `conversation` (its own), `latest` (the latest of its folder), `new` (empty) or `shell`; `resume` is true for the first two. `reason` is `restart` or `sleep`. `workspaceId` and `workspace` are null for loose sessions; `cwd` is set for shells |
+| `POST /sessions/restore` | `{ sessions? }` | Starts them again (all, or the session names given). `{ restored: [{ was, session, workspaceId, agent, resumed }], failed: [{ session, workspaceId, agent, error, code }], pending }`. A failure also raises a `session.restoreFailed` notice and is not offered again |
+| `POST /sessions/restore/dismiss` | `{ sessions? }` | Forgets them without starting anything: those given, or all that a restart ended. `{ ok, pending }` |
+| `GET /sessions/restore/settings` | | `{ auto, fixed, sleepMinutes, sleepChoices }`. `fixed`: the configuration decides `auto` |
+| `POST /sessions/restore/settings` | `{ auto?, sleepMinutes? }` | The same, changed. 409 `restore.fixed` when `auto` is fixed |
 
-A `restore` event with the same payload as the `GET` follows every change.
+A session started this way has `was` in `GET /sessions`: the names it had before, newest first. `GET /sessions?fresh=1` asks the terminal backend instead of answering from the last second's list.
+
+A `restore` event with the same payload as the `GET` follows every change, and is the first event of a new stream.
 
 ## Files
 

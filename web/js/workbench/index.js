@@ -25,7 +25,8 @@ import { createWindowView } from './windows/view.js';
 import { createGestures } from './windows/gestures.js';
 import { createTaskbar } from './windows/taskbar.js';
 import { createWindowActions } from './windows/actions.js';
-import { SESSIONS, dropLayout, loadLayout, orderedTabs, pruneLayouts, saveLayout, tabId, terminalTab } from './persist.js';
+import { SESSIONS, dropLayout, loadLayout, orderedTabs, pruneLayouts, saveLayout, succeed, tabId, terminalTab } from './persist.js';
+import { machineOf } from '../machines/ids.js';
 
 export { SESSIONS };
 
@@ -199,6 +200,8 @@ function tabInfo(id) {
   const tooltip = info ? sessionTooltip(tab.session, info).replace(/^[^:]*:/, title + ':') : title;
   // The mark of the agent, once there is one: a shell has none.
   const agent = info?.agent || (workspaceIdOf(tab.session) ? tab.agent : null);
+  const stopped = store.lost(tab.session);
+  if (stopped) return { kind: 'terminal', title, state: 'stopped', tooltip: title + ': ' + actions.stoppedNote([stopped]), agent: stopped.agent !== 'shell' ? stopped.agent : null };
   return { kind: 'terminal', title, state: store.sessionStatus(info), tooltip, agent: agent && agent !== 'shell' ? agent : null };
 }
 
@@ -231,15 +234,17 @@ function renderNow() {
   if (windows) taskbar.render(layout, { workspace: !!ws });
   drawStates({
     key: current, ws, tabCount: layout.tabs.size, loaded: store.data.loaded.workspaces,
-    closed: ws ? store.sessionsOf(ws.id).filter((s) => layout.closed.has(s.name)).length : 0,
+    closed: ws ? [...store.sessionsOf(ws.id).map((s) => s.name), ...store.lostOf(ws.id).map((p) => p.session)].filter((name) => layout.closed.has(name)).length : 0,
   });
   events.emit('rendered', current);
 }
 
 // Loose sessions attach as soon as they are shown (creating them, as in ghostdev 2).
 // Workspace terminals only once the server lists them: attaching first would create a
-// stray shell with a workspace session name.
-const canMount = (tab) => tab.kind === 'panel' || !WORKSPACE_NAME.test(tab.session) || (!!store.session(tab.session)
+// stray shell with a workspace session name. A loose one that a restart ended is not made anew
+// by looking at it either: its tab offers that (stoppedView).
+const mountLoose = (name) => !!machineOf(name) || !!store.session(name) || (store.lostKnown() && !store.keepsPlace(name));
+const canMount = (tab) => tab.kind === 'panel' || (!WORKSPACE_NAME.test(tab.session) && mountLoose(tab.session)) || (WORKSPACE_NAME.test(tab.session) && !!store.session(tab.session)
   && !suspended.has(workspaceIdOf(tab.session)) && store.workspace(workspaceIdOf(tab.session))?.status !== 'archived');
 
 // While a workspace is being archived or deleted its terminals are detached: a ttyd left
@@ -265,7 +270,15 @@ function mountVisible(layout) {
     : renderer.visibleGroups().map((record) => ({ tabId: record.node.active, box: () => slotBox(record) }));
   for (const { tabId: id, box } of shown) {
     const tab = layout.tabs.get(id);
-    if (!tab || !canMount(tab)) continue;
+    if (!tab) continue;
+    const stopped = tab.kind === 'terminal' && !!store.lost(tab.session);
+    if (tab.kind === 'terminal' && layer.get(id) && !!layer.get(id).stoppedView !== stopped) layer.remove(id);
+    if (stopped) {
+      layer.panel(id, { mount: (el) => actions.stoppedView(el, tab.session) }, box()).stoppedView = true;
+      visible.add(id);
+      continue;
+    }
+    if (!canMount(tab)) continue;
     if (tab.kind === 'panel') {
       layer.panel(tab.id, tab, box());
     } else {
@@ -397,7 +410,7 @@ export function closeTab(id, { key = current, focus = true, force = false } = {}
     }
   }
   // Detaching keeps the session; remember it so it is not reopened on its own.
-  if (tab.kind === 'terminal' && WORKSPACE_NAME.test(tab.session) && store.session(tab.session)) layout.closed.add(tab.session);
+  if (tab.kind === 'terminal' && WORKSPACE_NAME.test(tab.session) && (store.session(tab.session) || store.lost(tab.session))) layout.closed.add(tab.session);
   const container = containerOf(layout, id);
   const back = tab.opener && container?.active === id && container.tabs.includes(tab.opener) ? tab.opener : null;
   removeTab(layout, id);
@@ -435,7 +448,7 @@ export function renameSession(from, to, name, originTabId) {
 export async function newLooseSession(groupId) {
   if (!store.data.loaded.sessions) await refresh('sessions');
   const tabs = looseTabs();
-  const taken = (n) => store.session('g-dev-' + n) || tabs.some((x) => x.session === 'g-dev-' + n || x.name === 'dev-' + n);
+  const taken = (n) => store.session('g-dev-' + n) || store.lost('g-dev-' + n) || tabs.some((x) => x.session === 'g-dev-' + n || x.name === 'dev-' + n);
   let n = 1;
   while (taken(n)) n += 1;
   openSession('g-dev-' + n, { title: 'dev-' + n, groupId });
@@ -704,7 +717,7 @@ function onWidth() {
 // ---- menus ----
 function renameTab(id) {
   const tab = layoutOf(current).tabs.get(id);
-  if (!tab || tab.kind !== 'terminal' || WORKSPACE_NAME.test(tab.session)) return;
+  if (!tab || tab.kind !== 'terminal' || WORKSPACE_NAME.test(tab.session) || store.lost(tab.session)) return;
   activate(id, { focus: false });
   const main = (inWindows() ? view : renderer).tabElement(id)?.querySelector('.tab-main');
   if (!main) return;
@@ -718,12 +731,13 @@ function renameTab(id) {
 function tabItems(id) {
   const tab = layoutOf(current).tabs.get(id);
   const terminal = tab?.kind === 'terminal';
-  const loose = terminal && !WORKSPACE_NAME.test(tab.session);
+  const stopped = terminal && !!store.lost(tab.session);
+  const loose = terminal && !stopped && !WORKSPACE_NAME.test(tab.session);
   return {
     rename: loose && { label: t('rename'), icon: 'edit', action: () => renameTab(id) },
-    peek: terminal && { label: t('peek'), icon: 'eye', action: () => actions.peek(tab.session) },
-    attach: terminal && attachItem(tab.session),
-    kill: terminal && { label: t('killSession'), icon: 'trash', danger: true, action: () => actions.killSession(tab.session) },
+    peek: terminal && !stopped && { label: t('peek'), icon: 'eye', action: () => actions.peek(tab.session) },
+    attach: terminal && !stopped && attachItem(tab.session),
+    kill: terminal && { label: t(stopped ? 'stoppedForget' : 'killSession'), icon: 'trash', danger: true, action: () => actions.killSession(tab.session) },
     newHere: current === SESSIONS || currentWorkspace()?.status === 'ready',
   };
 }
@@ -736,14 +750,15 @@ function tabMenu(id, ...at) {
   const order = T.tabOrder(layout.root);
   const i = order.indexOf(id);
   const terminal = tab.kind === 'terminal';
-  const loose = terminal && !WORKSPACE_NAME.test(tab.session);
+  const stopped = terminal && !!store.lost(tab.session);
+  const loose = terminal && !stopped && !WORKSPACE_NAME.test(tab.session);
   const wideEnough = !narrow.matches;
   openMenu([
     loose && { label: t('rename'), icon: 'edit', action: () => renameTab(id) },
-    terminal && { label: t('peek'), icon: 'eye', action: () => actions.peek(tab.session) },
-    terminal && attachItem(tab.session),
+    terminal && !stopped && { label: t('peek'), icon: 'eye', action: () => actions.peek(tab.session) },
+    terminal && !stopped && attachItem(tab.session),
     '-',
-    ...tabMenuItems.map((item) => item(tab)),
+    ...(stopped ? [] : tabMenuItems.map((item) => item(tab))),
     '-',
     wideEnough && { label: t('splitRight'), icon: 'split-right', hint: keyLabel('Alt+Backslash'), action: () => split('right', { tabId: id }) },
     wideEnough && { label: t('splitDown'), icon: 'split-down', hint: keyLabel('Alt+Minus'), action: () => split('bottom', { tabId: id }) },
@@ -753,7 +768,7 @@ function tabMenu(id, ...at) {
     '-',
     { label: t('closeTab'), icon: 'x', hint: keyLabel('Alt+W'), action: () => closeTab(id) },
     group.tabs.length > 1 && { label: t('closeOtherTabs'), icon: 'blank', action: () => group.tabs.filter((x) => x !== id).forEach((x) => closeTab(x)) },
-    terminal && { label: t('killSession'), icon: 'trash', danger: true, action: () => actions.killSession(tab.session) },
+    terminal && { label: t(stopped ? 'stoppedForget' : 'killSession'), icon: 'trash', danger: true, action: () => actions.killSession(tab.session) },
   ], ...at);
 }
 
@@ -794,12 +809,18 @@ function drop(id, target) {
 
 // ---- keeping layouts in step with the server ----
 function syncWorkspace(key, layout) {
-  if (!store.sessionsKnown(key) || store.isTemp(key)) return;
-  const live = store.sessionsOf(key);
+  if (!store.sessionsKnown(key) || store.isTemp(key) || (!machineOf(key) && !store.lostKnown())) return;
+  const live = [...store.sessionsOf(key), ...store.lostOf(key).map((p) => ({ name: p.session, agent: p.agent, lost: true }))];
   const names = new Set(live.map((s) => s.name));
   let changed = false;
+  // Started again after a restart: the tab stays where it was and shows the new session.
+  for (const s of live) {
+    if (!s.was) continue;
+    const heir = succeed(layout, s);
+    if (heir) { layer?.remove(heir); changed = true; }
+  }
   for (const [id, tab] of [...layout.tabs]) {
-    if (tab.kind === 'terminal' && !names.has(tab.session)) { removeTab(layout, id); changed = true; }
+    if (tab.kind === 'terminal' && !names.has(tab.session) && !store.keepsPlace(tab.session)) { removeTab(layout, id); changed = true; }
   }
   const known = new Set([...layout.tabs.values()].map((x) => x.session));
   const fresh = live.filter((s) => !known.has(s.name) && !layout.closed.has(s.name));
@@ -819,13 +840,20 @@ function syncWorkspace(key, layout) {
     changed = true;
   }
   for (const name of [...layout.closed]) {
-    if (!names.has(name)) { layout.closed.delete(name); changed = true; }
+    if (!names.has(name) && !store.keepsPlace(name)) { layout.closed.delete(name); changed = true; }
   }
   if (changed) saveLayout(key, layout);
 }
 
 function onSessions() {
-  for (const [key, layout] of layouts) if (key !== SESSIONS) syncWorkspace(key, layout);
+  for (const [key, layout] of layouts) {
+    if (key !== SESSIONS) syncWorkspace(key, layout);
+    // A terminal in the background of a session that is gone: its tab shows what can be done.
+    for (const tab of layout.tabs.values()) {
+      const item = tab.kind === 'terminal' && layer?.get(tab.id);
+      if (item && !!item.stoppedView !== !!store.lost(tab.session)) layer.remove(tab.id);
+    }
+  }
   render();
 }
 
@@ -968,6 +996,7 @@ export function init({ actions: injected, terminalHooks }) {
       else focusTerminal();
     }, 0),
     isWatched: (id) => !document.hidden && activeTab()?.id === id,
+    gone: () => refresh('sessions'),
   });
   renderer = createRenderer({
     viewRoot: $('views'), layerRoot: $('layer'), topSlot: $('topbar-tabs'), layer,

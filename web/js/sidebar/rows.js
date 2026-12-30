@@ -6,6 +6,7 @@ import { stepText } from '../workbench/states.js';
 import * as store from '../core/store.js';
 import { agentMark, setMark } from '../agents/index.js';
 import { initialOf } from '../machines/model.js';
+import { stoppedNote } from '../sessions/stopped.js';
 
 // Other modules add to a row after it is painted: decorate(node, row).
 export const rowDecorators = [];
@@ -63,7 +64,7 @@ const noteFor = (row) => {
     case 'error': return { text: t('stoppedError'), cls: 'error' };
     case 'done': return { text: t('finished'), cls: 'done' };
     case 'busy': return { text: busy?.detail || '', cls: 'busy' };
-    default: return { text: '', cls: '' };
+    default: return { text: stoppedNote(row.stopped || []), cls: '' };
   }
 };
 
@@ -156,7 +157,7 @@ export function updateRow(node, row, api) {
     setText(node.name, row.label);
     el.classList.toggle('open', !!row.open);
     setText(node.stats, row.note || '');
-    setClass(node.stats, 'item-stats tone-' + store.sessionStatus(row.info));
+    setClass(node.stats, 'item-stats tone-' + (row.state || store.sessionStatus(row.info)));
     setAttr(el, 'title', api.sessionTitle(row));
   }
   const menu = node.actions.querySelector('.item-menu');

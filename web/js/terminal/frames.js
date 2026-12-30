@@ -40,12 +40,16 @@ export function createContentLayer(root, hooks) {
 
   // Whether the server still has the terminal's session. A loose session that never attached
   // is not listed yet: attaching is what creates it.
-  async function probe(item) {
+  async function probe(item, asked) {
     let list;
-    try { list = await get('sessions', null, { timeout: 8000 }); } catch (e) { return 'unreachable'; }
+    try { list = await get('sessions', { fresh: 1 }, { timeout: 8000 }); } catch (e) { return 'unreachable'; }
     const name = item.getSession();
     const names = (Array.isArray(list) ? list : list?.sessions || []).map((s) => s.name);
-    return names.includes(name) || (!item.attached && !name.startsWith('gw-')) ? 'here' : 'gone';
+    if (names.includes(name) || (!item.attached && !name.startsWith('gw-'))) return 'here';
+    // It may have been lost rather than ended: then its tab offers to start it again, and this
+    // terminal is taken away.
+    if (!asked) await hooks.gone();
+    return 'gone';
   }
 
   // The frame again, from nothing. The element is replaced rather than given a new src, which
@@ -114,7 +118,7 @@ export function createContentLayer(root, hooks) {
     if (item) return item;
     const frame = h('iframe', { class: 'content terminal', title, src: frameUrl(getSession()), allow: 'clipboard-read; clipboard-write', id: 'content-' + tabId });
     item = { tabId, kind: 'terminal', el: frame, getSession, shownAt: ++clock, visible: false, rect: '' };
-    item.link = createLink({ probe: () => probe(item), hidden: () => document.hidden, say: (state) => notice(item, state), reload: () => reload(item) });
+    item.link = createLink({ probe: (asked) => probe(item, asked), hidden: () => document.hidden, say: (state) => notice(item, state), reload: () => reload(item) });
     frame.addEventListener('load', () => hookFrame(item));
     items.set(tabId, item);
     root.append(frame);

@@ -141,6 +141,8 @@ const RULES = {
   'session.startFailed': pick('detail'),
   'session.restoreFailed': pick('agent', 'message'),
   'session.unregistered': none,
+  'restore.fixed': none,
+  'restore.badSetting': pick('field'),
   'relay.off': none,
   'relay.offline': none,
   'relay.fromPhone': none,

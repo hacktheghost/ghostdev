@@ -159,7 +159,7 @@ Selecting text: tmux handles the mouse, and what you drag over is copied by tmux
 
 On narrow screens the panes collapse into one group of tabs. A finger drag scrolls the terminal and a flick keeps it going, and a key bar provides Esc, Tab, Shift-Tab, a sticky Ctrl, arrows, Ctrl-C, `/`, `-`, `|`, Enter, paste, dictation and a key for the phone's keyboard. What a phone gets, installing the app and what was only checked in a desktop browser: [docs/mobile.md](docs/mobile.md).
 
-Sessions survive browser reloads and dropped connections. They do not survive a reboot, or a restart of the Docker container. A native upgrade restarts the services and leaves tmux running.
+Sessions survive browser reloads and dropped connections. A reboot, or a restart of the Docker container, ends them: their tabs stay, and **Resume** starts each one again in its folder, agents with their conversation where their CLI can ([docs/resume.md](docs/resume.md)). A native upgrade restarts the services and leaves tmux running.
 
 ## How it works
 

@@ -8,6 +8,7 @@ import * as store from './store.js';
 export const bus = createEmitter();
 
 const CORE_EVENTS = {
+  restore: (d) => store.setLost(d?.pending),
   sessions: (d) => store.setSessions(Array.isArray(d) ? d : d.sessions),
   workspace: (d) => store.upsertWorkspace(d.workspace || d),
   'workspace-removed': (d) => store.removeWorkspace(d.id),
@@ -75,8 +76,17 @@ function connect() {
 }
 
 const hidden = () => document.hidden;
+// The list, and then what is missing from it but can be started again: in this order nothing
+// that was lost in between is taken for closed.
+async function loadSessions() {
+  const list = await get('sessions', null, { timeout: 8000 });
+  try { store.setLost((await get('sessions/restore', null, { timeout: 8000 })).pending); } catch (e) {
+    if (!store.lostKnown() && e.status) store.setLost([]); // a server without it
+  }
+  store.setSessions(list);
+}
 const loops = {
-  sessions: { every: () => (streaming ? 30000 : hidden() ? 15000 : 3000), run: async () => store.setSessions(await get('sessions', null, { timeout: 8000 })), health: true },
+  sessions: { every: () => (streaming ? 30000 : hidden() ? 15000 : 3000), run: loadSessions, health: true },
   workspaces: { every: () => (streaming ? (hidden() ? 120000 : 15000) : hidden() ? 30000 : 5000), run: async () => store.setWorkspaces(await get('workspaces', null, { timeout: 15000 })), v3: true },
   projects: { every: () => (streaming ? 120000 : 30000), run: async () => store.setProjects(await get('projects', null, { timeout: 8000 })), v3: true },
   agents: { every: () => 120000, run: async () => store.setAgents(await get('agents', null, { timeout: 8000 })), v3: true },

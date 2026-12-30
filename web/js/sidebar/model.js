@@ -14,17 +14,18 @@ export function commonPrefix(names) {
 
 const byCreated = (a, b) => (a.created || 0) - (b.created || 0) || String(a.id).localeCompare(String(b.id));
 
-export function stateOfWorkspace(ws, sessions) {
+export function stateOfWorkspace(ws, sessions, stopped = []) {
   if (ws.status === 'creating' || ws.status === 'error' || ws.status === 'archived') return ws.status;
+  if (!sessions.length && stopped.length) return 'stopped';
   return statusOfSessions(sessions);
 }
 
 /*
  * input: { projects, workspaces, sessionsOf(id), loose: [{name, label, open, info}],
- *          filter, selected, open: {collapsed:Set(projectId), groups:Set, parents:Set, archived} }
+ *          stoppedOf(id): its sessions that can be started again, filter, selected, open: {collapsed:Set(projectId), groups:Set, parents:Set, archived} }
  * returns { workspaces: rows, sessions: rows, archived: rows }
  */
-export function buildSidebar({ projects, workspaces, sessionsOf, loose, filter = '', selected, open }) {
+export function buildSidebar({ projects, workspaces, sessionsOf, stoppedOf = () => [], loose, filter = '', selected, open }) {
   const query = fold(filter.trim());
   const matches = (...texts) => !query || texts.some((x) => x && fold(x).includes(query));
   const projectOf = new Map(projects.map((p) => [p.id, p]));
@@ -34,7 +35,7 @@ export function buildSidebar({ projects, workspaces, sessionsOf, loose, filter =
 
   const wsRow = (ws, level, extra = {}) => {
     const sessions = sessionsOf(ws.id);
-    return { type: 'workspace', key: 'w:' + ws.id, ws, level, sessions, state: stateOfWorkspace(ws, sessions), selected: selected === ws.id, ...extra };
+    return { type: 'workspace', key: 'w:' + ws.id, ws, level, sessions, stopped: stoppedOf(ws.id), state: stateOfWorkspace(ws, sessions, stoppedOf(ws.id)), selected: selected === ws.id, ...extra };
   };
 
   const buckets = [...projects.map((p) => ({ id: p.id, name: p.name, project: p })), { id: FOLDERS, name: null, project: null }];
@@ -69,7 +70,7 @@ export function buildSidebar({ projects, workspaces, sessionsOf, loose, filter =
     const allSessions = members.flatMap((w) => sessionsOf(w.id));
     rows.push({
       type: 'project', key: 'p:' + bucket.id, id: bucket.id, name: bucket.name, level: 1, expanded: !collapsed, count: members.length,
-      state: aggregate(members.map((w) => stateOfWorkspace(w, sessionsOf(w.id)))) || 'idle',
+      state: aggregate(members.map((w) => stateOfWorkspace(w, sessionsOf(w.id), stoppedOf(w.id)))) || 'idle',
       unread: members.some((w) => w.unread), sessions: allSessions.length,
       // A collapsed group still says that something inside needs you.
       selected: collapsed && members.some((w) => w.id === selected),
@@ -98,7 +99,7 @@ export function buildSidebar({ projects, workspaces, sessionsOf, loose, filter =
       rows.push({
         type: 'group', key: 'g:' + group, id: group, level: 2, expanded, count: members2.length,
         label,
-        state: aggregate(members2.map((m) => stateOfWorkspace(m.ws, sessionsOf(m.ws.id)))) || 'idle',
+        state: aggregate(members2.map((m) => stateOfWorkspace(m.ws, sessionsOf(m.ws.id), stoppedOf(m.ws.id)))) || 'idle',
         unread: members2.some((m) => m.ws.unread),
       });
       const suffix = (name) => (name.startsWith(label) ? name.slice(label.length).replace(/^[\s\-_#:./]+/, '') : name);

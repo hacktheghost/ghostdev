@@ -104,12 +104,11 @@ Git Bash is another matter: the MSYS2 runtime does set the flag (`fhandler/conso
 
 ## What the skipped tests say
 
-48 skipped in the run with 776 tests. Since then the preview tests and "after a reboot it is not started by itself, and opening it resumes" (`assistant.test.js`), which was no tmux test, lost their skip: 16 fewer. Still missing on Windows:
+48 skipped in the run with 776 tests. Since then the preview tests and "after a reboot it is not started by itself, and opening it resumes" (`assistant.test.js`), which was no tmux test, lost their skip: 16 fewer. "A session closed in tmux while the server was down" lost its skip too, now that the start of the session host is known (not run on Windows yet). Still missing on Windows:
 
 | Skipped | Tests | What is missing |
 |---|---|---|
 | "/proc: Claude is found in the process tree of a pane" | 1 | Finding Claude Code under another program, in a session ghostdev did not start. On Windows only the name of the program in front counts |
-| "a session closed in tmux while the server was down was closed by the user, not lost in a reboot" | 1 | Not Windows but the session host, on every system: it does not say when it started, so a session closed while the server was down is offered again. Fails on Linux too with `GHOSTDEV_TEST_TERMINAL=host` and the skip removed |
 
 The other 30 are not missing features: "/proc: the ports the processes below a pid listen on", which tests `/proc` itself, 17 cases of the contract on tmux, 2 more tests of tmux itself, 2 of `run-agent.sh`, 5 marked POSIX only, and 3 that need Chromium.
 

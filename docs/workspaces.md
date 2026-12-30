@@ -19,6 +19,8 @@ A workspace has **sessions**: tmux sessions named `gw-<workspace>-<n>`, each wit
 - **Archive** closes the workspace's terminals and keeps the folder and branch. **Restore** brings it back.
 - **Delete** removes the worktree. Uncommitted changes, and a branch with commits found nowhere else, need separate confirmation. Base branches (`main`, `master`, the project's default) are never deleted, and project checkouts and plain folders are never removed from disk.
 
+After a reboot the sessions of a workspace stay in their tabs as stopped, and can be resumed: [resume.md](resume.md).
+
 ## Agents
 
 Built in: Claude Code, Codex, Gemini CLI, opencode, GitHub Copilot CLI, Qwen Code, Kiro CLI, Pi, Antigravity CLI and Shell. The last five were added from their vendors' documentation and have not been run by the project ([research/agent-clis.md](research/agent-clis.md)). One is offered when its command is on `PATH`. You can add your own command line (Settings, agents). Permission modes `manual`, `auto` and `yolo` map to each agent's own flags; `yolo` turns permission prompts off.
