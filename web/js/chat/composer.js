@@ -1,7 +1,7 @@
 // The box that talks to the agent. A message is typed into the agent's terminal
 // (POST /sessions/send): while the agent works, the agent itself keeps it for later, and the
 // view shows it as sent until it turns up in the conversation.
-import { h, setAttr, setClass, setText } from '../core/dom.js';
+import { h, iconButton, setAttr, setClass, setText } from '../core/dom.js';
 import { post } from '../core/api.js';
 import { t } from '../i18n/index.js';
 import { toast } from '../ui/toast.js';
@@ -9,6 +9,8 @@ import { composerState, promptHistory } from './model.js';
 import { messageSend, stopSends } from './keys.js';
 import { micButton, openDictation } from '../dictation/index.js';
 import { joinDictated } from '../dictation/model.js';
+import { clip, limits, pickFor, setBox, takePaste } from '../drop/index.js';
+import { insertAt } from '../drop/files.js';
 
 const SETTLE_MS = 350;
 const STEER_WAIT_MS = 5000;
@@ -33,7 +35,7 @@ export async function sendAll(session, sends) {
 
 /**
  * ctx: { session, store, agent(), status(), online(), onSent() }.
- * Returns { el, render(), focus(), stop(), hasFocus() }.
+ * Returns { el, render(), focus(), stop(), hasFocus(), takesFiles(anchor), zone, destroy() }.
  */
 export function createComposer(ctx) {
   const { session, store } = ctx;
@@ -48,9 +50,20 @@ export function createComposer(ctx) {
     okLabel: t('dict_insert'),
     onConfirm: (text) => { historyAt = -1; setValue(joinDictated(input.value, text)); input.focus(); },
   }), 'cv-mic');
+  // Files land in the box as paths, where the user is writing.
+  const zone = { session, to: () => ctx.agent(), anchor: null, insert: (text) => {
+    const next = insertAt(input.value, input.selectionStart, input.selectionEnd, text);
+    historyAt = -1;
+    setValue(next.value);
+    input.setSelectionRange(next.at, next.at);
+    if (!touchTyping.matches) input.focus();
+  } };
+  const attachBtn = iconButton(clip(), t('drop_attach'), () => pickFor(zone), 'cv-attach');
+  input.addEventListener('paste', (e) => takePaste(e, zone));
+  let unbox = () => {};
   const queueList = h('ul', { class: 'cv-queue', hidden: true });
   const el = h('div', { class: 'cv-composer' }, queueList,
-    h('div', { class: 'cv-inputrow' }, input, h('div', { class: 'cv-buttons' }, micBtn, stopButton, sendButton)),
+    h('div', { class: 'cv-inputrow' }, input, h('div', { class: 'cv-buttons' }, attachBtn, micBtn, stopButton, sendButton)),
     h('div', { class: 'cv-under' }, mode, hint));
   let sent = [];        // messages typed while the agent worked, not yet in the conversation
   let busy = false;
@@ -72,7 +85,9 @@ export function createComposer(ctx) {
   function setValue(text) { input.value = text; grow(); saveDraft(); render(); }
 
   async function send({ now = false } = {}) {
-    const text = input.value.replace(/\s+$/, '');
+    let text = input.value.replace(/\s+$/, '');
+    // Without a space after it, Enter would pick from the list an "@path" opens.
+    if (/(^|\s)@\S+$/.test(text)) text += ' ';
     const st = state();
     if (!text || busy || !ctx.online() || st === 'stopped') return;
     busy = true;
@@ -149,6 +164,9 @@ export function createComposer(ctx) {
     setAttr(input, 'aria-label', t('chat_label', { agent }));
     input.disabled = st === 'stopped';
     if (micBtn) micBtn.disabled = st === 'stopped';
+    attachBtn.disabled = st === 'stopped' || !limits.enabled;
+    setAttr(attachBtn, 'aria-label', t('drop_attach'));
+    setAttr(attachBtn, 'title', t('drop_attach'));
     setText(sendButton, st === 'working' || st === 'waiting' ? t('chat_queue') : t('chat_send'));
     sendButton.disabled = !has || busy || !online || st === 'stopped';
     setAttr(sendButton, 'title', st === 'working' ? t('chat_sendNow') + ' — Ctrl+Enter. ' + t('chat_sendNowHint') : null);
@@ -185,5 +203,9 @@ export function createComposer(ctx) {
     focus: () => { if (!input.disabled) input.focus({ preventScroll: true }); },
     hasFocus: () => document.activeElement === input,
     resize: grow,
+    // What becomes of files given here is said over `anchor`; zone() is for dropZone.
+    takesFiles(anchor) { zone.anchor = anchor; unbox = setBox(session, zone); },
+    zone: () => (input.disabled ? null : zone),
+    destroy: () => unbox(),
   };
 }

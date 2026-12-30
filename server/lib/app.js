@@ -60,7 +60,7 @@ function createApp(cfg, version, options = {}) {
   const quietTurns = createFlags();
   const succeeded = createFlags(); // sessions whose work another agent took over (modules/handoff.js)
   const keepStopped = createFlags();
-  const needsUser = createNeeds(); // sessions waiting for files (modules/files-drop.js)
+  const needsUser = createNeeds(() => { sessions.refresh(); poke(); }); // sessions waiting for files (modules/files-drop.js)
   const quietFinish = (name, workspaceId) => watching.has(name) || quietTurns.of(workspaceId);
   const git = createGit(cfg);
   const tmux = options.terminal ? options.terminal(cfg) : (cfg.env.GHOSTDEV_TERMINAL === 'host' ? createHostDriver(cfg) : createTmux(cfg));

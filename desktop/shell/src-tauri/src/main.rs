@@ -48,6 +48,9 @@ fn local_window(app: &AppHandle, label: &str, page: &str, boot: serde_json::Valu
         .title("ghostdev")
         .inner_size(size.0, size.1)
         .initialization_script(&script)
+        // Files are dropped on the page (web/js/drop): on Windows the handler of the shell would
+        // take them, and the page would see no drag at all.
+        .disable_drag_drop_handler()
         .on_navigation(|url| nav::allowed(url.as_str(), None))
         // Links open with window.open (web/js/core/external.js). No window of ours is made for
         // them: the address goes to the user's browser, or nowhere when it is not a web address.

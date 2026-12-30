@@ -22,6 +22,8 @@ export const unreadCount = () => unread().length;
 // Optional modules say what the server wrote itself in the user's language:
 // (notice) -> { title, body }, or null to show it as it came.
 export const noticeTexts = [];
+// Or take the user somewhere better than its terminal: (notice) -> true when they did.
+export const noticeOpeners = [];
 
 // The latest question or dialog of each session that is still waiting for its answer.
 function waiting() {
@@ -48,6 +50,7 @@ export function renderBadge() {
 
 function open(notice) {
   $('inbox-pop').hidePopover();
+  if (noticeOpeners.some((fn) => fn(notice))) return;
   if (notice.session && store.session(notice.session)) wb.openSession(notice.session);
   else if (notice.workspaceId && store.workspace(notice.workspaceId)) wb.select(notice.workspaceId);
 }

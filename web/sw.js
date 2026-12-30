@@ -51,6 +51,8 @@ const PUSH_TEXT = {
   'session.error': ['Stopped with an error', 'Se detuvo con un error', 'Parou com um erro', 'S’est arrêté sur une erreur'],
   'session.finished': ['Finished', 'Terminó', 'Terminou', 'A terminé'],
   'mission.done': ['Mission done', 'Misión terminada', 'Missão concluída', 'Mission terminée'],
+  'files.request': ['Asks you for files', 'Te pide archivos', 'Pede arquivos a você', 'Vous demande des fichiers'],
+  'files.offer': ['Has files for you', 'Tiene archivos para ti', 'Tem arquivos para você', 'A des fichiers pour vous'],
   attention: ['Needs you', 'Te necesita', 'Precisa de você', 'A besoin de vous'],
   error: ['Something failed', 'Algo falló', 'Algo falhou', 'Quelque chose a échoué'],
   info: ['Has news', 'Tiene novedades', 'Tem novidades', 'A du nouveau'],

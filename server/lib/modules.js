@@ -51,10 +51,12 @@ function createConversations() {
 }
 
 // Sessions that cannot go on without something of the user that no screen or hook shows:
-// add(fn(session) -> { kind, detail } | null), of(session) -> the first answer.
-function createNeeds() {
+// add(fn(session) -> { kind, detail } | null), of(session) -> the first answer; changed() when
+// an answer may be another one now.
+function createNeeds(changed = () => {}) {
   const sources = [];
   return {
+    changed,
     add: (fn) => { sources.push(fn); },
     of(session) { for (const fn of sources) { const found = fn(session); if (found) return found; } return null; }
   };

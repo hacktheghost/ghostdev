@@ -51,6 +51,7 @@ function subject(info) {
 }
 
 export function stateName(state, info) {
+  if (state === 'perms' && info?.waitingFor === 'files') return t('drop_waitingFor', { agent: subject(info) });
   // A workspace's plain shell has no agent to talk about.
   if (state === 'shell' && info?.workspaceId && (!info.agent || info.agent === 'shell')) return t('st_shellPlain');
   return t('st_' + state, { agent: subject(info) });

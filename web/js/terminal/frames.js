@@ -7,7 +7,7 @@ import { glassState, onBackground } from '../core/background.js';
 import { openExternal } from '../core/external.js';
 import { patchTerm } from './patches.js';
 import { syncSize } from './size-sync.js';
-import { watchImagePaste } from './paste-image.js';
+import { watchTerminal } from '../drop/index.js';
 import { machineOf } from '../machines/ids.js';
 
 export const MAX_LIVE_TERMINALS = 12;
@@ -75,7 +75,7 @@ export function createContentLayer(root, hooks) {
     win.document.addEventListener('pointerdown', () => hooks.pointerDown(item.tabId), true);
     item.size?.stop();
     item.size = syncSize({ win, isVisible: () => item.visible, getSession: () => item.getSession(), getSocket: () => item.socket });
-    watchImagePaste({ win, frame: item.el, getSession: () => item.getSession() });
+    watchTerminal({ win, frame: item.el, getSession: () => item.getSession() });
     // Only the user or the workbench hands a terminal the keyboard. ttyd also focuses its
     // terminal whenever it (re)connects, in view or not: that one is taken back.
     win.addEventListener('focus', () => {

@@ -95,10 +95,6 @@ auth.init();
 initSetupCard();
 
 document.addEventListener('keydown', onShortcut, true);
-// A file dropped outside the file panel must not navigate away from the terminals.
-for (const type of ['dragover', 'drop']) {
-  window.addEventListener(type, (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
-}
 
 for (const event of ['rendered', 'select', 'focus']) wb.onWorkbench(event, () => showKeybarFor(!!wb.activeSession() && !covered(wb.activeTab().id)));
 

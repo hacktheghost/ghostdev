@@ -1,0 +1,80 @@
+/* Files for agents: what a drag would do, uploads, requests and their dialog (js/drop/). */
+.dr-stack { position: fixed; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; pointer-events: none; }
+.dr-stack > * { pointer-events: auto; }
+.dr-card, .dr-ask { flex: none; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); }
+.dr-card { display: flex; gap: 10px; align-items: flex-start; padding: 8px; }
+.dr-card[data-state="done"] { border-color: color-mix(in srgb, var(--ok) 55%, var(--line-strong)); }
+.dr-card[data-state="warn"] { border-color: var(--warn); }
+.dr-card[data-state="error"] { border-color: var(--danger); }
+.dr-thumb { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius); background: var(--surface-2); color: var(--text-2); object-fit: contain; }
+.dr-info { flex: 1; min-width: 0; }
+.dr-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--mono); }
+.dr-meta { display: block; color: var(--text-3); font-size: 12px; overflow-wrap: anywhere; }
+.dr-status { margin: 2px 0 0; color: var(--text-2); overflow-wrap: anywhere; }
+.dr-status:empty { display: none; }
+.dr-card[data-state="error"] .dr-status, .dr-status[data-state="error"] { color: var(--danger); }
+.dr-status[data-state="warn"] { color: var(--warn); }
+.dr-card progress, .dr-form progress { display: block; width: 100%; height: 4px; margin-top: 6px; appearance: none; border: 0; background: var(--line); }
+.dr-card progress::-webkit-progress-bar, .dr-form progress::-webkit-progress-bar { background: var(--line); }
+.dr-card progress::-webkit-progress-value, .dr-form progress::-webkit-progress-value { background: var(--accent); }
+.dr-card progress::-moz-progress-bar, .dr-form progress::-moz-progress-bar { background: var(--accent); }
+.dr-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.dr-actions:empty { display: none; }
+.dr-input { display: none; }
+
+.dr-sheet { position: fixed; z-index: 90; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 12%, rgba(11, 12, 15, .55)); pointer-events: none; }
+.dr-dialog .dr-sheet { background: var(--surface-2); }
+.dr-sheet-box { display: flex; flex-direction: column; gap: 2px; max-width: calc(100% - 16px); padding: 10px 16px; border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); text-align: center; overflow-wrap: anywhere; }
+.dr-sheet-box span { color: var(--text-2); font-size: 12px; }
+/* Over a row of the sidebar: one line. */
+.dr-sheet.is-slim { place-items: center start; }
+.dr-sheet.is-slim .dr-sheet-box { padding: 2px 8px; max-width: calc(100% - 4px); }
+.dr-sheet.is-slim strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.dr-sheet.is-slim span { display: none; }
+
+.dr-asks { display: flex; flex-direction: column; gap: 8px; }
+.dr-ask { padding: 10px 12px; border-color: color-mix(in srgb, var(--warn) 60%, var(--line-strong)); }
+.dr-ask.is-offer { border-color: var(--line-strong); }
+.dr-ask-head { display: flex; align-items: flex-start; gap: 8px; }
+.dr-ask-title { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.dr-where { color: var(--text-3); font-size: 12px; }
+.dr-what { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dr-ask .dr-what { max-height: 6em; overflow-y: auto; }
+.dr-ask p.dr-meta { margin: 0; }
+.dr-files { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.dr-files li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dr-files li > .dr-name { flex: 1; min-width: 0; }
+.dr-files li > .dr-meta { flex: none; }
+.dr-files:empty { display: none; }
+.dr-chat { flex: none; width: 100%; max-width: 852px; max-height: 45%; margin: 0 auto; padding: 0 16px; overflow-y: auto; }
+.gh-panel .dr-asks { flex: none; max-height: 45%; padding: 10px 12px; overflow-y: auto; border-bottom: 1px solid var(--line); }
+
+.dr-dialog { width: min(520px, calc(100vw - 24px)); max-height: calc(var(--app-height, 100vh) - 24px); top: calc(var(--app-top, 0px) + min(56px, var(--app-height, 100vh) * .07)); }
+.dr-form { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 12px; overflow-y: auto; }
+.dr-form blockquote.dr-what { flex: none; max-height: 9em; margin: 0; padding: 8px 10px; overflow-y: auto; border-left: 3px solid var(--line-strong); background: var(--surface-2); border-radius: var(--radius); }
+.dr-form > * { flex: none; }
+.dr-giving { display: flex; flex-direction: column; gap: 8px; }
+.dr-zone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 120px; padding: 14px; border: 2px dashed var(--line-strong); border-radius: 8px; background: transparent; color: var(--text-2); text-align: center; overflow-wrap: anywhere; cursor: pointer; }
+.dr-zone:hover:not(:disabled), .dr-zone:focus-visible { border-color: var(--accent); background: var(--surface-2); }
+.dr-zone strong { color: var(--text); }
+.dr-zone span { font-size: 12px; }
+.dr-zone .icon { width: 22px; height: 22px; }
+.dr-ways { display: flex; flex-wrap: wrap; gap: 8px; }
+.dr-ways .btn { flex: 1; }
+.dr-staged { max-height: 210px; margin: 0; overflow-y: auto; }
+.dr-staged .is-odd .dr-meta { color: var(--warn); }
+.dr-form textarea { width: 100%; }
+.dr-fine { margin: 0; color: var(--text-3); font-size: 12px; overflow-wrap: anywhere; }
+.dr-form .dr-status { margin: 0; }
+.dr-form .dr-buttons { flex-wrap: wrap; margin: 0; }
+.dr-form .dr-buttons > .btn.danger:first-child { margin-right: auto; }
+.dr-asks:not([hidden]) + .dr-none { display: none; }
+
+@media (pointer: coarse) {
+  .dr-actions .btn, .dr-files .btn, .dr-ways .btn, .dr-buttons .btn { min-height: 44px; }
+  .cv-attach { width: 44px; height: 44px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dr-card, .dr-stack .dr-ask { animation: dr-in .16s ease-out; }
+  @keyframes dr-in { from { opacity: 0; transform: translateY(-6px); } }
+}

@@ -65,7 +65,7 @@ exports.register = (app) => {
   const mode = cfg.canLaunch ? 0o600 : 0o644;
   const records = () => app.store.get('drops') || [];
   const offers = () => app.store.get('offers') || [];
-  const changed = (ws) => app.events.emit('drops', { ws: ws || null });
+  const changed = (ws) => { app.events.emit('drops', { ws: ws || null }); app.needsUser.changed(); };
   const typer = createTyper(app);
   const uploads = createUploads({ refuse, staleMs: settings.staleMs, parts: { list: () => app.store.get('parts') || [], set: (list) => app.store.set('parts', list) } });
   const requests = createRequests({ app, refuse, settings, changed });
