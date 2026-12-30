@@ -19,15 +19,20 @@
 //   callKey(tool, input) -> string
 //               the same for a tool call in the record and in a permission request
 //
-// Codex, Gemini CLI and opencode have none yet.
-const P = require('path');
+//   createState() -> { line(buffer), get() -> { state, detail, at, asked, quiet, turnAt, limit, ... } }
+//               (optional) what the same lines say the agent is doing (lib/agent-logs.js)
+//
+// Which adapter an agent has is declared with the agent (`chat` in lib/agents.js); here only the
+// adapters are known. opencode keeps its conversations in a database behind its own server, and
+// Gemini CLI is replaced by Antigravity: neither has one.
 const claude = require('./claude');
 const antigravity = require('./antigravity');
+const codex = require('./codex');
+const { createTraits } = require('../../lib/agent-traits');
+const { BUILTINS } = require('../../lib/agents');
 
-const ADAPTERS = { claude, antigravity };
-const AGY_CMD = /^agy(?:\.exe|\.cmd|\.bat)?$/i;
-
-const isAgyCommand = (command) => typeof command === 'string' && AGY_CMD.test(P.win32.basename(command.trim()));
+const ADAPTERS = { claude, antigravity, codex };
+const traits = createTraits(BUILTINS);
 
 // Sessions that report through Claude Code hooks are Claude Code, whatever the agent is called.
 const forHooks = () => claude;
@@ -36,10 +41,10 @@ const forHooks = () => claude;
 function forAgent(agent, cmd) {
   const def = agent && typeof agent === 'object' ? agent : { id: agent };
   if (def.detect === 'claude-hooks') return null;
-  if (def.id === 'antigravity' || isAgyCommand(def.command) || isAgyCommand(cmd)) return antigravity;
-  return null;
+  const id = traits.trait(def, 'chat') || (cmd ? traits.trait({ command: cmd }, 'chat') : null);
+  return id && id !== 'claude' ? byId(id) : null;
 }
 
 const byId = (id) => (Object.prototype.hasOwnProperty.call(ADAPTERS, id) ? ADAPTERS[id] : null);
 
-module.exports = { forHooks, forAgent, isAgyCommand, byId };
+module.exports = { forHooks, forAgent, byId };

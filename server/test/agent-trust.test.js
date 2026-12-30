@@ -7,7 +7,13 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const P = require('path');
-const { createAgentTrust, isTrustEnabled, trustArgs } = require('../lib/agent-trust');
+const agentTrust = require('../lib/agent-trust');
+const { BUILTINS } = require('../lib/agents');
+const { createTraits } = require('../lib/agent-traits');
+const { createAgentTrust, isTrustEnabled } = agentTrust;
+// As agents.js asks: the option is a trait of the CLI, also when a custom agent runs it.
+const traits = createTraits(BUILTINS);
+const trustArgs = (def, dir) => agentTrust.trustArgs(def, dir, traits.trait(def, 'trust'));
 const { buildCommand, checkOptions } = require('../lib/agents');
 const { createHarness } = require('./helpers/server-harness');
 const { nodeProgram, needsAnyArgument } = require('./helpers/programs');

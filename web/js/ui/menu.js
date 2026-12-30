@@ -53,7 +53,7 @@ function position(args) {
 }
 
 /*
- * Items: {label, icon?, action, hint?, info? (the hint is no key), danger?, disabled?, checked?} or '-'.
+ * Items: {label, icon? | lead? (an element), action, hint?, info? (the hint is no key), danger?, disabled?, checked?} or '-'.
  * `onSelect` and `onClick` are accepted as aliases of `action`.
  */
 export function openMenu(items, ...at) {
@@ -77,7 +77,7 @@ export function openMenu(items, ...at) {
       disabled: item.disabled,
       onclick: () => { closeMenu(true); run?.(); },
     },
-    checkable ? icon('check', item.checked ? '' : 'invisible') : icon(item.icon || 'blank'),
+    checkable ? icon('check', item.checked ? '' : 'invisible') : item.lead || icon(item.icon || 'blank'),
     h('span', { class: 'menu-text', text: item.label }),
     item.hint ? h('kbd', { text: item.hint, class: item.info ? null : 'keys-hint' }) : null));
   }

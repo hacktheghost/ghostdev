@@ -8,6 +8,7 @@ import { ago, clock } from '../core/format.js';
 import { t } from '../i18n/index.js';
 import * as wb from '../workbench/index.js';
 import { sessionLabel, terminalLabel } from '../sessions/labels.js';
+import { agentMark, setMark } from '../agents/index.js';
 
 const SEEN = 'ghost.dev.inboxSeen';
 let seen = Number(readStore(SEEN, 0)) || 0;
@@ -55,11 +56,13 @@ function createItem(notice) {
   const title = h('span', { class: 'notice-title' });
   const time = h('span', { class: 'notice-time' });
   const body = h('span', { class: 'notice-body' });
-  const where = h('span', { class: 'notice-where' });
+  const mark = agentMark(null, 'small');
+  const whereText = h('span', {});
+  const where = h('span', { class: 'notice-where' }, mark, whereText);
   const button = h('button', { type: 'button', class: 'notice-main' }, dot,
     h('span', { class: 'notice-text' }, h('span', { class: 'notice-head' }, title, time), body, where));
   const el = h('li', { class: 'notice' }, button);
-  const node = { el, dot, title, time, body, where, notice };
+  const node = { el, dot, title, time, body, where, whereText, mark, notice };
   button.addEventListener('click', () => open(node.notice));
   return node;
 }
@@ -80,7 +83,10 @@ function updateItem(node, n) {
   // The title usually is the workspace's name already; then only the terminal needs saying.
   const named = ws && n.title === ws.name;
   const where = n.session ? (named ? terminalLabel(n.session, info) : sessionLabel(n.session)) : named ? '' : ws?.name || '';
-  setText(node.where, where);
+  setText(node.whereText, where);
+  const agent = info?.agent && info.agent !== 'shell' ? info.agent : null;
+  node.mark.hidden = !agent;
+  if (agent) setMark(node.mark, agent);
   node.where.hidden = !where;
 }
 

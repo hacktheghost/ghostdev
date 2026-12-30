@@ -18,6 +18,7 @@ import { stepText } from '../workbench/states.js';
 import { groups, loadGroups, on, status } from './data.js';
 import { elapsedMs, lastLines, totalsOf } from './model.js';
 import { createDiffSection } from './comparediff.js';
+import { agentMark, modelName, onModels, setMark } from '../agents/index.js';
 import { agentSessionOf, button, durationText, isShown, isSubmitKey, openView, stateBlock, wsState, wsStateText } from './ui.js';
 
 const PEEK_MS = 2500;
@@ -101,6 +102,7 @@ export async function dissolve(groupId) {
 
 function createCard(groupId, ctx) {
   const stateDot = h('span', { class: 'dot' });
+  const mark = agentMark(null);
   const title = h('h3', { class: 'or-card-title' });
   const winner = h('span', { class: 'chip or-winner', hidden: true, text: t('or_pickedChip') });
   const chips = h('span', { class: 'or-card-chips' });
@@ -124,14 +126,14 @@ function createCard(groupId, ctx) {
   const followStatus = h('p', { class: 'or-follow-status', role: 'status' });
   const form = h('form', { class: 'or-follow' }, follow, send);
   const el = h('li', { class: 'or-card' },
-    h('header', { class: 'or-card-head' }, stateDot, title, winner),
+    h('header', { class: 'or-card-head' }, stateDot, mark, title, winner),
     chips,
     h('p', { class: 'or-card-line' }, state, elapsed),
     detail, counts, peek,
     h('div', { class: 'or-card-actions' }, terminal, changes, answer, retry, restore, pick),
     form, followStatus);
   const node = {
-    el, stateDot, title, winner, chips, state, elapsed, detail, counts, countText, add, del, peek, peekText,
+    el, stateDot, mark, title, winner, chips, state, elapsed, detail, counts, countText, add, del, peek, peekText,
     terminal, changes, answer, retry, restore, pick, follow, send, followStatus, form, ws: null, session: null,
   };
   let timer = null;
@@ -228,7 +230,7 @@ function compareView(root, groupId) {
   const members = () => (lastGroup?.members || []).map((m, i) => {
     const ws = store.workspace(m.ws);
     const number = numberOf(ws, i);
-    const label = number + ' · ' + store.agentName(m.agent) + (m.model ? ' · ' + m.model : '');
+    const label = number + ' · ' + store.agentName(m.agent) + (m.model ? ' · ' + modelName(m.agent, m.model) : '');
     return { id: m.ws, number, label, ws, member: m, summary: summaries.get(m.ws) };
   });
 
@@ -288,13 +290,14 @@ function compareView(root, groupId) {
     node.session = session?.name || null;
     const state = wsState(ws);
     setClass(node.stateDot, 'dot st-' + state);
+    setMark(node.mark, member.agent);
     setText(node.title, m.number + ' · ' + store.agentName(member.agent));
     setAttr(node.title, 'title', ws ? ws.name + (ws.branch ? '\n' + ws.branch : '') : null);
     setAttr(node.el, 'aria-label', m.label);
     const won = lastGroup.winner === m.id;
     node.winner.hidden = !won;
     setClass(node.el, 'or-card st-' + state + (won ? ' is-winner' : '') + (ws?.status === 'archived' ? ' is-archived' : ''));
-    const chipList = [member.model, member.permission ? t('perm_' + member.permission) : null].filter(Boolean);
+    const chipList = [modelName(member.agent, member.model), member.permission ? t('perm_' + member.permission) : null].filter(Boolean);
     const chipSig = chipList.join('|') + '|' + (ws?.branch || '');
     if (node.chipSig !== chipSig) {
       node.chipSig = chipSig;
@@ -399,6 +402,7 @@ function compareView(root, groupId) {
     store.on('workspaces', render),
     store.on('projects', render),
     store.on('agents', render),
+    onModels(render),
     store.on('sessions', () => {
       for (const m of lastGroup?.members || []) {
         const sig = sigOf(m.ws);

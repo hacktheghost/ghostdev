@@ -194,7 +194,9 @@ function tabInfo(id) {
   const info = store.session(tab.session);
   const title = workspaceIdOf(tab.session) ? terminalLabel(tab.session, info || { name: tab.session, agent: tab.agent }) : tab.name || displayName(tab.session);
   const tooltip = info ? sessionTooltip(tab.session, info).replace(/^[^:]*:/, title + ':') : title;
-  return { kind: 'terminal', title, state: store.sessionStatus(info), tooltip };
+  // The mark of the agent, once there is one: a shell has none.
+  const agent = info?.agent || (workspaceIdOf(tab.session) ? tab.agent : null);
+  return { kind: 'terminal', title, state: store.sessionStatus(info), tooltip, agent: agent && agent !== 'shell' ? agent : null };
 }
 
 // ---- painting ----

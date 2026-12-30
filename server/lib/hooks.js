@@ -74,6 +74,13 @@ function createHooks({ launches, usage, onState, onFilesChanged = () => {}, onOr
     return record;
   }
 
+  // Agents without hooks start turns too: whoever sees one start (sessions.js) says so here.
+  function turnStarted(session) {
+    for (const fn of prompted) {
+      try { fn(session); } catch (e) { console.error(`[hooks] prompt listener: ${e.message}`); }
+    }
+  }
+
   function apply(record, event) {
     const id = event.session_id;
     if (typeof id === 'string' && !event.agent_id && id !== record.claudeSessionId) {
@@ -81,11 +88,7 @@ function createHooks({ launches, usage, onState, onFilesChanged = () => {}, onOr
     }
     if (CHANGES_FILES.has(event.hook_event_name)) onFilesChanged(record);
     const held = tell(watchers, record, event);
-    if (event.hook_event_name === 'UserPromptSubmit' && !event.agent_id) {
-      for (const fn of prompted) {
-        try { fn(record.session); } catch (e) { console.error(`[hooks] prompt listener: ${e.message}`); }
-      }
-    }
+    if (event.hook_event_name === 'UserPromptSubmit' && !event.agent_id) turnStarted(record.session);
     const result = applyEvent(states.get(record.session), event);
     if (result) {
       states.set(record.session, result.next);
@@ -100,6 +103,7 @@ function createHooks({ launches, usage, onState, onFilesChanged = () => {}, onOr
   return {
     apply,
     onPrompt: (fn) => { prompted.add(fn); },
+    turnStarted,
     watch: (fn) => { watchers.add(fn); },
     watchStatusline: (fn) => { meters.add(fn); },
     get: (session) => states.get(session),

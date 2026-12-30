@@ -65,7 +65,7 @@
 .or-fanout { width: min(680px, calc(100vw - 24px)); }
 .or-variants { display: flex; flex-direction: column; gap: 6px; }
 .or-variant { display: grid; grid-template-columns: 2ch minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr) auto; align-items: center; gap: 6px; }
-.or-variant > select, .or-variant > input { width: 100%; }
+.or-variant > select, .or-variant > .ag-model-box { width: 100%; }
 .or-variant > [hidden] + * { grid-column: auto; }
 .or-variant-n { font: 11px var(--mono); color: var(--text-3); text-align: right; }
 .or-variants-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
@@ -85,7 +85,7 @@
   .or-variant { grid-template-columns: 2ch minmax(0, 1fr) auto; }
   .or-variant > select:first-of-type { grid-column: 2; }
   .or-variant > .iconbtn { grid-column: 3; grid-row: 1; }
-  .or-variant > input, .or-variant > select:last-of-type { grid-column: 2; }
+  .or-variant > .ag-model-box, .or-variant > select:last-of-type { grid-column: 2; }
   .or-variant { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
   .form-actions .or-several { margin-right: 0; flex: 1 0 100%; }
 }

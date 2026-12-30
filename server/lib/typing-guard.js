@@ -54,7 +54,18 @@ function claudeBox(screen) {
   return 'dialog';
 }
 
-function typingHazard(detect, screen) {
+// The last line that starts with the agent's prompt sign: what was typed after it, unsent.
+function promptDraft(screen, sign) {
+  const styled = String(screen).split('\n');
+  for (let i = styled.length - 1; i >= 0; i--) {
+    if (!strip(styled[i]).trimStart().startsWith(sign)) continue;
+    return solidText(styled[i]).trimStart().replace(sign, '').trim() ? 'draft' : null;
+  }
+  return null;
+}
+
+// `traits` is the agent's `screen` (agent-traits.js), when it declares one.
+function typingHazard(detect, screen, traits = null) {
   const plain = strip(screen);
   if (detect === 'claude-hooks') {
     const seen = analyzePane(plain);
@@ -63,7 +74,8 @@ function typingHazard(detect, screen) {
     return claudeBox(screen);
   }
   const lines = plain.split('\n').filter((l) => l.trim());
-  return APPROVAL.test(lines.slice(-25).join('\n')) ? 'approval' : null;
+  if (APPROVAL.test(lines.slice(-25).join('\n'))) return 'approval';
+  return traits && traits.prompt ? promptDraft(screen, traits.prompt) : null;
 }
 
 module.exports = { typingHazard, solidText };

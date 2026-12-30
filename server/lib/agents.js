@@ -5,9 +5,11 @@ const { HttpError } = require('./http');
 const { which } = require('./exec');
 const { cached, newId } = require('./util');
 const { trustArgs } = require('./agent-trust');
+const { createTraits } = require('./agent-traits');
 
 const MAX_PROMPT = 64 * 1024;
-const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/[\]@-]{0,100}$/;
+// Spaces and parentheses: Antigravity names its models by label.
+const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9 ._:/[\]()@#+-]{0,100}$/;
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const FLAG_RE = /^flag:--?[A-Za-z0-9][A-Za-z0-9-]{0,39}$/;
 const PERMISSIONS = ['manual', 'auto', 'yolo'];
@@ -18,6 +20,8 @@ const CONVERSATION_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 // print the installed version; latest: where the newest release is published; install and
 // update: the command line shown to the user, one for every platform or { posix, win32 }.
 // A value that could not be verified is null or absent: nothing is offered for it.
+// The other fields (provider, chat, log, screen, trust, modelSwitch, ...) say what the agent can
+// do; they are described in agent-traits.js and nothing outside asks for an agent by name.
 // superseded: { by: <agent id>, since: <date> } when the vendor replaced the CLI with another one.
 const BUILTINS = [
   {
@@ -26,6 +30,9 @@ const BUILTINS = [
     resumeSessionArgs: ['--resume', '{id}'],
     permissionModes: { manual: ['--permission-mode', 'manual'], auto: ['--permission-mode', 'auto'], yolo: ['--dangerously-skip-permissions'] },
     modelArg: 'flag:--model', detect: 'claude-hooks',
+    provider: 'anthropic', chat: 'claude', endOptions: true,
+    // code.claude.com/docs/en/model-config: "/model <name>" also becomes the user's default.
+    modelSwitch: { command: '/model {model}', savesDefault: true },
     setup: {
       version: ['--version'], latest: { npm: '@anthropic-ai/claude-code' },
       install: { posix: 'curl -fsSL https://claude.ai/install.sh | bash', win32: 'irm https://claude.ai/install.ps1 | iex' },
@@ -34,12 +41,25 @@ const BUILTINS = [
   },
   {
     id: 'codex', name: 'Codex', command: 'codex', args: [], promptArg: 'positional', resumeArgs: ['resume', '--last'],
+    resumeSessionArgs: ['resume', '{id}'],
     permissionModes: {
       manual: ['--sandbox', 'read-only', '--ask-for-approval', 'on-request'],
       auto: ['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'],
       yolo: ['--dangerously-bypass-approvals-and-sandbox']
     },
     modelArg: 'flag:--model', detect: 'activity',
+    // Its rollout file (modules/chat/codex.js) has turns, tools, tokens and limits, but never a
+    // request for approval: that is read from the screen. Texts from the snapshots of its
+    // interface (codex-rs/tui, approval_modal_*.snap) at github.com/openai/codex.
+    provider: 'openai', chat: 'codex', log: true, context: true, endOptions: true,
+    modelSwitch: { command: '/model', menu: true },
+    modelList: ['debug', 'models', '--bundled'],
+    screen: {
+      asks: [/^\s*Press enter to confirm or esc to cancel/im, /^\s*›\s*1\.\s*Yes\b/im],
+      busy: [/\besc to interrupt\b/i],
+      limit: [/You[’']ve hit your usage limit/i],
+      prompt: '›'
+    },
     setup: {
       // --version: from the `version` attribute of the command in its source, not from a documentation page.
       version: ['--version'], latest: { npm: '@openai/codex' },
@@ -54,6 +74,7 @@ const BUILTINS = [
     id: 'gemini', name: 'Gemini CLI', command: 'gemini', args: [], promptArg: 'flag:--prompt-interactive', resumeArgs: ['--resume', 'latest'],
     permissionModes: { manual: ['--approval-mode', 'default'], auto: ['--approval-mode', 'auto_edit'], yolo: ['--approval-mode', 'yolo'] },
     modelArg: 'flag:--model', detect: 'activity',
+    provider: 'google', trust: { args: () => ['--skip-trust'], unless: ['--skip-trust'] },
     setup: {
       version: ['--version'], latest: { npm: '@google/gemini-cli' },
       install: 'npm install -g @google/gemini-cli', update: 'npm install -g @google/gemini-cli@latest',
@@ -66,7 +87,18 @@ const BUILTINS = [
   },
   {
     id: 'opencode', name: 'opencode', command: 'opencode', args: [], promptArg: 'flag:--prompt', resumeArgs: ['--continue'],
-    permissionModes: { manual: [], auto: [], yolo: ['--auto'] }, modelArg: 'flag:--model', detect: 'activity',
+    permissionModes: { manual: [], auto: [], yolo: ['--auto'] },
+    // Only `opencode run` and `opencode mini` take --model; the interface refuses it as an unknown
+    // option (packages/cli/src/commands/commands.ts, 2026-12-29). There it is chosen with /models.
+    modelArg: null, detect: 'activity',
+    // Its conversations live in a database behind a shared server, not in a file that can be
+    // followed: state is read from the screen. Texts from its interface (packages/tui) at
+    // github.com/anomalyco/opencode.
+    provider: 'opencode', modelSwitch: { command: '/models', menu: true }, modelList: ['models'],
+    screen: {
+      asks: [/^\s*[│┃|]?\s*[△▲!]?\s*Permission required\b/im, /^\s*[│┃|]?\s*Reject permission\b/im],
+      busy: [/\besc (?:again to )?interrupt\b/i]
+    },
     setup: {
       version: ['--version'], latest: { npm: '@opencode/cli' },
       // `opencode upgrade` exists in its source but on no documentation page: not offered.
@@ -76,7 +108,7 @@ const BUILTINS = [
   // Added from docs/research/agent-clis.md: every field has a source in the vendor's documentation,
   // none was run here. An agent only shows up when its command is installed.
   {
-    id: 'copilot', name: 'GitHub Copilot CLI', command: 'copilot', args: [], promptArg: 'flag:-i', resumeArgs: ['--continue'],
+    id: 'copilot', provider: 'github', name: 'GitHub Copilot CLI', command: 'copilot', args: [], promptArg: 'flag:-i', resumeArgs: ['--continue'],
     permissionModes: { manual: [], auto: [], yolo: ['--allow-all'] }, modelArg: 'flag:--model', detect: 'activity',
     setup: {
       version: ['version'], latest: { npm: '@github/copilot' },
@@ -85,7 +117,7 @@ const BUILTINS = [
     }
   },
   {
-    id: 'qwen', name: 'Qwen Code', command: 'qwen', args: [], promptArg: 'flag:--prompt-interactive', resumeArgs: ['--continue'],
+    id: 'qwen', provider: 'qwen', name: 'Qwen Code', command: 'qwen', args: [], promptArg: 'flag:--prompt-interactive', resumeArgs: ['--continue'],
     permissionModes: { manual: ['--approval-mode', 'default'], auto: ['--approval-mode', 'auto-edit'], yolo: ['--approval-mode', 'yolo'] },
     modelArg: 'flag:--model', detect: 'activity',
     setup: {
@@ -94,7 +126,7 @@ const BUILTINS = [
     }
   },
   {
-    id: 'kiro', name: 'Kiro CLI', command: 'kiro-cli', args: ['chat'], promptArg: 'positional', resumeArgs: ['--resume'],
+    id: 'kiro', provider: 'kiro', name: 'Kiro CLI', command: 'kiro-cli', args: ['chat'], promptArg: 'positional', resumeArgs: ['--resume'],
     permissionModes: { manual: [], auto: [], yolo: ['--trust-all-tools'] }, modelArg: 'flag:--model', detect: 'activity',
     setup: {
       version: ['--version'], latest: null,
@@ -103,7 +135,7 @@ const BUILTINS = [
     }
   },
   {
-    id: 'pi', name: 'Pi', command: 'pi', args: [], promptArg: 'positional', resumeArgs: ['--continue'], permissionModes: null,
+    id: 'pi', provider: 'pi', name: 'Pi', command: 'pi', args: [], promptArg: 'positional', resumeArgs: ['--continue'], permissionModes: null,
     modelArg: 'flag:--model', detect: 'activity',
     setup: {
       version: ['--version'], latest: { npm: '@earendil-works/pi-coding-agent' },
@@ -113,8 +145,13 @@ const BUILTINS = [
   },
   {
     id: 'antigravity', name: 'Antigravity CLI', command: 'agy', args: [], promptArg: 'flag:--prompt-interactive', resumeArgs: ['--continue'],
+    resumeSessionArgs: ['--conversation', '{id}'],
     permissionModes: { manual: [], auto: ['--mode', 'accept-edits'], yolo: ['--dangerously-skip-permissions'] },
     modelArg: 'flag:--model', detect: 'activity',
+    provider: 'google', chat: 'antigravity', log: true,
+    // Session-only settings (agy --help): nothing is written to ~/.gemini.
+    trust: { args: (dir) => ['--settings', JSON.stringify({ trustedWorkspaces: [dir] })], unless: ['--settings'] },
+    modelSwitch: { command: '/model', menu: true, savesDefault: true }, modelList: ['models'],
     setup: {
       version: ['--version'], latest: null,
       install: { posix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', win32: 'irm https://antigravity.google/cli/install.ps1 | iex' },
@@ -196,7 +233,7 @@ function checkOptions(def, { prompt, permission, model, resume, conversation }) 
 }
 
 // The argv (and stdin) that starts `def`. `options` come from checkOptions().
-function buildCommand(def, options, settingsFile, { pluginDir, trustedDir } = {}) {
+function buildCommand(def, options, settingsFile, { pluginDir, trustedDir } = {}, traits = createTraits(BUILTINS)) {
   if (def.id === 'shell') return { argv: [], stdin: null };
   const { prompt, permission, model, resume, conversation } = options;
   const resumeArgs = !resume ? [] : conversation ? def.resumeSessionArgs.map((a) => a.replace('{id}', conversation)) : def.resumeArgs;
@@ -204,14 +241,14 @@ function buildCommand(def, options, settingsFile, { pluginDir, trustedDir } = {}
   const argv = [def.path, ...def.args, ...resumeArgs];
   if (permission) argv.push(...def.permissionModes[permission]);
   if (model) argv.push(...withFlag(flagName(def.modelArg), model));
-  if (trustedDir && !settingsFile) argv.push(...trustArgs(def, trustedDir));
+  if (trustedDir && !settingsFile) argv.push(...trustArgs(def, trustedDir, traits.trait(def, 'trust')));
   if (settingsFile) argv.push('--settings', settingsFile);
   // The ghostdev skill, for this session only: nothing is written to ~/.claude or the repository.
   if (settingsFile && pluginDir) argv.push('--plugin-dir', pluginDir);
   let stdin = null;
   if (prompt) {
     if (def.promptArg === 'positional') {
-      if (def.id === 'claude' || def.id === 'codex' || prompt.startsWith('-')) argv.push('--');
+      if (def.endOptions || prompt.startsWith('-')) argv.push('--');
       argv.push(prompt);
     } else if (def.promptArg === 'stdin') stdin = prompt;
     else argv.push(...withFlag(flagName(def.promptArg), prompt));
@@ -223,6 +260,7 @@ function createAgents({ cfg, store, resolvePath }) {
   const builtins = (cfg.fakeAgent ? BUILTINS.concat(FAKE) : BUILTINS).map((d) => Object.assign({ builtin: true }, d));
   const custom = () => store.get('agents') || {};
   const found = new Map(); // command -> cached lookup
+  const traits = createTraits(builtins);
 
   const get = (id) => builtins.find((d) => d.id === id) ||
     (Object.prototype.hasOwnProperty.call(custom(), id) ? Object.assign({ id, builtin: false }, custom()[id]) : null);
@@ -237,12 +275,19 @@ function createAgents({ cfg, store, resolvePath }) {
     return found.get(command)();
   }
 
+  // `trust` and `screen` hold functions and patterns, which mean nothing to a client.
   async function describe(def) {
-    return Object.assign({}, def, { available: def.id === 'shell' || !!(await lookup(def.command)) });
+    const { trust, screen, ...plain } = def;
+    return Object.assign(plain, {
+      provider: traits.trait(def, 'provider'), capabilities: traits.capabilities(def),
+      available: def.id === 'shell' || !!(await lookup(def.command))
+    });
   }
 
   return {
     get,
+    // agent-traits.js: family(def), trait(def, name), capabilities(def).
+    traits,
     // Absolute path of a command or null; `fresh` forgets what was found before.
     locate(command, { fresh = false } = {}) {
       if (fresh) found.delete(command);
@@ -265,7 +310,7 @@ function createAgents({ cfg, store, resolvePath }) {
         }
       }
       const resolved = Object.assign({ path }, def);
-      return { agent: resolved, prompted: !!checked.prompt, command: (settingsFile, extra) => buildCommand(resolved, checked, settingsFile, extra) };
+      return { agent: resolved, prompted: !!checked.prompt, command: (settingsFile, extra) => buildCommand(resolved, checked, settingsFile, extra, traits) };
     },
 
     save(input) {
@@ -293,4 +338,4 @@ function createAgents({ cfg, store, resolvePath }) {
   };
 }
 
-module.exports = { createAgents, buildCommand, checkOptions, MAX_PROMPT };
+module.exports = { createAgents, buildCommand, checkOptions, MAX_PROMPT, BUILTINS };

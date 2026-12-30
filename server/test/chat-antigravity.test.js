@@ -84,7 +84,7 @@ function agyBox(t, options = {}) {
 const refuses = (promise, status, code) => assert.rejects(promise, (e) => e.status === status && e.code === code);
 const byType = (steps) => steps.reduce((n, s) => Object.assign(n, { [s.type]: (n[s.type] || 0) + 1 }), {});
 
-test('adapters.forAgent selects antigravity for built-in antigravity and custom agy commands only', () => {
+test('adapters.forAgent goes by the CLI an agent runs, not by its name', () => {
   assert.strictEqual(adapters.byId('antigravity').id, 'antigravity');
   assert.strictEqual(adapters.forAgent({ id: 'antigravity', command: 'agy', detect: 'activity' }).id, 'antigravity');
   assert.strictEqual(adapters.forAgent({ id: 'my-agy', command: 'agy', detect: 'activity' }).id, 'antigravity');
@@ -93,7 +93,8 @@ test('adapters.forAgent selects antigravity for built-in antigravity and custom 
   assert.strictEqual(adapters.forAgent({ id: 'from-cmd' }, 'agy').id, 'antigravity');
   assert.strictEqual(adapters.forAgent({ id: 'hooked-agy', command: 'agy', detect: 'claude-hooks' }), null);
   assert.strictEqual(adapters.forAgent({ id: 'claude', command: 'claude', detect: 'claude-hooks' }), null);
-  assert.strictEqual(adapters.forAgent({ id: 'codex', command: 'codex', detect: 'activity' }), null);
+  assert.strictEqual(adapters.forAgent({ id: 'codex', command: 'codex', detect: 'activity' }).id, 'codex');
+  assert.strictEqual(adapters.forAgent({ id: 'opencode', command: 'opencode', detect: 'activity' }), null);
 });
 
 test('an Antigravity transcript maps to the step model without inventing missing fields', async (t) => {

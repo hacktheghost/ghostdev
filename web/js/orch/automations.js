@@ -17,6 +17,8 @@ import { describeCron, describeInterval, forgeState, parseHookEvents } from './m
 import { button, field, isShown, isSubmitKey, listText, minuteText, openView, option, stateBlock, timeOfDay, weekdayName, when, whenFull, wsName } from './ui.js';
 import { errorText, failText, reasonText } from './text.js';
 import { openWebhook } from './webhook.js';
+import { modelName, modelPicker } from '../agents/index.js';
+import { can } from '../agents/model.js';
 
 const EVENTS = ['workspace-ready', 'workspace-archived', 'notice'];
 const FORGE_EVENTS = ['check-failed', 'review-comment', 'pr-opened', 'issue-labeled'];
@@ -217,14 +219,17 @@ function createEditor(automation, preset, done) {
     syncAgent();
   }
 
+  // Made at the first look: the field has to be in the form by then.
+  let models = null;
   function syncAgent() {
+    models ||= modelPicker(model, { agent: () => agent.value });
     const def = store.data.agents.find((a) => a.id === agent.value);
     const modes = def?.permissionModes ? ['manual', 'auto', 'yolo'].filter((m) => m in def.permissionModes) : [];
     const value = permission.value || seed?.permission || '';
     fillSelect(permission, [['', t('or_agentDefault')], ...modes.map((m) => [m, t('perm_' + m)])], modes.includes(value) ? value : '');
     permission.disabled = !modes.length;
-    const takesModel = !!(def && (def.modelArg || (def.modelArg === undefined && def.id === 'claude')));
-    model.closest('.or-field').hidden = !takesModel && !model.value;
+    model.closest('.or-field').hidden = !can(def, 'model').ok && !model.value;
+    models.sync();
     yolo.hidden = permission.value !== 'yolo';
   }
 
@@ -469,7 +474,7 @@ function updateRow(node, a, api) {
   setAttr(node.toggle, 'aria-label', t('or_enabledName', { name: a.name }));
   setAttr(node.toggle, 'title', a.enabled ? t('or_on') : t('or_off'));
   setText(node.name, a.name);
-  setText(node.about, [store.project(a.project)?.name || t('or_projectGoneShort'), store.agentName(a.agent), a.model, a.permission ? t('perm_' + a.permission) : null].filter(Boolean).join(' · '));
+  setText(node.about, [store.project(a.project)?.name || t('or_projectGoneShort'), store.agentName(a.agent), modelName(a.agent, a.model), a.permission ? t('perm_' + a.permission) : null].filter(Boolean).join(' · '));
   setText(node.triggerEl, triggerText(a.trigger));
   const outside = a.trigger.type === 'forge' || a.trigger.type === 'webhook';
   setText(node.nextEl, !a.enabled ? t('or_off') : a.nextRun ? when(a.nextRun) : a.trigger.type === 'event' || a.trigger.type === 'forge' ? t('or_onEvent')

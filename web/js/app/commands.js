@@ -80,6 +80,7 @@ function workspaceItems(current) {
       const project = store.project(ws.projectId);
       return {
         id: 'ws:' + ws.id, group: archived ? 'archived' : 'workspace', title: ws.name,
+        agent: ws.agent && ws.agent !== 'shell' ? store.agentAtWork(ws, store.sessionsOf(ws.id)) : null,
         subtitle: [archived ? t('archived') : null, project?.name, ws.branch].filter(Boolean).join(' · '),
         keywords: ws.path, dot: archived ? 'shell' : state,
         urgent: !archived && state === 'perms', failed: !archived && state === 'error', current: current === ws.id,
@@ -105,6 +106,7 @@ function sessionItems(current) {
   for (const s of store.allSessions()) {
     if (!s.workspaceId) continue;
     items.push({
+      agent: s.agent && s.agent !== 'shell' ? s.agent : null,
       id: 's:' + s.name, group: 'terminal', title: sessionLabel(s.name, s), subtitle: [t('terminal'), stateName(store.sessionStatus(s), s), backgroundText(s)].filter(Boolean).join(' · '),
       keywords: s.name, dot: store.sessionStatus(s), current: s.name === wb.activeSession(), run: () => wb.openSession(s.name),
     });

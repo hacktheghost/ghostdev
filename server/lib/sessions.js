@@ -7,6 +7,7 @@ const { QUIET_MS, analyzePane, createScreens, createActivity } = require('./dete
 const { checkName } = require('./tmux');
 const { SESSION_RE } = require('./launches');
 const { typingHazard } = require('./typing-guard');
+const { readScreen } = require('./agent-traits');
 
 const HOOK_STALE_MS = 10 * 60 * 1000;
 const DIALOG_MS = 1500;    // time for a permission dialog to appear on screen
@@ -23,6 +24,21 @@ function claudeState(hook, screen, now) {
   const stale = now - hook.at > HOOK_STALE_MS && seen && seen.state !== hook.state && !(hook.state === 'shell');
   if (answered || stale) return { state: seen.state, source: 'screen', detail: '' };
   return { state: hook.state, source: 'hooks', detail: hook.detail, asked: !!hook.asked };
+}
+
+// An agent without hooks. `log` is what its own record says (agent-logs.js), `seen` what its
+// screen says (readScreen), `moving` whether the screen changed in the last seconds. A dialog is
+// only ever on the screen; anything else the record knows better.
+function plainState({ log, seen, moving, now = Date.now() }) {
+  if (seen && seen.asks && !(moving && !(log && log.state === 'busy'))) {
+    return { state: 'perms', source: 'screen', detail: seen.asks, asked: false, limit: false };
+  }
+  // A record that stopped in the middle of a turn, over a screen that stands still: it is stale.
+  const stale = log && log.state === 'busy' && !moving && !(seen && seen.busy) && now - (log.at || 0) > HOOK_STALE_MS;
+  if (log && !stale) return { state: log.state, source: 'log', detail: log.detail, asked: !!log.asked, quiet: !!log.quiet, limit: !!log.limit };
+  const limit = !!(seen && seen.limit);
+  if (seen && seen.busy) return { state: 'busy', source: 'activity', detail: '', limit: false, sure: true };
+  return { state: moving ? 'busy' : 'input', source: 'activity', detail: '', limit };
 }
 
 // What a session wants from the user. Only a dialog or a question needs them; a turn that ended
@@ -43,9 +59,11 @@ function exitState(record) {
 
 // `inspector` (inspector.js) finds Claude in the panes of sessions that were not started here.
 // `changed()` is called after an action that alters the list, so that clients hear soon.
-function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed, quietFinish = () => false }) {
+function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed, quietFinish = () => false, handedOver = () => false,
+  agentLogs = null, screenOf = () => null, onPrompt = () => {}, limitOf = () => null }) {
   const screens = createScreens(tmux.captureMany);
   const activity = createActivity();
+  const wasWorking = new Map(); // session -> its screen said it was working
 
   // Which pane speaks for a session, and whether its screen has to be read.
   async function plan(session, now) {
@@ -72,7 +90,14 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
     const screen = wanted && screens.get(wanted.id);
     if (agentPane && record.detect !== 'claude-hooks') {
       if (screen) activity.observe(agentPane, screen, now);
-      return { state: activity.busy(agentPane.id, now) ? 'busy' : 'input', source: 'activity', detail: '' };
+      const verdict = plainState({
+        log: agentLogs && agentLogs.get(session.name), seen: screen ? readScreen(screenOf(record.agent), screen.text) : null,
+        moving: activity.busy(agentPane.id, now), now
+      });
+      // Agents that only say on screen that they work: the first sight of it is the start of a turn.
+      if (verdict.sure && !wasWorking.get(session.name)) onPrompt(session.name);
+      if (verdict.source !== 'screen') wasWorking.set(session.name, !!verdict.sure);
+      return verdict;
     }
     if (agentPane) return claudeState(hooks.get(session.name), screen, now);
     if (claudePane) return claudeState(null, screen, now);
@@ -105,8 +130,8 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
     const hook = agentPane && hooks.get(session.name);
     const starting = !!record && record.detect === 'claude-hooks' && !hooks.get(session.name) && now - record.created < STARTUP_MS;
     const since = tracker.observe(session.name, Object.assign({
-      created: session.created, workspaceId, quiet: starting && verdict.state === 'input', quietFirst: !!record && !record.prompted
-    }, verdict), now);
+      created: session.created, workspaceId, quietFirst: !!record && !record.prompted
+    }, verdict, { quiet: !!verdict.quiet || (starting && verdict.state === 'input') }), now);
     const { panes, ...info } = session;
     if (agentPane) info.cmd = P.basename(record.command);
     return Object.assign(info, {
@@ -114,15 +139,25 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
       since,
       workspaceId,
       agent: record && (record.agent !== 'shell' || !claudePane) ? record.agent : claudePane ? 'claude' : null,
+      model: (record && record.model) || null, // as it was started; `usage.model` is the present one
       state: verdict.state,
       source: verdict.source,
       detail: verdict.detail || '',
       attention: attentionOf(verdict.state, tracker.finished(session.name)),
       asked: verdict.state === 'perms' && !!verdict.asked,
+      // The turn ended because the account or model ran out: { resetsAt, pct?, exhausted? } or null.
+      limit: verdict.limit || (hook && hook.limit && verdict.source === 'hooks') ? Object.assign({ resetsAt: null }, limitOf(record)) : null,
       quietFinish: quietFinish(session.name, workspaceId),
+      handedOver: handedOver(session.name),
       background: (hook && hook.background) || 0,
-      usage: (record && record.usage) || null
+      usage: (record && record.usage) || logUsage(session.name)
     });
+  }
+
+  // Context and model of an agent that writes them down. It does not know what a turn cost.
+  function logUsage(name) {
+    const seen = agentLogs && agentLogs.get(name);
+    return seen && (seen.contextPct !== null || seen.model) ? { contextPct: seen.contextPct, costUsd: null, model: seen.model } : null;
   }
 
   const snapshot = cached(300, async () => {
@@ -131,6 +166,7 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
     const now = Date.now();
     const items = await Promise.all(raw.map((s) => plan(s, now)));
     await screens.refresh(items.map((i) => i.wanted).filter(Boolean));
+    if (agentLogs) await agentLogs.refresh(items.filter((i) => i.agentPane && i.record.detect !== 'claude-hooks').map((i) => i.record));
     const list = items.map((item) => annotate(item, now));
 
     const names = new Set(raw.map((s) => s.name));
@@ -140,6 +176,8 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
     inspector.prune(new Set(raw.flatMap((s) => s.panes.map((p) => p.pid))));
     screens.prune(paneIds);
     activity.prune(paneIds);
+    if (agentLogs) agentLogs.prune(names);
+    for (const name of wasWorking.keys()) if (!names.has(name)) wasWorking.delete(name);
     for (const item of items) if (item.record && item.record.exitCode !== null) hooks.drop(item.session.name);
     for (const item of items) watchOutput(item, now);
     fileChanges.prune(names);
@@ -169,12 +207,13 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
   // Type a line into the agent of session `s` on somebody else's behalf, only when that cannot
   // interrupt it, answer a dialog, submit the user's draft or reach a shell.
   // -> { delivered: true } | { delivered: false, reason }
-  async function deliver({ s, text }) {
+  // `also`: states other than `input` that will do (a command for an agent that stopped with an error).
+  async function deliver({ s, text, also = [] }) {
     const no = (reason) => ({ delivered: false, reason });
     snapshot.invalidate();
     const seen = (await snapshot()).find((x) => x.name === s);
     if (!seen) return no('gone');
-    if (seen.state !== 'input') return no(seen.state);
+    if (seen.state !== 'input' && !also.includes(seen.state)) return no(seen.state);
     if (seen.attached && Date.now() / 1000 - seen.activity < TYPING_MS / 1000) return no('active');
     const record = launches.get(s);
     if (!record || !record.argc || record.agent === 'shell' || !record.paneId) return no('no-agent');
@@ -182,7 +221,7 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
     if (!live || !live.panes.some((p) => p.id === record.paneId)) return no('gone');
     const screen = await tmux.captureStyled(record.paneId).catch(() => null);
     if (screen === null) return no('gone');
-    const hazard = typingHazard(record.detect, screen);
+    const hazard = typingHazard(record.detect, screen, screenOf(record.agent));
     if (hazard) return no(hazard);
     await launches.refreshExits(); // last: an agent that just exited has left a shell behind
     if (record.exitCode !== null) return no('exited');
@@ -194,6 +233,8 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
 
   return {
     list: snapshot,
+    // The conversation record of an agent without hooks: { path, id, adapter } or null.
+    transcript: (s) => (agentLogs ? agentLogs.where(s) : null),
     deliver,
     running: agentsAlive,
     // Judge again. tmux is not asked more than once a second, however often hooks arrive.
@@ -231,4 +272,4 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
   };
 }
 
-module.exports = { createSessions, claudeState, exitState, attentionOf };
+module.exports = { createSessions, plainState, claudeState, exitState, attentionOf };

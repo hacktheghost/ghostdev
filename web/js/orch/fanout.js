@@ -9,6 +9,8 @@ import { keyLabel } from '../core/platform.js';
 import { t } from '../i18n/index.js';
 import { createDialog, dialogHead, dialogShowing, openDialog } from '../ui/dialog.js';
 import { combobox } from '../ui/combobox.js';
+import { modelName, modelPicker } from '../agents/index.js';
+import { can } from '../agents/model.js';
 import { coarsePointer } from '../terminal/keybar.js';
 import * as wb from '../workbench/index.js';
 import { branchSlug } from '../workspaces/new-dialog.js';
@@ -95,7 +97,7 @@ export function openFanout(preset = {}, onCreated = () => {}) {
 
   const agentDef = (id) => usableAgents().find((a) => a.id === id);
   const modesOf = (def) => (def?.permissionModes ? ['manual', 'auto', 'yolo'].filter((m) => m in def.permissionModes) : []);
-  const takesModel = (def) => !!(def && (def.modelArg || (def.modelArg === undefined && def.id === 'claude')));
+  const takesModel = (def) => can(def, 'model').ok;
 
   function renderVariants() {
     const agents = usableAgents();
@@ -105,6 +107,8 @@ export function openFanout(preset = {}, onCreated = () => {}) {
       const agent = h('select', { 'aria-label': t('or_variantAgent', { n }) }, agents.map((a) => option(a.id, a.name, a.id === v.agent)));
       const model = h('input', { type: 'text', class: 'mono', 'aria-label': t('or_variantModel', { n }), placeholder: t('modelDefault'), spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off' });
       model.value = v.model || '';
+      const modelBox = h('span', { class: 'ag-model-box' }, model);
+      const picker = modelPicker(model, { agent: () => v.agent, label: t('or_variantModel', { n }), onPick: (value) => { v.model = value.trim(); renderPlan(); } });
       const permission = h('select', { 'aria-label': t('or_variantPermission', { n }) });
       const sync = () => {
         const def = agentDef(v.agent);
@@ -112,10 +116,11 @@ export function openFanout(preset = {}, onCreated = () => {}) {
         if (!modes.includes(v.permission)) v.permission = modes.includes('manual') ? 'manual' : modes[0] || '';
         permission.replaceChildren(...modes.map((m) => option(m, t('perm_' + m), m === v.permission)));
         permission.hidden = !modes.length;
-        model.hidden = !takesModel(def);
+        modelBox.hidden = !takesModel(def);
+        picker.sync();
       };
       const limit = h('p', { class: 'limit-warning', role: 'status', hidden: true });
-      const syncLimit = () => showLimitWarning(limit, { agent: v.agent, model: model.hidden ? '' : model.value, pick: (m) => { model.value = v.model = m; syncLimit(); renderPlan(); model.focus(); } });
+      const syncLimit = () => showLimitWarning(limit, { agent: v.agent, model: modelBox.hidden ? '' : model.value, pick: (m) => { model.value = v.model = m; syncLimit(); renderPlan(); model.focus(); } });
       agent.addEventListener('change', () => { v.agent = agent.value; sync(); syncLimit(); renderPlan(); });
       model.addEventListener('input', () => { v.model = model.value.trim(); syncLimit(); renderPlan(); });
       permission.addEventListener('change', () => { v.permission = permission.value; renderPlan(); });
@@ -127,7 +132,7 @@ export function openFanout(preset = {}, onCreated = () => {}) {
       remove.disabled = variants.length <= LIMITS.variantsMin;
       sync();
       syncLimit();
-      return h('li', { class: 'or-variant' }, h('span', { class: 'or-variant-n', text: String(n) }), agent, model, permission, remove, limit);
+      return h('li', { class: 'or-variant' }, h('span', { class: 'or-variant-n', text: String(n) }), agent, modelBox, permission, remove, limit);
     }));
     add.disabled = variants.length >= LIMITS.variantsMax || !agents.length;
     renderPlan();
@@ -143,7 +148,7 @@ export function openFanout(preset = {}, onCreated = () => {}) {
       taken.add(branch);
       const def = agentDef(v.agent);
       const modes = modesOf(def);
-      const about = [def?.name || v.agent, takesModel(def) && v.model, modes.length && v.permission ? t('perm_' + v.permission) : null].filter(Boolean).join(' · ');
+      const about = [def?.name || v.agent, takesModel(def) && modelName(v.agent, v.model), modes.length && v.permission ? t('perm_' + v.permission) : null].filter(Boolean).join(' · ');
       return h('tr', {}, h('td', { text: names[i] }), h('td', { class: 'mono', text: branch }), h('td', { text: about }));
     }));
     setText(planNote, t('or_planNote', { base: base.value.trim() || store.project(project.value)?.defaultBase || t('or_currentBranch') }));

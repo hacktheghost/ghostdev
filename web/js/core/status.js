@@ -11,6 +11,21 @@ export function sessionStatus(info) {
   return info.state || info.claude || 'unknown';
 }
 
+/**
+ * What a workspace is doing: its most telling session. One that stopped or finished after its
+ * work went to another agent says nothing about the workspace any more.
+ */
+export function statusOfSessions(sessions) {
+  const live = sessions.filter((s) => !(s.handedOver && s.state !== 'busy' && s.attention !== 'needs-you'));
+  return aggregate((live.length ? live : sessions).map(sessionStatus)) || 'idle';
+}
+/** The agent at work in a workspace: the one it was made with, until another took over. */
+export function agentAtWork(ws, sessions) {
+  if (!sessions.some((s) => s.handedOver && s.agent === ws.agent)) return ws.agent;
+  const next = sessions.filter((s) => !s.handedOver && s.agent && s.agent !== 'shell').pop();
+  return next ? next.agent : ws.agent;
+}
+
 /** Cannot go on without the user. A finished turn or an idle agent does not. */
 export const needsYou = (info) => info?.attention === 'needs-you';
 export const failed = (info) => sessionStatus(info) === 'error';

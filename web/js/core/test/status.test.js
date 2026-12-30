@@ -2,7 +2,7 @@
 // which notices may interrupt, and the words in the four languages.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregate, alerts, lookedAt, needsYou, sessionStatus, stillOpen } from '../status.js';
+import { aggregate, alerts, lookedAt, needsYou, agentAtWork, sessionStatus, statusOfSessions, stillOpen } from '../status.js';
 import * as store from '../store.js';
 import { stateName, stateText } from '../../sessions/labels.js';
 import { setLang } from '../../i18n/index.js';
@@ -124,4 +124,16 @@ test('setUsage preserves Claude limits and Antigravity quota independently', () 
 
   store.setUsage({ fiveHour: null, sevenDay: null, antigravity: null });
   assert.equal(store.data.usage, null);
+});
+
+test('a session whose work went to another agent no longer speaks for the workspace', () => {
+  const old = { agent: 'claude', state: 'error', attention: 'error', handedOver: true };
+  const next = { agent: 'codex', state: 'busy', attention: null, handedOver: false };
+  assert.equal(statusOfSessions([old, next]), 'busy');
+  assert.equal(statusOfSessions([old]), 'error');
+  assert.equal(statusOfSessions([{ ...old, state: 'perms', attention: 'needs-you' }, next]), 'perms');
+  assert.equal(statusOfSessions([]), 'idle');
+  assert.equal(agentAtWork({ agent: 'claude' }, [old, next]), 'codex');
+  assert.equal(agentAtWork({ agent: 'claude' }, [{ ...old, handedOver: false }, next]), 'claude');
+  assert.equal(agentAtWork({ agent: 'claude' }, [old]), 'claude');
 });

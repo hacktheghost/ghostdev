@@ -1,6 +1,6 @@
 // What the sidebar shows, as rows. Pure: no DOM, no store.
 import { fold } from '../core/format.js';
-import { aggregate, sessionStatus } from '../core/status.js';
+import { aggregate, statusOfSessions } from '../core/status.js';
 
 export const FOLDERS = 'folders'; // pseudo project for workspaces without one
 
@@ -16,7 +16,7 @@ const byCreated = (a, b) => (a.created || 0) - (b.created || 0) || String(a.id).
 
 export function stateOfWorkspace(ws, sessions) {
   if (ws.status === 'creating' || ws.status === 'error' || ws.status === 'archived') return ws.status;
-  return aggregate(sessions.map(sessionStatus)) || 'idle';
+  return statusOfSessions(sessions);
 }
 
 /*

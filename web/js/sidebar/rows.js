@@ -4,6 +4,7 @@ import { t } from '../i18n/index.js';
 import { contextTrigger } from '../ui/longpress.js';
 import { stepText } from '../workbench/states.js';
 import * as store from '../core/store.js';
+import { agentMark, setMark } from '../agents/index.js';
 
 // Other modules add to a row after it is painted: decorate(node, row).
 export const rowDecorators = [];
@@ -18,12 +19,15 @@ export function createRow(row, api) {
   const dot = h('span', { class: 'dot' });
   const name = h('span', { class: 'item-name' });
   const stats = h('span', { class: 'item-stats' });
-  const line = h('span', { class: 'item-line' }, name, stats);
+  // Which agent works there; only on workspaces and sessions that have one.
+  const mark = agentMark(null, 'small');
+  mark.hidden = true;
+  const line = h('span', { class: 'item-line' }, mark, name, stats);
   const sub = h('span', { class: 'item-sub' });
   const main = h('span', { class: 'item-main' }, line, sub);
   const actions = h('span', { class: 'item-actions' });
   const el = h('div', { class: 'item', role: 'treeitem', tabindex: '-1', 'data-key': row.key }, twisty, dot, main, actions);
-  const node = { el, twisty, dot, name, stats, sub, actions, row };
+  const node = { el, twisty, dot, mark, name, stats, sub, actions, row };
 
   el.addEventListener('click', (e) => {
     if (e.target.closest('button')) return;
@@ -117,6 +121,9 @@ export function updateRow(node, row, api) {
   node.dot.hidden = row.type === 'archived' || (row.type === 'project' && row.expanded);
   setClass(node.dot, 'dot st-' + (row.state || store.sessionStatus(row.info)));
 
+  const agent = row.type === 'workspace' ? store.agentAtWork(row.ws, row.sessions) : row.type === 'session' ? row.info?.agent : null;
+  node.mark.hidden = !agent || agent === 'shell';
+  if (!node.mark.hidden) setMark(node.mark, agent);
   if (row.type === 'workspace') {
     updateWorkspace(node, row, api);
     const background = row.sessions.reduce((n, s) => n + (s.background || 0), 0);

@@ -1,0 +1,89 @@
+// What an agent is and can do, for every view. Pure: runs under node (test/model.test.js).
+// The facts come from the server (GET /agents: `provider`, `capabilities`); only names, marks
+// and colours live here. This is the single place to change how an agent looks.
+
+// Per CLI: a file to show (`img`), or two letters while there is none.
+export const MARKS = {
+  claude: { img: 'brand/services/claude.svg', letters: 'Cl', color: '#d97757' },
+  antigravity: { img: 'brand/services/antigravity.svg', letters: 'Ag', color: '#5b9cf5' },
+  codex: { letters: 'Cx', color: '#74c7a5' },
+  gemini: { letters: 'Ge', color: '#8ab4f8' },
+  opencode: { letters: 'Oc', color: '#c9b8a8' },
+  copilot: { letters: 'Co', color: '#a5a2f0' },
+  qwen: { letters: 'Qw', color: '#a78bfa' },
+  kiro: { letters: 'Ki', color: '#c084fc' },
+  pi: { letters: 'Pi', color: '#94a3b8' },
+  shell: { letters: '>_', color: '#8d919a' },
+};
+const NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity CLI', opencode: 'opencode', copilot: 'GitHub Copilot CLI', qwen: 'Qwen Code', kiro: 'Kiro CLI', pi: 'Pi', shell: 'Shell' };
+
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+export const nameOf = (agents, id) => (!id ? '' : agents.find((a) => a.id === id)?.name || (has(NAMES, id) ? NAMES[id] : id));
+
+/** { img?, letters, color } of an agent; a custom one takes the mark of the CLI it runs. */
+export function markOf(agent, id = agent?.id) {
+  const family = agent?.capabilities?.family;
+  if (family && has(MARKS, family)) return MARKS[family];
+  if (id && has(MARKS, id)) return MARKS[id];
+  const letters = String(agent?.name || id || '?').replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2) || '?';
+  return { letters: letters[0].toUpperCase() + letters.slice(1).toLowerCase(), color: '#94a3b8' };
+}
+
+/**
+ * Whether an agent can do something, and if not, the string that says why:
+ * { ok, why } with `why` a key of agents/i18n.js.
+ */
+export function can(agent, what) {
+  const c = agent?.capabilities;
+  const no = (why) => ({ ok: false, why });
+  if (!c) return no('ag_whyUnknown');
+  if (what === 'chat') return c.chat ? { ok: true } : no(c.family === 'opencode' ? 'ag_whyChatServer' : 'ag_whyChat');
+  if (what === 'model') return c.model ? { ok: true } : no(c.modelSwitch ? 'ag_whyModelInside' : 'ag_whyModel');
+  if (what === 'modelSwitch') return c.modelSwitch ? { ok: true } : no('ag_whySwitch');
+  if (what === 'prompt') return c.prompt ? { ok: true } : no('ag_whyPrompt');
+  if (what === 'approvals') return c.approvals === 'cards' ? { ok: true } : no('ag_whyApprovals');
+  return no('ag_whyUnknown');
+}
+
+/** How a model reads: the name its agent gives it, or the id made readable. */
+export function modelName(id, models = []) {
+  if (!id) return '';
+  const found = models.find((m) => m.id === id);
+  if (found) return found.name;
+  const m = /^(?:[a-z.]+\.)?(?:anthropic\.)?claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$/.exec(id);
+  return m ? m[1][0].toUpperCase() + m[1].slice(1) + ' ' + m[2] + (m[3] ? '.' + m[3] : '') + (m[4] ? ' (1M)' : '') : id;
+}
+
+export const contextText = (n) => (!n ? '' : n >= 1e6 ? n / 1e6 + 'M' : Math.round(n / 1000) + 'k');
+
+/** What a quota says: { key, vars, level } or null when nothing is known. */
+export function quotaText(quota) {
+  if (!quota) return null;
+  if (quota.exhausted) return { key: 'ag_quotaOut', vars: {}, level: 'high' };
+  return { key: 'ag_quota', vars: { pct: quota.pct }, level: quota.pct >= 85 ? 'high' : quota.pct >= 65 ? 'mid' : 'ok' };
+}
+
+/** Where a review stands, from its record and the session that writes it. */
+export function reviewState(record, session) {
+  if (record.kind !== 'review') return null;
+  if (record.feed) return record.feed.deliveredAt ? 'sent' : 'sending';
+  if (!session || session.state === 'shell' || session.state === 'done') return 'ready';
+  if (session.state === 'perms') return 'asks';
+  if (session.state === 'error') return 'failed';
+  return session.state === 'input' && session.attention === 'finished' ? 'ready' : 'working';
+}
+
+/** What to say over a session: its limit first, then the newest review it is part of. */
+export function noticeFor(session, records, sessionNamed, dismissed = new Set()) {
+  if (!session) return null;
+  if (session.limit && !dismissed.has('limit:' + session.name + ':' + session.since)) {
+    const next = records.find((r) => r.kind === 'continue' && r.from.s === session.name && r.createdAt >= session.since);
+    if (!next) return { kind: 'limit', id: 'limit:' + session.name + ':' + session.since, resetsAt: session.limit.resetsAt || null };
+  }
+  const review = records.find((r) => r.kind === 'review' && (r.from.s === session.name || r.to.s === session.name));
+  if (!review) return null;
+  const state = reviewState(review, sessionNamed(review.to.s));
+  const id = 'review:' + review.id + ':' + state;
+  return dismissed.has(id) || state === 'sent' ? null : { kind: 'review', id, record: review, state };
+}

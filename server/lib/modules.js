@@ -39,6 +39,17 @@ function createFlags() {
   };
 }
 
+// What an agent did in a session, as steps: the chat module reads it, others ask.
+// provide({ read(session) -> { steps, model, title } | null, text(session, stepId) -> text | null })
+function createConversations() {
+  let source = null;
+  return {
+    provide: (s) => { source = s; },
+    read: async (session) => (source ? source.read(session) : null),
+    text: async (session, id) => (source ? source.text(session, id) : null)
+  };
+}
+
 function createGuards() {
   const guards = new Set();
   return {
@@ -47,8 +58,9 @@ function createGuards() {
   };
 }
 
-function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, gitStats, notices, hooks, agentAuth, auth = null, front = () => null,
-  hookSettings, terminal, inspector, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags() }) {
+function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models = null, gitStats, notices, hooks, agentAuth, auth = null, front = () => null,
+  hookSettings, terminal, inspector, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags(),
+  succeeded = createFlags(), conversations = createConversations() }) {
   const key = (k) => `mod:${name}:${k}`;
   return {
     route: (method, path, handler) => router.route(method, path, handler),
@@ -96,24 +108,32 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     },
     projects: { get: (id) => copy(projects.get(id)), list: () => projects.list() },
     // deliver({ s, text }): type a line into an idle agent, or say why not.
-    // onPrompt(fn): fn(session) when a turn starts there (only agents that report through hooks).
+    // onPrompt(fn): fn(session) when a turn starts there: from hooks, from the agent's own record, or from a
+    // screen that says it works. An agent with none of the three never reports one.
+    // transcript(s): the conversation record of an agent without hooks, { path, id, adapter } or null.
     // running(): [{ session, workspaceId }] of the workspace sessions whose agent process is alive.
     sessions: {
       list: sessions.list, send: sessions.send, peek: sessions.peek, deliver: sessions.deliver, running: sessions.running,
       kill: (s) => sessions.kill(s),
-      onPrompt: (fn) => hooks.onPrompt(fn)
+      onPrompt: (fn) => hooks.onPrompt(fn),
+      transcript: (s) => (sessions.transcript ? sessions.transcript(s) : null)
     },
     // check: throws the 400 that starting this agent with these options would.
     // allowCrewCommands(fn(workspaceId) -> boolean): sessions started in a workspace for which
     // it is true may coordinate (delegate, report, ...) without a permission prompt.
     agents: {
-      get: (id) => copy(agents.get(id)),
+      // Without what cannot be copied: how it is trusted (functions) and its screen patterns.
+      get: (id) => { const { trust, screen, ...def } = agents.get(id) || {}; return def.id ? copy(def) : null; },
       check: async (id, options) => { await agents.prepare(id, Object.assign({}, options)); },
       allowCrewCommands: (fn) => hookSettings.allowCrewCommandsWhen(fn),
       // allowCommands(fn(workspaceId) -> [`ghostdev` commands]): also run without a prompt there.
       allowCommands: (fn) => hookSettings.allowCommandsWhen(fn),
-      list: () => agents.list()
+      list: () => agents.list(),
+      // A trait of the CLI an agent runs (lib/agent-traits.js), or null.
+      trait: (id, name) => { const def = agents.get(id); return def ? copy(agents.traits.trait(def, name)) : null; }
     },
+    // The models of an agent and how much of its account is used (lib/models.js).
+    models: models ? { list: models.list, describe: models.describe, quota: models.quota } : null,
     // The newest notices of the user's inbox, oldest first.
     notices: { recent: (limit = 50) => notices.since(0, 1000).slice(-Math.max(1, Math.min(200, limit))) },
     // Put something in the user's inbox; `level` is info, attention or error.
@@ -163,7 +183,10 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     quietFinish,
     // Workspaces whose agents must not be started again after a reboot (a finished mission):
     // add(fn(workspaceId) -> boolean).
-    keepStopped
+    keepStopped,
+    // Sessions whose work another one took over: add(fn(session) -> boolean).
+    succeeded,
+    conversations
   };
 }
 
@@ -173,7 +196,8 @@ function loadModules(dir, deps) {
   try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.js')).sort(); }
   catch (e) { if (e.code !== 'ENOENT') console.error(`[modules] ${e.message}`); return []; }
 
-  const shared = Object.assign({ beforeComplete: createGuards(), humanWaits: createHumanWaits(), quietFinish: createFlags(), keepStopped: createFlags() }, deps);
+  const shared = Object.assign({ beforeComplete: createGuards(), humanWaits: createHumanWaits(), quietFinish: createFlags(), keepStopped: createFlags(),
+    succeeded: createFlags(), conversations: createConversations() }, deps);
   const loaded = [];
   for (const file of files) {
     const name = file.slice(0, -3);

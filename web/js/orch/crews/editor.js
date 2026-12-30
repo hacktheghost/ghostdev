@@ -9,6 +9,7 @@ import { askDialog, createDialog, dialogHead, openDialog } from '../../ui/dialog
 import { toast } from '../../ui/toast.js';
 import { button, field, option, stateBlock } from '../ui.js';
 import { errorText } from '../text.js';
+import { modelPicker } from '../../agents/index.js';
 import { draftProblems, searchRoles, withLead } from './model.js';
 import * as data from './data.js';
 import { localized, portrait, roleName } from './ui.js';
@@ -266,8 +267,10 @@ function editorView(root, key, id) {
 
       const agent = h('select', { 'data-field': at('agent') }, agentList().map((a) => option(a.id, a.label || a.name || a.id, a.id === m.agent)));
       if (!agentList().some((a) => a.id === m.agent)) agent.append(option(m.agent, t('or_crAgentGone', { id: m.agent }), true));
-      agent.addEventListener('change', () => { m.agent = agent.value; });
+      agent.addEventListener('change', () => { m.agent = agent.value; models.sync(); });
       const model = h('input', { type: 'text', maxlength: '100', value: m.model || '', placeholder: t('or_crModelDefault'), 'data-field': at('model'), autocomplete: 'off', spellcheck: 'false' });
+      const modelBox = h('span', { class: 'ag-model-box' }, model);
+      const models = modelPicker(model, { agent: () => m.agent, label: t('or_crModel'), onPick: (value) => { m.model = value.trim() || null; } });
       model.addEventListener('input', () => { m.model = model.value.trim() || null; });
       const perm = h('select', { 'data-field': at('permission') }, option('', t('or_crPermDefault'), !m.permission),
         PERMS.map((p) => option(p, t('perm_' + p), m.permission === p)));
@@ -294,7 +297,7 @@ function editorView(root, key, id) {
           h('div', { class: 'cr-member-id' }, nameInput, roleLine),
           h('div', { class: 'cr-member-side' }, h('label', { class: 'check-row' }, lead, h('span', { text: t('or_crLead') })), change, remove)),
         h('div', { class: 'cr-member-run' },
-          field(t('or_crAgent'), agent), field(t('or_crModel'), model), field(t('or_crPermission'), perm),
+          field(t('or_crAgent'), agent), field(t('or_crModel'), modelBox), field(t('or_crPermission'), perm),
           h('label', { class: 'check-row cr-spawn' }, spawn, h('span', { text: t('or_crCanSpawn') }))),
         h('p', { class: 'cr-wider', role: 'status', hidden: true }),
         h('details', { class: 'cr-instructions' },

@@ -1,0 +1,95 @@
+'use strict';
+// What each agent CLI can do, asked by capability and never by name. The facts are declared on
+// the built-in definitions in agents.js; here is how they are read. A custom agent that runs a
+// known command ("my-agy" running /opt/bin/agy) is that CLI: it takes the same traits.
+//
+// Declared on a definition, all optional:
+//   provider     whose account the agent draws on (models.js, the interface's names and marks)
+//   chat         the chat adapter that reads its conversation (modules/chat/adapters.js)
+//   log          true when that record also tells the state of the session (agent-logs.js)
+//   endOptions   true when a positional prompt needs "--" before it
+//   trust        { args(dir), unless: [options] }: trust a folder for this session only
+//   modelSwitch  { command, savesDefault, menu }: what to type to change the model in a session;
+//                "{model}" is replaced, `menu` means the agent asks for the model itself
+//   modelList    the arguments that print the models (models.js)
+//   screen       { asks, busy, limit, prompt }: how its screen reads where nothing better tells
+//   sources      where the above was read; docs/qa/agent-parity.md has the addresses
+const P = require('path');
+
+const commandName = (command) => P.win32.basename(String(command || '').trim()).replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
+
+// Dialogs that wait for an answer, in agents that declare none of their own. Narrow on purpose:
+// prose that ends in a question is a finished turn.
+const GENERIC_ASKS = [
+  /^\s*[│┃|]?\s*[❯›>●▶]\s*1\.\s*(?:Yes|Allow|Approve)\b/im,
+  /\[y\/n\]\s*:?\s*$|\(y\/n\)\s*:?\s*$/im,
+  /Waiting for user confirmation/i,
+  /^\s*[│┃|]?\s*Do you trust (?:the contents of this project|the files in this folder)\?/im
+];
+const QUESTION = /^\s*[│┃|]?\s*[△▲!]?\s*((?:Would you like|Do you want|Do you trust|Allow|Approve|Apply|Permission required)[^\n│┃|]{0,160})/im;
+
+function createTraits(builtins) {
+  const byCommand = new Map();
+  for (const def of builtins) if (def.command && def.id !== 'fake') byCommand.set(commandName(def.command), def);
+
+  // The built-in whose CLI `def` runs, or null. Reporting through Claude Code's hooks is being
+  // Claude Code, whatever the command is called.
+  function family(def) {
+    if (!def || def.id === 'shell') return null;
+    if (def.detect === 'claude-hooks') return builtins.find((d) => d.id === 'claude') || null;
+    return builtins.find((d) => d.id === def.id) || byCommand.get(commandName(def.command)) || null;
+  }
+  const trait = (def, key) => {
+    if (def && def[key] !== undefined) return def[key];
+    const base = family(def);
+    return base && base[key] !== undefined ? base[key] : null;
+  };
+
+  // What the interface asks about: plain data, sent with GET /agents.
+  function capabilities(def) {
+    const hooks = def.detect === 'claude-hooks';
+    const base = family(def);
+    const chat = trait(def, 'chat');
+    const log = !hooks && !!trait(def, 'log');
+    // Claude Code's conversation is found through its hooks: without them there is none.
+    const adapter = chat === 'claude' && !hooks ? null : chat;
+    const shell = def.id === 'shell';
+    const change = trait(def, 'modelSwitch');
+    return {
+      family: base ? base.id : null,
+      state: shell ? null : hooks ? 'hooks' : log ? 'log' : 'screen',
+      approvals: shell ? null : hooks ? 'cards' : 'terminal',
+      chat: adapter || null,
+      resume: !def.resumeArgs ? null : def.resumeSessionArgs ? 'conversation' : 'latest',
+      model: def.modelArg ? true : false,
+      modelSwitch: !change ? null : change.menu ? 'menu' : 'command',
+      modelSaved: !!(change && change.savesDefault),
+      permissionModes: def.permissionModes ? Object.keys(def.permissionModes) : [],
+      prompt: !def.promptArg || def.promptArg === 'none' ? null : def.promptArg === 'stdin' ? 'stdin' : 'argument',
+      context: hooks || log && trait(def, 'context') === true,
+      files: hooks ? 'events' : 'output'
+    };
+  }
+
+  return { family, trait, capabilities };
+}
+
+// The last lines with something on them: a dialog is at the bottom of the screen, and the
+// conversation above it may quote one.
+const tail = (text, n) => String(text).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split('\n').filter((l) => l.trim()).slice(-n).join('\n');
+
+// What a screen says about an agent without hooks: { asks: detail | null, busy, limit }.
+// `screen` is the trait; an agent without one is read with the generic dialogs only.
+function readScreen(screen, text) {
+  const bottom = tail(text, 18);
+  const match = (list) => (list || []).some((re) => re.test(bottom));
+  const asking = match((screen && screen.asks) || GENERIC_ASKS);
+  const question = asking ? QUESTION.exec(bottom) : null;
+  return {
+    asks: asking ? (question ? question[1].trim() : 'Waiting for an answer') : null,
+    busy: !asking && match(screen && screen.busy),
+    limit: match(screen && screen.limit)
+  };
+}
+
+module.exports = { createTraits, commandName, readScreen };

@@ -107,10 +107,13 @@ One object per tmux session:
   "since": 0,                           // epoch ms of the last state change
   "workspaceId": null, "agent": "claude",
   "state": "busy",                      // busy | input | perms | shell | done | error
-  "source": "hooks",                    // hooks | screen | activity
+  "source": "hooks",                    // hooks | screen | activity | log
   "attention": null,                    // needs-you | finished | error | null
   "asked": false,                       // perms: a question rather than a permission
   "quietFinish": false,                 // a finish here is not news to the user
+  "limit": null,                        // { resetsAt, pct?, exhausted? }: stopped by a usage limit
+  "handedOver": false,                  // another agent took the work over
+  "model": null,                        // as started; usage.model is the present one
   "detail": "", "usage": null, "background": 0 }
 ```
 
@@ -204,7 +207,7 @@ Images pasted or dropped on a terminal. Refused for agent tokens (403 `pastes.ag
 
 ## Events and notices
 
-`GET /events` is a server-sent event stream (at most 64 clients, a ping every 20 s). Event names: `sessions`, `usage`, `accounts`, `workspace`, `workspace-removed`, `project`, `project-removed`, `notice`, `git`, `task`, `task-removed`, `message`, `fanout`, `fanout-removed`, `automation`, `automation-removed`, `automation-run`, `crew`, `crew-removed`, `mission`, `mission-removed`, `mission-activity`, `check-run`, `checks`, `checkpoint`, `timeline`, `chat`, `harness`, `restore`.
+`GET /events` is a server-sent event stream (at most 64 clients, a ping every 20 s). Event names: `sessions`, `usage`, `accounts`, `workspace`, `workspace-removed`, `project`, `project-removed`, `notice`, `git`, `task`, `task-removed`, `message`, `fanout`, `fanout-removed`, `automation`, `automation-removed`, `automation-run`, `crew`, `crew-removed`, `mission`, `mission-removed`, `mission-activity`, `check-run`, `checks`, `checkpoint`, `timeline`, `chat`, `handoff`, `handoff-removed`, `harness`, `restore`.
 
 | Path | Notes |
 |---|---|
@@ -234,7 +237,8 @@ Permission is `manual`, `auto` or `yolo`. Prompts are at most 64 KB.
 
 | Endpoint | Query or body | Notes |
 |---|---|---|
-| `GET /agents` | | Built-in and custom agents, and which are installed |
+| `GET /agents` | | Built-in and custom agents, and which are installed. `provider`, and `capabilities`: `{ family, state, approvals, chat, resume, model, modelSwitch, modelSaved, permissionModes, prompt, context, files }`, `null` or `false` for what the agent cannot do ([matrix](qa/agent-parity.md#after)) |
+| `GET /agents/models` | `agent`, `refresh=1` | `{ agent, provider, source, verified, checkedAt, models: [{ id, name, family, context, vision, quota }], custom, change, saved, quota }`. `source`: `cli`, `table` or `none`; `quota`: `{ pct, resetsAt, exhausted }` or `null` when not known |
 | `POST /agents/save`, `/agents/delete` | agent definition, `{ id }` | Custom agents, at most 50 |
 | `GET /agents/versions` | `refresh=1` | `{ updates, agents: [{ id, name, command, available, installed, latest, update, source, installCommand, updateCommand, superseded }] }` for the built-in agents. `superseded` is `null`, or `{ by, name, since }` when the vendor replaced the CLI with another built-in agent (Gemini CLI, by Antigravity CLI): it is then not offered for installation. `installed` and `latest` are version strings or `null` (unknown); `update` is true only when both are known and `latest` is newer; `source` is `npm` or `null`; the two commands are those of this platform, `null` when none is documented. Installed versions are cached 5 minutes (`refresh=1` reads them again), the registry answer 6 hours. `updates` is false with `GHOSTDEV_AGENT_UPDATES=off`. See [agent-updates.md](agent-updates.md) |
 | `POST /agents/setup` | `{ id, action }`, `action`: `install` or `update` | Opens a terminal session `g-setup-<id>` with the catalogue's command typed and **not** run; the user presses Enter there. Answers `{ session, command, action, agent }`. 400 `agent.unknown`, `agentSetup.action`, `agentSetup.noCommand`; 409 `agentSetup.tooMany` |
@@ -456,6 +460,10 @@ The browser of a workspace, for the panel that shows it ([agent-browser.md](agen
 | `POST /messages/send` | `{ to, project?, body }`, body at most 4000 characters |
 | `POST /messages/read` | `{ ids }` or `{ all: true, project? }` |
 
+## Handoff
+
+`/handoff/*`: continue with another agent, reviews, the model of a running session. See [handoff.md](handoff.md#api).
+
 ## Automations
 
 | Endpoint | Query or body |
@@ -547,7 +555,7 @@ Pairing phones through a relay; see [remote-access.md](remote-access.md). Reques
 
 ## Chat
 
-A session's turns as structured steps, read from the agent's transcript (Claude Code only for now). The step model, the cursor and the limits are in [chat.md](chat.md).
+A session's turns as structured steps, read from the agent's own record (Claude Code, Codex, Antigravity). The step model, the cursor and the limits are in [chat.md](chat.md).
 
 | Endpoint | Query |
 |---|---|

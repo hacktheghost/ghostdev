@@ -6,12 +6,15 @@
 //   "shells:N", "agents:N"  (with --settings) end the turn with N such tasks still running
 //   "ask:question"  (with --settings) ask a question and wait for an answer
 //   "fail:api"      (with --settings) end the turn with an API error
+//   "fail:limit"    (with --settings) end the turn because the account's limit is reached
 // With --settings it behaves like Claude Code towards hooks and the status line.
 // GHOSTDEV_FAKE_TRANSCRIPT=1 (the interface checks, under a temporary HOME only): it also keeps
 // a transcript the way Claude Code does, so the chat view has a conversation to show; the
 // answer of every turn is GHOSTDEV_FAKE_REPLY, and a prompt "sh:COMMAND" runs COMMAND in the
 // session's environment (the `ghostdev` command is "$GHOSTDEV_CLI"), as an agent's tool would.
 // `node --test` also loads this file, so without --agent it does nothing.
+// GHOSTDEV_FAKE_BOX=1: it waits behind an input box drawn like Claude Code's, which is what
+// ghostdev looks for before it types a message.
 const fs = require('fs');
 const P = require('path');
 const http = require('http');
@@ -106,6 +109,9 @@ function sh(command, input) {
   });
 }
 
+const RULE = '─'.repeat(40);
+const BOX = process.env.GHOSTDEV_FAKE_BOX ? `\n${RULE}\n❯ \n${RULE}\n  ? for shortcuts\x1b[2A\r\x1b[2C` : '';
+
 async function main() {
   const options = parse(process.argv.slice(process.argv.indexOf('--agent') + 1));
   report(options);
@@ -153,6 +159,7 @@ async function main() {
       process.stdout.write('.');
       await new Promise((r) => setTimeout(r, 250));
     }
+    if (/fail:limit/.test(prompt)) { console.log('Usage limit reached.'); return hook('StopFailure', { error: 'rate_limit' }); }
     if (/fail:api/.test(prompt)) return hook('StopFailure', { error: 'server_error' });
     if (/ask:question/.test(prompt) && settings) {
       const question = { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Red or blue?' }] } };
@@ -185,8 +192,9 @@ async function main() {
 
   if (options.prompt) await turn(options.prompt);
   for (;;) {
-    process.stdout.write('fake> ');
+    process.stdout.write(BOX || 'fake> ');
     const line = await nextLine();
+    if (BOX) process.stdout.write('\x1b[J');
     if (line === null || line === 'quit') break;
     if (line) await turn(line);
   }

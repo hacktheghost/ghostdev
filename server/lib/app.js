@@ -26,6 +26,9 @@ const { createCodexUsage } = require('./usage-codex');
 const { createAccounts } = require('./accounts');
 const { createHooks } = require('./hooks');
 const { createSessions } = require('./sessions');
+const { createAgentLogs } = require('./agent-logs');
+const { createModels } = require('./models');
+const chatAdapters = require('../modules/chat/adapters');
 const { createRestore } = require('./restore');
 const { createMonitor } = require('./monitor');
 const { registerCore, registerFiles } = require('./routes');
@@ -52,6 +55,7 @@ function createApp(cfg, version, options = {}) {
   // report goes to another agent.
   const watching = createWatching();
   const quietTurns = createFlags();
+  const succeeded = createFlags(); // sessions whose work another agent took over (modules/handoff.js)
   const keepStopped = createFlags();
   const quietFinish = (name, workspaceId) => watching.has(name) || quietTurns.of(workspaceId);
   const git = createGit(cfg);
@@ -131,7 +135,23 @@ function createApp(cfg, version, options = {}) {
     }
   });
   hooks.watch((session, event) => usage.observe(session, event));
-  const sessions = createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish });
+  // Agents without hooks: their state from the conversation record they keep.
+  const trait = (id, name) => { const def = agents.get(id); return def ? agents.traits.trait(def, name) : null; };
+  const agentLogs = createAgentLogs({
+    env: cfg.env,
+    adapterFor(id) {
+      const def = agents.get(id);
+      const adapter = def && agents.traits.capabilities(def).state === 'log' ? chatAdapters.forAgent(def) : null;
+      return adapter && adapter.createState ? adapter : null;
+    },
+    cwdOf: (id) => { try { return workspaces.path(id); } catch (e) { return null; } },
+    // Kept like Claude Code's, so that a restart resumes this conversation and not the latest.
+    found: (record, { id }) => { if (id) launches.patch(record.session, { claudeSessionId: id }); },
+    onPrompt: hooks.turnStarted
+  });
+  const models = createModels({ cfg, agents, resolvePath, usage, agentLogs });
+  const sessions = createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish, handedOver: succeeded.of,
+    agentLogs, screenOf: (id) => trait(id, 'screen'), onPrompt: hooks.turnStarted, limitOf: (record) => (record ? models.quota(record.agent, record.model) : null) });
   monitor = createMonitor({ sessions, events, observers: [workspaces.observe] });
   events.on('git', ({ ws } = {}) => { if (ws) gitStats.invalidate(ws); });
 
@@ -141,13 +161,13 @@ function createApp(cfg, version, options = {}) {
   registerCore(router.route, { version, tmuxSocket, stats, sessions, events, notices, usage, watching, restore });
   registerFiles(router.route, cfg, { isBlockedAddress: options.isBlockedAddress || isBlockedAddress });
   const agentVersions = createAgentVersions({ cfg, agents, resolvePath, terminal: tmux });
-  registerWork(router.route, { agents, agentVersions, projects, workspaces, gitStats, changed: () => { sessions.refresh(); poke(); } });
+  registerWork(router.route, { agents, agentVersions, models, projects, workspaces, gitStats, changed: () => { sessions.refresh(); poke(); } });
   accounts.routes(router.route);
   hooks.register(router.route);
   auth.routes(router.route);
   const modules = loadModules(options.modulesDir || P.join(__dirname, '..', 'modules'),
-    { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, gitStats, notices, hooks, hookSettings, terminal: tmux, inspector,
-      quietFinish: quietTurns, keepStopped, auth, front: () => front, agentAuth: createAgentAuth({ launches, workspaces }) });
+    { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models, gitStats, notices, hooks, hookSettings, terminal: tmux, inspector,
+      quietFinish: quietTurns, succeeded, keepStopped, auth, front: () => front, agentAuth: createAgentAuth({ launches, workspaces }) });
 
   let stopping = null;
   return {

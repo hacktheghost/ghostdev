@@ -1,4 +1,5 @@
 // Text field with a filtered suggestion list (ARIA combobox). Free text stays allowed.
+// Options: { value, group?, text?, hint? }; `text` is shown instead of the value, `hint` after it.
 import { h, setText } from '../core/dom.js';
 import { fold } from '../core/format.js';
 
@@ -21,7 +22,7 @@ export function combobox(input, { label, getOptions, onPick }) {
 
   function render() {
     const query = typed ? fold(input.value.trim()) : '';
-    shown = getOptions().filter((o) => fold(o.value).includes(query)).slice(0, 80);
+    shown = getOptions().filter((o) => fold(o.text ? o.value + ' ' + o.text : o.value).includes(query)).slice(0, 80);
     active = Math.max(0, Math.min(active, shown.length - 1));
     let group = null;
     const nodes = [];
@@ -31,7 +32,8 @@ export function combobox(input, { label, getOptions, onPick }) {
         nodes.push(h('div', { class: 'combo-group', role: 'presentation', text: group }));
       }
       const item = h('div', { class: 'combo-item' + (i === active ? ' active' : ''), role: 'option', id: id + '-' + i, 'aria-selected': String(option.value === input.value) });
-      setText(item, option.value);
+      if (option.text || option.hint) item.append(h('span', { class: 'combo-text', text: option.text || option.value }), h('span', { class: 'combo-hint', text: option.hint || '' }));
+      else setText(item, option.value);
       // Keeps focus in the field while picking with the pointer.
       item.addEventListener('pointerdown', (e) => e.preventDefault());
       item.addEventListener('click', () => pick(i));

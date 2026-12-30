@@ -55,6 +55,7 @@ Read [docs/SECURITY.md](docs/SECURITY.md) before running agents unattended: appr
 | Tiles and floating windows | UI | [workspaces.md](docs/workspaces.md#layouts) |
 | Changes panel and diff viewer | UI + API | [workspaces.md](docs/workspaces.md#changes-and-diffs) |
 | Fan-out, compare, pick | UI + API | [workspaces.md](docs/workspaces.md#fan-out-compare-pick) |
+| Continue with another agent, reviews between agents, models | UI + API | [handoff.md](docs/handoff.md) |
 | Task board, agent messages | UI + API, agent CLI | [workspaces.md](docs/workspaces.md#task-board) |
 | Automations | UI + API | [workspaces.md](docs/workspaces.md#automations), [automation-triggers.md](docs/automation-triggers.md) |
 | Preview of dev servers, with an element picker that sends a selector and HTML excerpt to the agent | UI + API, off by default | [workspaces.md](docs/workspaces.md#preview) |

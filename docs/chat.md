@@ -4,7 +4,7 @@
 
 The chat view shows what an agent did in a session as a list of steps (prompts, replies, reasoning, tool calls with their results, file edits, questions, permission requests) instead of the raw terminal. The server reads the agent's own record of the conversation; it stores no copy of it.
 
-Today this works for **Claude Code** and **Antigravity CLI** (`agy`) sessions that ghostdev starts. Other agents have no adapter yet: see [Agents](#agents).
+This works for **Claude Code**, **Codex** and **Antigravity CLI** (`agy`) sessions that ghostdev starts. Other agents have no adapter: see [Agents](#agents).
 
 ## Where the steps come from
 
@@ -276,9 +276,9 @@ An adapter (`server/modules/chat/adapters.js`) says where an agent's record is, 
 |---|---|---|
 | Claude Code | `<config dir>/projects/<project>/<session id>.jsonl`, named by `transcript_path` in hook events. Format internal and undocumented; checked against 2.1.358 | Adapter `claude` |
 | Antigravity CLI (`antigravity`, or custom `agy`) | `<app data dir>/brain/<conversation id>/.system_generated/logs/transcript_full.jsonl`, mapped from the workspace folder via `cache/last_conversations.json` (fallbacks: `history.jsonl`, `cache/conversation_metadata.json`). Checked against 1.6.5; see [antigravity-cli.md](research/antigravity-cli.md) | Adapter `antigravity` |
-| Codex CLI | Its documentation names `~/.codex/history.jsonl` (under `CODEX_HOME`), which holds prompts only. Where and how full sessions are stored is not documented | unknown |
+| Codex CLI | `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl`: the newest that began after the session did, in its folder. Read from Codex's source, which does not promise the format; not run against a real Codex. See [agent-parity.md](qa/agent-parity.md#sources) | Adapter `codex` |
 | Gemini CLI | Its documentation says sessions are saved under `~/.gemini/tmp/<project_hash>/chats/`. The file format is not stated | unknown |
-| opencode | Its documentation names a database at `~/.local/share/opencode/opencode.db`. Neither its engine nor its schema is documented, and the server has no database driver | unknown |
+| opencode | Conversations are in a database behind its own server. Neither engine nor schema is documented | none |
 
 Sessions of agents without an adapter answer 404 `chat.noTranscript`.
 

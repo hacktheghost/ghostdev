@@ -53,7 +53,9 @@ function createDelivery({ app, messages, name, held, sender = null }) {
   function primary(sessions, ws) {
     const own = sessions.filter((s) => s.workspaceId === ws.id && s.agent && s.agent !== 'shell')
       .sort((a, b) => Number(a.name.split('-').pop()) - Number(b.name.split('-').pop()));
-    return own.find((s) => s.agent === ws.agent) || own[0] || null;
+    // An agent that handed its work over, or ran out of its limit, speaks only if nobody else can.
+    const able = own.filter((s) => !s.limit && s.state !== 'shell' && s.state !== 'done' && !(app.succeeded && app.succeeded.of(s.name)));
+    return able.find((s) => s.agent === ws.agent) || able[0] || own.find((s) => s.agent === ws.agent) || own[0] || null;
   }
 
   async function deliverTo(id, list, sessions) {

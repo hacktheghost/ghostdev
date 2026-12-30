@@ -194,7 +194,7 @@ exports.register = (app) => {
     if (chosen.some((r) => !r || (r.ws ? r.ws !== session.workspaceId : r.s !== s))) refuse(404, 'no such image', 'pastes.notFound');
 
     let hazard = session.state === 'perms' ? 'approval' : null;
-    const claude = session.agent === 'claude' || session.source === 'hooks';
+    const claude = session.agent === 'claude' || session.source === 'hooks'; // its input box, whoever started it
     // Once the agent has left, what remains is a shell: nothing there to answer.
     if (!hazard && session.state !== 'shell' && (claude || (session.agent && session.agent !== 'shell'))) {
       const screen = (await app.sessions.peek(s, 60)).text;

@@ -21,7 +21,9 @@ Being at the prompt is not the same as needing you, so each session also carries
 | `asked` | With `perms`: it is a question rather than a permission |
 | `quietFinish` | A finish here is not news: a crew member or helper reports to another agent, a lead is waiting for them, or the session is open on a screen |
 
-Notices follow the same split with their `level`: `attention` (needs you), `error`, and `info` for a finished turn (code `session.finished`), which only lands in the inbox. Claude Code's `Stop` payload does not say whether the last message asks for something, so a turn that ends with a question in plain text counts as finished; a question asked with `AskUserQuestion` or an elicitation counts as `needs-you`. For agents without hooks, silence cannot be told from a dialog, so they are reported as `finished` when their output stops.
+Notices follow the same split with their `level`: `attention` (needs you), `error`, and `info` for a finished turn (code `session.finished`), which only lands in the inbox. Claude Code's `Stop` payload does not say whether the last message asks for something, so a turn that ends with a question in plain text counts as finished; a question asked with `AskUserQuestion` or an elicitation counts as `needs-you`. For agents with neither hooks, a session log nor a known dialog on screen, silence cannot be told from a dialog, so they are reported as `finished` when their output stops.
+
+`limit` is `null`, or `{ resetsAt, pct?, exhausted? }` when the turn ended because the account ran out. `handedOver` is true once another agent [took the work over](handoff.md).
 
 ## Sources
 
@@ -29,7 +31,8 @@ Each session says where its state came from in `source`:
 
 - **`hooks`**: Claude Code sessions that ghostdev starts report their own events (prompt submitted, tool use, permission request, stop, failure, end). This does not depend on the look of the screen. If the screen clearly disagrees with an old hook state (a dialog that was answered, or nothing for 10 minutes), the screen wins.
 - **`screen`**: Claude Code started by hand in a session. The rules below apply.
-- **`activity`**: other agents. Busy while the terminal content changed in the last 4 seconds, otherwise waiting; `done` or `error` from the exit status. Idle and thinking cannot be told apart.
+- **`log`**: Codex and Antigravity. The state is read from the record the agent keeps of its session: a turn that began, ended, failed or hit the limit of the account. An approval dialog is not in it, so the screen is read for that. When the record is silent while the screen moves, `activity` decides.
+- **`activity`**: other agents. Busy while the terminal content changed in the last 4 seconds, otherwise waiting; `done` or `error` from the exit status. Idle and thinking cannot be told apart, except where the agent's definition has patterns for its screen (`screen` in `server/lib/agents.js`): a dialog on screen then gives `perms`.
 
 ## Screen rules
 
