@@ -23,12 +23,15 @@ function registerCore(route, { version, tmuxSocket = null, stats, sessions, even
   route('GET', '/notices', (req, res, query) => notices.since(query.get('since'), query.get('limit')));
   route('GET', '/events', async (req, res) => {
     if (usage.watch) usage.watch();
-    const list = await sessions.list();
-    // What is not running first: a page keeps the tabs of those sessions.
-    const initial = [['restore', await restore.view()], ['sessions', list], ['usage', usage.get()]];
+    const gather = async () => {
+      const list = await sessions.list();
+      await restore.view();
+      // What is not running first: a page keeps the tabs of those sessions.
+      return [['restore', restore.now], ['sessions', list], ['usage', usage.get]];
+    };
     // Somebody the server is shared with never gets the whole stream: without a view, none.
     const partial = req.person && req.person.role !== 'owner';
-    events.attach(req, res, initial, partial ? req.eventFor || (() => undefined) : null);
+    return events.attach(req, res, gather, partial ? req.eventFor || (() => undefined) : null);
   });
 
   route('GET', '/sessions', (req, res, query) => (query.get('fresh') === '1' ? sessions.listNow() : sessions.list()));

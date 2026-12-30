@@ -38,6 +38,15 @@ Triage of the first complete run of `cd server && node --test` on Windows: the `
 | `agent-trust.test.js`, end to end: 400 `fs.pathRequired` | The harness copies `process.env` into a plain object, where the variable is `Path`, so `box.env.PATH` was `undefined` and the server had no git. Adding the project failed unnoticed, and the call after it had no project id. The same `PATH` gives the same 400 on Linux | The harness spells it `PATH`; the test checks that the project was added |
 | `assistant.test.js`, "an agent that cannot continue its conversation is started plain": 409 `assistant.agentMissing` | The stand-in agent was `/bin/sh` with a script; the server rightly says it is not installed | A Node script |
 
+### The run of desktop-v0.1.0-preview.17
+
+Two failures, both from causes in the product. The fixes were checked on Linux only.
+
+| Test | Cause | What was done |
+|---|---|---|
+| `resume.test.js`, "shells come back empty in the folder they were in": the folder never changed after `cd` | The tests use Git Bash there. The session host started the shell of a workspace without the variables of the default shell (`shellEnv`), where its prompt hook is; and the hook told `$PWD`, a path such as `/d/a/x` that Windows does not know | `launch` adds `shellEnv` of `setDefaults` to the default shell; the hook tells the path of `pwd -W`, with OSC 9;9 as the other shells do. The test waits for the prompt before typing, and its loose session is the default shell: a bare `cmd.exe` has no hook |
+| `assistant.test.js`, "ending a session or archiving a workspace waits for the user": no `notice` | `GET /events` counted a client only once its first data was gathered, and lost what was emitted meanwhile. Gathering takes longer since `restore` is part of it. The same on the session host on Linux | The client counts from the start; what is emitted meanwhile follows the first data (`lib/events.js`) |
+
 ## Also changed in the product
 
 Found while reading, with no test failing for it:

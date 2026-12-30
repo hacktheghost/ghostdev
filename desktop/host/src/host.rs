@@ -222,17 +222,17 @@ impl Host {
                 checked(&p.name)?;
                 let mut env = stages::base_env();
                 stages::merge(&mut env, p.env);
-                let shell = {
+                let (shell, shell_env) = {
                     let defaults = self.defaults.lock().unwrap_or_else(|e| e.into_inner());
                     if defaults.shell_argv.is_empty() {
-                        stages::default_shell(&env)
+                        (stages::default_shell(&env), stages::Env::new())
                     } else {
-                        defaults.shell_argv.clone()
+                        (defaults.shell_argv.clone(), defaults.shell_env.clone())
                     }
                 };
                 let host = self.clone();
                 let session = blocking(move || {
-                    let plan = Plan::load(Path::new(&p.dir), env, Path::new(&p.cwd), shell);
+                    let plan = Plan::load(Path::new(&p.dir), env, Path::new(&p.cwd), shell, shell_env);
                     host.create(&p.name, Work::Launch(Box::new(plan)), DEFAULT_SIZE)
                 })
                 .await??;

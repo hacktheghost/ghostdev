@@ -254,7 +254,7 @@ function createApp(cfg, version, options = {}) {
         auth.stop();
         events.close();
         if (tmux.close) tmux.close();
-        stopping = Promise.all([monitor.stop(), store.flush(), log.flush(), ...flushing]).catch((e) => console.error(`[stop] ${e.message}`));
+        stopping = Promise.all([monitor.stop(), store.flush(), log.flush(), ...flushing]).catch((e) => console.error(`[stop] ${e.message}`)).then(() => store.close());
       }
       return stopping;
     },

@@ -60,4 +60,4 @@ An agent is only put to sleep when all of this is certain:
 
 ## Windows
 
-The same, with the session host in place of tmux. The host does not keep sessions when it ends, so quitting it from the desktop app counts as a restart. Its start time is taken from the file it writes when it starts (`host.json`). The folder of a shell is known only when the shell reports it (PowerShell and cmd do, through ghostdev's prompt hook); otherwise it opens in the workspace's folder, or in your home. All of this was tested with the session host on Linux, not on Windows.
+The same, with the session host in place of tmux. The host does not keep sessions when it ends, so quitting it from the desktop app counts as a restart. Its start time is taken from the file it writes when it starts (`host.json`). The folder of a shell is known only when the shell reports it (PowerShell, cmd and Git Bash do, through ghostdev's prompt hook); otherwise it opens in the workspace's folder, or in your home. All of this was tested with the session host on Linux, not on Windows.

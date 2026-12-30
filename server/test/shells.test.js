@@ -127,7 +127,7 @@ test('the init texts report the folder as OSC 9;9', () => {
 test('shellEnv: only Git Bash needs variables, and respects init=false', () => {
   const env = shellEnv({ id: 'gitbash', file: GITBASH }, { init: true });
   assert.strictEqual(env.CHERE_INVOKING, '1');
-  assert.match(env.PROMPT_COMMAND, /\]7;file:\/\//);
+  assert.match(env.PROMPT_COMMAND, /\]9;9;/);
   assert.deepStrictEqual(shellEnv({ id: 'gitbash', file: GITBASH }, { init: false }), { CHERE_INVOKING: '1' });
   const before = process.env.GHOSTDEV_SHELL_INIT;
   process.env.GHOSTDEV_SHELL_INIT = 'off';
@@ -135,18 +135,18 @@ test('shellEnv: only Git Bash needs variables, and respects init=false', () => {
   finally { if (before === undefined) delete process.env.GHOSTDEV_SHELL_INIT; else process.env.GHOSTDEV_SHELL_INIT = before; }
   for (const id of ['bash', 'zsh', 'pwsh', 'powershell', 'cmd']) assert.deepStrictEqual(shellEnv({ id, file: id }), {});
 
-  // Executing PROMPT_COMMAND in real bash percent-encodes spaces, #, %, ? and UTF-8 into a valid file:// URL.
-  const pwd = '/c/Users/John Doe/my#repo%1?q=2/ñ';
-  const out = execFileSync('bash', ['-c', 'PWD=$1; eval "$PROMPT_COMMAND"', 'test', pwd], {
-    env: { PATH: process.env.PATH, HOSTNAME: 'myhost', PROMPT_COMMAND: env.PROMPT_COMMAND }, encoding: 'utf8'
+  // PROMPT_COMMAND in a real bash. `pwd -W` is Git Bash's own: a function stands in for it.
+  const reports = (script) => execFileSync('bash', ['-c', script], {
+    env: { PATH: process.env.PATH, PROMPT_COMMAND: env.PROMPT_COMMAND }, encoding: 'utf8'
   });
-  const m = out.match(/^\x1b\]7;(file:\/\/[^\x1b]+)\x1b\\$/);
-  assert.ok(m, `unexpected OSC 7: ${JSON.stringify(out)}`);
-  const u = new URL(m[1]);
-  assert.strictEqual(u.hostname, 'myhost');
-  assert.strictEqual(u.hash, '');
-  assert.strictEqual(u.search, '');
-  assert.strictEqual(decodeURIComponent(u.pathname), pwd);
+  const osc = (dir) => `\x1b]9;9;"${dir}"\x1b\\`;
+  const pwdW = (dir) => `pwd() { [ "$1" = -W ] && printf '%s\\n' '${dir}'; }; `;
+  const prompt = 'eval "$PROMPT_COMMAND"; ';
+  assert.strictEqual(reports(pwdW('C:/Users/John Doe/my#repo%1;q=2/ñ') + prompt), osc('C:\\Users\\John Doe\\my#repo%1;q=2\\ñ'));
+  assert.strictEqual(reports(pwdW('//nas/share/x') + prompt), osc('\\\\nas\\share\\x'));
+  // Asked again only when the folder changed.
+  assert.strictEqual(reports(`PWD=/c/a; ${pwdW('C:/a')}${prompt}${pwdW('C:/b')}${prompt}PWD=/c/b; ${prompt}`), osc('C:\\a') + osc('C:\\a') + osc('C:\\b'));
+  assert.strictEqual(reports(`pwd() { return 2; }; PWD=/home/u; ${prompt}`), osc('/home/u'), 'a bash without it');
 });
 
 test('commandShell runs user text and keeps its exit status', () => {
