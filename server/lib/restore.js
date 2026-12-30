@@ -89,7 +89,7 @@ function createRestore({ cfg, store, events, launches, tmux, workspaces, agents,
       const created = live.get(r.session);
       if (created !== undefined && created * 1000 <= r.created + SAME_SESSION_MS) continue; // still there
       if (mode !== 'off' && !closedThere(r)) pending.set(r.session, {
-        session: r.session, workspaceId: r.workspaceId, agent: r.agent, permission: r.permission || null, model: r.model || null,
+        session: r.session, workspaceId: r.workspaceId, agent: r.agent, permission: r.permission || null, model: r.model || null, account: r.account || null,
         conversation: r.claudeSessionId || null, created: r.created, lostAt: now
       });
       // The workspace no longer lists it. Set aside, not destroyed: should tmux list this very
@@ -117,7 +117,7 @@ function createRestore({ cfg, store, events, launches, tmux, workspaces, agents,
         pending.delete(name); // whatever happens, it is not offered twice
         try {
           const started = await workspaces.terminal({
-            id: p.workspaceId, agent: p.agent, permission: p.permission, model: p.model, resume: !!def.resumeArgs, conversation: p.conversation
+            id: p.workspaceId, agent: p.agent, permission: p.permission, model: p.model, resume: !!def.resumeArgs, conversation: p.conversation, account: p.account
           });
           restored.push({ was: name, session: started.session, workspaceId: p.workspaceId, agent: p.agent, resumed: !!def.resumeArgs });
         } catch (e) {

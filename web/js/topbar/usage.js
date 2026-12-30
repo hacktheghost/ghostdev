@@ -1,94 +1,124 @@
-// Usage limits for Claude and Antigravity: "5h 76% · wk 13%", with reset times in a tooltip and popover.
-import { $, h, setAttr, setText } from '../core/dom.js';
+// Usage limits per service: a meter in the bar with the limit that will stop you first, and a
+// panel with all of them. What a limit is and which one counts is decided in limits-model.js.
+import { $, h, icon, setAttr } from '../core/dom.js';
 import * as store from '../core/store.js';
-import { clock, span } from '../core/format.js';
-import { t } from '../i18n/index.js';
+import { ago, clock, span } from '../core/format.js';
+import { lang, t } from '../i18n/index.js';
+import { serviceMark } from '../ui/service-mark.js';
+import { current, level, mostConstraining, runsOutAt } from './limits-model.js';
 
-const level = (pct) => (pct >= 85 ? 'high' : pct >= 65 ? 'mid' : 'ok');
-const WINDOWS = [['fiveHour', 'usage5h', 'usage5hLong'], ['sevenDay', 'usageWeek', 'usageWeekLong']];
+const WEEK = 7 * 24 * 60;
+export const METERS = [['claude', 'usage'], ['codex', 'usage-codex'], ['antigravity', 'usage-antigravity']];
 
-const formatReset = (resetsAt) => (resetsAt > Date.now()
-  ? t('resetsIn', { time: span(resetsAt - Date.now()), at: clock(resetsAt) })
-  : resetsAt ? t('resetsDue') : '');
-
-const knownWindows = (limits) => WINDOWS.filter(([key]) => limits?.[key]);
-
-// What the bar shows of a meter: the five-hour window, or the only one known.
-const barWindows = (limits) => {
-  const known = knownWindows(limits);
-  const five = known.filter(([key]) => key === 'fiveHour');
-  return five.length ? five : known.slice(0, 1);
+const servicesOf = (id) => (store.data.usage?.services || []).filter((s) => s.id === id);
+// The bar speaks of the account in use; the panel of every account something is known of.
+const inUse = (id) => {
+  const s = servicesOf(id).find((x) => x.active);
+  const limits = s ? current(s.limits) : [];
+  return limits.length ? { ...s, limits } : null;
 };
-// The same as text ("5h 88%"), for the menu that stands in for the meters on a narrow screen.
-export const usageHint = (limits) => barWindows(limits).map(([key, short]) => t(short) + ' ' + limits[key].pct + '%').join('');
+export const hasUsage = (id) => !!inUse(id);
 
-export const hasClaudeUsage = (usage) => knownWindows(usage).length > 0;
-export const hasAntigravityUsage = (usage) => knownWindows(usage?.antigravity?.gemini).length > 0;
+// ---- words --------------------------------------------------------------------
 
-function renderMeter(button, limits, { mark, titleKey, popId, renderDetails }) {
-  if (!button) return;
-  const known = knownWindows(limits);
-  button.hidden = !known.length;
-  if (!known.length) return;
-  // The bar shows the five-hour window alone; the weekly one waits in the popover and the tooltip.
-  const parts = barWindows(limits).map(([key, short]) => h('span', { class: 'usage-part ' + level(limits[key].pct) },
-    h('span', { class: 'usage-label', text: t(short) }), ' ', h('span', { class: 'usage-value', text: limits[key].pct + '%' })));
-  // The service's mark instead of its name: the name is in the tooltip and the accessible label.
-  const nodes = [h('img', { class: 'usage-mark', src: 'brand/services/' + mark + '.svg', alt: '', width: 14, height: 14 })];
-  parts.forEach((p, i) => nodes.push(...(i ? [h('span', { class: 'usage-sep', text: '·' }), p] : [p])));
-  button.replaceChildren(...nodes);
-  const label = known.map(([key, , long]) => t(long) + ' ' + limits[key].pct + '%').join(', ');
-  const tooltip = known.map(([key, , long]) => {
-    const reset = formatReset(limits[key].resetsAt);
-    return t(long) + ' ' + limits[key].pct + '%' + (reset ? ' (' + reset + ')' : '');
-  }).join(', ');
-  setAttr(button, 'aria-label', t(titleKey) + ': ' + label);
-  setAttr(button, 'title', t(titleKey) + ': ' + tooltip);
-  if ($(popId)?.matches(':popover-open')) renderDetails();
+const day = (ms) => new Intl.DateTimeFormat(lang(), { month: 'short', day: 'numeric' }).format(ms);
+const moment = (ms, dayOnly) => (dayOnly ? day(ms) : ms - Date.now() > 6 * 86400000 ? `${day(ms)}, ${new Intl.DateTimeFormat(lang(), { hour: '2-digit', minute: '2-digit' }).format(ms)}` : clock(ms));
+
+export function resetText(l) {
+  if (!l.resetsAt) return '';
+  if (l.resetsDay) return t('resetsOn', { at: day(l.resetsAt) });
+  return l.resetsAt > Date.now() ? t('resetsIn', { time: span(l.resetsAt - Date.now()), at: moment(l.resetsAt) }) : t('resetsDue');
 }
 
-function renderDetails(body, limits, emptyKey) {
+export function limitName(l) {
+  if (l.scope === 'model') return t('limitModel', { model: l.model || l.label });
+  if (l.id === 'spend_limit') return t('limitSpend');
+  if (l.windowMins === 300) return t('usage5hLong');
+  if (l.windowMins === WEEK) return t('usageWeekLong');
+  return l.windowMins ? t('limitWindow', { time: span(l.windowMins * 60000) }) : l.label;
+}
+const shortName = (l) => (l.scope === 'model' ? l.model || l.label : l.id === 'spend_limit' ? '$' : l.windowMins === 300 ? t('usage5h') : l.windowMins === WEEK ? t('usageWeek') : l.windowMins ? span(l.windowMins * 60000) : l.label);
+const valueText = (l) => (l.state === 'reached' ? t('limitReached') : l.pct + '%');
+const bucketName = (l) => (l.bucket === 'Gemini models' ? t('bucketGemini') : l.bucket === 'Claude and GPT models' ? t('bucketOther') : l.bucket);
+const fullName = (l) => [bucketName(l), limitName(l)].filter(Boolean).join(', ');
+
+// "Fable: reached", for the menu that stands in for the meters on a narrow screen.
+export function usageHint(id) {
+  const top = mostConstraining(inUse(id)?.limits || []);
+  return top ? `${shortName(top)} ${valueText(top)}` : '';
+}
+
+// ---- the bar ------------------------------------------------------------------
+
+function renderMeter(id, button) {
+  const service = inUse(id);
+  button.hidden = !service;
+  if (!service) return;
+  const top = mostConstraining(service.limits);
+  const reached = top.state === 'reached';
+  button.classList.toggle('is-reached', reached);
+  button.replaceChildren(serviceMark(id, service.name, 'bar'), h('span', { class: 'usage-part ' + level(top) },
+    h('span', { class: 'usage-label', text: shortName(top) }), ' ',
+    reached ? icon('blocked', 'usage-blocked') : h('span', { class: 'usage-value', text: top.pct + '%' })));
+  const say = (l) => [`${fullName(l)}: ${valueText(l)}`, resetText(l)].filter(Boolean).join(', ');
+  const title = t('usageTitleOf', { service: service.name });
+  setAttr(button, 'aria-label', `${title}. ${say(top)}`);
+  setAttr(button, 'title', `${title}\n${service.limits.map(say).join('\n')}`);
+}
+
+// ---- the panel ----------------------------------------------------------------
+
+function limitRow(l, service) {
+  const reached = l.state === 'reached';
+  const runsOut = runsOutAt(l, service.checkedAt);
+  let bar = null;
+  if (l.pct !== null) {
+    const fill = h('span');
+    fill.style.width = (reached ? 100 : l.pct) + '%';
+    bar = h('span', { class: 'meter-bar', role: 'progressbar', 'aria-label': fullName(l), 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(l.pct) }, fill);
+  }
+  const reset = resetText(l);
+  return h('section', { class: 'limit ' + level(l) + (reached ? ' reached' : ''), 'data-limit': l.id },
+    h('div', { class: 'limit-head' }, h('h3', { text: limitName(l) }),
+      h('span', { class: 'limit-value' }, reached ? icon('blocked') : null, reached && l.pct !== null && l.pct < 100 ? `${t('limitReached')} (${l.pct}%)` : valueText(l))),
+    bar,
+    reset ? h('p', { class: 'muted', text: reset }) : null,
+    runsOut ? h('p', { class: 'limit-pace', text: t('limitPace', { at: moment(runsOut) }) }) : null,
+    reached && l.source === 'claude-error' ? h('p', { class: 'muted', text: [l.seenAt ? t('limitSeen', { ago: ago(l.seenAt) }) : '', l.scope === 'model' ? t('limitNoPct') : ''].filter(Boolean).join(' ') }) : null);
+}
+
+const SOURCE = { claude: 'sourceClaude', antigravity: 'sourceAntigravity', codex: 'sourceCodex' };
+
+function serviceView(service, several) {
+  const limits = current(service.limits).sort((a, b) => (b.state === 'reached') - (a.state === 'reached'));
+  if (!limits.length) return [];
+  const buckets = [...new Set(limits.map((l) => l.bucket))];
+  const age = service.checkedAt ? t('limitUpdated', { ago: ago(service.checkedAt) }) : '';
+  return [
+    several ? h('p', { class: 'limit-account' }, h('strong', { text: service.account?.name || t('acc_default') }), service.active ? h('span', { class: 'chip', text: t('acc_inUse') }) : null) : null,
+    ...buckets.flatMap((b) => [buckets.length > 1 || b ? h('p', { class: 'limit-bucket', text: b ? bucketName({ bucket: b }) : t('bucketGeneral') }) : null, ...limits.filter((l) => l.bucket === b).map((l) => limitRow(l, service))]),
+    h('p', { class: 'limit-source', text: [t(SOURCE[service.id] || 'sourceOther'), age].filter(Boolean).join(' · ') }),
+  ];
+}
+
+export function renderUsageDetails(id) {
+  const body = $(`${METERS.find(([service]) => service === id)[1]}-body`);
   if (!body) return;
-  const known = knownWindows(limits);
-  if (!known.length) {
-    body.replaceChildren(h('p', { class: 'muted', text: t(emptyKey) }));
+  const list = servicesOf(id).sort((a, b) => b.active - a.active);
+  const views = list.flatMap((s) => serviceView(s, list.length > 1)).filter(Boolean);
+  if (!views.length) {
+    body.replaceChildren(h('p', { class: 'muted', text: t(id === 'claude' ? 'noUsage' : 'noUsageOf') }));
     return;
   }
-  body.replaceChildren(...known.map(([key, , long]) => {
-    const { pct, resetsAt } = limits[key];
-    const fill = h('span');
-    fill.style.width = Math.min(100, pct) + '%';
-    const reset = formatReset(resetsAt);
-    const row = h('section', { class: 'limit ' + level(pct) },
-      h('div', { class: 'limit-head' }, h('h3', { text: t(long) }), h('span', { class: 'limit-value' })),
-      h('span', { class: 'meter-bar' }, fill),
-      reset ? h('p', { class: 'muted', text: reset }) : null);
-    setText(row.querySelector('.limit-value'), pct + '%');
-    return row;
-  }));
+  const hint = id === 'claude' && !list.some((s) => current(s.limits).some((l) => l.scope === 'model'));
+  body.replaceChildren(...views, ...(hint ? [h('p', { class: 'limit-source', text: t('limitModelHint') })] : []));
 }
 
 export function renderUsage() {
-  const usage = store.data.usage;
-  const antigravity = usage?.antigravity?.gemini || null;
-  renderMeter($('usage'), usage, {
-    mark: 'claude',
-    titleKey: 'usageTitle',
-    popId: 'usage-pop',
-    renderDetails: renderUsageDetails,
-  });
-  renderMeter($('usage-antigravity'), antigravity, {
-    mark: 'antigravity',
-    titleKey: 'usageAntigravityTitle',
-    popId: 'usage-antigravity-pop',
-    renderDetails: renderAntigravityUsageDetails,
-  });
-}
-
-export function renderUsageDetails() {
-  renderDetails($('usage-body'), store.data.usage, 'noUsage');
-}
-
-export function renderAntigravityUsageDetails() {
-  renderDetails($('usage-antigravity-body'), store.data.usage?.antigravity?.gemini || null, 'noAntigravityUsage');
+  for (const [id, buttonId] of METERS) {
+    const button = $(buttonId);
+    if (!button) continue;
+    renderMeter(id, button);
+    if ($(buttonId + '-pop')?.matches(':popover-open')) renderUsageDetails(id);
+  }
 }

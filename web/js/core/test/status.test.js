@@ -104,7 +104,8 @@ test('setUsage preserves Claude limits and Antigravity quota independently', () 
       other: { fiveHour: { pct: 0, resetsAt: null }, sevenDay: { pct: 0, resetsAt: null } }
     }
   });
-  assert.deepEqual(store.data.usage, {
+  const plain = () => { const { services, ...rest } = store.data.usage; return rest; };
+  assert.deepEqual(plain(), {
     fiveHour: null,
     sevenDay: null,
     antigravity: {
@@ -114,7 +115,8 @@ test('setUsage preserves Claude limits and Antigravity quota independently', () 
   });
 
   store.setUsage({ fiveHour: { pct: 40.4, resetsAt: resets }, sevenDay: null, antigravity: null });
-  assert.deepEqual(store.data.usage, {
+  assert.deepEqual(store.data.usage.services.map((s) => [s.id, s.limits.length]), [['claude', 1]]);
+  assert.deepEqual(plain(), {
     fiveHour: { pct: 40, resetsAt: resets * 1000 },
     sevenDay: null,
     antigravity: null

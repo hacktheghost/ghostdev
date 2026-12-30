@@ -11,6 +11,7 @@ import { combobox } from '../ui/combobox.js';
 import { coarsePointer } from '../terminal/keybar.js';
 import * as wb from '../workbench/index.js';
 import { createWorkspace } from './actions.js';
+import { showLimitWarning } from '../ui/limit-warning.js';
 
 const FOLDER = '~folder';
 const ADD = '~add';
@@ -124,6 +125,11 @@ export function openNewWorkspace(preset = {}, error = null) {
   const gitFields = h('div', { class: 'field-row' }, field(t('baseBranch'), base), field(t('branchName'), branch));
   const pathField = field(t('folderPath'), path, h('span', { class: 'field-hint', text: t('folderPathHint') }));
   const agentRow = h('div', { class: 'field-row' }, field(t('agent'), agent), field(t('permissions'), permission), field(t('model'), model));
+  const limitNote = h('p', { class: 'limit-warning', id: 'nw-limit', role: 'status', hidden: true });
+  const syncLimit = () => showLimitWarning(limitNote, {
+    agent: agent.value, model: model.parentElement.hidden ? '' : model.value,
+    pick: (name) => { model.value = name; syncLimit(); model.focus(); },
+  });
   const promptField = field(t('firstPrompt'), prompt, promptHint);
   const fromIssueBtn = !source && issuePicker && hasIssuePicker()
     ? h('button', {
@@ -145,7 +151,7 @@ export function openNewWorkspace(preset = {}, error = null) {
 
   const form = h('form', { class: 'form', novalidate: true },
     h('div', { class: 'form-body' },
-      sourceBanner, field(t('project'), project), kindBox, kindHint, field(t('workspaceName'), name), pathField, gitFields, agentRow, permissionNote, promptField, alert),
+      sourceBanner, field(t('project'), project), kindBox, kindHint, field(t('workspaceName'), name), pathField, gitFields, agentRow, permissionNote, limitNote, promptField, alert),
     h('div', { class: 'form-actions' },
       // Other ways to start from what was typed; closing this way keeps no draft.
       newWorkspaceActions.map((make) => make({ current: () => current(), close: () => { submitted = true; draft = null; dialog.close(); } })),
@@ -184,6 +190,7 @@ export function openNewWorkspace(preset = {}, error = null) {
     model.parentElement.hidden = !(def && (def.modelArg || (def.modelArg === undefined && def.id === 'claude')));
     promptField.hidden = !def || def.id === 'shell' || def.promptArg === 'none';
     prompt.setAttribute('placeholder', def && def.id !== 'shell' ? t('promptPlaceholder', { agent: def.name }) : '');
+    syncLimit();
   }
 
   function syncKind() {
@@ -241,6 +248,7 @@ export function openNewWorkspace(preset = {}, error = null) {
   kindRadios.forEach((r) => r.addEventListener('change', syncKind));
   agent.addEventListener('change', () => { state.agent = agent.value; syncAgent(); });
   permission.addEventListener('change', () => { state.permission = permission.value; permissionNote.hidden = permission.value !== 'yolo'; });
+  model.addEventListener('input', syncLimit);
   name.addEventListener('input', () => { if (!branchEdited) branch.value = branchSlug(name.value); });
   branch.addEventListener('input', () => { branchEdited = branch.value !== '' && branch.value !== branchSlug(name.value); });
   prompt.addEventListener('keydown', (e) => {
@@ -328,7 +336,8 @@ export function openNewWorkspace(preset = {}, error = null) {
     fillAgents();
     syncAgent();
   });
-  dialog.addEventListener('close', offAgents);
+  const offUsage = store.on('usage', syncLimit);
+  dialog.addEventListener('close', () => { offAgents(); offUsage(); });
   refresh('agents');
   openDialog(dialog);
   loadRefs();

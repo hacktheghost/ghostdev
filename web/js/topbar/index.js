@@ -9,7 +9,7 @@ import * as wb from '../workbench/index.js';
 import * as panels from '../panels/host.js';
 import { openPalette } from '../palette/index.js';
 import { renderDetails, renderStats } from './status.js';
-import { hasAntigravityUsage, hasClaudeUsage, renderAntigravityUsageDetails, renderUsage, renderUsageDetails, usageHint } from './usage.js';
+import { METERS, hasUsage, renderUsage, renderUsageDetails, usageHint } from './usage.js';
 
 // Popovers open under the button that asked for them, kept inside the window.
 export function anchorPopover(pop, button) {
@@ -43,16 +43,16 @@ export function openStatus() {
   showPopover('status-pop', $('more-button').offsetParent ? $('more-button') : $('brand'));
 }
 
+const SERVICE_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
+
 function moreMenu() {
-  const usage = store.data.usage;
   openMenu([
     { label: t('commandPalette'), icon: 'search', action: openPalette },
     store.data.stats?.files !== false && { label: t('files'), icon: 'folder', action: () => panels.toggle('files') },
     { label: t('rightPanel'), icon: 'panel', action: () => panels.toggle() },
     '-',
     { label: t('nodeStatus'), icon: 'info', action: openStatus },
-    hasClaudeUsage(usage) && { label: t('usageTitle'), icon: 'gauge', hint: usageHint(usage), info: true, action: () => showPopover('usage-pop', $('more-button')) },
-    hasAntigravityUsage(usage) && { label: t('usageAntigravityTitle'), icon: 'gauge', hint: usageHint(usage.antigravity.gemini), info: true, action: () => showPopover('usage-antigravity-pop', $('more-button')) },
+    ...METERS.map(([id, button]) => hasUsage(id) && { label: t('usageTitleOf', { service: SERVICE_NAMES[id] }), icon: 'gauge', hint: usageHint(id), info: true, action: () => showPopover(button + '-pop', $('more-button')) }),
     { label: t('settings'), icon: 'settings', action: openSettings },
   ], $('more-button'));
 }
@@ -92,8 +92,7 @@ export function relabel() {
 
 export function init() {
   wirePopover('status-pop', [$('brand'), $('stats')], renderDetails);
-  wirePopover('usage-pop', [$('usage')], renderUsageDetails);
-  wirePopover('usage-antigravity-pop', [$('usage-antigravity')], renderAntigravityUsageDetails);
+  for (const [id, button] of METERS) wirePopover(button + '-pop', [$(button)], () => renderUsageDetails(id));
   wirePopover('inbox-pop', [$('inbox-button')]);
   wirePopover('settings-pop', [$('settings-button')]);
   $('search-button').addEventListener('click', openPalette);

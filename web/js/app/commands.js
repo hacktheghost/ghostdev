@@ -12,6 +12,7 @@ import * as actions from '../workspaces/actions.js';
 import { openNewWorkspace } from '../workspaces/new-dialog.js';
 import { openAddProject, openProjectSettings } from '../workspaces/projects.js';
 import { openAgents } from '../settings/agents.js';
+import { openAccounts } from '../settings/accounts.js';
 import { openInbox, openSettings } from '../topbar/index.js';
 import { windowCommands } from './window-commands.js';
 import { toggleSidebar } from './shell.js';
@@ -43,6 +44,7 @@ export const COMMANDS = [
   { id: 'sessions.all', title: () => t('allSessions'), icon: 'sessions', run: allSessions },
   { id: 'inbox.open', title: () => t('openInbox'), icon: 'inbox', run: openInbox },
   { id: 'settings.open', title: () => t('openSettings'), icon: 'settings', run: openSettings },
+  { id: 'accounts.manage', title: () => t('acc_manage'), icon: 'agent', run: openAccounts, when: () => store.data.supported },
   { id: 'agents.manage', title: () => t('manageAgents'), icon: 'agent', run: openAgents, when: () => store.data.supported },
   { id: 'ws.unread', title: () => t('markUnread'), icon: 'unread', run: () => actions.setUnread(wb.currentKey(), true), when: () => !!wb.currentWorkspace() },
   { id: 'ws.copyPath', title: () => t('copyWorkspacePath'), icon: 'copy', run: () => copyWithToast(wb.currentWorkspace().path), when: () => !!wb.currentWorkspace()?.path },

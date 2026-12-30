@@ -66,6 +66,17 @@ function relBelow(root, file, path = P) {
   return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel.split(path.sep).join('/') : null;
 }
 
+// Folders of the state directory that hold keys and sign-ins (protect). They usually lie inside
+// the files root, which is the home directory by default, and nothing that answers over HTTP may
+// reach into them: not to read, and not to move or rename a folder that contains them either.
+const guarded = new Set();
+function protect(dir) { guarded.add(realpathSoft(dir)); }
+// Only Linux file systems can be trusted to tell "Secrets" from "secrets".
+const fold = (p) => (process.platform === 'linux' ? p : p.toLowerCase());
+const isPrivate = (abs) => [...guarded].some((dir) => inside(fold(dir), fold(abs)));
+const holdsPrivate = (abs) => [...guarded].some((dir) => inside(fold(abs), fold(dir)));
+const privatePath = () => new HttpError(403, 'this folder holds keys and sign-ins of ghostdev and is not shown', { code: 'fs.private', params: {} });
+
 // Real path of `rel` (it, or its nearest existing ancestor, is resolved). Throws if outside.
 async function resolveIn(root, rel) {
   let cur = P.join(root, cleanRel(rel));
@@ -82,14 +93,18 @@ async function resolveIn(root, rel) {
   try { real = await fsp.realpath(cur); }
   catch (e) { throw new HttpError(403, 'broken or looping symlink', { code: 'fs.brokenLink', params: {} }); } // never write through it
   if (!inside(root, real)) throw new HttpError(403, 'path is outside the files root', { code: 'fs.outsideRoot', params: {} });
-  return P.join(real, ...missing);
+  const abs = P.join(real, ...missing);
+  if (isPrivate(abs)) throw privatePath();
+  return abs;
 }
 
 // Same, but the final component is NOT followed (delete/rename/move act on the link itself).
 async function resolveEntry(root, rel) {
   const clean = cleanRel(rel);
   if (!clean) throw new HttpError(400, 'cannot modify the files root', { code: 'fs.isRoot', params: {} });
-  return P.join(await resolveIn(root, P.posix.dirname(clean)), P.posix.basename(clean));
+  const abs = P.join(await resolveIn(root, P.posix.dirname(clean)), P.posix.basename(clean));
+  if (isPrivate(abs) || holdsPrivate(abs)) throw privatePath();
+  return abs;
 }
 
 async function resolveDir(root, rel) {
@@ -105,6 +120,7 @@ async function confineDir(root, input) {
   try { real = await fsp.realpath(P.resolve(root, input)); }
   catch (e) { throw new HttpError(e.code === 'ENOENT' ? 404 : 400, 'folder not found', { code: 'fs.folderNotFound', params: {} }); }
   if (!inside(root, real)) throw new HttpError(403, 'path is outside the files root', { code: 'fs.outsideRoot', params: {} });
+  if (isPrivate(real)) throw privatePath();
   if (!(await fsp.stat(real)).isDirectory()) throw new HttpError(400, 'not a directory', { code: 'fs.notDirectory', params: {} });
   return real;
 }
@@ -134,4 +150,4 @@ function safeName(n, { platform = process.platform } = {}) {
   return n;
 }
 
-module.exports = { cleanRel, inside, relIn, relBelow, resolveIn, resolveEntry, resolveDir, confineDir, realpathSoft, realpathSync, lstatOrNull, safeName, WIN_DEVICE };
+module.exports = { cleanRel, inside, relIn, relBelow, resolveIn, resolveEntry, resolveDir, confineDir, realpathSoft, realpathSync, lstatOrNull, safeName, protect, WIN_DEVICE };

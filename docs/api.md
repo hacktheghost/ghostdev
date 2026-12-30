@@ -204,13 +204,29 @@ Images pasted or dropped on a terminal. Refused for agent tokens (403 `pastes.ag
 
 ## Events and notices
 
-`GET /events` is a server-sent event stream (at most 64 clients, a ping every 20 s). Event names: `sessions`, `usage`, `workspace`, `workspace-removed`, `project`, `project-removed`, `notice`, `git`, `task`, `task-removed`, `message`, `fanout`, `fanout-removed`, `automation`, `automation-removed`, `automation-run`, `crew`, `crew-removed`, `mission`, `mission-removed`, `mission-activity`, `check-run`, `checks`, `checkpoint`, `timeline`, `chat`, `harness`, `restore`.
+`GET /events` is a server-sent event stream (at most 64 clients, a ping every 20 s). Event names: `sessions`, `usage`, `accounts`, `workspace`, `workspace-removed`, `project`, `project-removed`, `notice`, `git`, `task`, `task-removed`, `message`, `fanout`, `fanout-removed`, `automation`, `automation-removed`, `automation-run`, `crew`, `crew-removed`, `mission`, `mission-removed`, `mission-activity`, `check-run`, `checks`, `checkpoint`, `timeline`, `chat`, `harness`, `restore`.
 
 | Path | Notes |
 |---|---|
 | `GET /notices?since&limit` | Notice history. `level`: `attention` (something needs you), `error`, or `info` (finished turns, `session.finished`) |
 | `POST /sessions/watching` `{client, sessions}` | A page says which sessions it has on screen (`[]` when hidden); lasts 45 s (`ttlMs`). A turn that finishes in one of them raises no notice |
-| `GET /usage` | Usage limits: `{ fiveHour, sevenDay, antigravity }`. Claude Code's five-hour and seven-day windows (`{ pct, resetsAt }` or `null`, `pct` used 0–100, `resetsAt` in epoch seconds), plus `antigravity`: `null` or `{ gemini: { fiveHour, sevenDay }, other: { fiveHour, sevenDay } }` from `agy usage` (same shape, `resetsAt` may be `null`). Also sent on the `usage` event |
+| `GET /usage` | Usage limits: `{ fiveHour, sevenDay, antigravity }`. Claude Code's five-hour and seven-day windows (`{ pct, resetsAt }` or `null`, `pct` used 0–100, `resetsAt` in epoch seconds), plus `antigravity`: `null` or `{ gemini: { fiveHour, sevenDay }, other: { fiveHour, sevenDay } }` from `agy usage` (same shape, `resetsAt` may be `null`). `services` has every limit in one shape: `[{ id, name, account, active, checkedAt, limits }]`, `limits`: `[{ id, label, scope, model?, bucket?, pct, windowMins?, resetsAt, resetsDay?, seenAt?, state, source }]`. `scope`: `window`, `weekly` or `model`; `state`: `ok`, `near` (85 % or more) or `reached`; `pct` is `null` for a limit only known to be reached; `resetsDay`: only the day of `resetsAt` is known. Also sent on the `usage` event |
+
+## Accounts
+
+Who the agent CLIs are signed in as ([accounts.md](accounts.md)). No answer or event contains a credential or an API key. `id` is an agent; `account` is `default`, `api-key` or the id of an added account.
+
+| Endpoint | Query or body | Notes |
+|---|---|---|
+| `GET /accounts` | `refresh=1`, `id` | `{ agents: [{ id, name, provider, installed, superseded, accounts, signin, signout, statusCommand, apiKey, multiple, flow }] }`. An account: `{ id, name, active, state, label, plan, method, by, checkedAt }`, `state`: `in`, `out`, `saved` (a sign-in file exists), `unknown` or `key` (with `last4`); `by`: `command`, `file`, `none`, `failed` or `ghostdev`. Answers are kept for a minute; `refresh=1` asks the CLIs again, only `id` if given |
+| `POST /accounts/signin` | `{ id, account?, mode? }` | Opens a session `g-account-<id>` that runs the CLI's sign-in. `mode`: `remote` (default) or `local`. Answers a flow and its `command`; asked again while it runs, the same one |
+| `POST /accounts/signout` | `{ id, account? }` | The same with the CLI's sign-out. 400 `account.noSignOut` where there is no command |
+| `GET /accounts/flow` | `session` | `{ session, agent, account, action, state, url, code, status, kind, mode, inside }`. `state`: `running`, `done` or `ended` (not confirmed). `url` is on the provider's list or `null` |
+| `POST /accounts/add`, `/accounts/remove` | `{ id, name }`, `{ id, account }` | At most 8 per agent. Removing deletes the account's folder; 409 `account.inUse` while a session uses it |
+| `POST /accounts/use` | `{ id, account }` | The account of new sessions |
+| `POST /accounts/key`, `/accounts/key/delete` | `{ id, key }`, `{ id }` | Write-only: answers `{ last4, savedAt }`, and new sessions use it |
+
+The `accounts` event, `{ agent, session?, state? }`, says that something changed.
 
 ## Agents, projects, workspaces
 

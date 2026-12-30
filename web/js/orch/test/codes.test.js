@@ -84,6 +84,8 @@ const CONTRACT = {
   'check.noProject': {}, 'check.notReady': { status: 'done' }, 'check.noRun': {}, 'check.failed': { name: 'x', exitCode: 1 }, 'checkpoint.wsRequired': {},
   'checkpoint.noGit': {}, 'checkpoint.tooMany': {}, 'checkpoint.paths': {}, 'checkpoint.label': {}, 'checkpoint.busy': {},
   'checkpoint.notReady': { status: 'done' }, 'checkpoint.notFound': {}, 'checkpoint.inProgress': { operation: 'x' },
+  'fs.private': {}, 'account.notFound': {}, 'account.noFlow': {}, 'account.isKey': {}, 'account.tooMany': {}, 'account.mode': {}, 'account.nameTaken': {}, 'account.default': {}, 'account.badKey': {},
+  'account.noSignOut': { agent: 'x', command: 'x' }, 'account.single': { agent: 'x' }, 'account.noKey': { agent: 'x' }, 'account.name': { max: 3 }, 'account.max': { max: 3 }, 'account.inUse': { count: 2 },
 };
 
 test('every code of the contract, in every language, with nothing left unfilled', () => {

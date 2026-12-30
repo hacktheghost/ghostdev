@@ -7,6 +7,7 @@ import { audioContext, beep, notificationsSupported } from '../app/attention.js'
 import { openAgents } from './agents.js';
 import { openKeyEditor } from './keys.js';
 import { hapticsOn, hapticsSupported, tick } from '../core/haptics.js';
+import { openAccounts } from './accounts.js';
 import { initPush, syncPush } from './push.js';
 import { initRelay } from './relay.js';
 import { closePopovers } from '../ui/menu.js';
@@ -106,6 +107,7 @@ export function init({ shortcutList, onFontSize }) {
     saveSetting('backgroundDim', 0);
     syncGlass();
   });
+  $('set-accounts').addEventListener('click', () => { closePopovers(); openAccounts(); });
   $('set-agents').addEventListener('click', () => { closePopovers(); openAgents(); });
   initPush($('set-notif-finished').closest('label'));
   initRelay($('set-agents'));

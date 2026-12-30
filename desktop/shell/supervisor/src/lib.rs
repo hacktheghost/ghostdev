@@ -10,6 +10,7 @@ mod children;
 mod control;
 pub mod deeplink;
 mod error;
+pub mod external;
 pub mod i18n;
 pub mod nav;
 mod net;

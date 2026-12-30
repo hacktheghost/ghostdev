@@ -74,11 +74,20 @@ exports.register = (app, options = {}) => {
 
   // ---- where a session's transcript is --------------------------------------
 
+  // Claude Code sessions of an extra account (lib/accounts.js) keep their transcripts in that
+  // account's folder: <state>/accounts/claude/<account>/projects.
+  const accountsDir = P.join(P.resolve(app.cfg.stateDir || '.'), 'accounts');
+  function rootOf(adapter, path) {
+    const [id, account, folder] = P.relative(accountsDir, path).split(P.sep);
+    return adapter.id === 'claude' && id === 'claude' && /^[a-z0-9]{8}$/.test(account || '') && folder === 'projects'
+      ? P.join(accountsDir, id, account, folder) : adapter.root(app.cfg.env);
+  }
+
   // Only a path under the agent's own directory is ever remembered, and it is checked again,
   // with links resolved, each time it is opened.
   function remember({ session, workspaceId, agent }, adapter, found) {
     const path = P.resolve(found.path);
-    if (!P.isAbsolute(found.path) || !under(adapter.root(app.cfg.env), path)) return false;
+    if (!P.isAbsolute(found.path) || !under(rootOf(adapter, path), path)) return false;
     const before = known.get(session);
     if (before && before.path === path) return false;
     known.delete(session);
@@ -92,7 +101,7 @@ exports.register = (app, options = {}) => {
     const adapter = adapters.byId(record.adapter);
     if (!adapter) return null;
     try {
-      const [root, file] = await Promise.all([fsp.realpath(adapter.root(app.cfg.env)), fsp.realpath(record.path)]);
+      const [root, file] = await Promise.all([fsp.realpath(rootOf(adapter, record.path)), fsp.realpath(record.path)]);
       return under(root, file) && file.endsWith('.jsonl') ? { adapter, file } : null;
     } catch (e) {
       if (e.code === 'ENOENT' || e.code === 'ENOTDIR' || e.code === 'EACCES' || e.code === 'ELOOP') return null;
