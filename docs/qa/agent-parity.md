@@ -1,6 +1,6 @@
 # Agent parity
 
-What ghostdev can do with each agent CLI, and where that is decided in the code. Audit of 2026-12-29, written before anything was changed.
+What ghostdev can do with each agent CLI, and where that is decided in the code. Audit of 2026-12-29: [Before](#before) was written before anything was changed, [After](#after) once it was.
 
 **yes**: works from a documented source. **partial**: works, with the limit given. **no**: not there.
 
@@ -40,3 +40,43 @@ What ghostdev can do with each agent CLI, and where that is decided in the code.
 3. **Messages to other agents were never "read"**, because only hooks reported the start of a turn.
 4. **Models were free text**: a wrong name was found out by the agent, after the workspace existed.
 5. **Nothing led from one agent to another.** Fan-out compares fresh starts and crews delegate new work; a task under way could not change hands.
+
+## After
+
+What an agent can do is declared once, with the agent (`BUILTINS` in `server/lib/agents.js`), read through `server/lib/agent-traits.js` and served as `capabilities` by `GET /agents`. The interface asks `can(agent, what)` (`web/js/agents/model.js`) and shows the reason when the answer is no. A custom agent whose command is a known CLI inherits what that CLI can do.
+
+| Capability | Claude Code | Codex | Antigravity | opencode | Gemini, Copilot, Qwen, Kiro, Pi | Custom |
+|---|---|---|---|---|---|---|
+| Launch with a prompt | yes | yes | yes | yes | yes | yes |
+| Choose a model at launch | yes, list | yes, list | yes, list | no: its interface takes no `--model` | yes, typed name | with `modelArg` |
+| Where the list comes from | table, dated | `codex debug models`, else table | `agy models`, else table | `opencode models` | none | as the CLI it runs |
+| Change model in a session | yes, `/model NAME`; also becomes its default | yes, opens its picker | yes, opens its picker; also becomes its default | yes, opens its picker | no | as the CLI it runs |
+| Resume after a restart | the conversation | the conversation | the conversation | latest | latest | if defined |
+| State: working, finished | yes, hooks | yes, session log | yes, session log | partial: screen | partial: "the screen moved" | hooks, or as the CLI it runs |
+| State: waits for approval | yes, hooks | yes, screen pattern | partial: general patterns | yes, screen pattern | partial: general patterns | same |
+| State: stopped by a limit | yes | yes, session log | partial: usage only | no | no | same |
+| Chat view | yes | yes | yes | no: conversations are in the database of its server | no: no documented record | as the CLI it runs |
+| Approvals as cards | yes | no: answered in the terminal | no: same | no: same | no: same | hooks only |
+| Limits of the account | yes | yes, from its session log | yes | no | no | no |
+| Context of a session | yes | yes | no | no | no | hooks only |
+| Trust in a new worktree | not needed | yes, session only | yes, session only | not needed | Gemini, session only | as the CLI it runs |
+| Message: waits, delivered, read | yes | yes | yes | delivered; read when the screen shows it work | delivered | same |
+| Continue with, review, send back | yes | yes | yes | yes; its answer is read from the terminal | same as opencode | same |
+| File-change events | per tool | when output stops | when output stops | when output stops | when output stops | as its state |
+
+Still by name, on purpose: how an agent looks (`MARKS` in `web/js/agents/model.js`), and the commit-message helper (`server/modules/git/ai.js`), which runs `claude -p` unless `GHOSTDEV_AI_CMD` says otherwise.
+
+## Sources
+
+Read on 2026-12-29. Nothing below was tried against a real Codex, opencode or Gemini CLI: none was installed. Claude Code 2.1.358 and Antigravity CLI 1.6.5 were only asked for their version and help.
+
+| Agent | What | Where |
+|---|---|---|
+| Codex | Rollout files `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl`: `session_meta`, `turn_context`, `event_msg` (`task_started`, `task_complete`, `token_count` with `rate_limits`), `response_item` | `codex-rs/rollout`, `codex-rs/protocol`, `codex-rs/history` in github.com/openai/codex. **OpenAI does not promise this format** |
+| Codex | Limit error `usage_limit_exceeded`; approval dialog texts; model catalogue | `codex-rs/protocol/src/error.rs`; `approval_modal_*.snap` in `codex-rs/tui`; `codex-rs/models-manager/models.json` |
+| Codex | Hooks are not used: they need a trust review, and the option that skips it would also run other hooks | `codex-rs` |
+| opencode | Options of the interface (`--prompt`, `--continue`, `--session`, `--auto`; no `--model`), dialog and busy texts | `packages/cli/src/commands/commands.ts` and the interface sources in github.com/anomalyco/opencode |
+| Claude Code | `/model` switches and saves; aliases; `StopFailure` errors `rate_limit`, `billing_error` | code.claude.com/docs/en/model-config, /hooks |
+| Antigravity | Record, resume, `/model` | [research/antigravity-cli.md](../research/antigravity-cli.md). The output of `agy models` and the words of its approval dialog are not documented: the reader is tolerant and the patterns are the general ones |
+
+The stand-ins used by the tests (`server/test/fake-codex.js`, `fake-agent.js`) and the fixture `server/test/fixtures/chat/codex.jsonl` are synthetic, written from these sources.
