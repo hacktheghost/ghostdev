@@ -35,7 +35,7 @@ const CATALOG = {
   },
   copilot: {
     npm: '@github/copilot', engines: '>=22', prefer: ['vendor', 'npm'], brew: '--cask copilot-cli', winget: 'GitHub.Copilot', mb: 500,
-    vendor: { host: 'github.com', needs: ['tar'], needsWin32: ['winget'], lands: { posix: '~/.local/bin', win32: '%LOCALAPPDATA%\\Microsoft\\WinGet\\Links' } },
+    vendor: { host: 'github.com', needs: ['tar'], lands: { posix: '~/.local/bin', win32: '%LOCALAPPDATA%\\Microsoft\\WinGet\\Links' } },
     docs: 'https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli'
   },
   qwen: {

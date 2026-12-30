@@ -151,7 +151,6 @@ function createRuntime({ dirs, env = process.env, machine, resolvePath = async (
     const line = pickLine(machine, range);
     if (!line) throw failure('noBuild', 'no official Node build for this machine', { arch: machine.arch });
     await fsp.mkdir(dirs.tmp, { recursive: true, mode: 0o700 });
-    set({ status: 'downloading', received: 0, total: 0, error: null });
     const suffix = '-' + buildName(machine);
     const listed = (list) => list.split('\n').map((l) => /^([0-9a-f]{64})\s+\*?(\S+)$/.exec(l.trim())).filter(Boolean)
       .map(([, sum, name]) => ({ sum, name })).find(({ name }) => NAME_RE.test(name) && name.endsWith(suffix));
@@ -210,6 +209,8 @@ function createRuntime({ dirs, env = process.env, machine, resolvePath = async (
     start(range) {
       if (job) return job.done;
       const controller = new AbortController();
+      // Said before anything is asked: who started it must not read "none" in the answer.
+      state = { status: 'downloading', version: null, received: 0, total: 0, error: null };
       const done = install(range, controller.signal).then(
         () => ({ ok: true, error: null }), (e) => ({ ok: false, error: explain(e, controller.signal) })
       ).then(async (result) => {

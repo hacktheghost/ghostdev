@@ -15,7 +15,7 @@ const { writeMachine, nodeArchive, startSources, PRIVATE_VERSION } = require('./
 const skip = WIN ? 'the stand-ins are POSIX scripts' : process.getuid() === 0 ? 'root may write to /usr/local' : false;
 const QWEN_HOST = 'qwen-code-assets.oss-cn-hangzhou.aliyuncs.com';
 
-let h, app, sources, bin, log;
+let h, app, sources, bin, log, guarded = false;
 const control = { hosts: { [QWEN_HOST]: 503 } };
 const byId = (view) => Object.fromEntries(view.agents.map((a) => [a.id, a]));
 const installs = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : []);
@@ -27,6 +27,7 @@ async function pressEnter(session) {
   const screen = async () => String((await app.get(`/sessions/peek?s=${session}&lines=60`)).text);
   await waitFor(async () => (await screen()).includes('[ghostdev] exit %s'), { what: 'the typed command' });
   assert.ok(!/^\[ghostdev\] exit \d/m.test(await screen()), 'nothing ran by itself');
+  assert.ok(guarded, 'no Enter before the npm of these terminals is known to be the stand-in');
   assert.strictEqual((await app.post('/sessions/send', { s: session, keys: ['Enter'] })).status, 200);
 }
 const ended = (session) => waitFor(async () => (await state()).runs.find((r) => r.session === session && !['open', 'checking'].includes(r.state)), { timeout: 30000, what: `the end of ${session}` });
@@ -50,6 +51,17 @@ test.before(async () => {
     PATH: [bin, '/usr/bin', '/bin'].join(':'), GHOSTDEV_AGENT_PATH: bin, GHOSTDEV_AGENT_REGISTRY: sources.url, GHOSTDEV_NODE_DIST: sources.url, SHELL: '/bin/bash',
     HTTPS_PROXY: '', https_proxy: '', ALL_PROXY: '', all_proxy: ''
   });
+  // Which npm and node a setup terminal finds. The typed line is wiped (Ctrl-U), never run.
+  const { json } = await app.post('/agents/setup', { id: 'qwen', action: 'install', method: 'npm' });
+  await app.post('/sessions/send', { s: json.session, keys: ['C-u'] });
+  await app.post('/sessions/send', { s: json.session, text: 'command -v npm node', enter: true });
+  const text = () => app.get(`/sessions/peek?s=${json.session}&lines=60`).then((r) => String(r.text));
+  await waitFor(async () => /^\/.*\/node$/m.test(await text()), { what: 'the paths of npm and node' });
+  const found = (await text()).split('\n').filter((l) => /^\/.*\/(npm|node)$/.test(l.trim())).map((l) => l.trim());
+  assert.deepStrictEqual(found, [P.join(bin, 'npm'), P.join(bin, 'node')]);
+  await app.post('/sessions/kill', { s: json.session });
+  await app.post('/agents/setup-dismiss', { session: json.session });
+  guarded = true;
 });
 test.after(async () => { if (skip) return; sources.close(); await h.cleanup(); });
 
@@ -100,7 +112,8 @@ test('a CLI that is there and cannot start is not shown as working', { skip }, a
 
 test('a download that does not match its checksum is thrown away', { skip }, async () => {
   control.badSum = true;
-  assert.strictEqual((await app.post('/agents/runtime', { action: 'install', id: 'qwen' })).status, 200);
+  const started = await app.post('/agents/runtime', { action: 'install', id: 'qwen' });
+  assert.deepStrictEqual([started.status, started.json.runtime.status], [200, 'downloading']);
   const runtime = await runtimeEnd();
   control.badSum = false;
   assert.deepStrictEqual([runtime.status, runtime.error.code, runtime.installed], ['failed', 'checksum', null]);

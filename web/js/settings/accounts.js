@@ -54,7 +54,7 @@ export function openAccounts() {
     try {
       const info = (await get('agents/versions')).agents.find((a) => a.id === agent.id);
       if (!info?.installCommand) { toast(t('acc_noInstall', { name: agent.name })); return; }
-      await leave(startSetup(agent, 'install', info.installCommand));
+      await leave(startSetup(agent, 'install'));
     } catch (e) { fail(e); }
   }
 

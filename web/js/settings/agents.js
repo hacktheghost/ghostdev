@@ -4,12 +4,15 @@ import { h, iconButton } from '../core/dom.js';
 import * as store from '../core/store.js';
 import { get, post } from '../core/api.js';
 import { refresh } from '../core/live.js';
-import { lang, t } from '../i18n/index.js';
+import { has, lang, t } from '../i18n/index.js';
 import { askDialog, createDialog, dialogHead, dialogShowing, openDialog } from '../ui/dialog.js';
 import { fail } from '../ui/toast.js';
 import { coarsePointer } from '../terminal/keybar.js';
 import { dayText, noAgentInstalled, setupOf } from './agent-model.js';
 import { startSetup } from './agent-setup.js';
+import { causeText } from './setup-model.js';
+import { nodeRow } from './setup-node.js';
+import { onSetup, setupState, watchSetup } from './setup-state.js';
 
 const field = (label, control, hint) => h('label', { class: 'field-block' }, h('span', { class: 'field-label', text: label }), control, hint ? h('span', { class: 'field-hint', text: hint }) : null);
 const lines = (text) => text.split('\n').map((x) => x.trim()).filter(Boolean);
@@ -29,6 +32,7 @@ export function openAgents() {
   let updatesOn = true;
   const updatesNote = h('span', { class: 'field-hint' });
   const recheck = h('button', { type: 'button', class: 'btn', id: 'agent-recheck', onclick: () => loadVersions(true) }, h('span', { text: t('agentCheckAgain') }));
+  const node = h('div', { class: 'as-node-slot' });
   const none = h('p', { class: 'agent-none', role: 'status', hidden: true, text: t('noAgentHint') });
 
   async function loadVersions(again) {
@@ -46,12 +50,19 @@ export function openAgents() {
   }
 
   async function setup(a, s) {
-    const session = await startSetup(a, s.action, s.command);
+    const session = await startSetup(a, s.action);
     if (session) dialog.close();
   }
 
   function setupParts(a) {
     const s = setupOf(a, versions?.[a.id]);
+    const broken = brokenOf(a);
+    if (broken) {
+      return [h('span', { class: 'chip warn agent-broken', text: t('as_cannotRun') }), h('button', {
+        type: 'button', class: 'btn agent-setup-btn primary', 'data-agent': a.id, 'data-action': 'repair', 'aria-label': t('as_repairName', { name: a.name }),
+        text: t('as_repair'), onclick: () => setup(a, { action: 'update' }),
+      })];
+    }
     return [
       s.version ? h('span', { class: 'chip agent-version', title: t('agentVersion', { version: s.version }), text: s.version }) : null,
       s.newer ? h('span', { class: 'chip agent-newer', text: t('agentUpdateTo', { version: s.newer }) }) : null,
@@ -61,6 +72,15 @@ export function openAgents() {
         text: t(s.action === 'update' ? 'agentUpdate' : 'agentInstall'), onclick: () => setup(a, s),
       }) : null,
     ];
+  }
+
+  // It is there and does not start: why, in place of its version.
+  const brokenOf = (a) => (a.builtin && versions?.[a.id]?.available ? versions[a.id].problem : null);
+  function brokenNote(a) {
+    const problem = brokenOf(a);
+    if (!problem) return null;
+    const { key, vars } = causeText(problem.code, problem.params, has);
+    return h('span', { class: 'field-hint agent-broken-note', text: `${t(key, vars)} ${versions[a.id].path || ''}`.trim() });
   }
 
   // The vendor replaced this CLI: a chip where "Install" would be, and a line that says with
@@ -97,7 +117,7 @@ export function openAgents() {
       a.builtin ? h('span', { class: 'chip agent-builtin', text: t('builtIn') }) : null,
       a.builtin ? null : iconButton('edit', t('editAgent', { name: a.name }), () => showForm(a)),
       a.builtin ? null : iconButton('trash', t('removeAgent', { name: a.name }), () => removeAgent(a), 'danger'),
-      supersededNote(a))));
+      brokenNote(a), supersededNote(a))));
   }
 
   async function removeAgent(a) {
@@ -123,7 +143,7 @@ export function openAgents() {
   const add = h('button', { type: 'button', class: 'btn', id: 'agent-add', onclick: () => showForm(null) }, h('span', { text: t('addAgent') }));
 
   function showList() {
-    body.replaceChildren(h('p', { class: 'field-hint', text: t('agentsHint') }), none, list, h('div', { class: 'agent-foot' }, add, recheck), updatesNote);
+    body.replaceChildren(h('p', { class: 'field-hint', text: t('agentsHint') }), none, list, node, h('div', { class: 'agent-foot' }, add, recheck), updatesNote);
     renderList();
   }
 
@@ -182,7 +202,18 @@ export function openAgents() {
   }
 
   const off = store.on('agents', renderList);
-  dialog.addEventListener('close', off);
+  let ended = 0;
+  const drawNode = (state) => node.replaceChildren(...[nodeRow(state?.runtime)].filter(Boolean));
+  const offSetup = onSetup((state) => {
+    drawNode(state);
+    // Something was installed or removed while the list is open.
+    const now = state.runs.filter((r) => r.endedAt).length + (state.runtime.installed ? 100 : 0);
+    if (now !== ended && versions) loadVersions(false);
+    ended = now;
+  });
+  drawNode(setupState());
+  watchSetup();
+  dialog.addEventListener('close', () => { off(); offSetup(); });
   showList();
   openDialog(dialog);
   reload();
