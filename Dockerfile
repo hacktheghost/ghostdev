@@ -69,6 +69,7 @@ COPY telegram/             /opt/ghostdev-telegram/
 COPY config/tmux.conf      /etc/tmux.conf
 COPY config/bashrc.snippet /etc/ghostdev/bashrc.sh
 COPY config/ghostdev-ttyd  /usr/local/bin/ghostdev-ttyd
+COPY config/proxy-identity.sh /usr/local/share/ghostdev/proxy-identity.sh
 # Command line helpers (status line wrapper, agent CLI).
 COPY bin/                  /usr/local/bin/
 # The plugins that come with ghostdev (docs/plugins.md).

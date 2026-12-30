@@ -40,6 +40,27 @@ export default {
     'Todos os navegadores conectados a este servidor, incluindo este, terão de entrar de novo. Os agentes continuam rodando.',
     'Tous les navigateurs connectés à ce serveur, celui-ci compris, devront se reconnecter. Les agents continuent de tourner.',
   ],
+  auth_noEntry: ['You cannot enter yet', 'Aún no puedes entrar', 'Você ainda não pode entrar', 'Vous ne pouvez pas encore entrer'],
+  auth_notAdded: [
+    'You are signed in as {user}, and the owner of this server has not given that name access.',
+    'Has iniciado sesión como {user}, y el propietario de este servidor no ha dado acceso a ese nombre.',
+    'Você entrou como {user}, e o proprietário deste servidor não deu acesso a esse nome.',
+    'Vous êtes connecté en tant que {user}, et le propriétaire de ce serveur n’a pas donné accès à ce nom.',
+  ],
+  auth_proxyName: [
+    'Your user name cannot be used here: it may only have letters, digits and . _ @ -',
+    'Tu nombre de usuario no sirve aquí: solo puede tener letras, cifras y . _ @ -',
+    'Seu nome de usuário não pode ser usado aqui: só pode ter letras, dígitos e . _ @ -',
+    'Votre nom d’utilisateur ne peut pas être utilisé ici : il ne doit contenir que des lettres, des chiffres et . _ @ -',
+  ],
+  auth_proxyRequired: [
+    'This server takes sign-ins from the proxy in front of it. Open ghostdev at its usual address. If you did, its owner finds the reason in the server’s log.',
+    'En este servidor la sesión se inicia en el proxy que tiene delante. Abre ghostdev en su dirección habitual. Si ya lo hiciste, el propietario verá el motivo en el registro del servidor.',
+    'Neste servidor o login é feito no proxy à frente dele. Abra o ghostdev no endereço de sempre. Se já fez isso, o proprietário encontra o motivo no log do servidor.',
+    'Ce serveur confie la connexion au proxy placé devant lui. Ouvrez ghostdev à son adresse habituelle. Si c’est déjà le cas, son propriétaire trouvera la raison dans le journal du serveur.',
+  ],
+  auth_tryAgain: ['Try again', 'Reintentar', 'Tentar de novo', 'Réessayer'],
+  auth_otherAccount: ['Use another account', 'Usar otra cuenta', 'Usar outra conta', 'Utiliser un autre compte'],
   auth_ttyOpen: [
     'The terminal is not behind the sign-in: nginx does not ask the server before /tty. Run the installer again.',
     'El terminal no está protegido por el inicio de sesión: nginx no consulta al servidor antes de /tty. Ejecuta de nuevo el instalador.',

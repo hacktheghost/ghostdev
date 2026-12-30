@@ -240,6 +240,53 @@ test('an invitation works once, for a while, and only its hash is kept', async (
   }
 });
 
+test('a new password: the old one and its sessions stop at once, and a link sets another, once', async () => {
+  const ada = await join('ada', 'viewer');
+  try {
+    assert.strictEqual((await ada.post('/people/reset', { id: ada.id })).status, 403, 'only the owner makes one');
+    assert.strictEqual((await owner.post('/people/reset', { id: 'nobody' })).status, 404);
+    const first = (await owner.post('/people/reset', { id: ada.id })).json;
+    assert.deepStrictEqual([first.invite.user, first.invite.reset, first.invite.person], ['ada', true, ada.id]);
+    assert.strictEqual((await ada.get('/projects')).status, 401, 'signed out');
+    assert.strictEqual((await login('ada')).status, 401, 'the old password');
+    assert.strictEqual((await login('ada', '')).status, 401, 'nor none');
+    const people = (await owner.get('/people')).json;
+    assert.strictEqual(people.people.find((p) => p.id === ada.id).hasPassword, false);
+    assert.ok(!fs.readFileSync(P.join(STATE, People.FILE), 'utf8').includes(first.token), 'only its hash is kept');
+    // Another link replaces the one before.
+    const { token } = (await owner.post('/people/reset', { id: ada.id, hours: 1 })).json;
+    const open = (path, body) => app.api('POST', path, { body, headers: { 'X-Forwarded-For': `203.0.113.${++host % 250}` } });
+    assert.strictEqual((await open('/auth/invite', { token: first.token })).status, 410);
+    // The role is the one they have when they use it, not the one of the day the link was made.
+    assert.strictEqual((await owner.post('/people/update', { id: ada.id, role: 'viewer', projects: [other.id] })).status, 200);
+    assert.strictEqual((await open('/auth/invite', { token })).json.reset, true);
+    assert.strictEqual((await open('/auth/accept', { token, password: 'short' })).status, 400);
+    const entered = await open('/auth/accept', { token, password: 'another long password' });
+    assert.strictEqual(entered.status, 200, entered.text);
+    assert.deepStrictEqual((await as(cookieOf(entered)).get('/projects')).json.map((p) => p.id), [other.id]);
+    assert.strictEqual((await open('/auth/accept', { token, password: 'another long password' })).status, 410, 'once');
+    assert.strictEqual((await login('ada')).status, 401);
+    assert.strictEqual((await login('ada', 'another long password')).status, 200);
+    // It lapses, and goes with the person.
+    const late = (await owner.post('/people/reset', { id: ada.id, hours: 1 })).json.token;
+    offset += 2 * HOUR;
+    assert.strictEqual((await open('/auth/invite', { token: late })).status, 410);
+    const last = (await owner.post('/people/reset', { id: ada.id })).json.token;
+    await gone(ada);
+    assert.strictEqual((await open('/auth/accept', { token: last, password: PASSWORD })).status, 410);
+    // From the command line.
+    const bob = await join('bob', 'viewer');
+    const made = await new Promise((resolve) => execFile(process.execPath, [CLI, 'auth', 'reset', 'bob'], { env: h.env }, (e, stdout, stderr) => resolve(stdout + stderr)));
+    const cli = /#invite=([\w-]+)/.exec(made);
+    assert.ok(cli, made);
+    await waitFor(async () => (await bob.get('/projects')).status === 401, { what: 'the server to notice' });
+    assert.strictEqual((await open('/auth/accept', { token: cli[1], password: PASSWORD })).status, 200);
+    await gone(bob);
+  } finally {
+    for (const p of (await owner.get('/people')).json.people) await gone(p);
+  }
+});
+
 test('another role, other projects, sign out and removal end the sessions at once', async () => {
   const person = await join('eva', 'editor');
   assert.strictEqual((await person.get('/auth/status')).json.role, 'editor');

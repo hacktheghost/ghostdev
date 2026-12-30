@@ -33,7 +33,9 @@ const nameOf = (info) => {
 function register(app) {
   const { cfg, HttpError } = app;
   const userWriteAllowed = cfg.env.GHOSTDEV_HARNESS_USER_WRITE === 'true';
-  const origin = createOrigin(cfg.env.GHOSTDEV_TRUSTED_PROXIES);
+  const told = createOrigin(cfg.env.GHOSTDEV_TRUSTED_PROXIES);
+  // With a sign-in on, who it is was checked (lib/auth.js): not what a header says.
+  const origin = (req) => Object.assign(told(req), req.person ? { user: req.person.user.slice(0, 100) } : {});
   const fail = (status, message, extra) => new HttpError(status, message, extra);
   const bad = (field, message, code = 'harness.input') => fail(400, message, { field, code });
 

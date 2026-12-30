@@ -64,8 +64,8 @@ test('off, the default: no route asks for anything and nothing is written', asyn
   } finally { await app.close(); }
 });
 
-test('a value that is neither off nor password stops the server instead of leaving it open', () => {
-  assert.throws(() => auth.authConfig({ GHOSTDEV_AUTH: 'passwrod' }), /GHOSTDEV_AUTH must be off or password/);
+test('an unknown way of signing in stops the server instead of leaving it open', () => {
+  assert.throws(() => auth.authConfig({ GHOSTDEV_AUTH: 'passwrod' }), /GHOSTDEV_AUTH must be off, password or proxy/);
   assert.strictEqual(auth.authConfig({}).mode, 'off');
   assert.strictEqual(auth.authConfig({ GHOSTDEV_AUTH: ' Password ' }).mode, 'password');
 });

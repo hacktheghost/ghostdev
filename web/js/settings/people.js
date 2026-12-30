@@ -28,7 +28,8 @@ let entries = null; // the list of actions, once asked for
 
 // Projects of this server only: another machine has people of its own.
 const projects = () => store.allProjects().filter((p) => !machineOf(p.id));
-const projectNames = (ids) => ids.map((id) => store.project(id)?.name || id).join(', ');
+const projectNames = (ids) => ids.map((id) => store.project(id)?.name || id).join(', ') || t('pp_nothingYet');
+const byProxy = () => data?.mode === 'proxy';
 
 // The role and the projects, for an invitation and for a change. What an editor can really do
 // is said here, and has to be agreed to.
@@ -78,6 +79,23 @@ function formDialog(title, nodes, okKey, submit, fields) {
   return dialog;
 }
 
+// With a proxy that signs people in there is no link: they are added by the name it has for them.
+function addDialog() {
+  const user = h('input', { type: 'text', id: 'pp-user', required: true, maxlength: '64', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', 'aria-describedby': 'pp-user-hint' });
+  const fields = roleFields();
+  formDialog(t('pp_add'), [
+    h('div', { class: 'field-block' }, h('label', { class: 'field-label', for: 'pp-user', text: t('pp_user') }), user, h('p', { class: 'field-hint', id: 'pp-user-hint', text: t('pp_addHint') })),
+    ...fields.nodes,
+  ], 'pp_addOk', async () => { await post('people/add', { user: user.value.trim(), ...fields.value() }); load(); }, fields);
+  user.focus();
+}
+
+async function resetPassword(person) {
+  if (!await askDialog({ title: t('pp_resetTitle', { user: person.user }), body: t('pp_resetBody', { user: person.user }), okLabel: t('pp_reset'), danger: true })) return;
+  try { const { invite, token } = await post('people/reset', { id: person.id, hours: 24 }); showLink(invite, token); } catch (e) { fail(e); }
+  load();
+}
+
 function inviteDialog() {
   const user = h('input', { type: 'text', id: 'pp-user', required: true, maxlength: '64', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
   const hours = h('select', { id: 'pp-hours' }, [[24, t('pp_hours', { n: 24 })], [72, t('pp_days', { n: 3 })], [168, t('pp_days', { n: 7 })]].map(([value, text]) => h('option', { value: String(value), text })));
@@ -97,12 +115,13 @@ function inviteDialog() {
 
 // After "#": a browser does not send that part to any server, so it is in no log.
 function showLink(invite, token) {
+  const title = t(invite.reset ? 'pp_resetLink' : 'pp_link');
   const link = new URL('.', location.href).href + '#invite=' + token;
-  const field = h('input', { type: 'text', id: 'pp-link', readonly: true, value: link, 'aria-label': t('pp_link'), onfocus: () => field.select() });
-  const dialog = createDialog('modal small', h('div', { class: 'ask pp-form' }, h('h2', { text: t('pp_link') }),
+  const field = h('input', { type: 'text', id: 'pp-link', readonly: true, value: link, 'aria-label': title, onfocus: () => field.select() });
+  const dialog = createDialog('modal small', h('div', { class: 'ask pp-form' }, h('h2', { text: title }),
     h('p', { text: t('pp_linkReady', { user: invite.user, until: date(invite.expires) }) }), field,
     h('div', { class: 'ask-actions' }, button('close', () => dialog.close()), button('copy', () => copyWithToast(link), 'primary'))));
-  dialog.setAttribute('aria-label', t('pp_link'));
+  dialog.setAttribute('aria-label', title);
   dialog.dataset.sticky = '1'; // the link is shown only here
   openDialog(dialog);
   field.focus();
@@ -110,7 +129,7 @@ function showLink(invite, token) {
 
 function changeDialog(person) {
   const fields = roleFields({ role: person.role, chosen: person.projects });
-  formDialog(t('pp_changeTitle', { user: person.user }), [...fields.nodes, h('p', { class: 'field-hint', text: t('pp_changeHint') })], 'pp_save', async () => {
+  formDialog(t('pp_changeTitle', { user: person.user }), [...fields.nodes, byProxy() ? null : h('p', { class: 'field-hint', text: t('pp_changeHint') })], 'pp_save', async () => {
     await post('people/update', { id: person.id, ...fields.value() });
     load();
   }, fields);
@@ -133,18 +152,24 @@ function render() {
   if (!box) return;
   if (!data) { box.replaceChildren(h('p', { class: 'muted', text: t('loading') })); return; }
   if (!data.enabled) { box.replaceChildren(h('p', { class: 'field-hint', text: t('pp_intro') }), h('p', { class: 'note', text: t('pp_off') })); return; }
-  const invite = button('pp_invite', inviteDialog, 'primary');
+  const invite = byProxy() ? button('pp_add', addDialog, 'primary') : button('pp_invite', inviteDialog, 'primary');
+  // Somebody who has to choose another password has one row, not two.
+  const pending = (p) => data.invites.find((i) => i.person === p.id);
+  const about = (p) => (pending(p) ? t('pp_resetPending', { until: date(pending(p).expires) }) : !byProxy() && !p.hasPassword ? t('pp_noPassword') : t(p.sessions ? 'pp_signedIn' : 'pp_signedOut'));
   invite.id = 'pp-invite';
   invite.disabled = !projects().length;
   box.replaceChildren(
-    h('p', { class: 'field-hint', text: t('pp_intro') }),
+    h('p', { class: 'field-hint', text: t(byProxy() ? 'pp_introProxy' : 'pp_intro') }),
+    ...(data.arrivals === 'viewer' ? [h('p', { class: 'field-hint', text: t('pp_arrivals') })] : []),
     h('ul', { class: 'pp-list' },
       data.owner ? row(data.owner.user, 'owner', t('pp_everything')) : null,
-      data.people.map((p) => row(p.user, p.role, [projectNames(p.projects), t(p.sessions ? 'pp_signedIn' : 'pp_signedOut')].join(' · '),
+      data.people.map((p) => row(p.user, p.role, [projectNames(p.projects), about(p)].join(' · '),
         button('pp_change', () => changeDialog(p)),
-        p.sessions ? button('pp_signOut', () => act('people/signout', p.id, t('pp_signOutDone', { user: p.user }))) : null,
+        byProxy() ? null : button('pp_reset', () => resetPassword(p)),
+        pending(p) ? button('pp_cancelReset', () => act('people/remove', pending(p).id)) : null,
+        p.sessions && !byProxy() ? button('pp_signOut', () => act('people/signout', p.id, t('pp_signOutDone', { user: p.user }))) : null,
         button('pp_remove', () => removePerson(p), 'danger'))),
-      data.invites.map((i) => row(i.user, i.role, [projectNames(i.projects), t('pp_invited', { until: date(i.expires) })].join(' · '),
+      data.invites.filter((i) => !i.reset).map((i) => row(i.user, i.role, [projectNames(i.projects), t('pp_invited', { until: date(i.expires) })].join(' · '),
         button('pp_cancelInvite', () => act('people/remove', i.id))))),
     ...(projects().length ? [] : [h('p', { class: 'field-hint', text: t('pp_noProjects') })]),
     h('div', {}, invite),

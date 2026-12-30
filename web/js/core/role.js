@@ -6,7 +6,7 @@ let routes = null; // what the server lets this role ask for; null: anything
 const RANK = { viewer: 1, editor: 2, owner: 3 };
 
 export function setRole(status) {
-  role = status?.role in RANK ? status.role : status?.mode === 'password' && status.authenticated && status.role ? 'viewer' : 'owner';
+  role = status?.role in RANK ? status.role : status?.mode !== 'off' && status?.authenticated && status.role ? 'viewer' : 'owner';
   routes = role === 'owner' ? null : new Set(status.routes || []);
 }
 export const myRole = () => role;

@@ -125,12 +125,16 @@ const HELP = `usage: ghostdev <command> [options]
                                   or read from standard input or from the first line of PATH;
                                   never an argument. Signs every session out
   auth logout-all                 sign every session out
-  auth status                     whether a password is set, and for which user
+  auth status                     how people sign in, and who the owner is
   auth people                     who else may sign in, with their role and projects
   auth invite NAME --role editor|viewer --project NAME[,NAME] [--hours N]
                                   a link that lets one person choose a password, once. A viewer
                                   only reads; an editor has terminals, and with them everything
                                   the user of the server can do
+  auth add NAME --role editor|viewer --project NAME[,NAME]
+                                  the same when a reverse proxy signs people in
+                                  (GHOSTDEV_AUTH=proxy): NAME is their user name there, exactly
+  auth reset NAME [--hours N]     end NAME's password now, and make a link to choose another
   auth role NAME editor|viewer [--project NAME[,NAME]]
                                   change it; NAME signs in again
   auth sign-out NAME              end every session of NAME

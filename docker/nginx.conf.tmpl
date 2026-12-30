@@ -43,7 +43,7 @@ map $http_upgrade $ghostdev_connection {
 map $http_x_forwarded_proto $ghostdev_proto {
     default $http_x_forwarded_proto;
     ""      $scheme;
-}
+}${IDENTITY_MAPS}
 
 server {
     listen ${NGINX_LISTEN} default_server;
@@ -71,7 +71,7 @@ server {
     proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-Host $http_host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $ghostdev_proto;
+    proxy_set_header X-Forwarded-Proto $ghostdev_proto;${IDENTITY_PASS}
     proxy_hide_header X-Content-Type-Options;     # set once, above
 
     # Liveness probe; never behind basic auth.
@@ -130,7 +130,7 @@ server {
         proxy_set_header Host $http_host; # a location with headers of its own inherits none
         proxy_set_header X-Forwarded-Host $http_host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $ghostdev_proto;
+        proxy_set_header X-Forwarded-Proto $ghostdev_proto;${IDENTITY_PASS}
         client_max_body_size 0;
         proxy_request_buffering off;
         proxy_buffering off;              # their live updates come through here too
@@ -146,7 +146,7 @@ server {
         proxy_set_header Host $http_host; # a location with headers of its own inherits none
         proxy_set_header X-Forwarded-Host $http_host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $ghostdev_proto;
+        proxy_set_header X-Forwarded-Proto $ghostdev_proto;${IDENTITY_PASS}
         proxy_send_timeout 3600s;
         proxy_read_timeout 3600s;
     }
@@ -159,14 +159,14 @@ server {
         proxy_set_header Host $http_host; # a location with headers of its own inherits none
         proxy_set_header X-Forwarded-Host $http_host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $ghostdev_proto;
+        proxy_set_header X-Forwarded-Proto $ghostdev_proto;${IDENTITY_PASS}
         proxy_send_timeout 3600s;
         proxy_read_timeout 3600s;
     }
 
-    # ttyd (terminal) under base-path /tty, with websocket upgrade. With the built-in sign-in
-    # (GHOSTDEV_AUTH=password) every request here, the websocket handshake included, first asks
-    # the server whether the browser is signed in: the two placeholders are empty otherwise.
+    # ttyd (terminal) under base-path /tty, with websocket upgrade. With a sign-in
+    # (GHOSTDEV_AUTH=password or proxy) every request here, the websocket handshake included,
+    # first asks the server whether this is the owner: the two placeholders are empty otherwise.
     location ^~ /tty {${TTY_AUTH}
         proxy_pass http://127.0.0.1:${TTYD_PORT};
         proxy_set_header Upgrade $http_upgrade;
@@ -174,7 +174,7 @@ server {
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-Host $http_host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $ghostdev_proto;
+        proxy_set_header X-Forwarded-Proto $ghostdev_proto;${IDENTITY_NONE}
         proxy_read_timeout 86400s;
         proxy_send_timeout 86400s;
     }${AUTH_LOCATION}

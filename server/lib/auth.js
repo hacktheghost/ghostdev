@@ -1,7 +1,8 @@
 'use strict';
 /*
- * Built-in sign-in, off unless GHOSTDEV_AUTH=password. One Owner with one password, and the
- * people the Owner shares the server with (people.js):
+ * Who is asking. Off unless GHOSTDEV_AUTH says how people sign in: "password", here, or "proxy",
+ * at the reverse proxy in front, which names them in a header (proxy-identity.js). One Owner, and
+ * the people the Owner shares the server with (people.js). With passwords:
  *
  *   <state>/auth.json           the Owner: user, scrypt parameters, salt and hash, and an epoch that
  *                               changes with every new password (0600)
@@ -10,6 +11,11 @@
  *                               own: a version from before roles would take them for the Owner's
  *   <state>/auth-local.token    what programs of this machine and user send instead of a
  *                               session (the Telegram bridge); made at every start (0600)
+ *
+ * With a proxy there are no passwords and no cookie of ours: each request says who it is. What
+ * hangs on a session elsewhere (open terminals and streams, previews, tickets) hangs on one kept
+ * in memory per person, which is over when no request of theirs has come for a while.
+ *   <state>/auth-proxy.json     the Owner's name, and an epoch like that of auth.json (0600)
  *
  * The router asks gate() before every route: it says who it is (req.person), and access.js what
  * that person may do. Design and limits: docs/SECURITY.md,
@@ -22,17 +28,20 @@ const P = require('path');
 const crypto = require('crypto');
 const { HttpError, readJson } = require('./http');
 const { isLocal } = require('./hooks');
+const { logLimited } = require('./util');
 const People = require('./people');
 const audit = require('./audit');
 const peopleCli = require('./people-cli');
 const { routesFor } = require('./access');
+const { proxyConfig, createProxyIdentity } = require('./proxy-identity');
 
 const { writePrivate } = People;
 
-const MODES = ['off', 'password'];
+const MODES = ['off', 'password', 'proxy'];
 const FILE = 'auth.json';
 const SESSIONS_FILE = 'auth-sessions.json';
 const PEOPLE_SESSIONS_FILE = 'auth-people-sessions.json';
+const PROXY_FILE = 'auth-proxy.json';
 const LOCAL_FILE = 'auth-local.token';
 const LOCAL_HEADER = 'x-ghostdev-local';
 const COOKIE = 'gd_session';
@@ -57,6 +66,9 @@ const MAX_PERSON_SESSIONS = 10;     // of each other person: they never push the
 // person it protects; an address they signed in from before is not held up by it.
 const USER_FREE_ATTEMPTS = 10, USER_MAX_WAIT = 60 * 1000;
 const MAX_KNOWN = 1000;
+// Signed in by a proxy: how long after somebody's last request what they have open is closed. A
+// page asks every few minutes (web/js/app/auth.js), so that signing out at the proxy counts here.
+const PROXY_LAPSE_MS = 30 * 60 * 1000;
 const SWEEP_MS = 15 * 1000;
 const SEEN_WRITE_MS = 60 * 1000;
 
@@ -67,7 +79,7 @@ const refuse = (status, message, code, extra = {}) => new HttpError(status, mess
 
 function parseMode(value) {
   const mode = String(value || 'off').trim().toLowerCase();
-  if (!MODES.includes(mode)) throw new Error(`GHOSTDEV_AUTH must be off or password, not "${value}"`);
+  if (!MODES.includes(mode)) throw new Error(`GHOSTDEV_AUTH must be off, password or proxy, not "${value}"`);
   return mode;
 }
 
@@ -79,8 +91,10 @@ function hours(value, fallback) {
 // cfg.auth, from the environment.
 function authConfig(env) {
   const hops = Number(env.GHOSTDEV_AUTH_PROXY_HOPS);
+  const mode = parseMode(env.GHOSTDEV_AUTH);
   return {
-    mode: parseMode(env.GHOSTDEV_AUTH),
+    mode,
+    proxy: mode === 'proxy' ? proxyConfig(env, checkUser) : null, // throws unless it is whole
     sessionMs: hours(env.GHOSTDEV_AUTH_SESSION_HOURS, 30 * 24),
     idleMs: hours(env.GHOSTDEV_AUTH_IDLE_HOURS, 7 * 24),
     // How many proxies of yours a request passes: whose word about the client address counts.
@@ -103,6 +117,8 @@ function checkUser(user) {
   }
   return user;
 }
+
+const isUser = (user) => { try { return !!checkUser(user); } catch (e) { return false; } };
 
 function checkPassword(password) {
   if (typeof password !== 'string' || password.length < MIN_PASSWORD) throw new Error(`the password needs at least ${MIN_PASSWORD} characters`);
@@ -151,12 +167,26 @@ async function setPassword(stateDir, { user, password, scrypt = {} }) {
   return { user, file: P.join(stateDir, FILE) };
 }
 
-// End every session without changing the password. False when there is no password.
+// The Owner of a server whose people a proxy signs in: { user, epoch }, or null.
+function readProxyOwner(stateDir) {
+  let data;
+  try { data = JSON.parse(fs.readFileSync(P.join(stateDir, PROXY_FILE), 'utf8')); } catch (e) { return null; }
+  return data && typeof data.user === 'string' && data.user && typeof data.epoch === 'string' && data.epoch ? { user: data.user, epoch: data.epoch } : null;
+}
+function writeProxyOwner(stateDir, user) {
+  const owner = { user, epoch: crypto.randomBytes(12).toString('base64url') };
+  writePrivate(P.join(stateDir, PROXY_FILE), JSON.stringify(Object.assign({ version: 1 }, owner), null, 2) + '\n');
+  return owner;
+}
+
+// End every session without changing the password. False when nobody signs in here.
 function revokeAll(stateDir) {
+  const proxied = readProxyOwner(stateDir);
+  if (proxied) writeProxyOwner(stateDir, proxied.user);
   const file = P.join(stateDir, FILE);
   let data;
-  try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return false; }
-  if (!readCredentials(stateDir)) return false;
+  try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return !!proxied; }
+  if (!readCredentials(stateDir)) return !!proxied;
   data.epoch = crypto.randomBytes(12).toString('base64url');
   writePrivate(file, JSON.stringify(data, null, 2) + '\n');
   return true;
@@ -209,9 +239,13 @@ function cookiesOf(req, name) {
  */
 function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }) {
   const settings = cfg.auth || authConfig({});
-  const enabled = settings.mode === 'password';
+  const enabled = settings.mode !== 'off';
+  const passwords = settings.mode === 'password'; // otherwise, when enabled, a proxy signs people in
+  const proxy = enabled && !passwords ? settings.proxy : null;
+  const identify = proxy && createProxyIdentity(proxy, { isUser });
+  const viaSecret = crypto.randomBytes(32); // names the sessions of people a proxy signs in: never a hash of something they could send
   const stateDir = cfg.stateDir;
-  const sessions = new Map();   // sha256 hex of the token -> { created, seen, expires, person?, epoch? } (person: not the Owner)
+  const sessions = new Map();   // sha256 hex of the token -> { created, seen, expires, person?, epoch?, via? } (person: not the Owner; via: signed in by the proxy, no token)
   const streams = new Map();    // the same key -> responses still open for that session
   const attempts = new Map();   // address -> { fails, until, last }
   const userAttempts = new Map(); // the same by user name
@@ -252,10 +286,22 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
     if (now() - credsChecked < 1000 && credsChecked) return creds;
     credsChecked = now();
     readPeopleAgain();
-    const stamp = stampOf(FILE);
-    if (stamp === credsStamp) return creds;
+    const file = proxy ? PROXY_FILE : FILE;
+    let stamp = stampOf(file);
+    if (stamp === credsStamp && !(proxy && !stamp)) return creds;
+    if (proxy) {
+      // Another owner in the settings, or no whole file: nothing that hung on the old one goes on.
+      const kept = readProxyOwner(stateDir);
+      if (kept && kept.user === proxy.owner) creds = kept;
+      else {
+        try { creds = writeProxyOwner(stateDir, proxy.owner); } catch (e) {
+          log(`[auth] cannot write ${PROXY_FILE}: ${e.message}`);
+          if (!creds) creds = { user: proxy.owner, epoch: crypto.randomBytes(12).toString('base64url') };
+        }
+        stamp = stampOf(file);
+      }
+    } else creds = stamp ? readCredentials(stateDir) : null;
     credsStamp = stamp;
-    creds = stamp ? readCredentials(stateDir) : null;
     const next = creds ? creds.epoch : '';
     if (next !== epoch) {
       // A new password, or "sign out everywhere" from the command line.
@@ -267,7 +313,7 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
 
   // ---- sessions ----
   function persist(force) {
-    if (!enabled) return;
+    if (!passwords) return; // a proxy says who it is with every request: nothing to remember
     if (!force && now() - lastWrite < SEEN_WRITE_MS) { dirty = true; return; }
     dirty = false;
     lastWrite = now();
@@ -292,7 +338,7 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
     }
   }
 
-  const alive = (s) => !!s && s.expires > now() && s.seen + settings.idleMs > now();
+  const alive = (s) => !!s && s.expires > now() && s.seen + (s.via ? PROXY_LAPSE_MS : settings.idleMs) > now();
 
   // `keep`: the response that is answering the request that ended the session.
   function closeStreams(key, keep) {
@@ -321,10 +367,44 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
     return keys.length;
   }
 
+  // Somebody the proxy names whom the Owner has not added: nobody, or a Viewer of nothing.
+  function arrive(user) {
+    if (proxy.arrivals !== 'viewer') return null;
+    try { People.add(stateDir, { user, role: 'viewer', projects: [], arrived: true, owner: proxy.owner, now: now() }); } catch (e) {
+      logLimited('auth proxy arrival', `${user} cannot be added: ${e.message}`);
+      return null;
+    }
+    changedPeople();
+    return people.people.find((p) => p.user === user) || null;
+  }
+  // The session of whoever the proxy says is asking: { key } or { problem, user? }.
+  function proxied(req) {
+    const said = identify(req);
+    if (said.problem) return said;
+    // Names are compared letter by letter: "Ada" is not "ada", who may be somebody else there.
+    const person = said.user === proxy.owner ? null : people.people.find((p) => p.user === said.user) || arrive(said.user);
+    if (!person && said.user !== proxy.owner) return { problem: 'unknown', user: said.user };
+    const key = crypto.createHmac('sha256', viaSecret).update(JSON.stringify(person ? [person.id, person.epoch] : ['', epoch])).digest('hex');
+    let s = sessions.get(key);
+    if (!alive(s)) {
+      if (s) end(key);
+      s = Object.assign({ created: now(), seen: now(), expires: Infinity, via: 'proxy' }, person ? { person: person.id, epoch: person.epoch } : {});
+      sessions.set(key, s);
+      note(personOf(s), 'POST /auth/login', 200);
+    }
+    s.seen = now();
+    return { key };
+  }
+
   // The session a request carries, as its key; '' when it carries none that is still good.
   function sessionKey(req) {
     if (!enabled) return '';
     credentials(); // a changed password ends sessions before this one is looked at
+    return tokenKey(req) || (proxy && proxied(req).key) || '';
+  }
+  // By a token of ours in a cookie. With a proxy those are only the ones openFor() made, which
+  // never leave this machine.
+  function tokenKey(req) {
     for (const name of [SECURE_COOKIE, COOKIE]) {
       for (const token of cookiesOf(req, name)) {
         if (token.length < 32 || token.length > 128) continue;
@@ -332,7 +412,7 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
         // about a token, and the file never holds one.
         const key = sha(token).toString('hex');
         const s = sessions.get(key);
-        if (!s) continue;
+        if (!s || s.via) continue;
         if (!alive(s) || !personOf(s)) { end(key); persist(true); continue; }
         return key;
       }
@@ -354,7 +434,7 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
     // The token is made here and nowhere else: nothing a browser sends is ever adopted as one.
     const token = crypto.randomBytes(32).toString('base64url');
     const key = sha(token).toString('hex');
-    const own = [...sessions].filter(([, s]) => (s.person || '') === (person ? person.id : ''));
+    const own = [...sessions].filter(([, s]) => !s.via && (s.person || '') === (person ? person.id : ''));
     if (own.length >= (person ? MAX_PERSON_SESSIONS : MAX_SESSIONS)) end(own.sort((a, b) => a[1].seen - b[1].seen)[0][0]);
     const session = Object.assign({ created: now(), seen: now(), expires: now() + settings.sessionMs }, person ? { person: person.id, epoch: person.epoch } : {});
     sessions.set(key, session);
@@ -459,8 +539,10 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
   // ---- people: what the Owner does with them ----
   // The files are read again at once: what was changed here holds for the very next request.
   function changedPeople() { peopleStamp = '-'; readPeopleAgain(); }
-  const manage = (fn) => async (req) => {
-    if (!enabled) throw refuse(409, 'people need the built-in sign-in (GHOSTDEV_AUTH=password)', 'people.off');
+  // `mode`: links are for passwords; a proxy's people are added by name.
+  const manage = (fn, mode) => async (req) => {
+    if (!enabled) throw refuse(409, 'people need a sign-in (GHOSTDEV_AUTH=password or proxy)', 'people.off');
+    if (mode && mode !== settings.mode) throw refuse(409, passwords ? 'people get an invitation here' : 'the identity proxy signs people in: add them by name', 'people.otherWay');
     const body = await readJson(req);
     try { return fn(body); } catch (e) {
       if (e.status) throw refuse(e.status, e.message, e.code, { params: e.params });
@@ -478,14 +560,15 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
   }
   const personView = (p) => ({
     id: p.id, user: p.user, role: p.role, projects: p.projects, created: p.created || 0,
+    hasPassword: !!p.scrypt,
     sessions: [...sessions.values()].filter((s) => s.person === p.id && alive(s)).length,
     seen: Math.max(0, ...[...sessions.values()].filter((s) => s.person === p.id).map((s) => s.seen))
   });
-  const inviteView = (i) => ({ id: i.id, user: i.user, role: i.role, projects: i.projects, created: i.created || 0, expires: i.expires });
+  const inviteView = (i) => ({ id: i.id, user: i.user, role: i.role, projects: i.projects, created: i.created || 0, expires: i.expires, reset: i.person !== undefined, person: i.person || null });
 
   // The invitation somebody opens. Failures count like wrong passwords.
   async function invited(req, res) {
-    if (!enabled) throw refuse(404, 'sign-in is off', 'auth.off');
+    if (!passwords) throw refuse(404, 'there are no passwords here', 'auth.off');
     const address = clientAddress(req, settings.proxyHops);
     const wait = waitFor(address);
     if (wait > 0) { req.resume(); res.setHeader('Retry-After', String(Math.ceil(wait / 1000))); throw throttled(wait); }
@@ -539,6 +622,16 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
     res.on('close', () => { open.delete(res); if (!open.size && streams.get(key) === open) streams.delete(key); });
   }
 
+  // What somebody without a session is told.
+  function stranger(req) {
+    if (!proxy) return refuse(401, 'sign in first', 'auth.required');
+    const { problem, user } = proxied(req);
+    if (problem === 'unknown') return refuse(403, `"${user}" has no access to this server: its owner has to add that name`, 'auth.notAdded', { params: { user } });
+    if (problem === 'name') return refuse(403, 'the user name from the proxy cannot be used here: it takes letters, digits and . _ @ -', 'auth.proxyName');
+    // Which of the conditions failed is for the log of the server, not for whoever asks.
+    return refuse(401, 'open ghostdev at the address where you sign in', 'auth.proxyRequired');
+  }
+
   // Throws 401 unless the request may go on. `match` is the route found, if any.
   function gate(req, res, path, match) {
     if (!enabled || OPEN.has(path)) return;
@@ -551,7 +644,7 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
       return;
     }
     const key = sessionKey(req);
-    if (!key) throw refuse(401, 'sign in first', 'auth.required');
+    if (!key) throw stranger(req);
     const s = sessions.get(key);
     s.seen = now();
     persist(false);
@@ -564,7 +657,7 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
   // Whether this request may reach ttyd: the answer of GET /auth/check.
   function terminalStatus(req) {
     const key = enabled && sessionKey(req);
-    return !enabled ? 204 : !key ? 401 : sessions.get(key).person ? 403 : 204;
+    return !enabled ? 204 : !key ? stranger(req).status : sessions.get(key).person ? 403 : 204;
   }
   // For what only the Owner opens and no route decides: ttyd behind nginx, the gateway's terminal.
   function ownerOnly(req) {
@@ -578,17 +671,20 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
       const known = credentials();
       const key = sessionKey(req);
       const s = key && sessions.get(key);
+      const no = proxy && !s ? stranger(req).extra : null;
       // Behind nginx the terminal is nginx's to protect: the page checks that it does.
       return Object.assign({ mode: settings.mode, configured: !!known, authenticated: !!s, proxiedTerminal: !cfg.webRoot },
-        s ? { user: personOf(s).user, role: personOf(s).role, routes: routesFor(personOf(s).role), expires: Math.min(s.expires, s.seen + settings.idleMs) } : {});
+        proxy ? { signOutUrl: proxy.signOutUrl || null } : {}, no ? { problem: no.code, params: no.params } : {},
+        s ? { user: personOf(s).user, role: personOf(s).role, routes: routesFor(personOf(s).role), expires: Math.min(s.expires, s.seen + (s.via ? PROXY_LAPSE_MS : settings.idleMs)) } : {});
     });
     route('POST', '/auth/login', async (req, res) => {
-      if (!enabled) throw refuse(404, 'sign-in is off', 'auth.off');
+      if (!passwords) throw refuse(404, proxy ? 'the proxy in front signs people in' : 'sign-in is off', 'auth.off');
       return login(req, res);
     });
     route('POST', '/auth/logout', (req, res) => {
       req.resume();
-      const key = sessionKey(req);
+      // Signing out of the proxy is done there: the next request would only sign in again.
+      const key = tokenKey(req);
       if (key) { end(key); persist(true); }
       if (enabled) res.setHeader('Set-Cookie', clearCookies());
       return { ok: true };
@@ -616,7 +712,7 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
     // Who an invitation is for, and taking it: both need its token, which only the link has.
     route('POST', '/auth/invite', async (req, res) => {
       const { found } = await invited(req, res);
-      return { user: found.user, role: found.role, expires: found.expires, minPassword: MIN_PASSWORD };
+      return { user: found.user, role: found.role, reset: found.person !== undefined, expires: found.expires, minPassword: MIN_PASSWORD };
     });
     route('POST', '/auth/accept', acceptInvite);
 
@@ -624,7 +720,7 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
     route('GET', '/people', () => {
       credentials();
       return {
-        enabled, owner: creds ? { user: creds.user } : null,
+        enabled, mode: settings.mode, arrivals: proxy ? proxy.arrivals : null, owner: creds ? { user: creds.user } : null,
         people: enabled ? people.people.map(personView) : [], invites: enabled ? people.invites.filter((i) => i.expires > now()).map(inviteView) : []
       };
     });
@@ -632,7 +728,16 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
       try { checkUser(user); } catch (e) { throw People.sorry(e.message, 'people.user'); }
       const { invite, token } = People.invite(stateDir, { user, role, projects: sharedProjects(projects), hours, owner: creds ? creds.user : '', now: now() });
       return { invite: inviteView(invite), token };
-    }));
+    }, 'password'));
+    // Another password for somebody: the old one stops at once, and the link lets them choose.
+    route('POST', '/people/reset', manage(({ id, hours }) => {
+      const { invite, token } = People.reset(stateDir, id, { hours, now: now() });
+      return { invite: inviteView(invite), token };
+    }, 'password'));
+    route('POST', '/people/add', manage(({ user, role, projects }) => {
+      try { checkUser(user); } catch (e) { throw People.sorry(e.message, 'people.user'); }
+      return personView(People.add(stateDir, { user, role, projects: sharedProjects(projects), owner: proxy.owner, now: now() }));
+    }, 'proxy'));
     route('POST', '/people/update', manage(({ id, role, projects }) => personView(People.change(stateDir, id, { role, projects: projects === undefined ? undefined : sharedProjects(projects) }))));
     route('POST', '/people/signout', manage(({ id }) => { People.signOut(stateDir, id); return { ok: true }; }));
     route('POST', '/people/remove', manage(({ id }) => { People.remove(stateDir, id); return { ok: true }; }));
@@ -649,10 +754,14 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
 
   function start() {
     if (!enabled) return;
-    creds = readCredentials(stateDir);
+    if (passwords) creds = readCredentials(stateDir);
     credentials();
-    load(SESSIONS_FILE, false);
-    load(PEOPLE_SESSIONS_FILE, true);
+    if (passwords) {
+      load(SESSIONS_FILE, false);
+      load(PEOPLE_SESSIONS_FILE, true);
+    }
+    // What the other way of signing in left is not good any more, also when it comes back.
+    for (const name of passwords ? [PROXY_FILE] : [SESSIONS_FILE, PEOPLE_SESSIONS_FILE]) { try { fs.unlinkSync(P.join(stateDir, name)); } catch (e) { /* none */ } }
     localToken = crypto.randomBytes(32).toString('base64url');
     try { writePrivate(P.join(stateDir, LOCAL_FILE), localToken + '\n'); } catch (e) { localToken = ''; log(`[auth] cannot write ${LOCAL_FILE}: ${e.message}`); }
     if (!creds) log('[auth] GHOSTDEV_AUTH=password but no password is set: nobody can sign in. Run: ghostdev auth set-password');
@@ -666,6 +775,8 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
     mode: settings.mode,
     gate,
     ownerOnly,
+    // The header that names people, which a previewed program must not see; '' without a proxy.
+    identityHeader: proxy ? proxy.header : '',
     terminalStatus,
     routes,
     // Who a session belongs to now, or null: { id, user, role, projects }.
@@ -752,7 +863,9 @@ async function cli(words, flags = {}, io = {}) {
   const fail = (message) => Object.assign(new Error(message), { usage: true });
   const stateDir = P.resolve(flags['state-dir'] || env.GHOSTDEV_STATE_DIR || P.join(env.HOME || os.homedir(), '.ghostdev'));
   const action = words[0];
-  if (peopleCli.ACTIONS.includes(action)) return peopleCli.run({ words, flags, stateDir, owner: readCredentials(stateDir), checkUser });
+  // The file is there while the server runs with GHOSTDEV_AUTH=proxy, and gone with passwords.
+  const proxied = readProxyOwner(stateDir);
+  if (peopleCli.ACTIONS.includes(action)) return peopleCli.run({ words, flags, stateDir, owner: proxied || readCredentials(stateDir), proxied: !!proxied, checkUser });
   if (words.length > 1) throw fail('the password is never given as an argument: it is typed, piped in, or read from --file');
   if (action === 'set-password') {
     const current = readCredentials(stateDir);
@@ -774,13 +887,15 @@ async function cli(words, flags = {}, io = {}) {
   }
   if (action === 'logout-all') {
     if (!revokeAll(stateDir)) throw fail(`no password is set in ${stateDir}`);
+    if (proxied) return 'what is open here is closed, and paired phones and machines are out. People are signed in at the proxy: end that there.\n';
     return 'every session is signed out.\n';
   }
   if (action === 'status') {
+    if (proxied) return `a proxy signs people in (GHOSTDEV_AUTH=proxy); the owner is "${proxied.user}" (${P.join(stateDir, PROXY_FILE)})\n`;
     const current = readCredentials(stateDir);
     return current ? `user "${current.user}", password set ${new Date(current.changed).toISOString()} (${P.join(stateDir, FILE)})\n` : `no password is set in ${stateDir}\n`;
   }
-  throw fail('usage: ghostdev auth set-password [--user NAME] [--file PATH] [--state-dir DIR] | logout-all | status | people | invite | role | sign-out | revoke | audit');
+  throw fail('usage: ghostdev auth set-password [--user NAME] [--file PATH] [--state-dir DIR] | logout-all | status | people | invite | add | role | reset | sign-out | revoke | audit');
 }
 
 function checkUserFor(fail, user) {
@@ -792,5 +907,5 @@ function parseModeSoft(value) {
 
 module.exports = {
   createAuth, authConfig, parseMode, setPassword, revokeAll, readCredentials, clientAddress, addressKey, cli,
-  COOKIE, SECURE_COOKIE, LOCAL_FILE, LOCAL_HEADER, FILE, SESSIONS_FILE, SCRYPT
+  COOKIE, SECURE_COOKIE, PROXY_FILE, PROXY_LAPSE_MS, LOCAL_FILE, LOCAL_HEADER, FILE, SESSIONS_FILE, SCRYPT
 };

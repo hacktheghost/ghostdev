@@ -97,7 +97,7 @@ GET /agents/versions GET /agents/preflight GET /agents/setup-state
 POST /agents/save POST /agents/delete POST /agents/setup POST /agents/setup-dismiss POST /agents/runtime
 GET /projects/discover GET /projects/folders POST /projects/add POST /projects/init POST /projects/update POST /projects/remove
 GET /accounts GET /accounts/flow POST /accounts/signin POST /accounts/signout POST /accounts/add POST /accounts/use POST /accounts/remove POST /accounts/key POST /accounts/key/delete
-GET /people POST /people/invite POST /people/update POST /people/signout POST /people/remove GET /people/audit
+GET /people POST /people/invite POST /people/add POST /people/reset POST /people/update POST /people/signout POST /people/remove GET /people/audit
 GET /assistant POST /assistant/open POST /assistant/restart POST /assistant/stop POST /assistant/settings POST /assistant/confirm
 GET /automations GET /automations/runs POST /automations/save POST /automations/delete POST /automations/enable POST /automations/disable POST /automations/run
 POST /automations/preview-schedule POST /automations/webhook/secret

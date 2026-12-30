@@ -27,17 +27,24 @@ if [ -n "${GHOSTDEV_BASIC_AUTH:-}" ]; then
   AUTH_DIRECTIVES="auth_basic \"ghostdev\"; auth_basic_user_file $RUN_DIR/htpasswd;"
 fi
 
-# GHOSTDEV_AUTH=password: the server's own sign-in. It covers the API by itself; the terminal
+# GHOSTDEV_AUTH: password is the server's own sign-in, proxy the one of the identity proxy in
+# front (GHOSTDEV_AUTH_PROXY_*, docs/reverse-proxy.md). It covers the API by itself; the terminal
 # is ttyd's, so nginx asks the server before every request under /tty (auth_request). Both
 # values stay empty otherwise. The password: docker compose exec -T ghostdev ghostdev auth set-password
-TTY_AUTH="" AUTH_LOCATION=""
+TTY_AUTH="" AUTH_LOCATION="" IDENTITY_MAPS="" IDENTITY_PASS="" IDENTITY_NONE=""
 case "${GHOSTDEV_AUTH:-off}" in
   off|OFF|Off|"") ;;
-  password|PASSWORD|Password)
+  password|PASSWORD|Password|proxy|PROXY|Proxy)
+    if [[ ${GHOSTDEV_AUTH,,} == proxy ]]; then
+      [ -n "${GHOSTDEV_TRUSTED_PROXIES:-}" ] || { echo "GHOSTDEV_AUTH=proxy needs GHOSTDEV_TRUSTED_PROXIES: the address the identity proxy connects from" >&2; exit 1; }
+      # shellcheck source=config/proxy-identity.sh
+      . /usr/local/share/ghostdev/proxy-identity.sh
+      identity_blocks "${GHOSTDEV_AUTH_PROXY_HEADER:-X-authentik-username}" "$GHOSTDEV_TRUSTED_PROXIES" || exit 1
+    fi
     TTY_AUTH=$'\n        auth_request /_ghostdev_auth;'
     # shellcheck disable=SC2016  # literal nginx variables
-    AUTH_LOCATION=$'\n\n    # Is this browser signed in? 204 or 401 from the server; never reachable from outside.\n    location = /_ghostdev_auth {\n        internal;\n        proxy_pass http://127.0.0.1:'"$GHOSTDEV_STATS_PORT"$'/auth/check;\n        proxy_pass_request_body off;\n        proxy_set_header Content-Length "";\n        proxy_set_header Upgrade "";\n        proxy_set_header X-Original-URI $request_uri;\n    }' ;;
-  *) echo "GHOSTDEV_AUTH must be off or password" >&2; exit 1 ;;
+    AUTH_LOCATION=$'\n\n    # Is this browser signed in? 204, 401 or 403 from the server; never reachable from outside.\n    location = /_ghostdev_auth {\n        internal;\n        proxy_pass http://127.0.0.1:'"$GHOSTDEV_STATS_PORT"$'/auth/check;\n        proxy_pass_request_body off;\n        proxy_set_header Content-Length "";\n        proxy_set_header Upgrade "";\n        proxy_set_header X-Original-URI $request_uri;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;'"$IDENTITY_PASS"$'\n    }' ;;
+  *) echo "GHOSTDEV_AUTH must be off, password or proxy" >&2; exit 1 ;;
 esac
 
 # Previews: off unless GHOSTDEV_PREVIEW_ORIGIN says where browsers reach container port 7690.
@@ -55,7 +62,7 @@ if [ -n "${GHOSTDEV_PREVIEW_ORIGIN:-}" ]; then
   esac
   # shellcheck disable=SC2016  # envsubst takes the variable names literally
   PREVIEW_SERVER="$(PREVIEW_PORT="$GHOSTDEV_PREVIEW_PORT" AUTH_DIRECTIVES="$AUTH_DIRECTIVES" \
-    envsubst '${PREVIEW_PORT} ${AUTH_DIRECTIVES}' < /etc/nginx/templates/ghostdev-preview.conf.tmpl)"
+    IDENTITY_NONE="$IDENTITY_NONE" envsubst '${PREVIEW_PORT} ${AUTH_DIRECTIVES} ${IDENTITY_NONE}' < /etc/nginx/templates/ghostdev-preview.conf.tmpl)"
 else
   unset GHOSTDEV_PREVIEW_PORT
 fi
@@ -64,7 +71,8 @@ fi
 NGINX_LISTEN=7680 STATS_PORT="$GHOSTDEV_STATS_PORT" TTYD_PORT="$GHOSTDEV_TTYD_PORT" \
   AUTH_DIRECTIVES="$AUTH_DIRECTIVES" PREVIEW_SERVER="$PREVIEW_SERVER" GHOSTDEV_FRAME_SRC="$FRAME_SRC" \
   TTY_AUTH="$TTY_AUTH" AUTH_LOCATION="$AUTH_LOCATION" \
-  envsubst '${NGINX_LISTEN} ${STATS_PORT} ${TTYD_PORT} ${AUTH_DIRECTIVES} ${PREVIEW_SERVER} ${GHOSTDEV_FRAME_SRC} ${TTY_AUTH} ${AUTH_LOCATION}' \
+  IDENTITY_MAPS="$IDENTITY_MAPS" IDENTITY_PASS="$IDENTITY_PASS" IDENTITY_NONE="$IDENTITY_NONE" \
+  envsubst '${NGINX_LISTEN} ${STATS_PORT} ${TTYD_PORT} ${AUTH_DIRECTIVES} ${PREVIEW_SERVER} ${GHOSTDEV_FRAME_SRC} ${TTY_AUTH} ${AUTH_LOCATION} ${IDENTITY_MAPS} ${IDENTITY_PASS} ${IDENTITY_NONE}' \
   < /etc/nginx/templates/ghostdev.conf.tmpl > "$RUN_DIR/nginx.conf"
 
 stopping=0
@@ -73,7 +81,7 @@ trap 'stopping=1' TERM INT
 start_telegram() {
   # $1: seconds to wait first (restart back-off).
   (sleep "$1"
-   exec env -u GHOSTDEV_PROXMOX_TOKEN_SECRET -u GHOSTDEV_BASIC_AUTH -u GHOSTDEV_RELAY_TOKEN \
+   exec env -u GHOSTDEV_PROXMOX_TOKEN_SECRET -u GHOSTDEV_BASIC_AUTH -u GHOSTDEV_RELAY_TOKEN -u GHOSTDEV_AUTH_PROXY_SECRET \
      node /opt/ghostdev-telegram/bot.js) &
   TG_PID=$!
 }

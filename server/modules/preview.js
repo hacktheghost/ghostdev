@@ -114,7 +114,7 @@ exports.register = (app, options = {}) => {
       bound: !!(app.auth && app.auth.enabled), isAlive: (session) => app.auth.isAlive(session)
     });
     const proxy = createProxy({
-      resolve, access, origin, frameAncestors: () => [...framers], picks,
+      resolve, access, origin, frameAncestors: () => [...framers], picks, identityHeader: (app.auth && app.auth.identityHeader) || '',
       headerTimeout: Number(app.cfg.env.GHOSTDEV_PREVIEW_TIMEOUT_MS) || options.headerTimeout,
       idleTimeout: options.idleTimeout, maxSockets: options.maxSockets
     });

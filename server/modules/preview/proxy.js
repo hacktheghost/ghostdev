@@ -117,11 +117,11 @@ function rewriteLocation(value, port, base, hosts) {
   return base + text;
 }
 
-function requestHeaders(req, target, origin) {
+function requestHeaders(req, target, origin, identityHeader) {
   const listed = connectionListed(req.headers);
   const headers = {};
   for (const [name, value] of Object.entries(req.headers)) {
-    if (!HOP.includes(name) && !listed.has(name) && !DROP_REQUEST.test(name)) headers[name] = value;
+    if (!HOP.includes(name) && !listed.has(name) && !DROP_REQUEST.test(name) && name !== identityHeader) headers[name] = value;
   }
   // Dev servers check Host and Origin against their own address.
   headers.host = `localhost:${target.port}`;
@@ -160,7 +160,7 @@ function responseHeaders(req, upstream, target, origin, ancestors = []) {
  * frameAncestors() -> the origins, besides its own, that may show a preview in a frame.
  * picks: see pick.js; without it no answer is ever changed.
  */
-function createProxy({ resolve, access, origin, frameAncestors = () => [], picks = null, headerTimeout = HEADER_TIMEOUT, idleTimeout = IDLE_TIMEOUT, maxSockets = MAX_SOCKETS }) {
+function createProxy({ resolve, access, origin, frameAncestors = () => [], picks = null, identityHeader = '', headerTimeout = HEADER_TIMEOUT, idleTimeout = IDLE_TIMEOUT, maxSockets = MAX_SOCKETS }) {
   const sockets = new Set(); // client and upstream ends of upgraded connections
 
   const refuse = (status, message, extra) => Object.assign(new Error(message), { status, extra });
@@ -238,7 +238,7 @@ function createProxy({ resolve, access, origin, frameAncestors = () => [], picks
         res.writeHead(308, { Location: target.redirect, 'Cache-Control': 'no-store' });
         return res.end();
       }
-      const headers = requestHeaders(req, target, origin);
+      const headers = requestHeaders(req, target, origin, identityHeader);
       if (req.headers['transfer-encoding']) headers['transfer-encoding'] = 'chunked';
       pick = picks && documentRequest(req) ? picks.take(target.ws, target.port) : null;
       if (pick) {
@@ -339,7 +339,7 @@ function createProxy({ resolve, access, origin, frameAncestors = () => [], picks
       if (target.redirect) throw Object.assign(new Error('not found'), { status: 404 });
       if (sockets.size >= maxSockets * 2) throw Object.assign(new Error('too many preview connections'), { status: 503 });
       if (socket.destroyed) return;
-      const headers = Object.assign(requestHeaders(req, target, origin), { connection: 'Upgrade', upgrade: 'websocket' });
+      const headers = Object.assign(requestHeaders(req, target, origin, identityHeader), { connection: 'Upgrade', upgrade: 'websocket' });
       upstream = http.request({ host: target.host, port: target.port, method: req.method, path: target.path, headers, agent: false });
     } catch (e) {
       const { status, body } = describe(e);

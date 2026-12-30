@@ -81,7 +81,7 @@ async function send(path, { method, body, query, timeout, signal, expect = 'json
   const json = type.includes('json');
   const data = json ? await res.json().catch(() => null) : await res.text().catch(() => '');
   if (!res.ok) {
-    if (res.status === 401 && json && data?.code === 'auth.required') unauthorized?.();
+    if (res.status === 401 && json && ['auth.required', 'auth.proxyRequired'].includes(data?.code)) unauthorized?.();
     // A gateway status without the server's own JSON means the proxy could not reach it.
     const gateway = !json && [502, 503, 504].includes(res.status);
     const message = json && data && typeof data.error === 'string' ? data.error : gateway ? t('networkError') : 'HTTP ' + res.status;

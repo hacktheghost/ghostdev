@@ -3,6 +3,9 @@
 // there is a session, the same screen again when the session ends, and signing out in the
 // settings. Signing in, signing out and a session that ends all reload the page, so nothing
 // of one session outlives it: the terminals of this page close with it.
+// With GHOSTDEV_AUTH=proxy the proxy in front signs people in, and there is no form here: only a
+// screen that says why somebody is not let in, and a question every few minutes that notices
+// when the proxy has signed them out.
 import { $, h } from '../core/dom.js';
 import { get, post, onUnauthorized } from '../core/api.js';
 import { LANGS, lang, onLang, setLang, t } from '../i18n/index.js';
@@ -18,6 +21,7 @@ const LANG_NAMES = { en: 'English', es: 'Español', pt: 'Português', fr: 'Fran�
 const ENDED = 'ghost.dev.auth.ended'; // sessionStorage: when this tab's session ended under it
 let status = { mode: 'off', authenticated: true };
 let screen = null;
+const ASK_MS = 4 * 60 * 1000;
 let leaving = false; // signing out: what the server refuses from now on is no news
 
 const stored = (fn) => { try { return fn(sessionStorage); } catch (e) { return null; } };
@@ -161,9 +165,49 @@ export async function gate() {
   }
   setRole(status);
   document.documentElement.dataset.role = myRole();
-  if (status.mode !== 'password' || status.authenticated) return;
+  if (status.mode === 'off' || status.authenticated) return;
+  if (status.mode === 'proxy') { showNoEntry(); await new Promise(() => {}); }
   showScreen(status.configured === false ? 'auth_notConfigured' : stored((s) => s.getItem(ENDED)) ? 'auth_expired' : '');
   await new Promise(() => {});
+}
+
+// The proxy let them through and the server does not, or the page was not opened through it.
+function showNoEntry() {
+  if (screen) return;
+  $('boot-error')?.remove();
+  closeMenu();
+  closePopovers();
+  const known = { 'auth.notAdded': 'auth_notAdded', 'auth.proxyName': 'auth_proxyName' }[status.problem] || 'auth_proxyRequired';
+  const title = h('h1', { id: 'noentry-title' }), text = h('p', { class: 'login-notice', role: 'status', id: 'noentry-why' });
+  const again = h('button', { type: 'button', class: 'btn primary wide', id: 'noentry-again', onclick: () => location.reload() });
+  const other = status.signOutUrl ? h('a', { class: 'btn wide', id: 'noentry-out', href: status.signOutUrl }) : null;
+  const relabel = () => {
+    title.textContent = t('auth_noEntry');
+    text.textContent = t(known, status.params || {});
+    again.textContent = t('auth_tryAgain');
+    if (other) other.textContent = t('auth_otherAccount');
+  };
+  const dialog = h('dialog', { class: 'login', 'aria-labelledby': 'noentry-title', 'aria-describedby': 'noentry-why' }, h('main', { class: 'login-card' },
+    h('img', { class: 'login-mark', src: 'ghost-mark.png', alt: '', width: '56', height: '56' }), title, text, again, other));
+  dialog.addEventListener('cancel', (e) => e.preventDefault());
+  onLang(relabel);
+  document.body.append(dialog);
+  relabel();
+  dialog.showModal();
+  again.focus();
+  screen = { setNotice() {} };
+}
+
+// Signed out at the proxy: it answers with its own page or sends elsewhere, which only a reload
+// of the page can follow.
+async function askProxy() {
+  if (leaving || document.hidden) return;
+  let answer;
+  try { answer = await fetch('api/auth/status', { cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(15000) }); } catch (e) { return; }
+  if (answer.type === 'opaqueredirect' || [401, 403].includes(answer.status)) { ended(); return; }
+  if (!answer.ok) return; // the server is away: the app says so
+  const now = await answer.json().catch(() => null);
+  if (now && (!now.authenticated || now.user !== status.user || now.role !== status.role)) ended();
 }
 
 // Somebody opened an invitation: they choose a password and are signed in. Resolves only to go on
@@ -194,7 +238,7 @@ async function showInvitation(token) {
     const dialog = h('dialog', { class: 'login', 'aria-labelledby': 'invite-title' }, h('main', { class: 'login-card' },
       h('img', { class: 'login-mark', src: 'ghost-mark.png', alt: '', width: '56', height: '56' }),
       h('h1', { id: 'invite-title', text: invite ? t('pp_welcome', { user: invite.user }) : t('pp_link') }),
-      invite ? h('p', { class: 'login-notice', text: t(invite.role === 'editor' ? 'pp_acceptEditor' : 'pp_acceptViewer') }) : null,
+      invite ? h('p', { class: 'login-notice', text: t(invite.reset ? 'pp_acceptReset' : invite.role === 'editor' ? 'pp_acceptEditor' : 'pp_acceptViewer') }) : null,
       form || [error, h('button', { type: 'button', class: 'btn primary wide', id: 'invite-leave', text: t('pp_toSignIn'), onclick: leave })]));
     dialog.addEventListener('cancel', (e) => e.preventDefault());
     form?.addEventListener('submit', async (e) => {
@@ -225,7 +269,7 @@ async function showInvitation(token) {
 function ended() {
   if (leaving) return;
   const before = Number(stored((s) => s.getItem(ENDED))) || 0;
-  if (screen || Date.now() - before < 10000) { showScreen('auth_expired'); return; }
+  if (screen || Date.now() - before < 10000) { if (status.mode === 'proxy') showNoEntry(); else showScreen('auth_expired'); return; }
   stored((s) => s.setItem(ENDED, String(Date.now())));
   location.reload();
 }
@@ -233,6 +277,7 @@ function ended() {
 async function signOut(everywhere) {
   if (everywhere && !await askDialog({ title: t('auth_signOutAllTitle'), body: t('auth_signOutAllBody'), okLabel: t('auth_signOutAll'), danger: true })) return;
   leaving = true;
+  if (status.mode === 'proxy') { location.assign(status.signOutUrl); return; }
   try {
     await post(everywhere ? 'auth/logout-all' : 'auth/logout');
     stored((s) => s.removeItem(ENDED));
@@ -268,7 +313,7 @@ function relabelBox() {
 
 // After the gate: the session can still end (expiry, signing out elsewhere, a new password).
 export function init() {
-  if (status.mode !== 'password') return;
+  if (status.mode === 'off') return;
   onUnauthorized(ended);
   $('auth-box').hidden = false;
   $('auth-off').hidden = true;
@@ -277,5 +322,10 @@ export function init() {
   $('role-badge').addEventListener('click', () => import('../settings/surface.js').then((surface) => surface.openSettings('security')));
   relabelBox();
   onLang(relabelBox);
-  checkTerminal();
+  if (status.mode === 'password') { checkTerminal(); return; }
+  // Signing out is the proxy's: here is only the way there.
+  $('auth-logout').hidden = !status.signOutUrl;
+  $('auth-logout-all').hidden = true;
+  setInterval(askProxy, ASK_MS);
+  document.addEventListener('visibilitychange', askProxy);
 }
