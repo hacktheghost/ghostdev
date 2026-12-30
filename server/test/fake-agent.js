@@ -6,6 +6,7 @@
 //   "shells:N", "agents:N"  (with --settings) end the turn with N such tasks still running
 //   "ask:question"  (with --settings) ask a question and wait for an answer
 //   "fail:api"      (with --settings) end the turn with an API error
+//   "fail:limit"    (with --settings) end the turn because the account's limit is reached
 // With --settings it behaves like Claude Code towards hooks and the status line.
 // GHOSTDEV_FAKE_TRANSCRIPT=1 (the interface checks, under a temporary HOME only): it also keeps
 // a transcript the way Claude Code does, so the chat view has a conversation to show; the
@@ -153,6 +154,7 @@ async function main() {
       process.stdout.write('.');
       await new Promise((r) => setTimeout(r, 250));
     }
+    if (/fail:limit/.test(prompt)) { console.log('Usage limit reached.'); return hook('StopFailure', { error: 'rate_limit' }); }
     if (/fail:api/.test(prompt)) return hook('StopFailure', { error: 'server_error' });
     if (/ask:question/.test(prompt) && settings) {
       const question = { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Red or blue?' }] } };

@@ -139,6 +139,7 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
       since,
       workspaceId,
       agent: record && (record.agent !== 'shell' || !claudePane) ? record.agent : claudePane ? 'claude' : null,
+      model: (record && record.model) || null, // as it was started; `usage.model` is the present one
       state: verdict.state,
       source: verdict.source,
       detail: verdict.detail || '',
@@ -205,12 +206,13 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
   // Type a line into the agent of session `s` on somebody else's behalf, only when that cannot
   // interrupt it, answer a dialog, submit the user's draft or reach a shell.
   // -> { delivered: true } | { delivered: false, reason }
-  async function deliver({ s, text }) {
+  // `also`: states other than `input` that will do (a command for an agent that stopped with an error).
+  async function deliver({ s, text, also = [] }) {
     const no = (reason) => ({ delivered: false, reason });
     snapshot.invalidate();
     const seen = (await snapshot()).find((x) => x.name === s);
     if (!seen) return no('gone');
-    if (seen.state !== 'input') return no(seen.state);
+    if (seen.state !== 'input' && !also.includes(seen.state)) return no(seen.state);
     if (seen.attached && Date.now() / 1000 - seen.activity < TYPING_MS / 1000) return no('active');
     const record = launches.get(s);
     if (!record || !record.argc || record.agent === 'shell' || !record.paneId) return no('no-agent');

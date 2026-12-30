@@ -2,18 +2,14 @@
 // A session of a (stand-in) Codex next to the rest of the server: state, chat, messages, limits.
 const test = require('node:test');
 const assert = require('node:assert');
-const fs = require('fs');
-const os = require('os');
-const P = require('path');
 const { createProjectBox, waitFor } = require('./helpers/orch-harness');
+const { fakeCliEnv } = require('./helpers/fake-clis');
 
-test('Codex reports its state, conversation, dialogs and limits without hooks', async (t) => {
-  const bin = fs.mkdtempSync(P.join(os.tmpdir(), 'gdcodexbin-'));
-  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
-  const fake = P.join(__dirname, 'fake-codex.js');
-  if (process.platform === 'win32') fs.writeFileSync(P.join(bin, 'codex.cmd'), `@"${process.execPath}" "${fake}" --fake-codex %*\r\n`);
-  else fs.writeFileSync(P.join(bin, 'codex'), `#!/bin/sh\nexec "${process.execPath}" "${fake}" --fake-codex "$@"\n`, { mode: 0o755 });
-  const ctx = await createProjectBox('gdcodexe2e-', { GHOSTDEV_AGENT_MODELS: 'off', GHOSTDEV_AGENT_PATH: bin });
+// The stand-ins are shell scripts.
+const skip = process.platform === 'win32';
+
+test('Codex reports its state, conversation, dialogs and limits without hooks', { skip }, async (t) => {
+  const ctx = await createProjectBox('gdcodexe2e-', fakeCliEnv(t));
   t.after(() => ctx.cleanup());
   const app = ctx.app();
   const ws = await ctx.make('one', { agent: 'codex', prompt: 'hello busy:4' });

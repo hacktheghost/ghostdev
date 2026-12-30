@@ -516,5 +516,25 @@ exports.register = (app, options = {}) => {
     return Object.assign({ s: session }, step, { detail: full });
   });
 
+  if (app.conversations) {
+    const reading = async (session) => {
+      const info = known.has(session) ? null : (await listSessions()).find((s) => s.name === session);
+      if (info && info.workspaceId) await syncNonHook(info.workspaceId);
+      return load(session);
+    };
+    app.conversations.provide({
+      async read(session) {
+        const state = await reading(session);
+        return state && { steps: structuredClone(state.log.steps), model: state.log.meta.model, title: state.log.meta.title };
+      },
+      async text(session, id) {
+        const state = await reading(session);
+        const step = state && state.log.get(id);
+        const found = step && await state.adapter.detail(step, (ref) => state.tail.range(ref), DETAIL);
+        return found && found.text ? found.text.text : null;
+      }
+    });
+  }
+
   return { known, open, poke };
 };

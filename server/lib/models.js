@@ -7,7 +7,8 @@
 //   list(agentId, { refresh })  -> { agent, provider, source, verified, checkedAt, models, custom, change }
 //   describe(agentId, model)    -> { id, name, family, context, vision, provider, known }  (never null)
 //   quota(agentId, model)       -> { pct, resetsAt, exhausted } or null when nothing is known
-//   GET /agents/models?agent=ID[&refresh=1]
+//   offer(agentId, { refresh }) -> list() with the `quota` of each model, as
+//   GET /agents/models?agent=ID[&refresh=1] answers it
 //
 // `family` joins a model with the limits a provider counts per family (Claude: fable, opus,
 // sonnet, haiku; Antigravity: gemini, other). null means not known, not zero.
@@ -159,7 +160,13 @@ function createModels({ cfg, agents, resolvePath, usage = null, agentLogs = null
     return { pct: Math.round(worst.pct), resetsAt: worst.resetsAt || null, exhausted: worst.pct >= 100 };
   }
 
-  return { list, describe, quota };
+  // For a picker: each model with what is left of the limit it draws on.
+  async function offer(id, options) {
+    const out = await list(id, options);
+    return Object.assign(out, { quota: quota(id), models: out.models.map((m) => Object.assign({}, m, { quota: quota(id, m.id) })) });
+  }
+
+  return { list, describe, quota, offer };
 }
 
 module.exports = { createModels, parseCodex, parseLines, TABLES };

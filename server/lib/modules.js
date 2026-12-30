@@ -39,6 +39,17 @@ function createFlags() {
   };
 }
 
+// What an agent did in a session, as steps: the chat module reads it, others ask.
+// provide({ read(session) -> { steps, model, title } | null, text(session, stepId) -> text | null })
+function createConversations() {
+  let source = null;
+  return {
+    provide: (s) => { source = s; },
+    read: async (session) => (source ? source.read(session) : null),
+    text: async (session, id) => (source ? source.text(session, id) : null)
+  };
+}
+
 function createGuards() {
   const guards = new Set();
   return {
@@ -48,7 +59,8 @@ function createGuards() {
 }
 
 function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models = null, gitStats, notices, hooks, agentAuth, auth = null,
-  hookSettings, terminal, inspector, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags() }) {
+  hookSettings, terminal, inspector, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags(),
+  succeeded = createFlags(), conversations = createConversations() }) {
   const key = (k) => `mod:${name}:${k}`;
   return {
     route: (method, path, handler) => router.route(method, path, handler),
@@ -115,7 +127,9 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
       allowCrewCommands: (fn) => hookSettings.allowCrewCommandsWhen(fn),
       // allowCommands(fn(workspaceId) -> [`ghostdev` commands]): also run without a prompt there.
       allowCommands: (fn) => hookSettings.allowCommandsWhen(fn),
-      list: () => agents.list()
+      list: () => agents.list(),
+      // A trait of the CLI an agent runs (lib/agent-traits.js), or null.
+      trait: (id, name) => { const def = agents.get(id); return def ? copy(agents.traits.trait(def, name)) : null; }
     },
     // The models of an agent and how much of its account is used (lib/models.js).
     models: models ? { list: models.list, describe: models.describe, quota: models.quota } : null,
@@ -160,7 +174,10 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     quietFinish,
     // Workspaces whose agents must not be started again after a reboot (a finished mission):
     // add(fn(workspaceId) -> boolean).
-    keepStopped
+    keepStopped,
+    // Sessions whose work another one took over: add(fn(session) -> boolean).
+    succeeded,
+    conversations
   };
 }
 
@@ -170,7 +187,8 @@ function loadModules(dir, deps) {
   try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.js')).sort(); }
   catch (e) { if (e.code !== 'ENOENT') console.error(`[modules] ${e.message}`); return []; }
 
-  const shared = Object.assign({ beforeComplete: createGuards(), humanWaits: createHumanWaits(), quietFinish: createFlags(), keepStopped: createFlags() }, deps);
+  const shared = Object.assign({ beforeComplete: createGuards(), humanWaits: createHumanWaits(), quietFinish: createFlags(), keepStopped: createFlags(),
+    succeeded: createFlags(), conversations: createConversations() }, deps);
   const loaded = [];
   for (const file of files) {
     const name = file.slice(0, -3);
