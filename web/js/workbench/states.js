@@ -2,6 +2,8 @@
 import { h, icon, setClass } from '../core/dom.js';
 import * as store from '../core/store.js';
 import { t } from '../i18n/index.js';
+import { createArt } from '../fx/art.js';
+import { createMiniGhost } from '../fx/mini-ghost.js';
 
 export const CREATE_STEPS = ['fetch', 'worktree', 'include', 'setup', 'agent'];
 
@@ -24,7 +26,8 @@ function stepList(ws) {
   }, h('span', { class: 'step-mark' }, i < at ? icon('check') : null), h('span', { text: t('step_' + step) }))));
 }
 
-const block = (title, body, actions) => h('div', { class: 'state-card' },
+const block = (title, body, actions, artId = null) => h('div', { class: 'state-card' },
+  artId ? createArt(artId) : null,
   h('h1', { text: title }),
   body,
   actions?.length ? h('div', { class: 'state-actions' }, actions) : null);
@@ -47,9 +50,9 @@ function content(model, api) {
       start,
       button(t('newTab'), () => api.newTab(), start ? '' : 'primary'),
       button(t('allSessions'), () => api.allSessions()),
-    ].filter(Boolean));
+    ].filter(Boolean), store.data.supported && !store.projects().length ? 'no-workspaces' : 'no-sessions');
   }
-  if (!ws) return loaded ? null : h('div', { class: 'state-loading', text: t('loading') });
+  if (!ws) return loaded ? null : h('div', { class: 'state-loading fx-loading-row' }, createMiniGhost({ state: 'loading', size: 20 }), h('span', { text: t('loading') }));
   if (ws.status === 'creating') {
     return block(ws.name, [branchLine(ws), stepList(ws)], []);
   }

@@ -90,7 +90,9 @@ export function renderInbox() {
   for (const button of $('inbox-pop').querySelectorAll('[data-filter]')) button.setAttribute('aria-pressed', String(button.dataset.filter === filter));
   reconcile($('inbox-list'), list, (n) => n.id, createItem, updateItem);
   const empty = $('inbox-empty');
+  const emptyArt = $('inbox-empty-art');
   empty.hidden = list.length > 0;
+  if (emptyArt) emptyArt.hidden = list.length > 0;
   setText(empty, t(filter === 'needs' && store.data.notices.length ? 'nothingWaiting' : 'inboxEmpty'));
 }
 

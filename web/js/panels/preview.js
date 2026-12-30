@@ -9,6 +9,7 @@ import { button, isShown, stateBlock } from '../orch/ui.js';
 import { errorText, failText } from '../orch/text.js';
 import strings from '../i18n/orch.js';
 import { openBrowser, openInNewTab } from './preview-browser.js';
+import { createArt } from '../fx/art.js';
 
 const POLL_MS = 4000;
 
@@ -99,11 +100,16 @@ function mount(container, ctx) {
       const key = blocked[0] + blocked[1];
       if (fill.dataset.sig !== key) {
         fill.dataset.sig = key;
-        fill.replaceChildren(stateBlock(blocked[0], {
+        const stateNode = stateBlock(blocked[0], {
           kind: blocked[1],
           detail: data && !data.ports.length ? t('or_noPortsHint') : '',
           actions: blocked[1] === 'error' ? [button(t('git_retry'), () => load())] : [],
-        }));
+        });
+        if (blocked[1] === 'empty' && data && !data.ports.length) {
+          const art = createArt('nothing-preview', 'fx-art is-compact');
+          if (art) stateNode.prepend(art);
+        }
+        fill.replaceChildren(stateNode);
       }
     }
     note.hidden = !data || data.proxy;

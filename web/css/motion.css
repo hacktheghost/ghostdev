@@ -1,0 +1,222 @@
+/* GHOST.dev motion language: one coherent set of durations, easings and micro-interaction
+   classes. Only transform and opacity are animated. Every rule respects
+   html[data-fx="off"] and prefers-reduced-motion: reduce. */
+
+:root {
+  /* Durations */
+  --fx-dur-instant: 80ms;
+  --fx-dur-fast: 140ms;
+  --fx-dur-base: 220ms;
+  --fx-dur-slow: 360ms;
+  --fx-dur-moment: 1100ms;
+
+  /* Easings */
+  --fx-ease-out: cubic-bezier(0.2, 0.85, 0.3, 1);
+  --fx-ease-in-out: cubic-bezier(0.45, 0, 0.25, 1);
+  --fx-ease-spring: cubic-bezier(0.3, 1.32, 0.5, 1);
+  --fx-ease-soft: cubic-bezier(0.25, 0.1, 0.25, 1);
+
+  /* Focus ring glow */
+  --fx-ring-color: color-mix(in srgb, var(--accent) 42%, transparent);
+}
+
+/* Subtle mode tightens durations and trims playful overshoot. */
+html[data-fx="subtle"] {
+  --fx-dur-fast: 110ms;
+  --fx-dur-base: 170ms;
+  --fx-dur-slow: 260ms;
+  --fx-ease-spring: cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+/* Off mode collapses durations to zero without removing state changes. */
+html[data-fx="off"] {
+  --fx-dur-instant: 0ms;
+  --fx-dur-fast: 0ms;
+  --fx-dur-base: 0ms;
+  --fx-dur-slow: 0ms;
+  --fx-dur-moment: 0ms;
+}
+
+/* ---- Micro-interactions (opt-in via existing selectors or .fx-* helpers) ---- */
+
+/* Focus ring: crisp, calm accent halo on keyboard focus. */
+:is(.btn, .iconbtn, .seg, .tab-main, .side-tool, .fx-focusable):focus-visible {
+  transition: outline-offset var(--fx-dur-fast) var(--fx-ease-out), box-shadow var(--fx-dur-fast) var(--fx-ease-out);
+  box-shadow: 0 0 0 3px var(--fx-ring-color);
+}
+
+/* Button press feedback */
+:is(.btn, .iconbtn, .seg, .fx-press) {
+  transition:
+    transform var(--fx-dur-fast) var(--fx-ease-spring),
+    background-color var(--fx-dur-fast) var(--fx-ease-out),
+    border-color var(--fx-dur-fast) var(--fx-ease-out),
+    color var(--fx-dur-fast) var(--fx-ease-out),
+    opacity var(--fx-dur-fast) var(--fx-ease-out);
+}
+html:not([data-fx="off"]) :is(.btn, .iconbtn, .seg, .fx-press):active:not(:disabled) {
+  transform: scale(0.96);
+}
+html[data-fx="full"] .btn.primary:hover:not(:disabled) {
+  box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+/* Tab open / close */
+.tab, .fx-tab {
+  transition:
+    background-color var(--fx-dur-fast) var(--fx-ease-out),
+    color var(--fx-dur-fast) var(--fx-ease-out),
+    border-color var(--fx-dur-fast) var(--fx-ease-out),
+    opacity var(--fx-dur-base) var(--fx-ease-out);
+}
+html:not([data-fx="off"]) .fx-tab-enter {
+  animation: fx-tab-in var(--fx-dur-base) var(--fx-ease-out) both;
+}
+html:not([data-fx="off"]) .fx-tab-exit {
+  animation: fx-tab-out var(--fx-dur-fast) var(--fx-ease-in-out) both;
+}
+@keyframes fx-tab-in {
+  from { opacity: 0; transform: translateY(4px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes fx-tab-out {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(4px) scale(0.95); }
+}
+
+/* Panel, popover, sheet and dialog transitions */
+html:not([data-fx="off"]) :is(.pop:popover-open, .menu:popover-open, .fx-panel-enter) {
+  animation: fx-pop-in var(--fx-dur-base) var(--fx-ease-out) both;
+}
+html:not([data-fx="off"]) dialog[open]:not(.login) {
+  animation: fx-dialog-in var(--fx-dur-base) var(--fx-ease-out) both;
+}
+@keyframes fx-pop-in {
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes fx-dialog-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (max-width: 799px), (pointer: coarse) and (max-height: 500px) and (max-width: 960px) {
+  html:not([data-fx="off"]) :is(.fx-sheet-enter, .right:not([hidden])) {
+    animation: fx-sheet-in var(--fx-dur-slow) var(--fx-ease-out) both;
+  }
+}
+@keyframes fx-sheet-in {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Toast in / out */
+html:not([data-fx="off"]) .toast {
+  animation: fx-toast-in var(--fx-dur-base) var(--fx-ease-spring) both;
+}
+html:not([data-fx="off"]) .toast.is-leaving {
+  animation: fx-toast-out var(--fx-dur-fast) var(--fx-ease-in-out) both;
+}
+@keyframes fx-toast-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes fx-toast-out {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateX(18px) scale(0.96); }
+}
+
+/* List item insert / remove */
+html:not([data-fx="off"]) .fx-item-enter {
+  animation: fx-item-in var(--fx-dur-base) var(--fx-ease-out) both;
+}
+html:not([data-fx="off"]) .fx-item-exit {
+  animation: fx-item-out var(--fx-dur-fast) var(--fx-ease-in-out) both;
+}
+@keyframes fx-item-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes fx-item-out {
+  from { opacity: 1; transform: translateX(0); }
+  to { opacity: 0; transform: translateX(-10px); }
+}
+
+/* Success check draw-in */
+.fx-check {
+  display: inline-grid;
+  place-items: center;
+  color: var(--ok);
+}
+.fx-check svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.fx-check-circle {
+  stroke-dasharray: 64;
+  stroke-dashoffset: 0;
+}
+.fx-check-path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 0;
+}
+html:not([data-fx="off"]) .fx-check.is-playing .fx-check-circle {
+  animation: fx-draw-circle var(--fx-dur-slow) var(--fx-ease-out) both;
+}
+html:not([data-fx="off"]) .fx-check.is-playing .fx-check-path {
+  animation: fx-draw-path var(--fx-dur-base) var(--fx-ease-spring) var(--fx-dur-fast) both;
+}
+@keyframes fx-draw-circle {
+  from { stroke-dashoffset: 64; opacity: 0.3; }
+  to { stroke-dashoffset: 0; opacity: 1; }
+}
+@keyframes fx-draw-path {
+  from { stroke-dashoffset: 24; opacity: 0; }
+  to { stroke-dashoffset: 0; opacity: 1; }
+}
+
+/* Drag-and-drop feedback */
+.fx-drop-target {
+  transition:
+    border-color var(--fx-dur-fast) var(--fx-ease-out),
+    background-color var(--fx-dur-fast) var(--fx-ease-out),
+    transform var(--fx-dur-fast) var(--fx-ease-spring);
+}
+.fx-drop-target.is-drag-over {
+  border-color: var(--accent) !important;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface)) !important;
+  transform: scale(1.015);
+}
+.fx-draggable.is-dragging {
+  opacity: 0.5;
+  transform: scale(0.98);
+}
+
+/* Respect reduced motion everywhere, including explicit gallery preview class .fx-reduced. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --fx-dur-instant: 0ms;
+    --fx-dur-fast: 0ms;
+    --fx-dur-base: 0ms;
+    --fx-dur-slow: 0ms;
+    --fx-dur-moment: 0ms;
+  }
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+  }
+}
+html.fx-reduced {
+  --fx-dur-instant: 0ms;
+  --fx-dur-fast: 0ms;
+  --fx-dur-base: 0ms;
+  --fx-dur-slow: 0ms;
+  --fx-dur-moment: 0ms;
+}
+html.fx-reduced *, html.fx-reduced *::before, html.fx-reduced *::after {
+  animation: none !important;
+  transition: none !important;
+}

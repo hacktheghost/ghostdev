@@ -37,6 +37,8 @@
 <link rel="stylesheet" href="css/forge.css?v=3.0.0">
 <link rel="stylesheet" href="css/login.css?v=3.0.0">
 <link rel="stylesheet" href="css/touch.css?v=3.0.0">
+<link rel="stylesheet" href="css/motion.css?v=3.0.0">
+<link rel="stylesheet" href="css/fx.css?v=3.0.0">
 <script type="module" src="js/start.js?v=3.0.0"></script>
 <link rel="modulepreload" href="js/main.js">
 </head>
@@ -202,6 +204,7 @@
         <button type="button" class="seg" data-filter="needs" aria-pressed="false" data-i18n="inboxNeeds"></button>
       </div>
     </div>
+    <img id="inbox-empty-art" class="fx-art is-compact" src="img/art/inbox-zero.svg" alt="" width="220" height="140" aria-hidden="true" hidden>
     <p id="inbox-empty" class="muted pad" hidden></p>
     <ul id="inbox-list" class="inbox-list"></ul>
   </div>
@@ -216,6 +219,9 @@
     </label>
     <label class="field"><span data-i18n="win_defaultLayout"></span>
       <select id="set-layout"><option value="auto" data-i18n="win_layoutLast"></option><option value="tiles" data-i18n="win_tiles"></option><option value="windows" data-i18n="win_windows"></option></select>
+    </label>
+    <label class="field"><span><span data-i18n="fxLevel"></span><small data-i18n="fxLevelHint"></small></span>
+      <select id="set-fx"><option value="full" data-i18n="fxFull"></option><option value="subtle" data-i18n="fxSubtle"></option><option value="off" data-i18n="fxOff"></option></select>
     </label>
     <fieldset class="bg-picker">
       <legend class="field-label" data-i18n="background"></legend>
@@ -262,6 +268,17 @@
   <div id="restore-notice" class="restore-notice" popover="manual" role="status"></div>
   <div id="toasts" class="toasts" popover="manual"></div>
 
+  <div id="boot-splash" class="boot-splash" aria-hidden="true">
+    <div class="boot-splash-inner">
+      <svg class="boot-splash-ghost" viewBox="142 142 228 228" fill="none">
+        <defs><linearGradient id="bs-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFF4CC"/><stop offset="1" stop-color="#F6DC86"/></linearGradient></defs>
+        <path fill="url(#bs-g)" d="M171 235a85 85 0 0 1 170 0v100C341 352 329 362 313 362C298.6 362 298.6 341 284.3 341C270 341 270 362 256 362C242 362 242 341 227.7 341C213.4 341 213.4 362 199 362C183 362 171 352 171 335Z"/>
+        <rect x="239" y="215" width="22" height="38" rx="11" fill="#23252B"/>
+        <rect x="291" y="215" width="22" height="38" rx="11" fill="#23252B"/>
+      </svg>
+      <span class="boot-splash-word">GHOST.DEV</span>
+    </div>
+  </div>
   <div id="boot-error" class="boot-error" role="alert">
     <p>ghostdev did not start. Reload the page; if it keeps failing, check the browser console.</p>
   </div>

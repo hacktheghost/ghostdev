@@ -8,6 +8,7 @@ import { openAgents } from './agents.js';
 import { initPush, syncPush } from './push.js';
 import { closePopovers } from '../ui/menu.js';
 import { BACKGROUNDS, contrastForced, currentBackground, dimming, glassState, reducedByDefault, translucency } from '../core/background.js';
+import { effectiveFxLevel } from '../fx/index.js';
 import { IS_MAC } from '../core/platform.js';
 
 const DEFAULT_FONT = 14; // what config/ghostdev-ttyd starts terminals with
@@ -51,6 +52,7 @@ export function syncSettings() {
   $('set-lang').value = lang();
   $('set-font').value = String(settings.fontSize || DEFAULT_FONT);
   $('set-layout').value = settings.layoutDefault || 'auto';
+  $('set-fx').value = effectiveFxLevel();
   $('set-notif').checked = settings.notifications && notificationsSupported() && Notification.permission === 'granted';
   $('set-notif').disabled = !notificationsSupported();
   const note = !notificationsSupported() ? 'notifUnsupported' : Notification.permission === 'denied' ? 'notifDenied' : '';
@@ -86,6 +88,7 @@ export function init({ shortcutList, onFontSize }) {
   $('set-hidden').addEventListener('change', (e) => saveSetting('showHidden', e.target.checked));
   $('set-ctrlk').addEventListener('change', (e) => saveSetting('passCtrlK', e.target.checked));
   $('set-layout').addEventListener('change', (e) => saveSetting('layoutDefault', e.target.value));
+  $('set-fx').addEventListener('change', (e) => saveSetting('fxLevel', e.target.value));
   $('set-bg').addEventListener('change', (e) => { saveSetting('background', e.target.value); syncBackgrounds(); syncGlass(); });
   // Applied while the slider moves; terminals need no reconnect.
   $('set-translucency').addEventListener('input', (e) => { saveSetting('translucency', Number(e.target.value)); syncGlass(); });

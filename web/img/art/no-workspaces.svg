@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 140" fill="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="g-nw" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFF4CC"/><stop offset="1" stop-color="#F6DC86"/></linearGradient>
+    <radialGradient id="gl-nw"><stop offset="0" stop-color="#FCEDB1" stop-opacity=".22"/><stop offset="1" stop-color="#FCEDB1" stop-opacity="0"/></radialGradient>
+  </defs>
+  <ellipse cx="110" cy="76" rx="76" ry="44" fill="url(#gl-nw)"/>
+  <!-- Empty folder cards -->
+  <rect x="40" y="64" width="60" height="44" rx="6" fill="#16181d" stroke="#2a2d34" stroke-width="1.5"/>
+  <path d="M40 72a6 6 0 0 1 6-6h16l5 6h27a6 6 0 0 1 6 6v24a6 6 0 0 1-6 6H46a6 6 0 0 1-6-6Z" fill="#16181d" stroke="#41454e" stroke-width="1.5"/>
+  <rect x="122" y="72" width="58" height="36" rx="6" fill="#16181d" stroke="#2a2d34" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <path d="M151 84v12M145 90h12" stroke="#8d919a" stroke-width="1.8" stroke-linecap="round"/>
+  <!-- Stars -->
+  <circle cx="52" cy="34" r="1.6" fill="#fcedb1" opacity=".6"/>
+  <circle cx="176" cy="38" r="1.4" fill="#d8dcf0" opacity=".5"/>
+  <circle cx="162" cy="24" r="1" fill="#fcedb1" opacity=".45"/>
+  <!-- Shadow -->
+  <ellipse cx="109" cy="116" rx="22" ry="3.2" fill="#000" opacity=".32"/>
+  <!-- Friendly ghost peeking above folders -->
+  <path fill="url(#g-nw)" d="M84 62a25 25 0 0 1 50 0v28c0 5-3.6 8-8.3 8-4.2 0-4.2-6-8.4-6s-4.2 6-8.3 6-4.2-6-8.3-6-4.2 6-8.4 6c-4.7 0-8.3-3-8.3-8Z"/>
+  <rect x="103" y="56" width="6.5" height="11" rx="3.25" fill="#23252b"/>
+  <rect x="117" y="56" width="6.5" height="11" rx="3.25" fill="#23252b"/>
+  <!-- Subtle wave hand -->
+  <path d="M132 69c5-4.5 10-8 12.2-5 2 3-2 8.5-7.4 12-2.4 1.5-5.3.5-4.8-7Z" fill="url(#g-nw)"/>
+</svg>
