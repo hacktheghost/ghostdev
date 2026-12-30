@@ -67,7 +67,7 @@ const GROUPS = [
   ['agents', /^(agent\.|chat\.|session\.face|ghost\.)/],
   ['panels', /^(view\.(panel|files|changes|search|info)$|browser\.)/],
   ['windows', /^(tab\.|pane\.|win\.|view\.(sidebar|mode)$)/],
-  ['settings', /^(settings|accounts|agents|machines)\./],
+  ['settings', /^(settings|accounts|agents|machines|plugins)\./],
 ];
 const groupOf = (id) => GROUPS.find(([, fits]) => fits.test(id))?.[0] || 'open';
 // Panels with a command (and a shortcut) of their own are not listed twice.

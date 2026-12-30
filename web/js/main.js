@@ -6,6 +6,7 @@ import * as store from './core/store.js';
 import { startLive } from './core/live.js';
 import { applyI18n, onLang } from './i18n/index.js';
 import { initBackground } from './core/background.js';
+import { initTheme } from './core/theme.js';
 import { initFx } from './fx/index.js';
 import { initExternalLinks } from './core/external.js';
 import { closeMenu, closePopovers, initMenus, releaseFrame, setTerminalFocus } from './ui/menu.js';
@@ -35,6 +36,7 @@ import * as auth from './app/auth.js';
 import * as machines from './machines/index.js';
 
 applyI18n();
+initTheme();
 initBackground();
 initFx();
 initMenus();

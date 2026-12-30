@@ -23,7 +23,7 @@ export const settings = {
   sidebarOpen: true, sidebarWidth: 264, rightOpen: null, rightWidth: 380, rightPanel: null, panelOrder: null,
   passCtrlK: false, lastProject: null, lastAgent: null, lastPermission: 'manual', panels: {},
   background: 'deep-field-webb', translucency: null, backgroundDim: 0, layoutDefault: 'auto', lastLayout: 'tiles',
-  fxLevel: null,
+  fxLevel: null, theme: null,
 };
 Object.assign(settings, readStore(KEY, {}) || {});
 

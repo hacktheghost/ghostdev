@@ -17,6 +17,12 @@ const register = (panel, index) => {
   return panel;
 };
 
+// A panel whose module went away while the app runs (a plugin that was turned off).
+const unregister = (id) => {
+  const at = panels.findIndex((p) => p.id === id);
+  if (at >= 0) panels.splice(at, 1);
+};
+
 // The source control panel is optional: the app works without it.
 export const ready = import('./changes.js')
   .then((module) => register(module.default, 0))
@@ -75,5 +81,13 @@ const assistant = import('../assistant/index.js')
   .then((module) => module.init())
   .catch((error) => console.warn('Assistant not loaded:', error.message));
 
+// Plugins: panels and themes somebody added, and the section that adds them.
+const plugins = Promise.all([import('../plugins/index.js'), import('./host.js')])
+  .then(([module, host]) => module.init({
+    register: (panel) => { register(panel, panels.length); host.render(); },
+    unregister: (id) => { unregister(id); host.render(); },
+  }))
+  .catch((error) => console.warn('Plugins not loaded:', error.message));
+
 // Settled once the modules that add a section to the settings have added it, or failed to.
-export const settingsWhole = Promise.all([browser, assistant]);
+export const settingsWhole = Promise.all([browser, assistant, plugins]);

@@ -9,17 +9,18 @@ html[data-bg="carina-webb"] { --bg-base-shade: .56; --bg-image: url(../assets/ba
 html[data-bg="southern-ring-webb"] { --bg-base-shade: .4; --bg-image: url(../assets/backgrounds/southern-ring-webb.webp); }
 html[data-bg="extreme-deep-field-hubble"] { --bg-base-shade: .28; --bg-image: url(../assets/backgrounds/extreme-deep-field-hubble.webp); }
 
+/* The numbers are those of a theme (core/theme.js) or, without one, the app's own. */
 html[data-bg]:not([data-bg="none"]) {
   --bg-shade: rgb(7 8 12 / var(--bg-shade-alpha, var(--bg-base-shade)));
   --alpha-chrome: calc(1 - var(--see-through, .15) * .65);
   --alpha-card: max(.3, calc(1 - var(--see-through, .15) * .8));
   --alpha-content: min(1, calc(1.123 - var(--see-through, .15) * .82));
-  --chrome-bg: rgb(11 12 15 / var(--alpha-chrome));
+  --chrome-bg: rgb(var(--chrome-rgb, 11 12 15) / var(--alpha-chrome));
   --center-bg: transparent;
-  --card-bg: rgb(13 14 19 / var(--alpha-card));
-  --content-bg: rgb(15 17 23 / var(--alpha-content));
-  --bar-bg: rgb(11 12 15 / var(--alpha-chrome));
-  --bar-focus-bg: rgb(31 34 40 / var(--alpha-chrome));
+  --card-bg: rgb(var(--card-rgb, 13 14 19) / var(--alpha-card));
+  --content-bg: rgb(var(--content-rgb, 15 17 23) / var(--alpha-content));
+  --bar-bg: rgb(var(--chrome-rgb, 11 12 15) / var(--alpha-chrome));
+  --bar-focus-bg: rgb(var(--focus-rgb, 31 34 40) / var(--alpha-chrome));
 }
 .win-wall > div { background: linear-gradient(var(--bg-shade), var(--bg-shade)), var(--bg-image) 0 0 / 100% 100% no-repeat; }
 

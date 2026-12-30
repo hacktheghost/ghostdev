@@ -4,6 +4,7 @@
 import { h } from '../core/dom.js';
 import { settings } from '../core/settings.js';
 import { glassState, onBackground } from '../core/background.js';
+import { onTheme, terminalColours } from '../core/theme.js';
 import { openExternal } from '../core/external.js';
 import { patchTerm } from './patches.js';
 import { syncSize } from './size-sync.js';
@@ -31,7 +32,7 @@ export const covered = (tabId) => !!cover?.(tabId, false);
 export function createContentLayer(root, hooks) {
   const items = new Map();
   let clock = 0;
-  onBackground(() => { for (const item of items.values()) if (item.kind === 'terminal') glass(item); });
+  for (const on of [onBackground, onTheme]) on(() => { for (const item of items.values()) if (item.kind === 'terminal') glass(item); });
   // Back in view or back on the network: terminals that lost their connection try at once.
   const wake = () => { for (const item of items.values()) item.link?.wake(); };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
@@ -57,7 +58,7 @@ export function createContentLayer(root, hooks) {
     fresh.addEventListener('load', () => hookFrame(item));
     item.el.replaceWith(fresh);
     item.el = fresh;
-    item.glass = item.solid = undefined;
+    item.look = item.base = item.painted = undefined;
     item.socket = null;
   }
 
@@ -89,22 +90,34 @@ export function createContentLayer(root, hooks) {
   }
 
   // A see-through terminal draws no background of its own: the element behind it carries the
-  // tint (.content), and xterm renders its text for a clear canvas. Changes apply live.
+  // tint (.content), and xterm renders its text for a clear canvas. A theme's colours go over
+  // those the server sent (item.base). Changes apply live.
   function glass(item) {
     let term, doc;
     try {
       term = item.el.contentWindow.term;
       doc = item.el.contentDocument;
     } catch (e) { return; }
+    if (!term?.options || !doc?.body) return;
     const on = glassState().seeThrough;
-    if (!term?.options || !doc?.body || on === item.glass) return;
-    const theme = term.options.theme || {};
-    if (on) item.solid = theme.background;
-    else if (item.solid === undefined) return; // never was see-through
-    item.glass = on;
+    const own = terminalColours();
+    const look = JSON.stringify([on, own]);
+    if (look === item.look) return;
+    const now = term.options.theme || {};
+    // Fresh colours of the server's, unless these are still the ones put here.
+    if (item.look === undefined && JSON.stringify(now) !== item.painted) item.base = undefined;
+    if (!item.base) {
+      if (!on && !own) return; // as the server wants it
+      item.base = now;
+    }
+    item.look = look;
+    const theme = { ...item.base, ...own };
+    const solid = theme.background;
+    if (on) Object.assign(theme, { background: own?.background ? own.background + '00' : 'rgba(15, 17, 23, 0)', cursorAccent: theme.cursorAccent || solid });
     term.options.allowTransparency = on;
-    term.options.theme = { ...theme, background: on ? 'rgba(15, 17, 23, 0)' : item.solid, cursorAccent: theme.cursorAccent || item.solid };
-    for (const el of [doc.documentElement, doc.body]) el.style.background = on ? 'transparent' : '';
+    term.options.theme = theme;
+    item.painted = JSON.stringify(theme);
+    for (const el of [doc.documentElement, doc.body]) el.style.background = on ? 'transparent' : own?.background || '';
     // Without the app's colour scheme Chrome backs a clear frame with white.
     doc.documentElement.style.colorScheme = on ? 'dark' : '';
   }
@@ -172,7 +185,7 @@ export function createContentLayer(root, hooks) {
         const prefs = (e) => {
           if (typeof e.data === 'string' || new Uint8Array(e.data, 0, 1)[0] !== 0x32) return;
           this.removeEventListener('message', prefs);
-          setTimeout(() => { item.glass = undefined; item.solid = undefined; glass(item); }, 0);
+          setTimeout(() => { item.look = undefined; glass(item); }, 0);
         };
         this.addEventListener('message', prefs);
         // Added before ttyd's own listener, so it sees where the keyboard was.
