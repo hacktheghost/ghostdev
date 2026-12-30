@@ -17,7 +17,7 @@ Triage of the first complete run of `cd server && node --test` on Windows: the `
 | The path of a pasted image was escaped for a POSIX shell (`C:\\work\\x.png`) | 1 | **Product** | `modules/pastes.js`: as it is, or in double quotes |
 | A prompt longer than a Windows command line (32,767 characters) started a session that ended at once, with no reason | 1 | **Product** | `lib/launch.js` refuses it: 400, `agent.commandTooLong` |
 | Several lines, or a key, sent to a program in the console | 5 | **Product**, fixed but not confirmed, see below | Two files keep their tests as `todo` on Windows; the others adapted |
-| The preview needs the ports of a process, which the server cannot list there | 16 | **Known gap** (501 `preview.unsupported`) | 15 tests skipped with that reason; one entry was the file, cut off |
+| The preview needs the ports of a process, which the server cannot list there | 16 | **Product**, fixed but not run on Windows | `lib/inspector.js` asks the session host (`ports`) wherever the terminals are its own, on Linux too. The 15 preview tests run on it; one entry was the file, cut off |
 | Stand-in programs written as `#!` or `sh` scripts (agent CLIs, `gh`, a recording `git`) | 25 | Test | `test/helpers/programs.js`: Node source behind a small compiled launcher, or a `.cmd` where there is no compiler |
 | Looking for a file named `git` on `PATH` (it is `git.exe`); every test of two files fell with the `before` hook | 25 | Test | `onPath`, `gitOnlyPath` |
 | Permission bits asserted or set with `chmod` | 19 | Test | `assertMode`; the executable bit goes through the index (`commitExecutable`) |
@@ -51,7 +51,7 @@ The Windows branches are tested in `server/test/platform.test.js`, `pastes.test.
 
 The tests ended after 504 seconds. `node --test` then stayed until the limit of the job. It waits until nobody holds the output of a test file, and two Node programs were still holding it: the log ends with two orphan `node` processes. They fit the development servers of `preview.test.js`, whose `before` hook failed half way and whose `stop` used a process group, which Windows does not have.
 
-- `preview.test.js` starts nothing on Windows, and its `stop` works there.
+- `preview.test.js` starts its servers as sessions of a session host there, which ends them with their children.
 - `git-reads.test.js` waited forever for a stand-in that never ran. It gives up after 30 seconds.
 - The two property tests over random hunks took 74 and 78 seconds, nearly all of it starting git. They do 20 rounds on Windows, 60 elsewhere.
 - The test step has a limit of 18 minutes and the job of 30, so a hang still leaves a summary.
@@ -62,7 +62,9 @@ The tests ended after 504 seconds. `node --test` then stayed until the limit of 
 
 **Ctrl+C, then a line (case 8).** The line typed right after Ctrl+C never appeared in PowerShell. The test now types it again for a few seconds, on the theory that PowerShell discards what was typed while it stops a command. If it still fails, Ctrl+C itself is the suspect, and that is a product bug.
 
-**No preview, no prompt on standard input.** Both are refused with a reason, as before.
+**No prompt on standard input.** Refused with a reason, as before.
+
+**The preview.** Written and tested on Linux over the session host (`GHOSTDEV_TEST_TERMINAL=host`); its Windows side, `GetExtendedTcpTable` filtered by the job of the session, has a test of its own in `desktop/host/src/session.rs`. The port list names the program (`node.exe`) and not its command line, which Windows does not give away as `/proc` does. Without a session host the server still answers 501 `preview.unsupported`.
 
 ## Several lines as one paste
 
@@ -102,17 +104,14 @@ Git Bash is another matter: the MSYS2 runtime does set the flag (`fhandler/conso
 
 ## What the skipped tests say
 
-48 skipped in the run with 776 tests. Missing on Windows:
+48 skipped in the run with 776 tests. Since then the preview tests and "after a reboot it is not started by itself, and opening it resumes" (`assistant.test.js`), which was no tmux test, lost their skip: 16 fewer. Still missing on Windows:
 
 | Skipped | Tests | What is missing |
 |---|---|---|
-| `preview.test.js`, and "/proc: the ports the processes below a pid listen on" | 16 | The preview. The session host already answers `ports` on Windows (`GetExtendedTcpTable`) and `host-driver.js` has the call; `lib/inspector.js` does not use it and answers 501 |
 | "/proc: Claude is found in the process tree of a pane" | 1 | Finding Claude Code under another program, in a session ghostdev did not start. On Windows only the name of the program in front counts |
 | "a session closed in tmux while the server was down was closed by the user, not lost in a reboot" | 1 | Not Windows but the session host, on every system: it does not say when it started, so a session closed while the server was down is offered again. Fails on Linux too with `GHOSTDEV_TEST_TERMINAL=host` and the skip removed |
 
-"after a reboot it is not started by itself, and opening it resumes" (`assistant.test.js`) is skipped as a tmux test but is not one: with the skip removed it passes on the session host on Linux. It has not been tried on Windows.
-
-The other 29 are not missing features: 17 cases of the contract on tmux, 2 more tests of tmux itself, 2 of `run-agent.sh`, 5 marked POSIX only, and 3 that need Chromium.
+The other 30 are not missing features: "/proc: the ports the processes below a pid listen on", which tests `/proc` itself, 17 cases of the contract on tmux, 2 more tests of tmux itself, 2 of `run-agent.sh`, 5 marked POSIX only, and 3 that need Chromium.
 
 ## Private files
 
@@ -126,5 +125,5 @@ NTFS has no permission bits: `stat` answers 0666 whatever was asked for. What ke
 | Permission bits | `assertMode(path, 0o600)` in `platform.js` |
 | Removing a temporary folder | `await rmTree(dir)` in `platform.js` |
 | A path git printed | `gitPath(path)` in `platform.js` |
-| A skip | `needsTmux`, `needsPortScan`, `needsSymlinks()`, `posixOnly('why')`: always with the reason |
+| A skip | `needsTmux`, `needsSymlinks()`, `posixOnly('why')`: always with the reason |
 | Known not to work on Windows yet | `{ todo: openOnWindows('what') }`, and a paragraph above |

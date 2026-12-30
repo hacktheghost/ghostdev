@@ -5,13 +5,15 @@ import { $, h, icon, iconButton, setClass, setText } from '../core/dom.js';
 import { get, post } from '../core/api.js';
 import * as store from '../core/store.js';
 import { refresh, subscribe } from '../core/live.js';
-import { clock, toMs } from '../core/format.js';
+import { toMs } from '../core/format.js';
 import { schedule } from '../core/emitter.js';
 import { settings } from '../core/settings.js';
 import { onLang, t } from '../i18n/index.js';
 import { COMMANDS } from '../app/commands.js';
 import { createDialog, dialogHead, dialogShowing, openDialog } from '../ui/dialog.js';
 import { fail, failTexts, toast } from '../ui/toast.js';
+import { showLimitWarning } from '../ui/limit-warning.js';
+import { moment } from '../topbar/usage.js';
 import { coarsePointer } from '../terminal/keybar.js';
 import * as wb from '../workbench/index.js';
 import * as panels from '../panels/host.js';
@@ -47,7 +49,7 @@ export function noticeBanner(session) {
   function render() {
     const info = store.session(session);
     const notice = noticeFor(info, records, (name) => store.session(name), dismissed);
-    const sig = notice ? JSON.stringify([notice.id, document.documentElement.lang, notice.resetsAt, store.agentName(info.agent), notice.record && called(notice.record.to)]) : '';
+    const sig = notice ? JSON.stringify([notice.id, document.documentElement.lang, notice.resetsAt, notice.model, store.agentName(info.agent), notice.record && called(notice.record.to)]) : '';
     el.hidden = !notice;
     if (sig === shown) return;
     shown = sig;
@@ -56,8 +58,8 @@ export function noticeBanner(session) {
     let action;
     let agent = info.agent;
     if (notice.kind === 'limit') {
-      const vars = { agent: store.agentName(info.agent) };
-      text = notice.resetsAt ? t('ag_limitResets', { ...vars, time: clock(toMs(notice.resetsAt)) }) : t('ag_limit', vars);
+      const vars = { agent: store.agentName(info.agent) + (notice.model ? ` (${notice.model})` : '') };
+      text = notice.resetsAt ? t('ag_limitResets', { ...vars, time: moment(toMs(notice.resetsAt), notice.resetsDay) }) : t('ag_limit', vars);
       action = button(t('ag_limitGo'), () => openHandoff(session, 'continue'), 'primary');
     } else {
       const { record, state } = notice;
@@ -158,29 +160,40 @@ export async function openHandoff(session, kind) {
   const modelField = h('label', { class: 'field-block' }, h('span', { class: 'field-label', text: t('model') }), model);
   const permission = h('select', { id: 'ag-permission' });
   const permissionBox = permissionField(permission);
+  const rule = h('p', { class: 'field-hint', id: 'ag-rule' });
   const text = h('textarea', { id: 'ag-text', rows: '14', spellcheck: 'false' });
   text.value = draft.text;
   const alert = h('p', { class: 'form-error', role: 'alert', hidden: true });
+  const limitNote = h('p', { class: 'limit-warning', role: 'status', hidden: true });
   const notes = [t(draft.source === 'conversation' ? 'ag_briefConversation' : 'ag_briefTerminal', { agent: from }), t('ag_shares')];
   body.replaceChildren(
     h('div', { class: 'field-block' }, h('span', { class: 'field-label', text: t('ag_who') }), choices),
     h('div', { class: 'field-row' }, modelField, permissionBox),
+    limitNote,
     h('label', { class: 'field-block' }, h('span', { class: 'field-label', text: t('ag_brief') }), text),
     h('p', { class: 'field-hint', text: notes.join(' ') }),
-    h('p', { class: 'field-hint', text: review ? t('ag_reviewOnly') : t('ag_sameFolder', { agent: from }) }),
+    rule,
     alert);
-  const picker = modelPicker(model, { agent: () => chosen });
+  const sayRule = () => setText(rule, !review ? t('ag_sameFolder', { agent: from }) : t(permission.value === 'readonly' ? 'ag_reviewLocked' : 'ag_reviewOnly'));
+  permission.addEventListener('change', sayRule);
+  const syncLimit = () => showLimitWarning(limitNote, {
+    agent: chosen, model: modelField.hidden ? '' : model.value, pick: (name) => { model.value = name; syncLimit(); model.focus(); },
+  });
+  const picker = modelPicker(model, { agent: () => chosen, onPick: () => syncLimit() });
   modelField.append(picker.note);
 
   function sync() {
     const def = agentById(chosen);
     const modes = def?.permissionModes ? ['manual', 'auto', 'yolo'].filter((m) => m in def.permissionModes) : [];
-    permission.replaceChildren(...modes.map((m) => h('option', { value: m, text: t('perm_' + m) })));
+    if (review && def?.capabilities?.readOnly) modes.unshift('readonly');
+    permission.replaceChildren(...modes.map((m) => h('option', { value: m, text: m === 'readonly' ? t('ag_permReadonly') : t('perm_' + m) })));
     // Never more freedom than usual for somebody new to the work.
     permission.value = !review && modes.includes(settings.lastPermission) && settings.lastPermission !== 'yolo' ? settings.lastPermission : modes[0] || '';
     permissionBox.hidden = !modes.length;
+    sayRule();
     modelField.hidden = !can(def, 'model').ok;
     picker.sync();
+    syncLimit();
     submit.disabled = false;
     setText(submit, t(review ? 'ag_goReview' : 'ag_goContinue', { agent: store.agentName(chosen) }));
   }
@@ -215,6 +228,21 @@ export async function openHandoff(session, kind) {
 }
 
 // ---- the review, next to the work ----
+
+// What changed in the folder while the reviewer worked, which should be nothing; null if so.
+function changedNode(changed, agent) {
+  if (!changed) return null;
+  if (changed.unknown) return h('p', { class: 'field-hint', text: t('ag_changedUnknown') });
+  const { files, head, staged } = changed;
+  if (!files.length && !head && !staged) return null;
+  const kinds = { added: 'ag_kindAdded', modified: 'ag_kindModified', deleted: 'ag_kindDeleted' };
+  return h('div', { class: 'ag-changed', role: 'alert' }, icon('blocked'), h('div', {},
+    h('p', {}, h('strong', { text: files.length ? t('ag_changedFiles', { n: files.length }) : t(head ? 'ag_changedHead' : 'ag_changedStaged') })),
+    files.length ? h('ul', { class: 'ag-files' }, files.slice(0, 30).map((f) => h('li', {}, h('code', { text: f.path }), h('span', { class: 'muted', text: t(kinds[f.kind]) }))),
+      files.length > 30 ? h('li', { class: 'muted', text: t('ag_moreFiles', { n: files.length - 30 }) }) : null) : null,
+    files.length && head ? h('p', { text: t('ag_changedHead') }) : null,
+    h('p', { text: t('ag_changedWho', { agent }) })));
+}
 
 function answerNode(said, agent) {
   if (!said) return h('p', { class: 'muted', text: t('ag_nothingSaid') });
@@ -254,16 +282,16 @@ export async function openReview(id) {
   }
   const statusOf = (who) => { const info = store.session(who.s); return info ? store.sessionStatus(info) : who.state; };
   function side(el, title, who, ...content) {
-    el.replaceChildren(h('header', { class: 'ag-side-head' }, agentMark(who.agent), h('h3', { text: t(title, { agent: called(who) }) }), h('span', { class: 'dot st-' + (who.state === 'ended' ? 'shell' : statusOf(who)) })), ...content);
+    el.replaceChildren(h('header', { class: 'ag-side-head' }, agentMark(who.agent), h('h3', { text: t(title, { agent: called(who) }) }), h('span', { class: 'dot st-' + (who.state === 'ended' ? 'shell' : statusOf(who)) })), ...content.filter(Boolean));
   }
   function paint() {
     if (!data) return;
     const of = store.agentName(data.from.agent);
-    const next = JSON.stringify([data.from.said, data.result, data.files, statusOf(data.from), statusOf(data.to), document.documentElement.lang]);
+    const next = JSON.stringify([data.from.said, data.result, data.files, data.changed, statusOf(data.from), statusOf(data.to), document.documentElement.lang]);
     if (next !== sig) {
       sig = next;
       const at = [work.scrollTop, review.scrollTop];
-      side(review, 'ag_sideReview', data.to, answerNode(data.result, store.agentName(data.to.agent)));
+      side(review, 'ag_sideReview', data.to, changedNode(data.changed, store.agentName(data.to.agent)), answerNode(data.result, store.agentName(data.to.agent)));
       const files = data.files || [];
       side(work, 'ag_sideWork', data.from, answerNode(data.from.said, of),
         h('h4', { text: files.length ? t('ag_files', { n: files.length }) : t('ag_noFiles') }),

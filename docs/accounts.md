@@ -33,7 +33,7 @@ Programs in your sessions run as your user and can read what you can, including 
 
 The top bar has a meter per service with the limit that will stop you first. Click it for all of them, with their resets, a warning when the pace so far would use one up early, and where the numbers come from.
 
-**The limit of one model, such as Fable, has no percentage.** Claude Code only reports the five-hour and weekly windows. ghostdev learns of a model's limit when a session it started is stopped by it, and shows it as reached until its reset, or until a turn with that model ends well. A limit reached outside ghostdev is not seen. While one is reached, the dialogs that start agents warn about that model and offer the others.
+**The limit of one model, such as Fable, has no percentage.** Claude Code only reports the five-hour and weekly windows. ghostdev learns of a model's limit when a session it started is stopped by it, and shows it as reached until its reset, or until a turn with that model ends well. A limit reached outside ghostdev is not seen. While one is reached, the dialogs that start agents warn about that model and offer the others, and every list of models marks it with its reset.
 
 Codex's numbers come from `codex app-server`, asked every five minutes while the interface is open; `GHOSTDEV_CODEX_USAGE=off` turns that off.
 

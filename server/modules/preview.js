@@ -32,19 +32,19 @@ exports.register = (app, options = {}) => {
   const cache = new Map(); // workspace id -> { at, ports: Promise }
   const reserved = [app.cfg.port, serve && serve.port].filter(Boolean); // never previewed
 
-  // The pids of the panes of the workspace's sessions.
-  async function panePids(id) {
-    if (!app.cfg.canLaunch) return [];
+  // The workspace's sessions, each with the pids of its panes.
+  async function sessionsOf(id) {
+    if (!app.cfg.canLaunch) return new Map();
     const own = new RegExp(`^gw-${id}-[0-9]+$`);
     const sessions = await app.terminal.panePids().catch(() => new Map()); // no answer: nothing runs
-    return [...sessions].filter(([name]) => own.test(name)).flatMap(([, pids]) => pids);
+    return new Map([...sessions].filter(([name]) => own.test(name)));
   }
 
   function detect(id, maxAge) {
     const hit = cache.get(id);
     if (hit && Date.now() - hit.at < maxAge) return hit.ports;
     for (const [key, entry] of cache) if (Date.now() - entry.at > cacheMs) cache.delete(key);
-    const entry = { at: Date.now(), ports: panePids(id).then((pids) => app.inspector.listeningPorts(pids, { exclude: reserved })) };
+    const entry = { at: Date.now(), ports: sessionsOf(id).then((sessions) => app.inspector.listeningPorts(sessions, { exclude: reserved })) };
     cache.set(id, entry);
     entry.ports.catch(() => { if (cache.get(id) === entry) cache.delete(id); });
     return entry.ports;

@@ -73,9 +73,22 @@ test('two agents in one workspace', { skip }, async (t) => {
   assert.strictEqual(both.result.text, 'Tests pass.');
   assert.strictEqual(both.from.said.text, 'All tests pass.');
   assert.deepStrictEqual(both.files.map((f) => f.path), ['login.js']);
+  // It could not edit, and nothing changed: the work of before is not held against it.
+  assert.strictEqual(review.permission, 'readonly');
+  const checked = await waitFor(async () => { const d = await app.get(`/handoff/get?id=${review.id}`); return d.changed && d; }, { what: 'the files compared' });
+  assert.deepStrictEqual([checked.changed, 'before' in checked], [{ files: [], head: false, staged: false }, false]);
+  // Asked again, it changes a file that was already changed, and another one.
+  await ctx.box.terminal.type(review.to.s, 'busy:2 edit:login.js');
+  await session(review.to.s, (s) => s.state === 'busy', 'the reviewer at work');
+  fs.writeFileSync(P.join(dir, 'extra.js'), 'x\n');
+  const touched = await waitFor(async () => { const d = await app.get(`/handoff/get?id=${review.id}`); return d.changed && d.changed.files.length > 1 && d.changed; }, { what: 'the changes noticed', timeout: 20000 });
+  assert.deepStrictEqual(touched.files, [{ path: 'extra.js', kind: 'added' }, { path: 'login.js', kind: 'modified' }]);
   await refused('/handoff/feed', { id: taken.id, text: 'x' }, 409, 'handoff.notReview');
   await ctx.ok(app.post('/handoff/feed', { id: review.id, text: 'Rename it' }));
+  fs.writeFileSync(P.join(dir, 'later.js'), 'x\n'); // the first agent goes on: not the reviewer's
   assert.ok((await app.get('/handoff/list')).every((r) => !('text' in r)));
+
+  assert.ok(!(await app.get(`/handoff/get?id=${review.id}`)).changed.files.some((f) => f.path === 'later.js'));
 
   // Limits: the session says so, and the suggestion is somebody else.
   await waitFor(async () => (await app.get('/handoff/list')).find((r) => r.id === review.id).feed.readAt, { what: 'the review read', timeout: 20000 });
@@ -91,6 +104,14 @@ test('two agents in one workspace', { skip }, async (t) => {
   assert.strictEqual(fallback.suggested, 'claude');
   assert.strictEqual(fallback.agents.find((x) => x.id === 'codex').quota.exhausted, true);
   assert.match((await app.get(`/handoff/draft?s=${taken.to.s}&kind=continue`)).text, /usage limit was reached/);
+
+  // Only one model is out: the session says which, and its agent still has room with another.
+  const c = await ctx.make('fable', { agent: 'claude', model: 'claude-fable-5-2', prompt: 'fail:fable' });
+  assert.strictEqual((await session(c.session, (s) => s.limit && s.limit.model, 'the limit of the model')).limit.model, 'Fable');
+  const other = await app.get(`/handoff/options?s=${c.session}`);
+  assert.strictEqual(other.agents.find((x) => x.id === 'claude').quota.exhausted, false);
+  const offered = (await app.get('/agents/models?agent=claude')).models;
+  assert.deepStrictEqual(offered.filter((m) => m.quota && m.quota.exhausted).map((m) => m.family), ['fable', 'fable']);
 
   // The picker of Codex opens in its terminal, also after an error.
   assert.deepStrictEqual(await ctx.ok(app.post('/handoff/model', { s: taken.to.s, model: 'x' })), { ok: true, menu: true, saved: false });

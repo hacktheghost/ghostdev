@@ -49,8 +49,8 @@ What an agent can do is declared once, with the agent (`BUILTINS` in `server/lib
 |---|---|---|---|---|---|---|
 | Launch with a prompt | yes | yes | yes | yes | yes | yes |
 | Choose a model at launch | yes, list | yes, list | yes, list | no: its interface takes no `--model` | yes, typed name | with `modelArg` |
-| Where the list comes from | table, dated | `codex debug models`, else table | `agy models`, else table | `opencode models` | none | as the CLI it runs |
-| Change model in a session | yes, `/model NAME`; also becomes its default | yes, opens its picker | yes, opens its picker; also becomes its default | yes, opens its picker | no | as the CLI it runs |
+| Where the list comes from | the CLI, else table | `codex debug models`, else table | `agy models`, else table | `opencode models` | Qwen: the CLI, else table; the others none | as the CLI it runs |
+| Change model in a session | yes, `/model NAME`; also becomes its default | yes, opens its picker | yes, opens its picker; also becomes its default | yes, opens its picker | Qwen: yes, also becomes its default (not tried); the others no | as the CLI it runs |
 | Resume after a restart | the conversation | the conversation | the conversation | latest | latest | if defined |
 | State: working, finished | yes, hooks | yes, session log | yes, session log | partial: screen | partial: "the screen moved" | hooks, or as the CLI it runs |
 | State: waits for approval | yes, hooks | yes, screen pattern | partial: general patterns | yes, screen pattern | partial: general patterns | same |
@@ -65,6 +65,36 @@ What an agent can do is declared once, with the agent (`BUILTINS` in `server/lib
 | File-change events | per tool | when output stops | when output stops | when output stops | when output stops | as its state |
 
 Still by name, on purpose: how an agent looks (`MARKS` in `web/js/agents/model.js`), and the commit-message helper (`server/modules/git/ai.js`), which runs `claude -p` unless `GHOSTDEV_AI_CMD` says otherwise.
+
+## Models and what they can do
+
+As of 2026-12-29. Sources, and what was read live: [research/model-capabilities.md](../research/model-capabilities.md). **?** is not known. Served by `GET /agents/models` (per model) and as `capabilities.features` by `GET /agents` (per agent).
+
+| Agent | Model | Listed for the account | Context | Largest answer | Images | Tools | Thinking | Speed | API price, in / out | Limit |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Claude Code | Fable 5.2 | yes | 1M | 128k | yes | yes | low to max | moderate | $8 / $40 | its own |
+| Claude Code | Opus 5.6 | yes | 1M | 128k | yes | yes | low to max | moderate | $4 / $20 | shared |
+| Claude Code | Sonnet 5.6 | yes | 1M | 128k | yes | yes | low to max | fast | $2 / $10 | shared |
+| Claude Code | Haiku 5.5 | yes | 1M | 128k | yes | yes | low to max | fastest | $0.10 / $0.50 | shared |
+| Antigravity | Gemini Neon | yes | 512k | ? | yes | yes | low to xhigh | ? | $3 / $15 | Gemini |
+| Antigravity | Gemini Carbon | yes | ? | ? | yes | yes | low to high | ? | $4 / $20 | Gemini |
+| Antigravity | Gemini Helium | yes | 512k | ? | yes | yes | low to xhigh | ? | $1.50 / $7.50 | Gemini |
+| Antigravity | Gemini Hydrogen | yes | ? | ? | yes | yes | low to xhigh | ? | $1.50 / $7.50 | Gemini |
+| Antigravity | Orchestrator (Neon, Carbon) | yes | ? | ? | ? | ? | ? | ? | ? | Gemini |
+| Antigravity | Claude Opus 5.5 | yes | ? | ? | yes | yes | low to high | ? | $4 / $20 | Claude and GPT |
+| Antigravity | Claude Sonnet 5.5 | yes | ? | ? | yes | yes | low to high | ? | $2 / $10 | Claude and GPT |
+| Qwen Code | Qwen4-Max | yes | 1M | 262k | yes | yes | low, high, xhigh | ? | $1.50 / $4.50 | ? |
+| Qwen Code | Qwen3.8-Max | yes | 1M | 131k | yes | yes | ? | ? | $2 / $6 | ? |
+| Qwen Code | Qwen3.8-Flash | yes | 1M | 131k | yes | yes | ? | ? | $0.15 / $0.47 | ? |
+
+Claude Code also listed Opus 5.5 to 4.6, Sonnet 5.5 to 4.6, Fable 5.1 and 5, and Haiku 4.5.
+
+| Agent | Paste an image | MCP | Subagents | Plan mode | Sandbox | Web search | Image generation | Limits read from |
+|---|---|---|---|---|---|---|---|---|
+| Claude Code | yes | yes | yes | yes | yes | yes | no | status line |
+| Antigravity | ? | yes | yes | yes | yes | yes | yes | `agy usage` |
+| Qwen Code | yes | yes | yes | yes | yes | yes, with a plan or key | yes, once an image model is set up | not yet |
+| Others | ? | ? | ? | ? | ? | ? | ? | Codex: its session log |
 
 ## Sources
 

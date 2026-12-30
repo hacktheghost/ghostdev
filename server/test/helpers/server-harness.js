@@ -45,6 +45,7 @@ function createHarness(prefix = 'gdws-') {
   }
   Object.assign(env, {
     HOME: dirs.home, USERPROFILE: dirs.home, SHELL: '/bin/sh', TMUX_TMPDIR: dirs.t, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1',
+    GHOSTDEV_AGENT_MODELS: 'off', // a real CLI of this machine is never asked
     GHOSTDEV_FILES_ROOT: dirs.root, GHOSTDEV_STATE_DIR: P.join(tmp, 'state'), GHOSTDEV_LOGIN_PATH: 'false',
     GHOSTDEV_SHOW_PUBLIC_IP: 'false', GHOSTDEV_FAKE_AGENT: '1', GHOSTDEV_FAKE_LOG_DIR: dirs.fake,
     GHOSTDEV_ANTIGRAVITY_USAGE: 'off', GHOSTDEV_CODEX_USAGE: 'off',
@@ -211,6 +212,12 @@ function createHarness(prefix = 'gdws-') {
     child.kill('SIGKILL');
     setTimeout(resolve, 5000).unref();
   }))).then(() => hosts.clear());
+  // A driver of the session host the servers of this harness run on, started if need be. The
+  // caller closes it.
+  async function hostDriver() {
+    await hostFor(env);
+    return createHostDriver({ env, stateDir: env.GHOSTDEV_STATE_DIR });
+  }
   const terminal = {
     has: async (name) => {
       if (HOST_BACKEND) return viaHost((driver) => driver.has(name));
@@ -257,7 +264,7 @@ function createHarness(prefix = 'gdws-') {
     await rmTree(tmp);
   }
 
-  return { tmp, env, root: dirs.root, outside: dirs.outside, home: dirs.home, fakeDir: dirs.fake, boot, repo, git, tmux, terminal, fakeReport, request, cleanup };
+  return { tmp, env, root: dirs.root, outside: dirs.outside, home: dirs.home, fakeDir: dirs.fake, boot, repo, git, tmux, terminal, hostDriver, fakeReport, request, cleanup };
 }
 
 module.exports = { createHarness, waitFor, FAKE_AGENT };

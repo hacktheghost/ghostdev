@@ -1,8 +1,9 @@
 'use strict';
 // What the server asks the operating system about processes: is Claude Code running in a pane
-// (for sessions we did not start ourselves), and which TCP ports the processes below a set of
-// pids listen on. createInspector() picks the implementation: /proc on Linux, and a stub on
-// Windows until the host there brings its own.
+// (for sessions we did not start ourselves), and which TCP ports the processes of a set of
+// sessions listen on. createInspector() picks the implementation: /proc, or for the ports the
+// session host where the terminals are its own (it knows the processes of a session on every
+// system; Windows has no /proc).
 const fsp = require('fs').promises;
 const os = require('os');
 const { HttpError } = require('./http');
@@ -119,6 +120,11 @@ function loopbackFor(address) {
   return null;
 }
 
+// One entry per port: an IPv4 address before an IPv6 one, else the first.
+const better = (host, known) => !known || (!known.host.includes('.') && host.includes('.'));
+
+const commandLine = async (pid) => (await readOr(`/proc/${pid}/cmdline`)).split('\0').filter(Boolean).join(' ').slice(0, 200);
+
 // [{ port, pid, command, address, host, inode, start }] for ports reachable over loopback, one
 // per port. `host` is where to connect; `inode` and `start` identify the socket and its process
 // for sameListener(). `ownPid`'s own ports and those in `exclude` are never listed.
@@ -136,11 +142,9 @@ async function listPorts(roots, { exclude = [], ownPid = process.pid, minPort = 
       if (!socket || socket.port < minPort || banned.has(socket.port)) continue;
       const host = loopbackFor(socket.address);
       if (!host) continue;
-      const known = found.get(socket.port);
-      if (known && (known.host.includes('.') || !host.includes('.'))) continue; // prefer IPv4
-      const argv = (await readOr(`/proc/${pid}/cmdline`)).split('\0').filter(Boolean);
+      if (!better(host, found.get(socket.port))) continue;
       found.set(socket.port, {
-        port: socket.port, pid, command: argv.join(' ').slice(0, 200), address: socket.address, host, inode, start: await startTime(pid)
+        port: socket.port, pid, command: await commandLine(pid), address: socket.address, host, inode, start: await startTime(pid)
       });
     }
   }
@@ -164,12 +168,57 @@ function procInspector() {
     prune(pids) {
       for (const pid of cache.keys()) if (!pids.has(pid)) cache.delete(pid);
     },
-    listeningPorts: (pids, options) => listPorts(pids, options),
+    listeningPorts: (sessions, options) => listPorts([...sessions.values()].flat(), options),
     sameListener
   };
 }
 
-// Windows, for now: the pane's own program name, and no port scan.
+// The ports as the session host tells them: `terminal` is its driver (host-driver.js). An entry
+// is listPorts()'s with `session` in place of `inode` and `start`.
+function hostPorts(terminal) {
+  const asking = new Map(); // session -> the question under way: the requests of a page share it
+  function ask(session) {
+    if (!asking.has(session)) {
+      asking.set(session, terminal.ports(session)
+        .catch((e) => { if (e.status === 404) return []; throw e; }) // it ended meanwhile
+        .finally(() => asking.delete(session)));
+    }
+    return asking.get(session);
+  }
+
+  async function listeningPorts(sessions, { exclude = [], ownPid = process.pid, minPort = 1024 } = {}) {
+    const names = [...sessions.keys()];
+    const all = (await Promise.all(names.map(ask))).flatMap((ports, i) => ports.map((p) => Object.assign({ session: names[i] }, p)));
+    const banned = new Set(exclude);
+    for (const p of all) if (p.pid === ownPid) banned.add(p.port);
+    const found = new Map(); // port -> entry
+    for (const p of all.sort((a, b) => a.pid - b.pid)) {
+      const host = loopbackFor(p.address);
+      if (host && p.port >= minPort && !banned.has(p.port) && better(host, found.get(p.port))) {
+        found.set(p.port, { port: p.port, pid: p.pid, command: '', address: p.address, host, session: p.session });
+      }
+    }
+    if (!found.size) return [];
+    // Without /proc, the name of the program is all that is known of its command.
+    const tree = await terminal.tree().catch(() => ({}));
+    for (const entry of found.values()) {
+      const proc = (tree[entry.session] || []).find((p) => p.pid === entry.pid);
+      entry.command = await commandLine(entry.pid) || (proc ? proc.image : '');
+    }
+    return [...found.values()].sort((a, b) => a.port - b.port);
+  }
+
+  // Asked again: the answer is about the processes the session has now, so a listener that is
+  // still in it is the session's, whatever happened in between.
+  async function sameListener({ session, port, pid, address } = {}) {
+    return !!session && (await ask(session)).some((p) => p.port === port && p.pid === pid && p.address === address);
+  }
+
+  return { listeningPorts, sameListener };
+}
+
+// Windows: the pane's own program name. Its terminals are always the session host's, which
+// brings the ports; without it there is no scan.
 function win32Inspector() {
   return {
     hasClaude: async (pane) => pane.cmd === 'claude.exe' || pane.cmd === 'claude',
@@ -181,9 +230,11 @@ function win32Inspector() {
   };
 }
 
-// -> { hasClaude(pane), prune(pids), listeningPorts(pids, { exclude }), sameListener(entry) }
-function createInspector({ platform = process.platform } = {}) {
-  return platform === 'win32' ? win32Inspector() : procInspector();
+// -> { hasClaude(pane), prune(pids), listeningPorts(sessions, { exclude }), sameListener(entry) }
+// sessions: Map of session name -> the pids of its panes, as terminal.panePids() answers.
+function createInspector({ platform = process.platform, terminal = null } = {}) {
+  const base = platform === 'win32' ? win32Inspector() : procInspector();
+  return terminal && terminal.kind === 'pty' ? Object.assign(base, hostPorts(terminal)) : base;
 }
 
 module.exports = { createInspector, listPorts, sameListener, listeningSockets, descendants, parseAddress, loopbackFor };

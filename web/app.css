@@ -344,7 +344,7 @@ fieldset.segmented label:first-of-type { border-radius: var(--radius) 0 0 var(--
 fieldset.segmented label:last-of-type { border-radius: 0 var(--radius) var(--radius) 0; border-left: 0; }
 fieldset.segmented label:has(:checked) { background: var(--surface-2); border-color: var(--text-3); }
 fieldset.segmented label:has(:checked) + label { border-left: 0; }
-.combo-list { position: fixed; z-index: 10; margin: 0; padding: 4px; overflow-y: auto; font: 12.5px var(--mono); }
+.combo-list { position: fixed; inset: auto; z-index: 10; margin: 0; padding: 4px; overflow-y: auto; font: 12.5px var(--mono); }
 .combo-group { padding: 6px 8px 2px; font: 11px var(--ui); color: var(--text-3); }
 .combo-item { min-height: var(--row); display: flex; align-items: center; padding: 2px 8px; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
 .combo-item.active { background: var(--surface-2); }

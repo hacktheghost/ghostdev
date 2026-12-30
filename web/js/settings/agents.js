@@ -1,5 +1,5 @@
 // Agents: what is installed, and custom command-line agents added by the user.
-import { ability, agentMark } from '../agents/index.js';
+import { ability, featuresText, agentMark } from '../agents/index.js';
 import { h, iconButton } from '../core/dom.js';
 import * as store from '../core/store.js';
 import { get, post } from '../core/api.js';
@@ -80,7 +80,7 @@ export function openAgents() {
     const c = a.capabilities;
     if (!c) return '';
     const lacks = ['chat', 'approvals', 'model', 'modelSwitch'].map((what) => ability(a.id, what)).filter((x) => !x.ok).map((x) => x.text);
-    return [t('ag_state_' + c.state), ...lacks].join(' ');
+    return [t('ag_state_' + c.state), ...lacks, featuresText(a.id)].filter(Boolean).join(' ');
   }
 
   function renderList() {

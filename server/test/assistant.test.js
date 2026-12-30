@@ -7,7 +7,6 @@ const fs = require('fs');
 const P = require('path');
 const { spawn } = require('child_process');
 const { createProjectBox, waitFor } = require('./helpers/orch-harness');
-const { needsTmux } = require('./helpers/platform');
 
 const CLI = P.join(__dirname, '..', '..', 'bin', 'ghostdev');
 let t, a, b, other, far, empty;
@@ -281,7 +280,7 @@ test('restart continues the conversation, or starts a new one when asked', async
   assert.ok(!(await t.box.fakeReport(fresh.session)).argv.includes('--resume'));
 });
 
-test('after a reboot it is not started by itself, and opening it resumes', { skip: needsTmux }, async () => {
+test('after a reboot it is not started by itself, and opening it resumes', async () => {
   const before = await ghost();
   await app().close();
   await t.box.terminal.killAll();

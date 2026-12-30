@@ -13,6 +13,9 @@ const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9 ._:/[\]()@#+-]{0,100}$/;
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const FLAG_RE = /^flag:--?[A-Za-z0-9][A-Za-z0-9-]{0,39}$/;
 const PERMISSIONS = ['manual', 'auto', 'yolo'];
+// Not one of the modes people choose from everywhere: how a reviewer starts (modules/handoff.js),
+// with the `readOnly` trait of its CLI. Kept with the session, so a restart is read-only too.
+const READ_ONLY = 'readonly';
 const CONVERSATION_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 
 // `setup` says how an agent CLI is installed and kept current (agent-versions.js); every value
@@ -29,8 +32,17 @@ const BUILTINS = [
     // Used instead of resumeArgs when the conversation of the lost session is known.
     resumeSessionArgs: ['--resume', '{id}'],
     permissionModes: { manual: ['--permission-mode', 'manual'], auto: ['--permission-mode', 'auto'], yolo: ['--dangerously-skip-permissions'] },
+    // code.claude.com/docs/en/cli-reference: a denied tool is not there at all, in any mode.
+    readOnly: ['--permission-mode', 'manual', '--disallowedTools', 'Edit,Write,NotebookEdit'],
     modelArg: 'flag:--model', detect: 'claude-hooks',
-    provider: 'anthropic', chat: 'claude', endOptions: true,
+    provider: 'anthropic', chat: 'claude', endOptions: true, usage: 'statusline',
+    features: { images: true, mcp: true, subagents: true, plan: true, sandbox: true, webSearch: true, imageGeneration: false },
+    // The first message of its Agent SDK, which lists the models of the account. Without settings:
+    // no hook of the user runs, and nothing is kept of the session.
+    modelList: {
+      args: ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--setting-sources=', '--no-session-persistence', '--strict-mcp-config'],
+      input: '{"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}\n', format: 'claude', account: true
+    },
     // code.claude.com/docs/en/model-config: "/model <name>" also becomes the user's default.
     modelSwitch: { command: '/model {model}', savesDefault: true },
     setup: {
@@ -47,13 +59,14 @@ const BUILTINS = [
       auto: ['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'],
       yolo: ['--dangerously-bypass-approvals-and-sandbox']
     },
+    readOnly: ['--sandbox', 'read-only', '--ask-for-approval', 'on-request'],
     modelArg: 'flag:--model', detect: 'activity',
     // Its rollout file (modules/chat/codex.js) has turns, tools, tokens and limits, but never a
     // request for approval: that is read from the screen. Texts from the snapshots of its
     // interface (codex-rs/tui, approval_modal_*.snap) at github.com/openai/codex.
     provider: 'openai', chat: 'codex', log: true, context: true, endOptions: true,
     modelSwitch: { command: '/model', menu: true },
-    modelList: ['debug', 'models', '--bundled'],
+    modelList: { args: ['debug', 'models', '--bundled'], format: 'codex' }, usage: 'log',
     screen: {
       asks: [/^\s*Press enter to confirm or esc to cancel/im, /^\s*›\s*1\.\s*Yes\b/im],
       busy: [/\besc to interrupt\b/i],
@@ -73,6 +86,7 @@ const BUILTINS = [
   {
     id: 'gemini', name: 'Gemini CLI', command: 'gemini', args: [], promptArg: 'flag:--prompt-interactive', resumeArgs: ['--resume', 'latest'],
     permissionModes: { manual: ['--approval-mode', 'default'], auto: ['--approval-mode', 'auto_edit'], yolo: ['--approval-mode', 'yolo'] },
+    readOnly: ['--approval-mode', 'plan'],
     modelArg: 'flag:--model', detect: 'activity',
     provider: 'google', trust: { args: () => ['--skip-trust'], unless: ['--skip-trust'] },
     setup: {
@@ -94,7 +108,7 @@ const BUILTINS = [
     // Its conversations live in a database behind a shared server, not in a file that can be
     // followed: state is read from the screen. Texts from its interface (packages/tui) at
     // github.com/anomalyco/opencode.
-    provider: 'opencode', modelSwitch: { command: '/models', menu: true }, modelList: ['models'],
+    provider: 'opencode', modelSwitch: { command: '/models', menu: true }, modelList: { args: ['models'], format: 'lines' },
     screen: {
       asks: [/^\s*[│┃|]?\s*[△▲!]?\s*Permission required\b/im, /^\s*[│┃|]?\s*Reject permission\b/im],
       busy: [/\besc (?:again to )?interrupt\b/i]
@@ -110,6 +124,7 @@ const BUILTINS = [
   {
     id: 'copilot', provider: 'github', name: 'GitHub Copilot CLI', command: 'copilot', args: [], promptArg: 'flag:-i', resumeArgs: ['--continue'],
     permissionModes: { manual: [], auto: [], yolo: ['--allow-all'] }, modelArg: 'flag:--model', detect: 'activity',
+    readOnly: ['--mode', 'plan'],
     setup: {
       version: ['version'], latest: { npm: '@github/copilot' },
       install: { posix: 'curl -fsSL https://gh.io/copilot-install | bash', win32: 'winget install GitHub.Copilot' },
@@ -119,7 +134,15 @@ const BUILTINS = [
   {
     id: 'qwen', provider: 'qwen', name: 'Qwen Code', command: 'qwen', args: [], promptArg: 'flag:--prompt-interactive', resumeArgs: ['--continue'],
     permissionModes: { manual: ['--approval-mode', 'default'], auto: ['--approval-mode', 'auto-edit'], yolo: ['--approval-mode', 'yolo'] },
+    readOnly: ['--approval-mode', 'plan'],
     modelArg: 'flag:--model', detect: 'activity',
+    // ghostdev reads Qwen's limits from the usage records its CLI writes (~/.qwen/usage/).
+    usage: 'file',
+    features: { images: true, mcp: true, subagents: true, plan: true, sandbox: true, webSearch: true, imageGeneration: true },
+    // docs/configuration/model-providers.md of 0.34.0: /model also writes model.name to its settings.
+    modelSwitch: { command: '/model {model}', savesDefault: true },
+    // The Agent Client Protocol: a session is opened and never spoken to. Nothing is recorded.
+    modelList: { args: ['--acp', '--safe-mode', '--chat-recording=false'], format: 'acp', account: true },
     // The sentences a quota stop prints (docs/research/qwen-usage.md): its own "Quota exhausted:"
     // prefix, the discontinued free tier, DashScope's quota and rate-limit errors.
     screen: {
@@ -141,6 +164,8 @@ const BUILTINS = [
   },
   {
     id: 'pi', provider: 'pi', name: 'Pi', command: 'pi', args: [], promptArg: 'positional', resumeArgs: ['--continue'], permissionModes: null,
+    // docs/cli.md of its repository: an allowlist, without bash, edit and write.
+    readOnly: ['--tools', 'read,grep,find,ls'],
     modelArg: 'flag:--model', detect: 'activity',
     setup: {
       version: ['--version'], latest: { npm: '@earendil-works/pi-coding-agent' },
@@ -152,11 +177,14 @@ const BUILTINS = [
     id: 'antigravity', name: 'Antigravity CLI', command: 'agy', args: [], promptArg: 'flag:--prompt-interactive', resumeArgs: ['--continue'],
     resumeSessionArgs: ['--conversation', '{id}'],
     permissionModes: { manual: [], auto: ['--mode', 'accept-edits'], yolo: ['--dangerously-skip-permissions'] },
+    readOnly: ['--mode', 'plan'],
     modelArg: 'flag:--model', detect: 'activity',
     provider: 'google', chat: 'antigravity', log: true,
     // Session-only settings (agy --help): nothing is written to ~/.gemini.
     trust: { args: (dir) => ['--settings', JSON.stringify({ trustedWorkspaces: [dir] })], unless: ['--settings'] },
-    modelSwitch: { command: '/model', menu: true, savesDefault: true }, modelList: ['models'],
+    modelSwitch: { command: '/model', menu: true, savesDefault: true }, modelList: { args: ['models'], format: 'lines', account: true }, usage: 'command',
+    // Pasting an image into its terminal interface is on no page of its documentation.
+    features: { images: null, mcp: true, subagents: true, plan: true, sandbox: true, webSearch: true, imageGeneration: true },
     setup: {
       version: ['--version'], latest: null,
       install: { posix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', win32: 'irm https://antigravity.google/cli/install.ps1 | iex' },
@@ -172,7 +200,7 @@ const BUILTINS = [
 const FAKE = {
   id: 'fake', name: 'Fake agent', command: process.execPath, args: [P.join(__dirname, '..', 'test', 'fake-agent.js'), '--agent'],
   promptArg: 'positional', resumeArgs: ['--resume'],
-  permissionModes: { manual: ['--mode=manual'], auto: ['--mode=auto'], yolo: ['--mode=yolo'] },
+  permissionModes: { manual: ['--mode=manual'], auto: ['--mode=auto'], yolo: ['--mode=yolo'] }, readOnly: ['--mode=readonly'],
   modelArg: 'flag:--model', detect: 'activity'
 };
 
@@ -218,12 +246,14 @@ const flagName = (spec) => spec.slice('flag:'.length);
 // "--flag=value" keeps a value that starts with "-" from being read as another option.
 const withFlag = (flag, value) => (value.startsWith('-') && flag.startsWith('--') ? [`${flag}=${value}`] : [flag, value]);
 
-function checkOptions(def, { prompt, permission, model, resume, conversation }) {
+function checkOptions(def, { prompt, permission, model, resume, conversation }, traits = createTraits(BUILTINS)) {
   if (prompt != null && typeof prompt !== 'string') throw new HttpError(400, 'prompt must be a string', { code: 'agent.promptType', params: {} });
   const text = prompt && prompt.trim() ? prompt : null;
   if (text && (Buffer.byteLength(text) > MAX_PROMPT || text.includes('\0'))) throw new HttpError(400, 'prompt is too long (64 KB at most)', { code: 'agent.promptTooLong', params: { maxKb: 64 } });
   if (text && def.promptArg === 'none') throw new HttpError(400, `${def.name} does not take a prompt`, { code: 'agent.noPrompt', params: { agent: def.name } });
-  if (permission != null && permission !== '') {
+  if (permission === READ_ONLY) {
+    if (!traits.trait(def, 'readOnly')) throw new HttpError(400, `${def.name} has no read-only mode`, { code: 'agent.noPermissionMode', params: { agent: def.name, permission } });
+  } else if (permission != null && permission !== '') {
     if (!PERMISSIONS.includes(permission)) throw new HttpError(400, 'permission must be manual, auto or yolo', { code: 'agent.permission', params: { values: PERMISSIONS } });
     if (def.id !== 'shell' && !(def.permissionModes && def.permissionModes[permission])) {
       throw new HttpError(400, `${def.name} has no ${permission} permission mode`, { code: 'agent.noPermissionMode', params: { agent: def.name, permission } });
@@ -244,7 +274,7 @@ function buildCommand(def, options, settingsFile, { pluginDir, trustedDir } = {}
   const resumeArgs = !resume ? [] : conversation ? def.resumeSessionArgs.map((a) => a.replace('{id}', conversation)) : def.resumeArgs;
   // def.args may name a script or package ("npx x"), so everything else follows them.
   const argv = [def.path, ...def.args, ...resumeArgs];
-  if (permission) argv.push(...def.permissionModes[permission]);
+  if (permission) argv.push(...(permission === READ_ONLY ? traits.trait(def, 'readOnly') : def.permissionModes[permission]));
   if (model) argv.push(...withFlag(flagName(def.modelArg), model));
   if (trustedDir && !settingsFile) argv.push(...trustArgs(def, trustedDir, traits.trait(def, 'trust')));
   if (settingsFile) argv.push('--settings', settingsFile);
@@ -305,7 +335,7 @@ function createAgents({ cfg, store, resolvePath }) {
     async prepare(id, options) {
       const def = typeof id === 'string' ? get(id) : null;
       if (!def) throw new HttpError(400, 'unknown agent', { code: 'agent.unknown', params: {} });
-      const checked = checkOptions(def, options);
+      const checked = checkOptions(def, options, traits);
       let path = null;
       if (def.id !== 'shell') {
         path = await lookup(def.command);

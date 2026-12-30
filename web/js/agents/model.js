@@ -57,6 +57,37 @@ export function modelName(id, models = []) {
 
 export const contextText = (n) => (!n ? '' : n >= 1e6 ? n / 1e6 + 'M' : Math.round(n / 1000) + 'k');
 
+/**
+ * What a model can do, as strings of agents/i18n.js: [{ key, vars }], only what is known. The
+ * fields are those of server/lib/model-facts.js. `context: false` leaves the window out.
+ */
+export function modelFacts(m, { context = true } = {}) {
+  if (!m) return [];
+  const say = (key, vars = {}) => ({ key, vars });
+  const levels = m.efforts || [];
+  return [
+    context && m.context && say('ag_mContext', { n: contextText(m.context) }),
+    m.maxOutput && say('ag_mOutput', { n: contextText(m.maxOutput) }),
+    typeof m.vision === 'boolean' && say(m.vision ? 'ag_mImages' : 'ag_mNoImages'),
+    typeof m.tools === 'boolean' && say(m.tools ? 'ag_mTools' : 'ag_mNoTools'),
+    m.effort ? say('ag_mEffort', { level: m.effort }) : levels.length > 0 && say('ag_mEfforts', { from: levels[0], to: levels[levels.length - 1] }),
+    m.speed && has(SPEEDS, m.speed) && say(SPEEDS[m.speed]),
+    m.price && say('ag_mPrice', { in: m.price.in, out: m.price.out }),
+    m.bucket && has(BUCKETS, m.bucket) && say(BUCKETS[m.bucket]),
+  ].filter(Boolean);
+}
+const SPEEDS = { fastest: 'ag_mFastest', fast: 'ag_mFast', moderate: 'ag_mModerate' };
+const BUCKETS = { model: 'ag_mOwnLimit', gemini: 'ag_mGeminiLimit', other: 'ag_mOtherLimit' }; // 'account' is the usual one
+
+/** What an agent's CLI can do: { yes, no, unknown }, each a list of keys; null when nothing is known. */
+export function featureLists(agent) {
+  const f = agent?.capabilities?.features;
+  if (!f || !Object.values(f).some((v) => typeof v === 'boolean')) return null;
+  const pick = (test) => Object.keys(FEATURES).filter((k) => test(f[k])).map((k) => FEATURES[k]);
+  return { yes: pick((v) => v === true), no: pick((v) => v === false), unknown: pick((v) => typeof v !== 'boolean') };
+}
+const FEATURES = { images: 'ag_fImages', mcp: 'ag_fMcp', subagents: 'ag_fSubagents', plan: 'ag_fPlan', sandbox: 'ag_fSandbox', webSearch: 'ag_fWebSearch', imageGeneration: 'ag_fImageGeneration' };
+
 /** What a quota says: { key, vars, level } or null when nothing is known. */
 export function quotaText(quota) {
   if (!quota) return null;
@@ -79,7 +110,7 @@ export function noticeFor(session, records, sessionNamed, dismissed = new Set())
   if (!session) return null;
   if (session.limit && !dismissed.has('limit:' + session.name + ':' + session.since)) {
     const next = records.find((r) => r.kind === 'continue' && r.from.s === session.name && r.createdAt >= session.since);
-    if (!next) return { kind: 'limit', id: 'limit:' + session.name + ':' + session.since, resetsAt: session.limit.resetsAt || null };
+    if (!next) return { kind: 'limit', id: 'limit:' + session.name + ':' + session.since, resetsAt: session.limit.resetsAt || null, resetsDay: !!session.limit.resetsDay, model: session.limit.exhausted && session.limit.model || null };
   }
   const review = records.find((r) => r.kind === 'review' && (r.from.s === session.name || r.to.s === session.name));
   if (!review) return null;

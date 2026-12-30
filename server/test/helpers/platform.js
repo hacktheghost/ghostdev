@@ -24,10 +24,6 @@ const noTmux = WIN && 'starts a tmux server of its own, and Windows has no tmux'
 // For a test of behaviour Windows does not have. `what` names it.
 const posixOnly = (what) => WIN && `POSIX only: ${what}`;
 
-// For a test that needs the ports a process listens on. lib/inspector.js reads them from /proc and
-// answers 501 `preview.unsupported` on Windows (test/inspector.test.js): the preview is off there.
-const needsPortScan = WIN && 'the preview needs the ports of a process, which the server cannot list on Windows yet (501 preview.unsupported)';
-
 // Permission bits. NTFS has none (stat answers 0o666, or 0o444 for a read-only file, whatever
 // was asked for): what keeps a file private there is the access list of its folder, see
 // docs/qa/windows-server-tests.md. Asserted wherever the bits exist.
@@ -79,4 +75,4 @@ async function rmTree(dir) {
   }
 }
 
-module.exports = { WIN, HOST_BACKEND, needsTmux, noTmux, posixOnly, needsPortScan, assertMode, canSymlink, needsSymlinks, legalName, gitPath, exe, openOnWindows, rmTree };
+module.exports = { WIN, HOST_BACKEND, needsTmux, noTmux, posixOnly, assertMode, canSymlink, needsSymlinks, legalName, gitPath, exe, openOnWindows, rmTree };

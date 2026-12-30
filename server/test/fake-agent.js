@@ -7,6 +7,7 @@
 //   "ask:question"  (with --settings) ask a question and wait for an answer
 //   "fail:api"      (with --settings) end the turn with an API error
 //   "fail:limit"    (with --settings) end the turn because the account's limit is reached
+//   "fail:fable"    (with --settings) the same, by the limit of one model
 // With --settings it behaves like Claude Code towards hooks and the status line.
 // GHOSTDEV_FAKE_TRANSCRIPT=1 (the interface checks, under a temporary HOME only): it also keeps
 // a transcript the way Claude Code does, so the chat view has a conversation to show; the
@@ -138,7 +139,7 @@ async function main() {
   await hook('SessionStart', { source: options.resume ? 'resume' : 'startup' });
   if (settings && settings.statusLine) {
     const input = {
-      model: { id: 'fake-1', display_name: 'Fake 1' }, cost: { total_cost_usd: 0.25 },
+      model: /fable/.test(options.model) ? { id: options.model, display_name: 'Fable 5.2' } : { id: 'fake-1', display_name: 'Fake 1' }, cost: { total_cost_usd: 0.25 },
       context_window: { used_percentage: 12 },
       rate_limits: { five_hour: { used_percentage: 40, resets_at: Math.floor(Date.now() / 1000) + 3600 } }
     };
@@ -160,6 +161,7 @@ async function main() {
       await new Promise((r) => setTimeout(r, 250));
     }
     if (/fail:limit/.test(prompt)) { console.log('Usage limit reached.'); return hook('StopFailure', { error: 'rate_limit' }); }
+    if (/fail:fable/.test(prompt)) return hook('StopFailure', { error: 'rate_limit', last_assistant_message: "You've hit your Fable limit · resets in a while" });
     if (/fail:api/.test(prompt)) return hook('StopFailure', { error: 'server_error' });
     if (/ask:question/.test(prompt) && settings) {
       const question = { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Red or blue?' }] } };

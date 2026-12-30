@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { can, contextText, MARKS, markOf, modelName, nameOf, noticeFor, quotaText, reviewState } from '../model.js';
+import { can, contextText, featureLists, modelFacts, MARKS, markOf, modelName, nameOf, noticeFor, quotaText, reviewState } from '../model.js';
 import strings from '../i18n.js';
 
 const caps = (o) => ({ id: 'x', capabilities: { family: null, chat: null, model: false, modelSwitch: null, prompt: null, approvals: 'terminal', ...o } });
@@ -34,12 +34,26 @@ test('models read by name, listed or not', () => {
   assert.deepEqual([quotaText(null), quotaText({ pct: 70 }).level, quotaText({ pct: 100, exhausted: true }).key], [null, 'mid', 'ag_quotaOut']);
 });
 
+test('what a model and an agent can do: only what is known is said', () => {
+  const keys = (m, o) => modelFacts(m, o).map((f) => f.key);
+  const opus = { context: 1e6, maxOutput: 128000, vision: true, tools: true, efforts: ['low', 'high', 'max'], effort: null, speed: 'moderate', price: { in: 4, out: 20 }, bucket: 'account' };
+  assert.deepEqual(keys(opus), ['ag_mContext', 'ag_mOutput', 'ag_mImages', 'ag_mTools', 'ag_mEfforts', 'ag_mModerate', 'ag_mPrice']);
+  assert.deepEqual(modelFacts(opus)[4].vars, { from: 'low', to: 'max' });
+  assert.deepEqual(keys({ vision: false, effort: 'high', bucket: 'other', context: 5 }, { context: false }), ['ag_mNoImages', 'ag_mEffort', 'ag_mOtherLimit']);
+  assert.deepEqual([keys(null), keys({ context: null, vision: null, tools: null, efforts: null, speed: 'constructor' })], [[], []]);
+  assert.deepEqual(featureLists(caps({ features: { images: null, mcp: true, plan: false } })),
+    { yes: ['ag_fMcp'], no: ['ag_fPlan'], unknown: ['ag_fImages', 'ag_fSubagents', 'ag_fSandbox', 'ag_fWebSearch', 'ag_fImageGeneration'] });
+  assert.deepEqual([featureLists(caps({ features: { images: null } })), featureLists(caps({})), featureLists(null)], [null, null, null]);
+});
+
 test('the notice over a session: its limit until somebody took over, then its review', () => {
   const from = { name: 'a', since: 10, state: 'error', limit: { resetsAt: 5 } };
   const to = { name: 'b', state: 'busy' };
   const named = (n) => ({ a: from, b: to }[n]);
   const review = { id: 'r', kind: 'review', from: { s: 'a' }, to: { s: 'b' }, createdAt: 20, feed: null };
   assert.equal(noticeFor(from, [], named).kind, 'limit');
+  assert.equal(noticeFor(from, [], named).model, null);
+  assert.equal(noticeFor({ ...from, limit: { resetsAt: 5, exhausted: true, model: 'Fable' } }, [], named).model, 'Fable');
   assert.equal(noticeFor(from, [], named, new Set(['limit:a:10'])), null);
   assert.equal(noticeFor(from, [{ ...review, kind: 'continue' }], named), null);
   assert.equal(noticeFor({ ...from, limit: null }, [review], named).state, 'working');

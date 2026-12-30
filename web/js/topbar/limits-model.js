@@ -2,7 +2,7 @@
 // it will last until its reset, and whether it stops the model somebody is about to choose.
 //
 // A service: { id, name, account: {id, name}|null, active, checkedAt, limits: [limit] }
-// A limit:   { id, label, scope: 'window'|'weekly'|'model', model, bucket, pct, windowMins,
+// A limit:   { id, label, scope: 'window'|'weekly'|'model', model, bucket, family, pct, windowMins,
 //              resetsAt, resetsDay, state: 'ok'|'near'|'reached', source, seenAt,
 //              count, unit, quota }   times in ms
 // pct is null when the service told no percentage: only that the limit was reached, or a
@@ -23,7 +23,7 @@ function pickLimit(l) {
   // A percentage, a reached mark, or a count taken here (Qwen's ledger): anything else is nothing.
   if (pct === null && count === null && state !== 'reached') return null;
   return {
-    id: l.id, label: text(l.label) || l.id, scope: SCOPES.includes(l.scope) ? l.scope : 'window', model: text(l.model), bucket: text(l.bucket),
+    id: l.id, label: text(l.label) || l.id, scope: SCOPES.includes(l.scope) ? l.scope : 'window', model: text(l.model), bucket: text(l.bucket), family: text(l.family),
     pct: pct === null ? null : Math.max(0, Math.min(100, Math.round(pct))), windowMins: number(l.windowMins), resetsAt: toMs(l.resetsAt), resetsDay: !!l.resetsDay,
     state, source: text(l.source), seenAt: toMs(l.seenAt),
     count, unit: text(l.unit), quota: number(l.quota),
@@ -37,7 +37,7 @@ function legacyServices(raw) {
   const both = (group, prefix, extra) => [...window(group?.fiveHour, prefix + '5h', 300, extra), ...window(group?.sevenDay, prefix + 'weekly', WEEK, extra)];
   return [
     { id: 'claude', limits: both(raw, '', { source: 'claude-statusline' }) },
-    { id: 'antigravity', limits: [...both(raw?.antigravity?.gemini, 'gemini:', { bucket: 'Gemini models', source: 'agy-usage' }), ...both(raw?.antigravity?.other, 'other:', { bucket: 'Claude and GPT models', source: 'agy-usage' })] },
+    { id: 'antigravity', limits: [...both(raw?.antigravity?.gemini, 'gemini:', { bucket: 'Gemini models', family: 'gemini', source: 'agy-usage' }), ...both(raw?.antigravity?.other, 'other:', { bucket: 'Claude and GPT models', family: 'other', source: 'agy-usage' })] },
   ];
 }
 
@@ -77,40 +77,50 @@ export function runsOutAt(l, checkedAt, now = Date.now()) {
 
 // ---- before starting an agent ---------------------------------------------------------
 
-// The aliases Claude Code takes for --model, the most able first.
-const CLAUDE_MODELS = ['fable', 'opus', 'sonnet', 'haiku'];
-const BUCKETS = [[/gemini/i, /gemini/i], [/claude|gpt/i, /claude|gpt|oss/i]];
+// The family of a model: as the agent's list says (GET /agents/models), or by its name, with the
+// rules the server sends along. `registry` is that answer; without it nothing is known.
+function familyOf(registry, name) {
+  const listed = registry?.models?.find((m) => m.id.toLowerCase() === name || m.name?.toLowerCase() === name);
+  if (listed?.family) return listed.family;
+  return Object.entries(registry?.families || {}).find(([, has]) => new RegExp(has, 'i').test(name))?.[0] || null;
+}
+const plain = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-const serviceFor = (services, agentId) => services.filter((s) => s.id === agentId).find((s) => s.active) || null;
+// Whether `limit` stops the model `name`: what quota() in server/lib/models.js decides, for the
+// percentages of this moment.
+function stops(limit, registry, name) {
+  const family = familyOf(registry, name);
+  if (limit.scope === 'model' && limit.model) {
+    const own = familyOf(registry, limit.model.toLowerCase());
+    return own ? own === family : plain(name).includes(plain(limit.model));
+  }
+  if (limit.family) return limit.family === family;
+  return !limit.bucket || plain(name).includes(plain(limit.bucket));
+}
 
 // What to know before starting `agentId` with `model` ('' for its default):
 // null, or { kind, limit, suggestions }
 //   'model'    the chosen model's own limit is reached
 //   'all'      a limit of every model is reached
 //   'default'  no model was chosen and some model is out: the default may be that one
-export function launchWarning(services, agentId, model, now = Date.now()) {
-  const service = serviceFor(services, agentId);
+// `registry`: the agent's models as GET /agents/models lists them, or null while not loaded.
+export function launchWarning(services, agentId, model, registry = null, now = Date.now()) {
+  const id = registry?.service || agentId;
+  const service = services.find((s) => s.id === id && s.active);
   if (!service) return null;
-  const reached = current(service.limits, now).filter((l) => l.state === 'reached');
-  if (!reached.length) return null;
-  const chosen = String(model || '').trim().toLowerCase();
-  const out = reached.filter((l) => l.scope === 'model' && l.model);
-  const family = (name) => out.find((l) => name.includes(l.model.toLowerCase()) || l.model.toLowerCase().includes(name));
-  const suggestions = agentId === 'claude' ? CLAUDE_MODELS.filter((m) => !family(m)) : [];
-
-  // Buckets hold several models each: which one stops the chosen model depends on its name.
-  const wide = reached.filter((l) => l.scope !== 'model');
-  const whole = wide.find((l) => !l.bucket);
+  const limits = current(service.limits, now);
+  const reached = limits.filter((l) => l.state === 'reached');
+  const partial = (l) => (l.scope === 'model' && l.model) || l.family || l.bucket;
+  const whole = reached.find((l) => !partial(l));
   if (whole) return { kind: 'all', limit: whole, suggestions: [] };
-  const bucketed = wide.filter((l) => BUCKETS.some(([bucket, name]) => bucket.test(l.bucket) && (!chosen || name.test(chosen))));
-  if (bucketed.length) {
-    const buckets = new Set(service.limits.map((l) => l.bucket).filter(Boolean));
-    const full = new Set(wide.map((l) => l.bucket));
-    if (!chosen && [...buckets].every((b) => full.has(b))) return { kind: 'all', limit: bucketed[0], suggestions: [] };
-    return { kind: chosen ? 'model' : 'default', limit: bucketed[0], suggestions: [] };
-  }
-  if (!out.length) return null;
-  if (!chosen || chosen === 'best' || chosen === 'default') return { kind: 'default', limit: out[0], suggestions };
-  const hit = family(chosen);
-  return hit ? { kind: 'model', limit: hit, suggestions } : null;
+  if (!reached.length) return null;
+
+  const name = String(model || '').trim().toLowerCase();
+  const chosen = !!name && name !== 'best' && name !== 'default';
+  const limit = chosen ? reached.find((l) => stops(l, registry, name)) : reached[0];
+  if (!limit) return null;
+  if (!chosen && limits.every((l) => l.family) && limits.every((l) => reached.some((r) => r.family === l.family))) return { kind: 'all', limit, suggestions: [] };
+  // The names that always mean the newest of a family ("opus"), of the families that have room.
+  const aliases = (registry?.models || []).filter((m) => m.id === m.family).map((m) => m.id);
+  return { kind: chosen ? 'model' : 'default', limit, suggestions: aliases.filter((m) => !reached.some((l) => stops(l, registry, m))) };
 }

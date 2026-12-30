@@ -135,7 +135,7 @@ exports.register = (app, options = {}) => {
     const scan = () => {
       const own = new RegExp(`^gw-${id}-[0-9]+$`);
       const ports = app.terminal.panePids().catch(() => new Map())
-        .then((all) => app.inspector.listeningPorts([...all].filter(([name]) => own.test(name)).flatMap(([, pids]) => pids), { exclude: [...ownPorts] }))
+        .then((all) => app.inspector.listeningPorts(new Map([...all].filter(([name]) => own.test(name))), { exclude: [...ownPorts] }))
         .catch(() => []);
       seen = { at: Date.now(), ports };
       return ports;

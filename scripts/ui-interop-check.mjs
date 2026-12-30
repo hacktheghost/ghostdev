@@ -9,7 +9,7 @@
 // stand-ins (server/test/helpers/fake-clis.js), one with hooks and a transcript, the other with
 // a rollout file, so the two sides report the way the real ones do.
 //
-// Screenshots at 1440 and 390 px: PREFIX-<name>-W.png for review-dialog, reviewing, review,
+// Screenshots at 1440 and 390 px: PREFIX-<name>-W.png for review-dialog, reviewing, review, review-changed,
 // sent, limit, fallback-dialog, continued, model, new-workspace, agents. Every expectation that fails
 // stops the run (exit 2).
 import { spawnSync } from 'node:child_process';
@@ -60,6 +60,7 @@ const poll = (cond, what) => `new Promise((resolve, reject) => { const end = Dat
 const open = (ws) => `import('/js/workbench/index.js').then((m) => { m.select(${JSON.stringify(ws.id)}); m.openSession(${JSON.stringify(ws.session)}); return 'opened'; })`;
 const command = (id) => `import('/js/app/commands.js').then((m) => { const c = m.COMMANDS.find((x) => x.id === ${JSON.stringify(id)}); if (!c || (c.when && !c.when())) throw new Error('no command ' + ${JSON.stringify(id)}); c.run(); return c.id; })`;
 const pick = (agent) => `(() => { const input = document.querySelector('#handoff input[value="${agent}"]'); if (!input) throw new Error('not offered: ${agent}'); input.click(); return 'chosen: ' + input.value; })()`;
+const reviewerEdits = (ws, file) => `fetch('/api/handoff/list?ws=${ws.id}', { headers: { 'X-Ghostdev': '1' } }).then((r) => r.json()).then(([r]) => fetch('/api/sessions/send', { method: 'POST', headers: { 'X-Ghostdev': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ s: r.to.s, text: 'edit:${file}', enter: true }) })).then((r) => r.status)`;
 const strip = (kind) => `.ag-strip.is-${kind}:not([hidden])`;
 const inView = (sel) => `(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1; })()`;
 const noOverflow = poll('document.documentElement.scrollWidth <= innerWidth', 'nothing wider than the screen');
@@ -81,6 +82,7 @@ for (const width of ['1440', '390']) {
     '--eval', command('agent.review'),
     '--wait', '#handoff textarea',
     '--eval', poll(`document.querySelector('#handoff input:checked').value === 'codex'`, 'another agent is suggested for the review'),
+    '--eval', poll(`document.querySelector('#ag-permission').value === 'readonly' && /without editing/.test(document.querySelector('#ag-rule').textContent)`, 'the reviewer starts read-only'),
     '--eval', poll(`/farewell/.test(document.querySelector('#ag-text').value) && /do not change/.test(document.querySelector('#ag-text').value)`, 'the brief has the task and says to change nothing'),
     '--eval', poll(inView('#handoff'), 'the dialog fits'),
     '--sleep', '300', '--shot', `${out}-review-dialog`,
@@ -93,8 +95,14 @@ for (const width of ['1440', '390']) {
     '--click', `${strip('ready')} .btn`,
     '--wait', '#ag-review .ag-said',
     '--eval', poll(`/One problem/.test(document.querySelector('.ag-side.is-review').textContent) && /farewell\\(\\)/.test(document.querySelectorAll('.ag-side')[1].textContent) && document.querySelectorAll('.ag-files li').length === 2`, 'the review is beside the work and its files'),
+    '--eval', poll(`!document.querySelector('.ag-changed')`, 'nothing changed during the review, and nothing is said'),
     '--eval', poll(inView('#ag-review'), 'the review fits'),
     '--sleep', '300', '--shot', `${out}-review`,
+    // Asked again in its terminal, the reviewer edits a file that was already changed.
+    '--eval', reviewerEdits(work1, 'greet.js'),
+    '--wait', '.ag-changed',
+    '--eval', poll(`/Files changed during the review \\(1\\)\\s*greet\\.js/.test(document.querySelector('.ag-changed').innerText)`, 'the file it changed is listed'),
+    '--sleep', '300', '--shot', `${out}-review-changed`,
     // 2. Sent back to the one who did the work.
     '--click', '#ag-review .btn.primary',
     '--eval', poll(typed, 'the review reached the first agent'),

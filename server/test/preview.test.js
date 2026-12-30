@@ -1,7 +1,8 @@
 'use strict';
 /*
- * The preview module over the real Module API, router and /proc, with its own proxy listener:
- * listening processes stand in for the panes of workspace sessions.
+ * The preview module over the real Module API, router and process inspector, with its own proxy
+ * listener. Listening processes stand in for the panes of workspace sessions: read from /proc,
+ * or, on the session host (always so on Windows), sessions of a real one.
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -18,10 +19,11 @@ const preview = require('../modules/preview');
 const { listPorts, parseAddress, loopbackFor } = require('../modules/preview/ports');
 const { createInspector } = require('../lib/inspector');
 const { heldPort } = require('./helpers/ports');
-const { WIN, needsPortScan } = require('./helpers/platform');
+const { WIN, HOST_BACKEND, rmTree } = require('./helpers/platform');
+const { createHarness, waitFor } = require('./helpers/server-harness');
 
 const tmp = fs.mkdtempSync(P.join(os.tmpdir(), 'gdprev-'));
-const children = [];
+const running = [];
 const servers = [];
 
 // Every port here is one the kernel hands out. A fixed range shared with the other test files,
@@ -34,36 +36,66 @@ function listen(server) {
   });
 }
 
-// A dev server on a port of its own, answering with its name.
-const SERVER = `
-  const [host, name, port] = process.argv.slice(1);
-  const http = require('http');
-  const server = http.createServer((q, r) => r.end(name + ' ' + q.url));
-  server.on('listening', () => console.log(server.address().port));
-  server.listen(Number(port) || 0, host);
-`;
+// A dev server on a port of its own, answering with its name. The port goes to a file, which works
+// in a terminal too. "nested" starts another one and waits for it.
+const SCRIPT = P.join(tmp, 'dev-server.js');
+fs.writeFileSync(SCRIPT, `
+  const [file, host, name, port, nested] = process.argv.slice(2);
+  if (nested) require('child_process').spawn(process.execPath, [__filename, file, host, name, port], { stdio: 'inherit' });
+  else {
+    const fs = require('fs');
+    const server = require('http').createServer((q, r) => r.end(name + ' ' + q.url));
+    server.on('listening', () => { fs.writeFileSync(file + '.new', String(server.address().port)); fs.renameSync(file + '.new', file); });
+    server.listen(Number(port) || 0, host);
+  }
+`);
 
-// Resolves { pid, port }. With `nested`, the server is a grandchild of the returned pid; `from`
+// On the session host every dev server is the command of a real session of it; else a process of
+// its own, whose pid stands in for a pane.
+const box = HOST_BACKEND ? createHarness('gdprevhost-') : null;
+let driver = null;
+let started = 0;
+
+// Resolves { pid, port, session, stop() }. With `nested`, the server is a child of that pid; `from`
 // asks for one port (the takeover test binds the same one again), else the kernel picks.
-function devServer(name, { host = '127.0.0.1', nested = false, from = 0 } = {}) {
-  const args = ['-e', SERVER, host, name, String(from)];
-  // Its own process group, so that a grandchild can be stopped too.
-  const child = nested
-    ? spawn('/bin/sh', ['-c', '"$0" "$@" & wait', process.execPath, ...args], { detached: true, stdio: ['ignore', 'pipe', 'inherit'] })
-    : spawn(process.execPath, args, { detached: true, stdio: ['ignore', 'pipe', 'inherit'] });
-  children.push(child);
-  return new Promise((resolve, reject) => {
-    child.stdout.once('data', (d) => resolve({ pid: child.pid, port: Number(String(d).trim()), child }));
-    child.on('error', reject);
-    child.on('exit', () => reject(new Error(`${name} did not start`)));
-  });
+async function devServer(name, { host = '127.0.0.1', nested = false, from = 0 } = {}) {
+  const id = `dev-${++started}`;
+  const file = P.join(tmp, `${id}.port`);
+  const args = [SCRIPT, file, host, name, String(from)].concat(nested ? ['nested'] : []);
+  const dev = { session: null, dead: () => false };
+  if (driver) {
+    await driver.newSession(id, [process.execPath, ...args], { cwd: tmp });
+    dev.session = id;
+    dev.pid = (await driver.panePids()).get(id)[0];
+    dev.stop = () => driver.kill(id).catch(() => {}); // answers once its processes are gone
+  } else {
+    // Its own process group, so that a grandchild can be stopped too.
+    const child = spawn(process.execPath, args, { detached: true, stdio: ['ignore', 'ignore', 'inherit'] });
+    const gone = new Promise((resolve) => { child.once('exit', resolve); child.once('error', resolve); });
+    dev.pid = child.pid;
+    dev.dead = () => child.exitCode !== null || child.signalCode !== null;
+    dev.stop = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { /* gone */ } return gone; };
+  }
+  running.push(dev);
+  dev.port = await waitFor(() => {
+    if (dev.dead()) throw new Error(`${name} did not start`);
+    try { return Number(fs.readFileSync(file, 'utf8')); } catch (e) { return 0; }
+  }, { what: `${name} to listen` });
+  return dev;
 }
-// Windows has no process groups: a negative pid is no process there, and a child left running
-// keeps the output of this file open, which `node --test` waits for (it once held a CI job for
-// half an hour after the last test).
-const stop = (child) => { try { if (WIN) child.kill(); else process.kill(-child.pid, 'SIGKILL'); } catch (e) { /* gone */ } };
 
-const panes = new Map(); // session name -> pid
+const panes = new Map(); // session name -> the dev server in it, or { pid } of another process
+// What createInspector() gets from the terminal backend. The session host answers for its own
+// sessions, under the names the workspaces here give them.
+const terminal = () => (!driver ? null : {
+  kind: 'pty',
+  ports: async (name) => {
+    const at = panes.get(name);
+    if (at.session) return driver.ports(at.session);
+    return servers.map((server) => ({ port: server.address().port, address: '127.0.0.1', pid: process.pid })); // of this very process
+  },
+  tree: async () => { const tree = await driver.tree(); return Object.fromEntries([...panes].map(([name, at]) => [name, tree[at.session] || []])); }
+});
 const workspaces = new Map();
 
 // A port that is free at this moment.
@@ -86,14 +118,14 @@ async function boot({ env, cfg = {}, state = 'state', options = {} } = {}) {
     const previewPort = env ? Number(env.GHOSTDEV_PREVIEW_PORT) : await freePort();
     const origin = `http://127.0.0.1:${previewPort}`;
     const api = moduleApi('preview', {
-      router, store, events, resolvePath: async () => '', projects: {}, sessions: {}, inspector: createInspector(),
+      router, store, events, resolvePath: async () => '', projects: {}, sessions: {}, inspector: createInspector({ terminal: terminal() }),
       cfg: Object.assign({ env: env || { GHOSTDEV_PREVIEW_PORT: String(previewPort), GHOSTDEV_PREVIEW_ORIGIN: origin }, port: 9090, canLaunch: true }, cfg),
       workspaces: { get: (id) => workspaces.get(id) || null, list: () => [...workspaces.values()] }
     });
     api.terminal = {
       async panePids() {
         const pids = new Map();
-        for (const [name, pid] of panes) pids.set(name, (pids.get(name) || []).concat(pid));
+        for (const [name, { pid }] of panes) pids.set(name, [pid]);
         return pids;
       }
     };
@@ -139,28 +171,29 @@ async function boot({ env, cfg = {}, state = 'state', options = {} } = {}) {
 
 let one, two, nested, six;
 test.before(async () => {
-  if (needsPortScan) return; // no test that uses them runs
+  if (box) driver = await box.hostDriver();
   one = await devServer('one');
   two = await devServer('two');
   nested = await devServer('nested', { nested: true });
   // The kernel may give the IPv6 listener the number an IPv4 one already has (about once in
   // 4000 here): a workspace would then own "the port of another workspace". Ask again.
+  const ipv6 = await new Promise((resolve) => {
+    const probe = http.createServer().once('error', () => resolve(false)).listen(0, '::1', () => probe.close(() => resolve(true)));
+  });
   for (;;) {
-    six = await devServer('six', { host: '::1' }).catch(() => null); // no IPv6 loopback
+    six = ipv6 ? await devServer('six', { host: '::1' }) : null;
     if (!six || ![one, two, nested].some((other) => other.port === six.port)) break;
-    const gone = new Promise((r) => six.child.once('exit', r));
-    stop(six.child);
-    await gone;
+    await six.stop();
   }
   for (const id of ['aaaaaaaa', 'bbbbbbbb', 'cccccccc', 'dddddddd', 'eeeeeeee']) workspaces.set(id, { id, status: 'ready' });
   workspaces.get('dddddddd').status = 'archived';
-  panes.set('gw-aaaaaaaa-1', one.pid);
-  panes.set('gw-aaaaaaaa-2', nested.pid);
-  if (six) panes.set('gw-aaaaaaaa-3', six.pid);
-  panes.set('gw-bbbbbbbb-1', two.pid);
-  panes.set('gw-cccccccc-1', process.pid); // the server itself
-  panes.set('gw-dddddddd-1', one.pid);
-  panes.set('g-main', two.pid); // the owner's own session belongs to no workspace
+  panes.set('gw-aaaaaaaa-1', one);
+  panes.set('gw-aaaaaaaa-2', nested);
+  if (six) panes.set('gw-aaaaaaaa-3', six);
+  panes.set('gw-bbbbbbbb-1', two);
+  panes.set('gw-cccccccc-1', { pid: process.pid }); // the server itself
+  panes.set('gw-dddddddd-1', one);
+  panes.set('g-main', two); // the owner's own session belongs to no workspace
 });
 
 // Give the ports back after each test.
@@ -168,9 +201,11 @@ test.afterEach(async () => {
   for (const module of modules.splice(0)) module.close();
   for (const server of servers.splice(0)) { server.closeAllConnections(); await new Promise((r) => server.close(r)); }
 });
-test.after(() => {
-  for (const child of children) stop(child);
-  fs.rmSync(tmp, { recursive: true, force: true });
+test.after(async () => {
+  await Promise.all(running.map((dev) => dev.stop()));
+  if (driver) driver.close();
+  if (box) await box.cleanup();
+  await rmTree(tmp);
 });
 
 test('address parsing', () => {
@@ -183,7 +218,7 @@ test('address parsing', () => {
     ['127.0.0.1', '::1', '::1', '127.0.0.53', '127.0.0.1', null, null]);
 });
 
-test('lists what the processes below the sessions of a workspace listen on', { skip: needsPortScan }, async () => {
+test('lists what the processes below the sessions of a workspace listen on', async () => {
   const app = await boot();
   const reply = await app.call('GET', '/preview/ports?ws=aaaaaaaa');
   assert.strictEqual(reply.status, 200);
@@ -197,16 +232,17 @@ test('lists what the processes below the sessions of a workspace listen on', { s
     port: one.port, pid: one.pid, command: first.command, address: '127.0.0.1',
     url: `${app.origin}/aaaaaaaa/${one.port}/`, keepPrefix: false
   });
-  assert.match(first.command, /createServer/);
+  assert.match(first.command, WIN ? /^node\.exe$/i : /dev-server\.js/, 'the command line, or the program where that cannot be read');
   assert.ok(first.command.length <= 200);
   assert.notStrictEqual(list.find((p) => p.port === nested.port).pid, nested.pid, 'the grandchild owns it');
   assert.deepStrictEqual((await app.list('eeeeeeee')).ports, []);
 });
 
-test('never lists the server own ports, the preview one, low ports or an excluded one', { skip: needsPortScan }, async () => {
+test('never lists the server own ports, the preview one, low ports or an excluded one', async () => {
   const app = await boot();
   const seen = (await app.list('cccccccc')).ports.map((p) => p.port);
   assert.ok(!seen.includes(app.port) && !seen.includes(app.previewPort));
+  if (!fs.existsSync('/proc/net/tcp')) return; // the rest is about the /proc functions
   const mine = await listPorts([process.pid], { ownPid: process.pid });
   assert.ok(!mine.some((p) => p.port === app.port || p.port === app.previewPort));
   // Seen as somebody else's process, the same listener would be listed.
@@ -216,7 +252,7 @@ test('never lists the server own ports, the preview one, low ports or an exclude
   assert.ok(!(await listPorts([one.pid], { minPort: one.port + 1 })).length);
 });
 
-test('ports and ticket route errors', { skip: needsPortScan }, async () => {
+test('ports and ticket route errors', async () => {
   const app = await boot();
   assert.strictEqual((await app.call('GET', '/preview/ports')).status, 400);
   assert.strictEqual((await app.call('GET', '/preview/ports?ws=zzzzzzzz')).status, 404);
@@ -238,7 +274,7 @@ test('ports and ticket route errors', { skip: needsPortScan }, async () => {
   assert.strictEqual((await app.call('POST', '/preview/options', { ws: 'aaaaaaaa', port: one.port })).json.code, 'preview.keepPrefix');
 });
 
-test('proxies an allowed port; no ticket for any other', { skip: needsPortScan }, async () => {
+test('proxies an allowed port; no ticket for any other', async () => {
   const app = await boot();
   const issued = (await app.ticket('aaaaaaaa', one.port)).json.url;
   assert.match(issued, new RegExp(`^${app.origin}/aaaaaaaa/${one.port}/\\?gdp_ticket=\\d+\\.[\\w-]+\\.[\\w-]+$`));
@@ -266,52 +302,49 @@ test('proxies an allowed port; no ticket for any other', { skip: needsPortScan }
   assert.deepStrictEqual([unlisted.notListening, unlisted.code, unlisted.params], [true, 'preview.notListening', { port: two.port }]);
 });
 
-test('a port that opens is usable at once, one that closes is refused despite the cookie', { skip: needsPortScan }, async () => {
+test('a port that opens is usable at once, one that closes is refused despite the cookie', async () => {
   const app = await boot();
   assert.strictEqual((await app.ticket('eeeeeeee', 19389)).status, 403);
   const late = await devServer('late');
-  panes.set('gw-eeeeeeee-1', late.pid);
+  panes.set('gw-eeeeeeee-1', late);
   await new Promise((r) => setTimeout(r, 600));
   const cookie = await app.enter('eeeeeeee', late.port);
   assert.strictEqual((await app.browse(`/eeeeeeee/${late.port}/`, cookie)).status, 200);
   panes.delete('gw-eeeeeeee-1'); // its session is gone, the process still listens
   await new Promise((r) => setTimeout(r, 300));
   assert.strictEqual((await app.browse(`/eeeeeeee/${late.port}/`, cookie)).status, 403);
-  stop(late.child);
+  await late.stop();
 });
 
 // SEC-12: a scan is reused for cacheMs, but it approves a listener, not a port number.
-test('a port taken over by a process outside the workspace is refused within the cache window', { skip: needsPortScan }, async () => {
+test('a port taken over by a process outside the workspace is refused within the cache window', async () => {
   const app = await boot({ options: { cacheMs: 60000 } });
   // Its own port, from the kernel: one probed as free beforehand may be gone when it is bound.
   const mine = await devServer('mine');
   const port = mine.port;
-  panes.set('gw-eeeeeeee-2', mine.pid);
+  panes.set('gw-eeeeeeee-2', mine);
   const cookie = await app.enter('eeeeeeee', port);
   assert.strictEqual((await app.browse(`/eeeeeeee/${port}/`, cookie)).text, 'mine /');
 
-  const gone = new Promise((r) => mine.child.once('exit', r));
-  stop(mine.child);
-  await gone;
+  await mine.stop();
   const intruder = await devServer('intruder', { from: port }); // in no session of the workspace
   assert.strictEqual(intruder.port, port, 'the port was free again');
   const reply = await app.browse(`/eeeeeeee/${port}/`, cookie);
   assert.deepStrictEqual([reply.status, reply.text.includes('intruder')], [403, false]);
-  stop(intruder.child);
-  await new Promise((r) => intruder.child.once('exit', r));
+  await intruder.stop();
 
   // The workspace's own program restarted on its port is another listener: found by the next
   // scan, which a port that was missing gets after half a second.
   const again = await devServer('again', { from: port });
   assert.strictEqual(again.port, port);
-  panes.set('gw-eeeeeeee-2', again.pid);
+  panes.set('gw-eeeeeeee-2', again);
   await new Promise((r) => setTimeout(r, 600));
   assert.strictEqual((await app.browse(`/eeeeeeee/${port}/`, cookie)).text, 'again /');
   panes.delete('gw-eeeeeeee-2');
-  stop(again.child);
+  await again.stop();
 });
 
-test('options: keepPrefix is validated, persisted and dropped with the workspace', { skip: needsPortScan }, async () => {
+test('options: keepPrefix is validated, persisted and dropped with the workspace', async () => {
   const app = await boot({ state: 'options' });
   const set = (body, headers) => app.call('POST', '/preview/options', body, headers);
   assert.deepStrictEqual((await set({ ws: 'aaaaaaaa', port: one.port, keepPrefix: true })).json, { ws: 'aaaaaaaa', port: one.port, keepPrefix: true });
@@ -333,7 +366,7 @@ test('options: keepPrefix is validated, persisted and dropped with the workspace
   assert.deepStrictEqual(app.api.store.get('keepPrefix'), {});
 });
 
-test('the listener closes on shutdown', { skip: needsPortScan }, async () => {
+test('the listener closes on shutdown', async () => {
   const app = await boot();
   assert.strictEqual((await app.browse('/aaaaaaaa/19389/')).status, 401);
   app.events.emit('shutdown', {});
@@ -342,7 +375,7 @@ test('the listener closes on shutdown', { skip: needsPortScan }, async () => {
   assert.strictEqual((await app.list('bbbbbbbb')).proxy, false);
 });
 
-test('without a port the proxy is simply off', { skip: needsPortScan }, async () => {
+test('without a port the proxy is simply off', async () => {
   logged.length = 0;
   const app = await boot({ env: { GHOSTDEV_PREVIEW_ORIGIN: 'http://127.0.0.1:19349' } });
   assert.deepStrictEqual(logged, []);
@@ -352,7 +385,7 @@ test('without a port the proxy is simply off', { skip: needsPortScan }, async ()
   assert.deepStrictEqual([ticket.status, ticket.json.proxy, ticket.json.code], [409, false, 'preview.off']);
 });
 
-test('refuses to start, and says why, when the origin is not a separate one', { skip: needsPortScan }, async (t) => {
+test('refuses to start, and says why, when the origin is not a separate one', async (t) => {
   // Held while the refusals are checked: no other process can be the one that answers there.
   const held = await heldPort();
   t.after(held.release);
@@ -402,12 +435,12 @@ test('refuses to start, and says why, when the origin is not a separate one', { 
   fine.module.close();
 });
 
-test('nothing is detected when tmux belongs to another user', { skip: needsPortScan }, async () => {
+test('nothing is detected when tmux belongs to another user', async () => {
   const app = await boot({ cfg: { canLaunch: false } });
   assert.deepStrictEqual((await app.list('aaaaaaaa')).ports, []);
 });
 
-test('a ticket with pick: for the embedded panel only, from an address of the app, with the nonce of the picker', { skip: needsPortScan }, async () => {
+test('a ticket with pick: for the embedded panel only, from an address of the app, with the nonce of the picker', async () => {
   const app = await boot();
   const ws = 'aaaaaaaa';
   const from = { Origin: 'http://192.0.2.7:7680' };
@@ -437,7 +470,7 @@ test('a ticket with pick: for the embedded panel only, from an address of the ap
   assert.strictEqual(await landed.text(), 'one /');
 });
 
-test('a ticket for the embedded panel: where it lands, and who may then frame the preview', { skip: needsPortScan }, async () => {
+test('a ticket for the embedded panel: where it lands, and who may then frame the preview', async () => {
   const app = await boot({ env: undefined, cfg: { publicOrigin: 'https://dev.example.com' } });
   const ws = 'aaaaaaaa';
   const cookie = await app.enter(ws, one.port);
@@ -481,7 +514,7 @@ test('a ticket for the embedded panel: where it lands, and who may then frame th
   assert.strictEqual((await app.ticket(ws, one.port, {}, { embed: 'yes' })).json.code, 'preview.embed');
 });
 
-test('the preview address itself tells a person there is no page; a program gets the plain 404', { skip: needsPortScan }, async () => {
+test('the preview address itself tells a person there is no page; a program gets the plain 404', async () => {
   const app = await boot();
   const asBrowser = await fetch(`${app.origin}/`, { headers: { Accept: 'text/html,application/xhtml+xml', Connection: 'close' } });
   const page = await asBrowser.text();

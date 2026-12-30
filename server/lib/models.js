@@ -1,84 +1,39 @@
 'use strict';
 // The models each agent can be started with: what a picker offers and what other parts ask about
-// a model. The agent's own listing wins (`modelList` in agents.js: `codex debug models`,
-// `agy models`, `opencode models`; none sends a prompt); where there is none, or it fails, the
-// table below, which says when it was last checked. Any other name can still be typed.
+// a model. The agent's own listing wins (`modelList` in agents.js, asked by model-listing.js; none
+// sends a prompt); where there is none, or it fails, the table of model-facts.js, which says when
+// it was last checked and adds what a listing leaves out. Any other name can still be typed.
 //
 //   list(agentId, { refresh })  -> { agent, provider, source, verified, checkedAt, models, custom, change }
-//   describe(agentId, model)    -> { id, name, family, context, vision, provider, known }  (never null)
-//   quota(agentId, model)       -> { pct, resetsAt, exhausted } or null when nothing is known
+//   describe(agentId, model)    -> { id, name, provider, known } and the fields of model-facts.js  (never null)
+//   quota(agentId, model, { account }) -> { pct, resetsAt, exhausted, model?, resetsDay? } or null
+//                                  when nothing is known; `model` when it is that model's own limit
 //   offer(agentId, { refresh }) -> list() with the `quota` of each model, as
 //   GET /agents/models?agent=ID[&refresh=1] answers it
 //
 // `family` joins a model with the limits a provider counts per family (Claude: fable, opus,
-// sonnet, haiku; Antigravity: gemini, other). null means not known, not zero.
+// sonnet, haiku; Antigravity: gemini, other). null means not known, not zero. FAMILIES is the only
+// table of them: list() sends it along, for names somebody types (web/js/topbar/limits-model.js).
 const { run } = require('./exec');
+const { askModels, parseCodex, parseLines } = require('./model-listing');
+const { FIELDS, TABLES, factsOf } = require('./model-facts');
 const { HttpError } = require('./http');
 
 const KEEP_MS = 6 * 60 * 60 * 1000;
 const FAILED_MS = 5 * 60 * 1000;
-const TIMEOUT_MS = 15000;
 const MAX = 400;
 
-const M = 1000000;
-const TABLES = {
-  // https://code.claude.com/docs/en/model-config: aliases, and what each resolves to.
-  claude: {
-    verified: '2026-12-29',
-    models: [
-      { id: 'opus', name: 'Opus (latest)', family: 'opus', context: M, vision: true },
-      { id: 'sonnet', name: 'Sonnet (latest)', family: 'sonnet', context: M, vision: true },
-      { id: 'fable', name: 'Fable (latest)', family: 'fable', context: M, vision: true },
-      { id: 'haiku', name: 'Haiku (latest)', family: 'haiku', context: null, vision: true },
-      { id: 'opusplan', name: 'Opus to plan, Sonnet to build', family: 'opus', context: null, vision: true },
-      { id: 'claude-opus-5-5', name: 'Opus 5.5', family: 'opus', context: M, vision: true },
-      { id: 'claude-fable-5-2', name: 'Fable 5.2', family: 'fable', context: M, vision: true },
-      { id: 'claude-haiku-5-5', name: 'Haiku 5.5', family: 'haiku', context: null, vision: true }
-    ]
-  },
-  // The catalogue bundled with the CLI: codex-rs/models-manager/models.json at github.com/openai/codex.
-  codex: {
-    verified: '2026-12-29',
-    models: [['gpt-6.3-astra', 'GPT-6.3-Astra', 272000], ['gpt-6.2-sol', 'GPT-6.2-Sol', 500000], ['gpt-6.2-astra', 'GPT-6.2-Astra', 272000],
-      ['gpt-6.1-terra', 'GPT-6.1 Terra', 500000], ['gpt-6.1-sol', 'GPT-6.1-Sol', 500000], ['gpt-6-astra', 'GPT-6-Astra', 272000],
-      ['gpt-6-sol', 'GPT-6-Sol', 272000], ['gpt-6-luna', 'GPT-6-Luna', 272000], ['gpt-5.6-sol', 'GPT-5.6-Sol', 272000],
-      ['gpt-5.6-terra', 'GPT-5.6-Terra', 272000], ['gpt-5.6-luna', 'GPT-5.6-Luna', 272000], ['gpt-5.5', 'GPT-5.5', 272000]]
-      .map(([id, name, context]) => ({ id, name, family: 'gpt', context, vision: true }))
-  }
+const entry = (m) => Object.assign({}, FIELDS, m);
+// family -> what the name of its models has in it, tried in this order.
+const CLAUDE = { fable: 'fable', opus: 'opus', sonnet: 'sonnet', haiku: 'haiku' };
+const FAMILIES = {
+  claude: CLAUDE,
+  antigravity: { gemini: 'gemini', other: [...Object.values(CLAUDE), 'claude', 'gpt', 'oss'].join('|') },
+  any: Object.assign({}, CLAUDE, { gpt: '^gpt|/gpt', gemini: 'gemini', qwen: 'qwen' })
 };
-
-const entry = (m) => Object.assign({ family: null, context: null, vision: null }, m);
-const familyOf = (agent, id) => {
-  const s = String(id).toLowerCase();
-  const claude = /(fable|opus|sonnet|haiku)/.exec(s);
-  if (agent === 'antigravity') return /gemini/.test(s) ? 'gemini' : claude || /gpt/.test(s) ? 'other' : null;
-  return claude ? claude[1] : /^gpt|\/gpt/.test(s) ? 'gpt' : /gemini/.test(s) ? 'gemini' : null;
-};
-
-// `codex debug models`: { models: [{ slug, display_name, visibility, context_window, input_modalities, priority }] }.
-function parseCodex(text) {
-  let data;
-  try { data = JSON.parse(text); } catch (e) { return null; }
-  const list = Array.isArray(data && data.models) ? data.models : null;
-  return list && list.filter((m) => m && typeof m.slug === 'string' && m.visibility !== 'hide')
-    .sort((a, b) => (a.priority || 0) - (b.priority || 0))
-    .map((m) => ({
-      id: m.slug, name: m.display_name || m.slug, context: Number.isFinite(m.context_window) ? m.context_window : null,
-      vision: Array.isArray(m.input_modalities) ? m.input_modalities.includes('image') : null
-    }));
-}
-
-// One model per line: a name alone, or an id and a name apart by a tab or several spaces.
-function parseLines(text) {
-  const out = [];
-  for (const raw of String(text).replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/)) {
-    const l = raw.replace(/^\s*[*•>-]\s+/, '').trim();
-    if (!l || /:$/.test(l) || l.length > 200) continue;
-    const [id, name] = l.split(/\t+|\s{2,}/).map((s) => s.trim());
-    if (/^[A-Za-z0-9][A-Za-z0-9 ._:/[\]()@#+-]{0,100}$/.test(id)) out.push({ id, name: name || id });
-  }
-  return out;
-}
+const familiesOf = (agent) => FAMILIES[agent] || FAMILIES.any;
+const familyOf = (agent, id) => (Object.entries(familiesOf(agent)).find(([, has]) => new RegExp(has, 'i').test(String(id))) || [null])[0];
+const plain = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
 
 function createModels({ cfg, agents, resolvePath, usage = null, agentLogs = null, runCmd = run, now = Date.now }) {
   const asking = /^(off|false|0)$/i.test(String((cfg.env && cfg.env.GHOSTDEV_AGENT_MODELS) || '').trim()) ? false : true;
@@ -88,15 +43,15 @@ function createModels({ cfg, agents, resolvePath, usage = null, agentLogs = null
   const familyId = (def) => { const base = agents.traits.family(def); return base ? base.id : null; };
 
   async function fromCli(def) {
-    const args = agents.traits.trait(def, 'modelList');
-    if (!args || !asking) return null;
+    const how = agents.traits.trait(def, 'modelList');
+    if (!how || !asking) return null;
     const path = await agents.locate(def.command);
     if (!path) return null;
-    const res = await runCmd(path, args, { timeout: TIMEOUT_MS, maxBuffer: 8 << 20, env: { PATH: await resolvePath(), NO_COLOR: '1' }, baseEnv: cfg.env });
-    if (res.code !== 0) return null;
+    const models = await askModels(path, how, { runCmd, env: { PATH: await resolvePath(), NO_COLOR: '1' }, baseEnv: cfg.env });
     const base = familyId(def);
-    const list = base === 'codex' ? parseCodex(res.stdout) : parseLines(res.stdout);
-    return list && list.length ? list.slice(0, MAX).map((m) => entry(Object.assign({ family: familyOf(base, `${m.id} ${m.name}`) }, m))) : null;
+    // What the CLI says goes before what is written down here.
+    return models && models.length ? models.slice(0, MAX).map(({ of, ...m }) => entry(Object.assign(
+      { family: familyOf(base, `${m.id} ${m.name}`) }, factsOf(base, of || m.id), m, { available: how.account ? true : null }))) : null;
   }
 
   async function ask(def, refresh) {
@@ -128,6 +83,7 @@ function createModels({ cfg, agents, resolvePath, usage = null, agentLogs = null
       source: own.models ? 'cli' : table ? 'table' : 'none',
       verified: own.models || !table ? null : table.verified, checkedAt: own.models ? own.at : null,
       models: own.models || (table ? table.models.map(entry) : []),
+      service: familyId(def), families: familiesOf(familyId(def)),
       custom: can.model, change: can.modelSwitch, saved: can.modelSaved
     };
   }
@@ -136,32 +92,58 @@ function createModels({ cfg, agents, resolvePath, usage = null, agentLogs = null
     const def = agents.get(id);
     const base = def ? familyId(def) : null;
     const hit = def && cache.get(def.id);
-    const all = (hit && hit.models) || (TABLES[base] && TABLES[base].models) || [];
+    // An alias the listing leaves out (`fable`) is still in the table.
+    const all = [...((hit && hit.models) || []), ...((TABLES[base] && TABLES[base].models) || [])];
     const wanted = String(model || '');
     const found = all.find((m) => m.id === wanted) || all.find((m) => m.name === wanted);
-    return Object.assign(entry({ id: wanted, name: wanted, family: familyOf(base, wanted) }), found,
+    return Object.assign(entry(Object.assign({ family: familyOf(base, wanted) }, factsOf(base, wanted), { id: wanted, name: wanted })), found,
       { provider: def ? agents.traits.trait(def, 'provider') : null, known: !!found });
   }
 
-  // How much of the account's limit that `model` draws on is used: its fullest window.
-  function quota(id, model) {
+  // The service of GET /usage whose limits an agent draws on. SEAM for Qwen Code: a service with
+  // the id 'qwen' and `limits` like the others is all quota() needs; until there is one it answers
+  // null, not known.
+  const quotaService = (base) => base;
+
+  // The limits known of the account in use, or of `account`; [] when nothing is.
+  function limitsOf(base, account) {
+    const known = ((usage && usage.get().services) || []).filter((s) => s.id === quotaService(base));
+    const mine = account ? known.find((s) => (s.account ? s.account.id : 'default') === account) : known.find((s) => s.active);
+    if (mine) return mine.limits;
+    // Codex also writes them down in its sessions, which is all there is until it was asked.
+    const log = base === 'codex' && agentLogs ? agentLogs.limits('codex') : null;
+    return log ? [log.primary, log.secondary].filter(Boolean).map((w) => ({ scope: 'window', pct: w.pct, resetsAt: w.resetsAt, state: w.pct >= 100 ? 'reached' : 'ok' })) : [];
+  }
+
+  // Whether `limit` stops `model`. launchWarning() in web/js/topbar/limits-model.js answers the
+  // same question for the dialogs; test/models.test.js holds the two together.
+  function counts(limit, id, base, model) {
+    const family = model ? describe(id, model).family : null;
+    if (limit.scope === 'model' && limit.model) {
+      if (!model) return false; // which one the default is, nobody says
+      const own = familyOf(base, limit.model);
+      return own ? own === family : plain(model).includes(plain(limit.model));
+    }
+    // Antigravity starts with a Gemini model.
+    if (limit.family) return (model ? family : 'gemini') === limit.family;
+    return !limit.bucket || (!!model && plain(model).includes(plain(limit.bucket)));
+  }
+
+  // How much of the limit that `model` draws on is used: a reached one, else the fullest. One
+  // that stops every model goes before the model's own.
+  const weight = (l) => (l.state === 'reached' ? 1000 + (l.scope === 'model' ? 0 : 1) : l.pct);
+  function quota(id, model, { account = null } = {}) {
     const def = agents.get(id);
     const base = def ? familyId(def) : null;
-    let windows = [];
-    if (base === 'claude' && usage) { const u = usage.get(); windows = [u.fiveHour, u.sevenDay]; }
-    else if (base === 'antigravity' && usage) {
-      const groups = usage.get().antigravity;
-      const g = groups && groups[model && familyOf(base, model) === 'other' ? 'other' : 'gemini'];
-      windows = g ? [g.fiveHour, g.sevenDay] : [];
-    } else if (base === 'codex' && agentLogs) { const l = agentLogs.limits('codex'); windows = l ? [l.primary, l.secondary] : []; }
-    else if (base === 'qwen' && usage) {
-      const q = usage.get().qwen;
-      windows = q ? [...q.windows.map((w) => ({ pct: w.pct, resetsAt: w.resetsAt })), ...q.hits.map((h) => ({ pct: 100, resetsAt: h.resetsAt }))] : [];
-    }
-    const live = windows.filter((w) => w && typeof w.pct === 'number' && !(w.resetsAt && w.resetsAt * 1000 < now()));
+    if (!base) return null;
+    const chosen = /^(best|default)$/i.test(model || '') ? null : model;
+    const live = limitsOf(base, account).filter((l) => (l.state === 'reached' || typeof l.pct === 'number')
+      && !(l.resetsAt && (l.resetsAt + (l.resetsDay ? 86400 : 0)) * 1000 < now()) && counts(l, id, base, chosen));
     if (!live.length) return null;
-    const worst = live.reduce((a, b) => (b.pct > a.pct ? b : a));
-    return { pct: Math.round(worst.pct), resetsAt: worst.resetsAt || null, exhausted: worst.pct >= 100 };
+    const top = live.reduce((a, b) => (weight(b) > weight(a) ? b : a));
+    const exhausted = top.state === 'reached';
+    return Object.assign({ pct: exhausted ? 100 : Math.round(top.pct), resetsAt: top.resetsAt || null, exhausted },
+      top.scope === 'model' ? { model: top.model } : {}, top.resetsDay ? { resetsDay: true } : {});
   }
 
   // For a picker: each model with what is left of the limit it draws on.

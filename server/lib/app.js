@@ -61,7 +61,7 @@ function createApp(cfg, version, options = {}) {
   const quietFinish = (name, workspaceId) => watching.has(name) || quietTurns.of(workspaceId);
   const git = createGit(cfg);
   const tmux = options.terminal ? options.terminal(cfg) : (cfg.env.GHOSTDEV_TERMINAL === 'host' ? createHostDriver(cfg) : createTmux(cfg));
-  const inspector = options.inspector || createInspector();
+  const inspector = options.inspector || createInspector({ terminal: tmux });
   const hookSettings = createHookSettings({ cfg, baseUrl: () => baseUrl });
   const launches = createLaunches({ cfg, store, hookSettings });
   launches.hold(); // until start() has seen which sessions a reboot took
@@ -155,8 +155,15 @@ function createApp(cfg, version, options = {}) {
     onPrompt: hooks.turnStarted
   });
   const models = createModels({ cfg, agents, resolvePath, usage, agentLogs });
+  // The limit of the model a session runs now, in the account it was started with.
+  const limitOf = (record) => {
+    if (!record) return null;
+    const seen = agentLogs.get(record.session);
+    const model = (record.usage && record.usage.model) || (seen && seen.model) || record.model;
+    return models.quota(record.agent, model, { account: record.account || 'default' });
+  };
   const sessions = createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish, handedOver: succeeded.of,
-    agentLogs, screenOf: (id) => trait(id, 'screen'), onPrompt: hooks.turnStarted, limitOf: (record) => (record ? models.quota(record.agent, record.model) : null),
+    agentLogs, screenOf: (id) => trait(id, 'screen'), onPrompt: hooks.turnStarted, limitOf,
     // A Qwen session stopped on a quota sentence: its usage view marks the limit reached.
     onLimit: (record, text) => { const def = agents.get(record.agent); const base = def && agents.traits.family(def); if (base && base.id === 'qwen') qwenUsage.hit(text, record.model); } });
   monitor = createMonitor({ sessions, events, observers: [workspaces.observe] });

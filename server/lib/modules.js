@@ -146,11 +146,12 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
       run(cmd, args, { cwd, timeout, maxBuffer, input, env, baseEnv: cfg.env }),
     // The terminal backend: panePids() -> Map of session name -> pids of its panes.
     terminal: { panePids: () => terminal.panePids() },
-    // listeningPorts(pids, { exclude }): the TCP ports the processes below `pids` listen on,
+    // listeningPorts(sessions, { exclude }): the TCP ports the processes of `sessions` (as
+    // panePids() answers them) listen on,
     // [{ port, pid, command, address, host }]. Rejects with 501 where that cannot be told.
     inspector: {
-      listeningPorts: (pids, options) => inspector.listeningPorts(pids, options),
-      // sameListener(entry): does the process of a listeningPorts() entry still hold that socket?
+      listeningPorts: (sessions, options) => inspector.listeningPorts(sessions, options),
+      // sameListener(entry): does the process of a listeningPorts() entry still listen there?
       sameListener: (entry) => inspector.sameListener(entry)
     },
     // The login shell's PATH: services start with a minimal one.

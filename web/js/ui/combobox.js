@@ -1,5 +1,6 @@
 // Text field with a filtered suggestion list (ARIA combobox). Free text stays allowed.
-// Options: { value, group?, text?, hint? }; `text` is shown instead of the value, `hint` after it.
+// Options: { value, group?, text?, hint?, detail?, out? }; `text` is shown instead of the value,
+// `hint` after it, `detail` on a line below, `out` marks one that can be chosen but will not work now.
 import { h, setText } from '../core/dom.js';
 import { fold } from '../core/format.js';
 
@@ -7,7 +8,8 @@ let uid = 0;
 
 export function combobox(input, { label, getOptions, onPick }) {
   const id = 'cb-' + (++uid);
-  const list = h('div', { class: 'combo-list', role: 'listbox', id, 'aria-label': label, hidden: true });
+  // In the top layer: a dialog around the field would clip it, and move what is fixed in it.
+  const list = h('div', { class: 'combo-list', role: 'listbox', id, 'aria-label': label, hidden: true, popover: 'manual' });
   const wrap = h('div', { class: 'combo' });
   input.replaceWith(wrap);
   wrap.append(input, list);
@@ -31,9 +33,10 @@ export function combobox(input, { label, getOptions, onPick }) {
         group = option.group;
         nodes.push(h('div', { class: 'combo-group', role: 'presentation', text: group }));
       }
-      const item = h('div', { class: 'combo-item' + (i === active ? ' active' : ''), role: 'option', id: id + '-' + i, 'aria-selected': String(option.value === input.value) });
+      const item = h('div', { class: 'combo-item' + (i === active ? ' active' : '') + (option.out ? ' is-out' : ''), role: 'option', id: id + '-' + i, 'aria-selected': String(option.value === input.value) });
       if (option.text || option.hint) item.append(h('span', { class: 'combo-text', text: option.text || option.value }), h('span', { class: 'combo-hint', text: option.hint || '' }));
       else setText(item, option.value);
+      if (option.detail) item.append(h('span', { class: 'combo-detail', text: option.detail }));
       // Keeps focus in the field while picking with the pointer.
       item.addEventListener('pointerdown', (e) => e.preventDefault());
       item.addEventListener('click', () => pick(i));
@@ -42,30 +45,36 @@ export function combobox(input, { label, getOptions, onPick }) {
     list.replaceChildren(...nodes);
     if (active >= 0 && shown.length) input.setAttribute('aria-activedescendant', id + '-' + active);
     else input.removeAttribute('aria-activedescendant');
-    list.querySelector('.combo-item.active')?.scrollIntoView({ block: 'nearest' });
+    reveal();
   }
+  const reveal = () => list.querySelector('.combo-item.active')?.scrollIntoView({ block: 'nearest' });
   function place() {
     const box = input.getBoundingClientRect();
     const below = window.innerHeight - box.bottom - 8;
     const above = box.top - 8;
     const up = below < 180 && above > below;
-    list.style.left = box.left + 'px';
-    list.style.width = box.width + 'px';
+    // Hints need room that a narrow field does not have.
+    const width = shown.some((o) => o.hint) ? Math.max(box.width, Math.min(360, window.innerWidth - 16)) : box.width;
+    list.style.left = Math.max(8, Math.min(box.left, window.innerWidth - width - 8)) + 'px';
+    list.style.width = width + 'px';
     list.style.maxHeight = Math.min(260, up ? above : below) + 'px';
-    list.style.top = up ? '' : box.bottom + 2 + 'px';
-    list.style.bottom = up ? window.innerHeight - box.top + 2 + 'px' : '';
+    list.style.top = up ? 'auto' : box.bottom + 2 + 'px';
+    list.style.bottom = up ? window.innerHeight - box.top + 2 + 'px' : 'auto';
   }
   function open() {
     if (list.hidden) {
       typed = false;
       list.hidden = false;
+      if (list.isConnected) list.showPopover();
       input.setAttribute('aria-expanded', 'true');
       active = Math.max(0, getOptions().findIndex((o) => o.value === input.value));
     }
     render();
     place();
+    reveal(); // the list has its height only now
   }
   function close() {
+    if (list.matches(':popover-open')) list.hidePopover();
     list.hidden = true;
     input.setAttribute('aria-expanded', 'false');
     input.removeAttribute('aria-activedescendant');
