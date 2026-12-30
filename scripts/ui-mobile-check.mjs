@@ -248,8 +248,8 @@ if (user && password) {
   // stack has lost none.
   const restore = js(`(() => {
     const box = document.getElementById('restore-notice');
-    box.innerHTML = '<p class="restore-text"><strong>4 agent sessions ended when the server restarted</strong><span>demo, a-very-long-workspace-name-that-cannot-fit-on-one-line-of-a-phone, api and 2 more</span></p>' +
-      '<span class="restore-actions"><button type="button" class="btn">Dismiss</button><button type="button" class="btn primary">Start them again</button></span>';
+    box.innerHTML = '<p class="restore-text"><strong>4 sessions were stopped by a restart</strong><span>demo, a-very-long-workspace-name-that-cannot-fit-on-one-line-of-a-phone, api and 2 more</span></p>' +
+      '<span class="restore-actions"><button type="button" class="btn">Later</button><button type="button" class="btn">Forget</button><button type="button" class="btn primary">Resume all</button></span>';
     box.showPopover();
     return 'shown';
   })()`);

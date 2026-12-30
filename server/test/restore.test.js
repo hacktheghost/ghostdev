@@ -7,7 +7,6 @@ const assert = require('node:assert');
 const fs = require('fs');
 const P = require('path');
 const { createHarness, waitFor, FAKE_AGENT } = require('./helpers/server-harness');
-const { needsTmux } = require('./helpers/platform');
 const { buildCommand, checkOptions } = require('../lib/agents');
 
 const box = createHarness('gdrestore-');
@@ -51,9 +50,11 @@ test('ask (the default): lost agent sessions are listed, and restored on request
 
   const state = await app.get('/sessions/restore');
   assert.strictEqual(state.mode, 'ask');
-  assert.strictEqual(state.pending.length, 1, 'the plain shell is not offered');
-  const { lostAt, ...entry } = state.pending[0];
-  assert.deepStrictEqual(entry, { session: old, workspaceId: ws.id, workspace: 'survivor', agent: 'fake', agentName: 'Fake agent', resume: true });
+  assert.strictEqual(state.pending.length, 2);
+  const { lostAt, ...entry } = state.pending.find((p) => p.session === old);
+  assert.deepStrictEqual(entry, { session: old, workspaceId: ws.id, workspace: 'survivor', agent: 'fake', agentName: 'Fake agent', resume: true, how: 'latest', reason: 'restart', cwd: null });
+  assert.deepStrictEqual(state.pending.filter((p) => p !== entry && p.session !== old).map((p) => [p.workspaceId, p.agent, p.how, p.resume]), [[shell.id, 'shell', 'shell', false]]);
+  await app.post('/sessions/restore/dismiss', { sessions: shell.sessions });
   assert.ok(lostAt > 0);
   assert.deepStrictEqual(await sessionsOf(ws.id), [], 'nothing is started before the user says so');
 
@@ -66,7 +67,8 @@ test('ask (the default): lost agent sessions are listed, and restored on request
   const { session, ...restored } = r.json.restored[0];
   assert.deepStrictEqual(restored, { was: old, workspaceId: ws.id, agent: 'fake', resumed: true });
   assert.notStrictEqual(session, old, 'session names are never reused');
-  assert.deepStrictEqual((await stream.wait('restore')).data, { mode: 'ask', pending: [] });
+  assert.strictEqual(stream.events[0].type, 'restore', 'a page knows what is stopped before it reads the list of sessions');
+  assert.deepStrictEqual((await stream.wait('restore', (d) => !d.pending.length)).data, { mode: 'ask', pending: [] });
   stream.close();
 
   const report = await box.fakeReport(session);
@@ -120,10 +122,9 @@ test('what the user closed, archived or finished on purpose does not come back',
   for (const ws of [killed, archived, exited, later]) assert.ok(!live.includes(ws.id), ws.name);
 });
 
-// tmux says when its server started, and a session missing from a server older than the session
-// was closed there. The session host has no such answer (lib/restore.js, serverStarted): after a
-// server restart it offers that session again.
-test('a session closed in tmux while the server was down was closed by the user, not lost in a reboot', { skip: needsTmux }, async () => {
+// tmux and the session host say when they started, and a session missing from one that is older
+// than the session was closed there (lib/restore.js, serverStarted).
+test('a session closed in tmux while the server was down was closed by the user, not lost in a reboot', async () => {
   const closed = await ready({ name: 'closed meanwhile' });
   const kept = await ready({ name: 'still running' });
   await app.close();

@@ -144,6 +144,17 @@ function createTmux(cfg) {
     return out.split('\n')[0].trim();
   }
 
+  // The user's own shell in a detached session, as attaching to a new name starts it
+  // (config/ghostdev-ttyd), in the folder `cwd`.
+  async function newShell(name, { cwd }) {
+    try { await run(['new-session', '-d', '-s', checkName(name), '-x', '200', '-y', '50'], { cwd }); }
+    catch (e) {
+      if (/duplicate session/i.test(e.stderr || '')) throw new HttpError(409, 'session already exists', { code: 'session.exists', params: {} });
+      throw e;
+    }
+    list.invalidate();
+  }
+
   // Put `text` into a pane or session without pressing Enter. One line is typed as keys. Several
   // lines go in as one paste, bracketed when the program asked for that (shells and agent TUIs
   // do): typed, every newline would arrive as Enter and run the line before it. `paste` does the
@@ -225,6 +236,7 @@ function createTmux(cfg) {
     captureMany,
     has,
     newSession,
+    newShell,
     async peek(s, lines) {
       checkName(s);
       const n = Math.max(1, Math.min(200, parseInt(lines, 10) || 40));

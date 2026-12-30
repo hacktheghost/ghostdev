@@ -76,9 +76,11 @@ function validateSend({ s, text, keys }) {
  * @property {(name: string) => Promise<{ ok: true, clients: { cols: number, rows: number }[] }>} [redraw]
  *   tmux only: repaints every attached client and says which size it has
  * @property {() => Promise<Map<string, number[]>>} panePids  session name -> process ids of its panes
+ * @property {(name: string, opts: { cwd: string }) => Promise<void>} newShell
+ *   the default interactive shell, detached, as attaching to a new name would start it
  * @property {() => Promise<number|null>} [serverStarted]
- *   tmux only: when the server that holds the sessions started (epoch seconds), null when none
- *   runs. lib/restore.js tells a reboot from a session that was closed by it.
+ *   when the server that holds the sessions started (epoch seconds), null when none runs or
+ *   it cannot be told. lib/restore.js tells a reboot from a session that was closed by it.
  * @property {() => Promise<boolean>} [touchScroll]
  *   tmux only: its key bindings scroll a history line by line for the page's touch scrolling
  *   (config/tmux.conf); reported by /stats

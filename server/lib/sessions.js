@@ -2,7 +2,7 @@
 // The /sessions snapshot: tmux sessions, each with what its agent (or Claude) is doing.
 const P = require('path');
 const { HttpError } = require('./http');
-const { cached } = require('./util');
+const { cached, logLimited } = require('./util');
 const { QUIET_MS, analyzePane, createScreens, createActivity } = require('./detect');
 const { checkName, PROBE_PREFIX } = require('./terminal');
 const { SESSION_RE } = require('./launches');
@@ -60,7 +60,7 @@ function exitState(record) {
 // `inspector` (inspector.js) finds Claude in the panes of sessions that were not started here.
 // `changed()` is called after an action that alters the list, so that clients hear soon.
 function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed, quietFinish = () => false, handedOver = () => false, needsUser = () => null,
-  agentLogs = null, screenOf = () => null, onPrompt = () => {}, onLimit = () => {}, limitOf = () => null }) {
+  observe = async () => {}, agentLogs = null, screenOf = () => null, onPrompt = () => {}, onLimit = () => {}, limitOf = () => null }) {
   const screens = createScreens(tmux.captureMany);
   const activity = createActivity();
   const wasWorking = new Map(); // session -> its screen said it was working
@@ -137,6 +137,7 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
     const { panes, ...info } = session;
     const owed = verdict.state === 'perms' ? null : needsUser(session.name); // a dialog comes first
     if (agentPane) info.cmd = P.basename(record.command);
+    if (record && record.was) info.was = record.was; // the names it had before a restart: tabs follow it
     return Object.assign(info, {
       claude: verdict.state === 'done' || verdict.state === 'error' ? 'input' : verdict.state,
       since,
@@ -167,6 +168,8 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
   const snapshot = cached(300, async () => {
     const raw = (await tmux.list()).filter((s) => !s.name.startsWith(PROBE_PREFIX));
     await launches.refreshExits();
+    // Before the list goes anywhere: what is missing from it may have been lost (restore.js).
+    await observe(raw).catch((e) => logLimited('restore', e));
     const now = Date.now();
     const items = await Promise.all(raw.map((s) => plan(s, now)));
     await screens.refresh(items.map((i) => i.wanted).filter(Boolean));
@@ -237,6 +240,8 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
 
   return {
     list: snapshot,
+    // The same, asked of the terminal backend now: for a page that is about to reconnect.
+    listNow: () => { tmux.list.invalidate(); snapshot.invalidate(); return snapshot(); },
     // The conversation record of an agent without hooks: { path, id, adapter } or null.
     transcript: (s) => (agentLogs ? agentLogs.where(s) : null),
     deliver,

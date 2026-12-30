@@ -1,18 +1,16 @@
-// Agent sessions that died with the machine (a reboot): a notice offers to start them again.
-// The server lists them (GET sessions/restore) when GHOSTDEV_RESTORE_SESSIONS is "ask".
+// The notice about sessions that ended with the machine (a reboot) or with what held them: it
+// offers to start all of them again. Each one also has its place in the workbench and in the
+// sidebar (sessions/stopped.js). Agents that sleep are nothing to be told about here.
 import { $, h } from '../core/dom.js';
-import { get, post } from '../core/api.js';
-import { subscribe } from '../core/live.js';
+import * as store from '../core/store.js';
 import { t } from '../i18n/index.js';
-import { fail, toast } from '../ui/toast.js';
+import { forgetSessions, resumeSessions, working } from '../sessions/stopped.js';
 
 const SHOWN = 3; // workspace names said before "and N more"
-let pending = [];
-let busy = false;
 
 /** What the notice says about these lost sessions: { title, detail }. */
 export function restoreText(list, say = t) {
-  const names = [...new Set(list.map((p) => p.workspace))];
+  const names = [...new Set(list.map((p) => p.workspace || say('restoreLoose')))];
   const more = names.length - SHOWN;
   const shown = names.slice(0, SHOWN).join(', ');
   return {
@@ -21,52 +19,37 @@ export function restoreText(list, say = t) {
   };
 }
 
+let painted = '';
+let hidden = ''; // the sessions the user closed the notice about: they stay in their tabs
+const keyOf = (list) => list.map((p) => p.session).sort().join(' ');
+
 function render() {
   const box = $('restore-notice');
   if (!box) return;
-  if (!pending.length) {
+  const list = store.allLost().filter((p) => p.reason !== 'sleep');
+  const now = JSON.stringify([keyOf(list) === hidden ? [] : list, working(), document.documentElement.lang]);
+  if (now === painted) return; // the list of sessions changes often: the buttons stay
+  painted = now;
+  if (!list.length || keyOf(list) === hidden) {
     if (box.matches(':popover-open')) box.hidePopover();
     box.replaceChildren();
     return;
   }
-  const { title, detail } = restoreText(pending);
+  const names = list.map((p) => p.session);
+  const { title, detail } = restoreText(list);
+  const button = (text, run, cls = '') => h('button', { type: 'button', class: ('btn ' + cls).trim(), text, disabled: working(), onclick: () => { run(); render(); } });
   box.replaceChildren(
     h('p', { class: 'restore-text' }, h('strong', { text: title }), h('span', { text: detail })),
     h('span', { class: 'restore-actions' },
-      h('button', { type: 'button', class: 'btn', text: t('dismiss'), disabled: busy, onclick: () => act('sessions/restore/dismiss') }),
-      h('button', { type: 'button', class: 'btn primary', text: t('restoreSessions'), disabled: busy, onclick: () => act('sessions/restore') })));
+      button(t('restoreLater'), () => { hidden = keyOf(list); }),
+      button(t('stoppedForget'), () => forgetSessions(names).then(render)),
+      button(t('stoppedResumeAll'), () => resumeSessions(names).then(render), 'primary')));
   if (!box.matches(':popover-open')) box.showPopover();
 }
 
-function set(list) {
-  pending = Array.isArray(list) ? list : [];
-  render();
-}
-
-async function act(path) {
-  if (busy) return;
-  busy = true;
-  render();
-  try {
-    const result = await post(path, {});
-    busy = false;
-    set(result.pending);
-    if (result.restored?.length) toast(t('restoreDone', { n: result.restored.length }));
-    if (result.failed?.length) toast(t('restoreFailed', { n: result.failed.length }), 'error');
-  } catch (err) {
-    busy = false;
-    render();
-    fail(err);
-  }
-}
-
-// An older server has no such route: then there is simply nothing to offer.
-const load = () => get('sessions/restore', null, { timeout: 8000 }).then((state) => set(state.pending), () => {});
-
 export function init() {
-  subscribe('restore', (state) => set(state?.pending));
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
-  load();
+  store.on('sessions', render);
+  render();
 }
 
 export const relabel = render;

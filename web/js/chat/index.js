@@ -46,7 +46,9 @@ const supported = (session) => {
   const id = agentIdOf(session);
   return hasChat(store.data.agents.find((a) => a.id === id) || { id });
 };
-const faceOf = (session) => (faces[session] === 'chat' && supported(session) ? 'chat' : 'terminal');
+// A session started again after a restart shows the face the one before it had.
+const chosen = (session) => (session in faces ? faces[session] : (infoOf(session)?.was || []).map((name) => faces[name]).find(Boolean));
+const faceOf = (session) => (chosen(session) === 'chat' && supported(session) ? 'chat' : 'terminal');
 const frameOf = (tabId) => document.getElementById('content-' + tabId);
 
 function setFace(tab, face, { focus = true } = {}) {
@@ -55,9 +57,10 @@ function setFace(tab, face, { focus = true } = {}) {
     return;
   }
   if (face === 'chat') faces[tab.session] = 'chat'; else delete faces[tab.session];
+  for (const name of infoOf(tab.session)?.was || []) delete faces[name];
   try { localStorage.setItem(FACES_KEY, JSON.stringify(faces)); } catch (e) { /* storage may be off */ }
   sync();
-  showKeybarFor(!!wb.activeSession() && faceOf(wb.activeSession()) !== 'chat');
+  showKeybarFor(!!wb.activeSession() && !store.lost(wb.activeSession()) && faceOf(wb.activeSession()) !== 'chat');
   if (!focus) return;
   if (face === 'chat') views.get(tab.id)?.focus();
   else wb.focusTerminal();
@@ -220,7 +223,7 @@ function sync() {
   }
   // The on-screen keys type into a terminal: not while its chat is in front. Said here too,
   // because a chat restored on load is put in front after the workbench has rendered.
-  showKeybarFor(!!wb.activeSession() && faceOf(wb.activeSession()) !== 'chat');
+  showKeybarFor(!!wb.activeSession() && !store.lost(wb.activeSession()) && faceOf(wb.activeSession()) !== 'chat');
 }
 const frameWatch = new MutationObserver(() => schedule(sync));
 

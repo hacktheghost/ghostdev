@@ -266,8 +266,15 @@ function checkOptions(def, { prompt, permission, model, resume, conversation }, 
   if (model && !def.modelArg) throw new HttpError(400, `${def.name} does not take a model`, { code: 'agent.noModel', params: { agent: def.name } });
   if (resume && !def.resumeArgs) throw new HttpError(400, `${def.name} cannot resume a conversation`, { code: 'agent.noResume', params: { agent: def.name } });
   // A conversation id that cannot be used is left out: the agent resumes its latest one.
-  const known = resume && def.resumeSessionArgs && typeof conversation === 'string' && CONVERSATION_RE.test(conversation);
+  const known = resume && resumeKind(def, conversation) === 'conversation';
   return { prompt: text, permission: permission || null, model: model || null, resume: !!resume, conversation: known ? conversation : null };
+}
+
+// What asking `def` to resume gives: 'conversation' (this very one), 'latest' (the newest one
+// of the folder) or 'new' (its CLI has no way to continue).
+function resumeKind(def, conversation) {
+  if (def && def.resumeSessionArgs && typeof conversation === 'string' && CONVERSATION_RE.test(conversation)) return 'conversation';
+  return def && def.resumeArgs ? 'latest' : 'new';
 }
 
 // The argv (and stdin) that starts `def`. `options` come from checkOptions().
@@ -378,4 +385,4 @@ function createAgents({ cfg, store, resolvePath }) {
   };
 }
 
-module.exports = { createAgents, buildCommand, checkOptions, MAX_PROMPT, BUILTINS };
+module.exports = { createAgents, buildCommand, checkOptions, resumeKind, MAX_PROMPT, BUILTINS };

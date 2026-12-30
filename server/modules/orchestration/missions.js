@@ -579,6 +579,8 @@ function createMissions(ctx) {
   // or helper), or the lead is waiting for others, or the mission's own review notice says it.
   // Every mission this workspace worked for is over: its agent is not started again.
   const settled = (ws) => holding(ws).length > 0 && !holding(ws).some(isOpen);
+  // It works for one that is not: an idle member may be needed any moment.
+  const engaged = (ws) => holding(ws).some(isOpen);
   const quietFinish = (ws) => holding(ws).some((m) => isOpen(m) &&
     (m.lead !== ws || m.status === 'review' || unfinished(m).length > 0));
 
@@ -625,7 +627,7 @@ function createMissions(ctx) {
   }
 
   return {
-    parts, OPEN, UNFINISHED, humanWaits, quietFinish, settled, delegated,
+    parts, OPEN, UNFINISHED, humanWaits, quietFinish, settled, engaged, delegated,
     find, view, emit, touch, persist, setStatus, refuse, isOpen, unfinished, entryOf, ref, refTarget, log, taskOf, openTasks,
     needSlot, hasSlot, isWorking, paused, send, cancel, lost, roster, leadBriefing, described, project,
     all: () => [...missions.values()],

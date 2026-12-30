@@ -31,6 +31,10 @@ test('assigning starts the lead with a briefing and a root task', async () => {
     '- tester (Tester): Does the tester work.', 'ghostdev delegate <name or role>', 'ghostdev report', 'git merge <its branch>',
     'at most 6 agents at work', 'delegation depth 2']) assert.ok(brief.includes(part), part);
 
+  const { keepAwake } = t.app().server.app.parts;
+  assert.strictEqual(keepAwake.of(lead.id), true, 'an idle member of a mission under way is not put to sleep');
+  assert.strictEqual(keepAwake.of('aaaaaaaa'), false);
+
   await stream.wait('mission', (m) => m.id === mission.id);
   const rows = (await t.mission(mission.id)).members;
   assert.deepStrictEqual(rows.map((m) => [m.name, m.lead, !!m.ws]), [['lead', true, true], ['builder', false, false], ['tester', false, false]]);

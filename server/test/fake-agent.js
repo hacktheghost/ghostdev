@@ -14,6 +14,7 @@
 // answer of every turn is GHOSTDEV_FAKE_REPLY, and a prompt "sh:COMMAND" runs COMMAND in the
 // session's environment (the `ghostdev` command is "$GHOSTDEV_CLI"), as an agent's tool would.
 // `node --test` also loads this file, so without --agent it does nothing.
+// GHOSTDEV_FAKE_CONVERSATION: the id of that conversation (else one per folder).
 // GHOSTDEV_FAKE_BOX=1: it waits behind an input box drawn like Claude Code's, which is what
 // ghostdev looks for before it types a message.
 const fs = require('fs');
@@ -54,7 +55,7 @@ function report(options) {
 function transcript() {
   if (process.env.GHOSTDEV_FAKE_TRANSCRIPT !== '1') return null;
   const cwd = process.cwd();
-  const id = 'fake-' + require('crypto').createHash('sha1').update(cwd).digest('hex').slice(0, 12);
+  const id = process.env.GHOSTDEV_FAKE_CONVERSATION || 'fake-' + require('crypto').createHash('sha1').update(cwd).digest('hex').slice(0, 12);
   const root = process.env.CLAUDE_CONFIG_DIR || P.join(process.env.HOME || require('os').homedir(), '.claude');
   const dir = P.join(root, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'));
   fs.mkdirSync(dir, { recursive: true });

@@ -12,6 +12,7 @@ import { copyWithToast } from '../ui/clipboard.js';
 import * as wb from '../workbench/index.js';
 import { looseName, sessionTooltip, stateName } from '../sessions/labels.js';
 import { allSessions, killSession, peek, renameSessionDialog } from '../sessions/actions.js';
+import { resumeSessions, stoppedNote } from '../sessions/stopped.js';
 import * as actions from '../workspaces/actions.js';
 import { openNewWorkspace } from '../workspaces/new-dialog.js';
 import { openAddProject, openProjectSettings } from '../workspaces/projects.js';
@@ -46,11 +47,13 @@ const items = () => [...root.querySelectorAll('[role="treeitem"]')];
 
 function looseRows() {
   const openTabs = wb.looseTabs().map((tab) => tab.session);
-  const others = store.looseSessions().map((s) => s.name).filter((n) => !openTabs.includes(n)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const others = [...store.looseSessions().map((s) => s.name), ...store.lostOf(null).map((p) => p.session)].filter((n) => !openTabs.includes(n)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const current = wb.currentKey() === wb.SESSIONS ? wb.activeSession() : null;
   const notes = { perms: t('needsPermissionShort'), input: t('idleShort'), done: t('finishedShort'), error: t('failedShort') };
   return [...openTabs, ...others].map((name) => {
     const info = store.session(name);
+    const stopped = store.lost(name);
+    if (stopped) return { name, label: looseName(name), info, stopped: [stopped], open: openTabs.includes(name), selected: name === current, state: 'stopped', note: t('stoppedShort') };
     return { name, label: looseName(name), info, open: openTabs.includes(name), selected: name === current, state: store.sessionStatus(info), note: notes[store.sessionStatus(info)] || '' };
   });
 }
@@ -87,7 +90,7 @@ const api = {
   retry: (row) => actions.retry(row.ws.id),
   remove: (row) => actions.remove(row.ws.id),
   stateLabel: (row) => (row.state === 'idle' ? '' : ['creating', 'error', 'archived'].includes(row.state) ? t('ws_' + row.state) : stateName(row.state, row.sessions.find((s) => store.sessionStatus(s) === row.state))),
-  sessionTitle: (row) => sessionTooltip(row.name, row.info || undefined),
+  sessionTitle: (row) => (row.stopped ? row.label + ': ' + stoppedNote(row.stopped) : sessionTooltip(row.name, row.info || undefined)),
 };
 
 function flip(set, id) {
@@ -98,6 +101,7 @@ function flip(set, id) {
 }
 
 function renameRow(row) {
+  if (row.type === 'session' && row.stopped) return null;
   if (!atLeast(row.type === 'session' ? 'owner' : 'editor')) return null;
   if (row.type === 'session') return renameSessionDialog(row.name);
   if (row.type !== 'workspace' || store.isTemp(row.ws.id)) return null;
@@ -114,6 +118,7 @@ function workspaceMenu(row, at) {
   const ready = ws.status === 'ready';
   openMenu([
     { label: t('open'), icon: 'terminal', action: () => { wb.select(ws.id); closeDrawer(); } },
+    row.stopped?.length > 0 && { needs: 'owner', label: t('stoppedResumeSessions'), icon: 'restore', action: () => resumeSessions(row.stopped.map((p) => p.session)) },
     ready && { needs: 'editor', label: t('newTerminalEllipsis'), icon: 'plus', action: () => openMenu(actions.terminalItems(ws.id), at) },
     ready && ws.kind !== 'dir' && ws.projectId && { needs: 'editor', label: t('newChildWorkspace'), icon: 'branch', action: () => openNewWorkspace({ projectId: ws.projectId, parentId: ws.id, base: ws.branch || '' }) },
     '-',
@@ -133,10 +138,11 @@ function workspaceMenu(row, at) {
 function sessionMenu(row, at) {
   openMenu([
     { label: t('open'), icon: 'terminal', action: () => { wb.openSession(row.name); closeDrawer(); } },
-    { label: t('peek'), icon: 'eye', action: () => peek(row.name) },
-    { needs: 'owner', label: t('rename'), icon: 'rename', action: () => renameSessionDialog(row.name) },
+    row.stopped && { needs: 'owner', label: t('stoppedResume'), icon: 'restore', action: () => resumeSessions([row.name]) },
+    !row.stopped && { label: t('peek'), icon: 'eye', action: () => peek(row.name) },
+    !row.stopped && { needs: 'owner', label: t('rename'), icon: 'rename', action: () => renameSessionDialog(row.name) },
     '-',
-    { needs: 'editor', label: t('killSession'), icon: 'trash', danger: true, action: () => killSession(row.name) },
+    { needs: row.stopped ? 'owner' : 'editor', label: t(row.stopped ? 'stoppedForget' : 'killSession'), icon: 'trash', danger: true, action: () => killSession(row.name) },
   ], at);
 }
 
@@ -203,7 +209,7 @@ function renderNow() {
   const workspaces = store.workspaces();
   // A tab can outlive the machine it was on: it is then listed with this one's.
   const here = (id) => !byId(machineOf(id));
-  const common = { sessionsOf: store.sessionsOf, filter: filter.value, selected, open };
+  const common = { sessionsOf: store.sessionsOf, stoppedOf: store.lostOf, filter: filter.value, selected, open };
   const model = buildSidebar({ projects, workspaces: workspaces.filter((w) => here(w.id)), loose: loose.filter((s) => here(s.name)), ...common });
   const others = machineRows({ machines: machines(), projects: store.allProjects(), workspaces, loose, ...common });
   const supported = store.data.supported;

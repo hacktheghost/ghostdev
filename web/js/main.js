@@ -26,6 +26,8 @@ import { openAddProject } from './workspaces/projects.js';
 import * as shell from './app/shell.js';
 import * as attention from './app/attention.js';
 import * as restore from './app/restore.js';
+import { relabelStopped, stoppedNote, stoppedView } from './sessions/stopped.js';
+import { initResume } from './settings/resume.js';
 import * as commands from './app/commands.js';
 import * as controls from './settings/controls.js';
 import { initSetupCard } from './settings/setup-card.js';
@@ -66,6 +68,8 @@ wb.init({
     renameSession: sessions.renameSession,
     killSession: sessions.killSession,
     peek: sessions.peek,
+    stoppedView,
+    stoppedNote,
     allSessions: sessions.allSessions,
     newWorkspace: () => openNewWorkspace(),
     addProject: openAddProject,
@@ -92,6 +96,7 @@ inbox.init();
 panels.init({ onChange: () => topbar.renderChrome() });
 topbar.init();
 controls.init({ shortcutList: commands.shortcutList, onFontSize: () => wb.applyFontSize() });
+initResume();
 attention.init();
 restore.init();
 people.init();
@@ -100,7 +105,7 @@ initSetupCard();
 
 document.addEventListener('keydown', onShortcut, true);
 
-for (const event of ['rendered', 'select', 'focus']) wb.onWorkbench(event, () => showKeybarFor(!!wb.activeSession() && !covered(wb.activeTab().id)));
+for (const event of ['rendered', 'select', 'focus']) wb.onWorkbench(event, () => showKeybarFor(!!wb.activeSession() && !store.lost(wb.activeSession()) && !covered(wb.activeTab().id)));
 
 // Remember where the user goes, so the palette lists it first.
 wb.onWorkbench('select', (key) => { if (key !== wb.SESSIONS) remember('ws:' + key); });
@@ -130,6 +135,7 @@ onLang(() => {
   panels.relabel();
   inbox.renderBadge();
   restore.relabel();
+  relabelStopped();
   controls.syncSettings();
 });
 

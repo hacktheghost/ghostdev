@@ -32,6 +32,7 @@ const { createAgentLogs } = require('./agent-logs');
 const { createModels } = require('./models');
 const chatAdapters = require('../modules/chat/adapters');
 const { createRestore } = require('./restore');
+const { createHibernation } = require('./hibernate');
 const { createMonitor } = require('./monitor');
 const { createReveal } = require('./reveal');
 const { registerCore, registerFiles } = require('./routes');
@@ -66,10 +67,16 @@ function createApp(cfg, version, options = {}) {
   const quietTurns = createFlags();
   const succeeded = createFlags(); // sessions whose work another agent took over (modules/handoff.js)
   const keepStopped = createFlags();
+  const keepAwake = createFlags();
   const needsUser = createNeeds(() => { sessions.refresh(); poke(); }); // sessions waiting for files (modules/files-drop.js)
   const quietFinish = (name, workspaceId) => watching.has(name) || quietTurns.of(workspaceId);
   const git = createGit(cfg);
   const tmux = options.terminal ? options.terminal(cfg) : (cfg.env.GHOSTDEV_TERMINAL === 'host' ? createHostDriver(cfg) : createTmux(cfg));
+  // What ghostdev ends or renames itself was not lost (restore.js).
+  for (const act of ['kill', 'rename']) {
+    const original = tmux[act];
+    tmux[act] = (name, ...rest) => { restore.closing(name); return original(name, ...rest); };
+  }
   const inspector = options.inspector || createInspector({ terminal: tmux });
   const hookSettings = createHookSettings({ cfg, baseUrl: () => baseUrl });
   const launches = createLaunches({ cfg, store, hookSettings });
@@ -154,6 +161,15 @@ function createApp(cfg, version, options = {}) {
     }
   });
   hooks.watch((session, event) => usage.observe(session, event));
+  // Whether there is a conversation to come back to: one nobody has said anything in is not kept
+  // by the CLI, and resuming it would end in an error.
+  hooks.watch(({ session }, event) => {
+    if (event.agent_id) return;
+    const turned = event.hook_event_name === 'UserPromptSubmit' || (event.hook_event_name === 'SessionStart' && event.source !== 'startup' && event.source !== 'clear');
+    const emptied = event.hook_event_name === 'SessionStart' && event.source === 'clear';
+    const record = turned || emptied ? launches.get(session) : null;
+    if (record && record.turned !== turned) launches.patch(session, { turned });
+  });
   // Agents without hooks: their state from the conversation record they keep.
   const trait = (id, name) => { const def = agents.get(id); return def ? agents.traits.trait(def, name) : null; };
   const agentLogs = createAgentLogs({
@@ -176,14 +192,16 @@ function createApp(cfg, version, options = {}) {
     const model = (record.usage && record.usage.model) || (seen && seen.model) || record.model;
     return models.quota(record.agent, model, { account: record.account || 'default' });
   };
-  const sessions = createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish, handedOver: succeeded.of, needsUser: needsUser.of,
+  const sessions = createSessions({ observe: (list) => restore.observe(list), tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish, handedOver: succeeded.of, needsUser: needsUser.of,
     agentLogs, screenOf: (id) => trait(id, 'screen'), onPrompt: hooks.turnStarted, limitOf,
     // A Qwen session stopped on a quota sentence: its usage view marks the limit reached.
     onLimit: (record, text) => { const def = agents.get(record.agent); const base = def && agents.traits.family(def); if (base && base.id === 'qwen') qwenUsage.hit(text, record.model); } });
-  monitor = createMonitor({ sessions, events, observers: [workspaces.observe] });
   events.on('git', ({ ws } = {}) => { if (ws) gitStats.invalidate(ws); });
 
   const restore = createRestore({ cfg, store, events, launches, tmux, workspaces, agents, notices, keepStopped: keepStopped.of });
+  const hibernation = createHibernation({ restore, sessions, launches, workspaces, agents, tmux, screenOf: (id) => trait(id, 'screen'),
+    watched: watching.has, keepAwake: keepAwake.of, minuteMs: options.minuteMs });
+  monitor = createMonitor({ sessions, events, observers: [workspaces.observe, hibernation.observe] });
   const tmuxSocket = tmux.kind === 'tmux' ? (tmux.socketName || cfg.tmuxSocketName || 'default') : null;
   const stats = createStats(cfg, { version, resolvePath, tmuxSocket, touchScroll: tmux.touchScroll });
   registerCore(router.route, { version, tmuxSocket, stats, sessions, events, notices, usage, watching, restore });
@@ -198,7 +216,7 @@ function createApp(cfg, version, options = {}) {
   const sharedTty = registerSharedTty(router.route, { cfg, auth, access, sessions, terminal: tmux, upgrades, now: options.authNow });
   const modules = loadModules(options.modulesDir || P.join(__dirname, '..', 'modules'),
     { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models, gitStats, notices, hooks, hookSettings, terminal: tmux, inspector,
-      quietFinish: quietTurns, succeeded, keepStopped, needsUser, auth, access, upgrades, reveal, front: () => front, agentAuth: createAgentAuth({ launches, workspaces }) });
+      quietFinish: quietTurns, succeeded, keepStopped, keepAwake, needsUser, auth, access, upgrades, reveal, front: () => front, agentAuth: createAgentAuth({ launches, workspaces }) });
 
   let stopping = null;
   return {
@@ -210,7 +228,7 @@ function createApp(cfg, version, options = {}) {
     routes: router.routes,
     modules,
     // Parts used by the tests.
-    parts: { store, events, workspaces, projects, sessions, launches, tracker, hooks, monitor, tmux, restore },
+    parts: { store, events, workspaces, projects, sessions, launches, tracker, hooks, monitor, tmux, restore, keepAwake },
     async start(port, gateway = null) {
       front = { origin: `http://127.0.0.1:${port}`, gateway: !!gateway, cookie: gateway ? gateway.cookie() : '', wsPort: typeof tmux.wsPort === 'function' ? tmux.wsPort : () => tmux.wsPort || 0 };
       baseUrl = options.hookBase || loopbackBase(cfg.bind, port);
@@ -221,7 +239,7 @@ function createApp(cfg, version, options = {}) {
       await recovered;
       if (stopping) return;
       monitor.start();
-      if (cfg.restoreSessions === 'auto') restore.run({}).catch((e) => console.error(`[restore] ${e.stack || e}`));
+      restore.startup().catch((e) => console.error(`[restore] ${e.stack || e}`));
     },
     stop() {
       if (!stopping) {

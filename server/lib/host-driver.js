@@ -315,6 +315,20 @@ function createHostDriver(cfg = {}, options = {}) {
     return res.pane;
   }
 
+  // The default shell, as attaching to a new name starts it, in the folder `cwd`.
+  async function newShell(name, { cwd }) {
+    checkName(name);
+    const { shellArgv, shellEnv: own } = await buildDefaults();
+    await call('create', { name, argv: shellArgv, cwd: cwd || os.homedir(), env: own || {} });
+    list.invalidate();
+  }
+
+  // When the host started (epoch seconds, with fractions): it writes its token file once, then.
+  async function serverStarted() {
+    if (!tokenFile) return null;
+    try { return (await fs.promises.stat(tokenFile)).mtimeMs / 1000; } catch (e) { return null; }
+  }
+
   async function launch(name, { dir, cwd, env: extraEnv = {} }) {
     checkName(name);
     const res = await call('launch', { name, dir, cwd: cwd || os.homedir(), env: extraEnv });
@@ -444,6 +458,8 @@ function createHostDriver(cfg = {}, options = {}) {
     captureMany,
     has,
     newSession,
+    newShell,
+    serverStarted,
     launch,
     peek,
     kill,

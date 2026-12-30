@@ -265,15 +265,18 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
   }
 
   // `conversation`: which conversation to resume, for the agents that can be told.
-  async function terminal({ id, agent, prompt, permission, model, resume, conversation, account }) {
+  // `internal` is for restore.js and not part of a request: { was: the names this session had
+  // before, cwd: the folder a shell was in }.
+  async function terminal({ id, agent, prompt, permission, model, resume, conversation, account }, internal = {}) {
     const ws = find(id);
     if (ws.status === 'archived') throw new HttpError(409, 'restore the workspace first', { archived: true, code: 'workspace.restoreFirst', params: {} });
     if (ws.status === 'creating') throw new HttpError(409, 'the workspace is still being created', { creating: true, code: 'workspace.creating', params: {} });
     if (!await isDirectory(ws.path)) throw new HttpError(409, 'the workspace folder is missing', { missing: true, code: 'workspace.folderMissing', params: {} });
     const prepared = await agents.prepare(agent || (resume ? ws.agent : null) || 'shell', { prompt, permission, model, resume, conversation });
     const record = await launcher.start({
-      workspaceId: id, agent: prepared.agent, cwd: ws.path, command: prepared.command, prompted: prepared.prompted,
-      options: { permission, model, account }
+      workspaceId: id, agent: prepared.agent, cwd: internal.cwd && await isDirectory(internal.cwd) ? internal.cwd : ws.path,
+      command: prepared.command, prompted: prepared.prompted,
+      options: { permission, model, account, conversation: resume ? conversation : null, resumed: !!resume, was: internal.was }
     });
     patch(id, { lastActive: Date.now() });
     return { session: record.session };
