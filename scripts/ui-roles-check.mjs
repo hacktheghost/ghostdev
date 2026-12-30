@@ -3,23 +3,28 @@
 // real terminals (ttyd, tmux), and fails when a role can do more, or see more, than it should.
 //
 //   scripts/ui-stack.sh --auth --open --ttyd -- node scripts/ui-roles-check.mjs [--out PREFIX]
+//   scripts/ui-stack.sh --sso --open -- node scripts/ui-roles-check.mjs [--out PREFIX]
 //
 // The owner invites both from Settings, People; both accept in the page. Then the editor types
 // into a terminal and tmux shows it; the viewer sees that, presses real keys, and sends input
 // straight over the websocket and the API: nothing of it reaches the shell. A change of role
-// closes an open terminal. Screenshots: PREFIX-NAME.png.
+// closes an open terminal. With --sso the same people are signed in by a stand-in identity proxy
+// in front of a real nginx, are added by name instead of invited, and a client that reaches nginx
+// by itself with the right headers gets nothing. Screenshots: PREFIX-NAME.png.
 // Exit status: 0 clean, 1 findings, 2 the run itself failed.
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
 
 const require = createRequire(import.meta.url);
 const { launchBrowser, pressKey } = require('../server/lib/cdp.js');
-const { UI_STACK_ORIGIN: origin, UI_STACK_WORK: work, UI_STACK_USER: user, UI_STACK_PASSWORD: password } = process.env;
-if (!origin || !work || !password || !fs.existsSync(path.join(work, 'ttyd.log'))) {
-  console.error('ui-roles-check: run it through scripts/ui-stack.sh --auth --open --ttyd -- ...');
+const { UI_STACK_ORIGIN: origin, UI_STACK_WORK: work, UI_STACK_USER: user, UI_STACK_PASSWORD: password, UI_STACK_SSO_SECRET: ssoSecret, UI_STACK_SSO_HEADER: ssoHeader, UI_STACK_NGINX: nginx } = process.env;
+const sso = !!ssoSecret;
+if (!origin || !work || !(password || sso) || !fs.existsSync(path.join(work, 'ttyd.log'))) {
+  console.error('ui-roles-check: run it through scripts/ui-stack.sh --auth --open --ttyd (or --sso --open) -- ...');
   process.exit(2);
 }
 const args = process.argv.slice(2);
@@ -101,13 +106,19 @@ const waitFor = async (check, ms = 10000) => { for (const end = Date.now() + ms;
 
 try {
   // ---- the owner, and two invitations ----
-  const owner = await openPage(origin);
-  await owner.until('!!document.querySelector("#login-user")');
-  await owner.fill('#login-user', user);
-  await owner.fill('#login-password', password);
-  await owner.click('.login-form .btn.primary');
+  const as = (name) => `${origin}/sso/as?user=${encodeURIComponent(name)}`;
+  const owner = await openPage(sso ? as(user) : origin);
+  if (!sso) {
+    await owner.until('!!document.querySelector("#login-user")');
+    await owner.fill('#login-user', user);
+    await owner.fill('#login-password', password);
+    await owner.click('.login-form .btn.primary');
+  }
   await owner.ready();
   expect('the owner sees no badge and all of the bar', !await owner.visible('#role-badge') && await owner.visible('#stats'));
+  // Its first lists are in, so that none of them arrives after what is added next and hides it.
+  await owner.until('document.documentElement.dataset.live === "events"');
+  await sleep(1000);
   const make = (at, body) => owner.evaluate(`import('/js/core/api.js').then((api) => api.post('${at}', ${JSON.stringify(body)}))`);
   const shared = await make('projects/add', { path: 'shared' });
   const secret = await make('projects/add', { path: 'private' });
@@ -118,6 +129,7 @@ try {
 
   const invite = async (name, role) => {
     await owner.evaluate(`import('/js/settings/surface.js').then((s) => s.openSettings('people'))`);
+    await owner.until(`import('/js/core/store.js').then((s) => !!s.project('${shared.id}'))`);
     await owner.click('#pp-invite');
     await owner.until('!!document.querySelector("#pp-user")');
     await owner.fill('#pp-user', name);
@@ -128,7 +140,9 @@ try {
       await owner.shot('invite-editor');
       await owner.click('.pp-agree');
     }
+    if (sso) await owner.shot(`add-${name}`);
     await owner.click('.pp-form button[type=submit]');
+    if (sso) { await owner.until(`!!document.querySelector('.pp-row[data-user="${name}"]')`); return as(name); }
     await owner.until('!!document.querySelector("#pp-link")');
     const link = await owner.evaluate('document.querySelector("#pp-link").value');
     await owner.evaluate('document.querySelector("#pp-link").closest("dialog").close()');
@@ -136,6 +150,11 @@ try {
   };
   const accept = async (link, name, size) => {
     const page = await openPage(link, size);
+    if (sso) {
+      await page.ready();
+      await page.until(`!!${FRAME}?.contentWindow?.term`);
+      return page;
+    }
     await page.until('!!document.querySelector("#invite-password")');
     expect(`${name}: the invitation says who it is for and leaves the address bar`, (await page.evaluate('document.querySelector("#invite-title").textContent')).includes(name) && await page.evaluate('location.hash') === '');
     await page.shot(`accept-${name}`);
@@ -146,12 +165,33 @@ try {
     await page.until(`!!${FRAME}?.contentWindow?.term`);
     return page;
   };
+  if (sso) {
+    const stranger = await openPage(as('eva'));
+    await stranger.until('!!document.querySelector("#noentry-why")');
+    expect('somebody the owner has not added is told so, by name', (await stranger.evaluate('document.querySelector("#noentry-why").textContent')).includes('eva') && await stranger.ask('GET', 'sessions') === 403 && !await stranger.visible('#sidebar'));
+    await stranger.shot('noentry');
+  }
   const editor = await accept(await invite('eva', 'editor'), 'eva');
   const viewerLink = await invite('vic', 'viewer');
   const viewer = await accept(viewerLink, 'vic');
-  const again = await openPage(viewerLink);
-  await again.until('!!document.querySelector("#invite-leave")');
-  expect('a link that was used says so', /used/.test(await again.evaluate('document.querySelector("#invite-error").textContent')));
+  if (!sso) {
+    const again = await openPage(viewerLink);
+    await again.until('!!document.querySelector("#invite-leave")');
+    expect('a link that was used says so', /used/.test(await again.evaluate('document.querySelector("#invite-error").textContent')));
+  } else {
+    // nginx itself, as a client of the same network would reach it, with everything right but the address.
+    const forged = { [ssoHeader]: user, 'X-Ghostdev-Proxy-Secret': ssoSecret };
+    const ask = (at, headers, localAddress = '127.0.0.1') => new Promise((resolve, reject) => { http.get(nginx + at, { headers, localAddress, agent: false }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); if (res.statusCode < 300) res.destroy(), resolve(res.statusCode); }).on('error', reject); });
+    expect('the proxy\'s own address with the secret is the owner', await ask('/api/people', forged, '127.0.0.9') === 200 && await ask('/tty/', forged, '127.0.0.9') === 200);
+    for (const [what, more, from] of [['the right headers from another address', {}], ['and X-Forwarded-For of the proxy', { 'X-Forwarded-For': '127.0.0.9' }], ['and X-Real-IP of the proxy', { 'X-Real-IP': '127.0.0.9' }],
+      ['the proxy\'s address without the secret', { 'X-Ghostdev-Proxy-Secret': '' }, '127.0.0.9'], ['the proxy\'s address with a wrong secret', { 'X-Ghostdev-Proxy-Secret': 'x'.repeat(64) }, '127.0.0.9']]) {
+      const got = [];
+      for (const at of ['/api/people', '/api/sessions', '/api/events', '/api/shared/tty', '/api/machines/tty', '/tty/', '/tty/ws']) got.push(await ask(at, { ...forged, ...more }, from));
+      expect(`forged: ${what} gets nothing`, got.every((s) => s === 401), got.join());
+    }
+    const claim = (page) => page.evaluate(`fetch('/api/people', { headers: { ${JSON.stringify(ssoHeader)}: ${JSON.stringify(user)} } }).then((r) => r.status)`);
+    expect('forged: a viewer or an editor who sends the owner\'s name stays who they are', await claim(viewer) === 403 && await claim(editor) === 403);
+  }
 
   // ---- what each sees ----
   for (const [name, page, badge] of [['editor', editor, 'Editor'], ['viewer', viewer, 'Viewer']]) {
@@ -224,13 +264,43 @@ try {
   await owner.evaluate(`import('/js/settings/surface.js').then((s) => s.openSettings('people'))`);
   await owner.until('document.querySelectorAll(".pp-row").length === 3');
   await owner.shot('people');
+  if (!sso) {
+    // A new password for the viewer: the one they have stops, and the link sets another.
+    await owner.click('.pp-row[data-user="vic"] .pp-actions button:nth-child(2)');
+    await owner.click('dialog[open] .ask-actions .btn.danger');
+    await owner.until('!!document.querySelector("#pp-link")');
+    const link = await owner.evaluate('document.querySelector("#pp-link").value');
+    await owner.shot('reset-link');
+    await owner.evaluate('document.querySelector("#pp-link").closest("dialog").close()');
+    await viewer.until('!!document.querySelector("dialog.login #login-user")');
+    const signIn = (word) => viewer.evaluate(`fetch('/api/auth/login', { method: 'POST', headers: { 'X-Ghostdev': '1' }, body: JSON.stringify({ user: 'vic', password: '${word}' }) }).then((r) => r.status)`);
+    expect('reset: the old password does not work any more', await signIn('a password of vic') === 401);
+    await viewer.send('Page.navigate', { url: 'about:blank' });
+    await viewer.send('Page.navigate', { url: link });
+    await viewer.until('!!document.querySelector("#invite-password")');
+    expect('reset: the page asks for a new password', /new password/i.test(await viewer.evaluate('document.querySelector(".login-notice").textContent')));
+    await viewer.shot('reset-page');
+    await viewer.fill('#invite-password', 'another password of vic');
+    await viewer.fill('#invite-again', 'another password of vic');
+    await viewer.click('dialog.login button[type=submit]');
+    await viewer.ready();
+    await viewer.until(`${FRAME}?.contentWindow?.document.documentElement.dataset.state === 'attached'`);
+    expect('reset: with it they are in again', await viewer.ask('GET', 'sessions') === 200);
+  }
   const people = (await owner.json('people')).people;
   await make('people/update', { id: people.find((p) => p.user === 'eva').id, role: 'viewer' });
-  await editor.until('!!document.querySelector("dialog.login #login-user")');
-  expect('an editor made a viewer is signed out, terminal and all', true);
+  if (sso) {
+    await editor.until('document.querySelector("#role-badge")?.textContent === "Viewer"');
+    expect('an editor made a viewer is one at once', await editor.ask('POST', 'sessions/send', { s: session, text: 'x' }) === 403);
+  } else {
+    await editor.until('!!document.querySelector("dialog.login #login-user")');
+    expect('an editor made a viewer is signed out, terminal and all', true);
+  }
   await make('people/remove', { id: people.find((p) => p.user === 'vic').id });
-  await viewer.until('!!document.querySelector("dialog.login #login-user")');
-  expect('somebody removed is at the sign-in screen', await viewer.ask('GET', 'sessions') === 401);
+  await viewer.until(`!!document.querySelector("dialog.login ${sso ? '#noentry-why' : '#login-user'}")`);
+  expect('somebody removed is out', await viewer.ask('GET', 'sessions') === (sso ? 403 : 401));
+  // The other one watches as a viewer now: theirs goes with their page.
+  if (sso) await editor.send('Page.close');
   expect('their terminals are closed', await waitFor(() => !tmux('list-clients', '-t', `=${session}`, '-F', '#{client_readonly}').includes('1')));
   const audit = await owner.json('people/audit');
   expect('the owner can read who did what', audit.some((e) => e.user === 'vic' && e.status === 403 && e.action === 'POST /sessions/send') && !JSON.stringify(audit).includes('touch typed-by-viewer'));
@@ -244,6 +314,12 @@ try {
   await owner.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await sleep(400);
   await owner.shot('people-phone');
+  if (sso) {
+    await phone.evaluate(`import('/js/settings/surface.js').then((s) => s.openSettings('security'))`);
+    await phone.click('#auth-logout');
+    await phone.until('location.pathname === "/sso/login"');
+    expect('signing out is the proxy\'s', true);
+  }
   expect('no uncaught exception', !exceptions.length, exceptions.join('\n'));
 } catch (e) {
   console.error(e.stack || e);

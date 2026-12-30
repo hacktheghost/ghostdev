@@ -30,6 +30,11 @@
 #   --auth         the built-in sign-in on (GHOSTDEV_AUTH=password), with a password made here:
 #                  UI_STACK_USER and UI_STACK_PASSWORD say what to type. With --ttyd the proxy
 #                  asks the server before /tty, as nginx does
+#   --sso          people signed in by a proxy (GHOSTDEV_AUTH=proxy), on the path of a real install:
+#                  a stand-in identity proxy (scripts/ui-sso-proxy.mjs), a real nginx of this
+#                  stack with the site install.sh renders, ttyd and the server. Implies --ttyd;
+#                  the owner is UI_STACK_USER, /sso/as?user=NAME signs in as NAME, and
+#                  UI_STACK_NGINX is nginx itself, which a client could reach on a LAN
 #   --relay        a relay of its own (relay/server.js) on a free loopback port, and remote access
 #                  through it (UI_STACK_RELAY, and UI_STACK_RELAY_PID to take it down)
 #   --host-terminal  terminals of the session host instead of tmux: needs GHOSTDEV_HOST_BIN
@@ -42,7 +47,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0 RELAY=0 HOST_TERMINAL=0 TTYD=0 FAKE_NPM=0 LABEL=ui-stack FAKE_HOST=0
+FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0 RELAY=0 HOST_TERMINAL=0 TTYD=0 SSO=0 FAKE_NPM=0 LABEL=ui-stack FAKE_HOST=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --fake-usage) FAKE_USAGE=1 ;;
@@ -55,13 +60,14 @@ while [[ $# -gt 0 ]]; do
     --preview) PREVIEW=1 ;;
     --open) OPEN=1 ;;
     --auth) AUTH=1 ;;
+    --sso) SSO=1 TTYD=1 ;;
     --relay) RELAY=1 ;;
     --host-terminal) HOST_TERMINAL=1 ;;
     --ttyd) TTYD=1 ;;
     --keep) KEEP=1 ;;
     --label) LABEL="${2:?--label needs a name}"; shift ;;
     --) shift; break ;;
-    -h|--help) sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
     *) echo "ui-stack: unknown option $1" >&2; exit 2 ;;
   esac
   shift
@@ -70,6 +76,10 @@ for tool in node tmux git; do
   command -v "$tool" >/dev/null 2>&1 || { echo "ui-stack: $tool not found on PATH" >&2; exit 1; }
 done
 [[ "$TTYD" -eq 0 ]] || command -v ttyd >/dev/null 2>&1 || { echo "ui-stack: --ttyd needs ttyd on PATH" >&2; exit 1; }
+# Debian keeps nginx in /usr/sbin, which a user's PATH may not have.
+NGINX="$(command -v nginx || echo /usr/sbin/nginx)"
+[[ "$SSO" -eq 0 || -x "$NGINX" ]] || { echo "ui-stack: --sso needs nginx" >&2; exit 1; }
+[[ "$SSO" -eq 0 || "$AUTH" -eq 0 ]] || { echo "ui-stack: --sso and --auth are two ways of signing in" >&2; exit 2; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/ghostdev-ui-stack.XXXXXX")"
 TMP_HOME="$WORK/home" STATE_DIR="$WORK/state" FILES_ROOT="$WORK/files" TMUX_DIR="$WORK/tmux" BIN_DIR="$WORK/bin"
@@ -77,7 +87,7 @@ mkdir -p "$TMP_HOME" "$FILES_ROOT" "$BIN_DIR"
 mkdir -m 0700 -p "$STATE_DIR" "$TMUX_DIR"
 TMUX_SOCKET=""
 
-SERVER_PID="" REGISTRY_PID="" RELAY_PID="" HOST_PID="" TTYD_PID="" PROXY_PID=""
+SERVER_PID="" REGISTRY_PID="" RELAY_PID="" HOST_PID="" TTYD_PID="" PROXY_PID="" NGINX_PID=""
 CLEANED=0
 cleanup() {
   local rc=$?
@@ -93,6 +103,7 @@ cleanup() {
   [[ -z "$RELAY_PID" ]] || kill -TERM "$RELAY_PID" 2>/dev/null || true
   [[ -z "$HOST_PID" ]] || kill -TERM "$HOST_PID" 2>/dev/null || true
   [[ -z "$PROXY_PID" ]] || kill -TERM "$PROXY_PID" 2>/dev/null || true
+  [[ -z "$NGINX_PID" ]] || kill -TERM "$NGINX_PID" 2>/dev/null || true
   [[ -z "$TTYD_PID" ]] || kill -TERM "$TTYD_PID" 2>/dev/null || true
   [[ -z "$REGISTRY_PID" ]] || kill -TERM "$REGISTRY_PID" 2>/dev/null || true
   # Only this stack's private tmux server (derived from STATE_DIR, inside TMUX_DIR).
@@ -112,7 +123,8 @@ unset TMUX TMUX_PANE GHOSTDEV_TMUX_SOCKET GHOSTDEV_TMUX_USER GHOSTDEV_HOST_ENDPO
   GHOSTDEV_TERMINAL GHOSTDEV_URL GHOSTDEV_WS GHOSTDEV_TOKEN GHOSTDEV_SESSION \
   GHOSTDEV_WORKSPACE GHOSTDEV_API GHOSTDEV_CLI GHOSTDEV_SKILL GHOSTDEV_AGENT_HINT \
   GHOSTDEV_HOST_STATS_MODULE GHOSTDEV_FAKE_AGENT GHOSTDEV_AGENT_REGISTRY GHOSTDEV_AGENT_UPDATES \
-  GHOSTDEV_AGENT_PATH GHOSTDEV_NODE_DIST GHOSTDEV_PLUGIN_CATALOG GHOSTDEV_SHELL GHOSTDEV_TTYD_PORT GHOSTDEV_CHECK_ORIGIN
+  GHOSTDEV_AGENT_PATH GHOSTDEV_NODE_DIST GHOSTDEV_PLUGIN_CATALOG GHOSTDEV_SHELL GHOSTDEV_TTYD_PORT GHOSTDEV_CHECK_ORIGIN \
+  GHOSTDEV_TRUSTED_PROXIES GHOSTDEV_INSTALL_BASIC_AUTH GHOSTDEV_INSTALL_TELEGRAM_TOKEN ${!GHOSTDEV_AUTH@}
 
 TMUX_SOCKET="$(node -e 'console.log(require(process.argv[1]).loadConfig({ HOME: process.argv[2], GHOSTDEV_STATE_DIR: process.argv[3] }).tmuxSocket)' \
   "$ROOT/server/lib/config.js" "$TMP_HOME" "$STATE_DIR")"
@@ -337,12 +349,37 @@ free_port() { node -e 'const s = require("net").createServer(); s.listen(0, "127
 # The server attaches the terminals another machine opens here: it has to know where ttyd is.
 TTYD_PORT="$(free_port)"
 
+WEB_ROOT="$ROOT/web" HEALTH=/api/healthz SSO_SET=()
+if [[ "$SSO" -eq 1 ]]; then
+  # The identity proxy connects from an address of its own (all of 127/8 is this machine), so
+  # that every other client of nginx is somebody else, as on a real network.
+  SSO_FROM=127.0.0.9 SSO_HEADER=X-authentik-username NGINX_PORT="$(free_port)"
+  export UI_STACK_USER=ui UI_STACK_NGINX="http://127.0.0.1:$NGINX_PORT"
+  mkdir -p "$WORK/install/etc" "$WORK/nginx"
+  printf 'GHOSTDEV_STATS_PORT="%s"\nGHOSTDEV_TTYD_PORT="%s"\n' "$PORT" "$TTYD_PORT" > "$WORK/install/etc/ghostdev.env"
+  "$ROOT/install/install.sh" --root "$WORK/install" --user "$(id -un)" --port "$NGINX_PORT" --auth proxy \
+    --sso-owner "$UI_STACK_USER" --sso-proxy "$SSO_FROM" --sso-header "$SSO_HEADER" --sso-logout-url /sso/out >"$WORK/install.log" 2>&1 \
+    || { echo "ui-stack: install.sh --root failed:" >&2; tail -n 20 "$WORK/install.log" >&2; exit 1; }
+  while IFS= read -r line; do SSO_SET+=("$(sed 's/="\(.*\)"$/=\1/' <<< "$line")"); done < <(grep -E '^GHOSTDEV_(AUTH|TRUSTED_PROXIES)' "$WORK/install/etc/ghostdev.env")
+  UI_STACK_SSO_SECRET="$(sed -n 's/^GHOSTDEV_AUTH_PROXY_SECRET="\(.*\)"$/\1/p' "$WORK/install/etc/ghostdev.env")"
+  export UI_STACK_SSO_SECRET UI_STACK_SSO_HEADER="$SSO_HEADER"
+  sed "s#root /var/www/ghostdev;#root $ROOT/web;#" "$WORK/install/etc/nginx/sites-available/ghostdev.conf" > "$WORK/nginx/site.conf"
+  {
+    echo "daemon off; worker_processes 1; pid $WORK/nginx/pid; error_log $WORK/nginx/error.log;"
+    echo "events {}"
+    echo "http { include /etc/nginx/mime.types; access_log off;"
+    for kind in client_body proxy fastcgi uwsgi scgi; do echo "${kind}_temp_path $WORK/nginx/$kind;"; done
+    echo "include $WORK/nginx/site.conf; }"
+  } > "$WORK/nginx/nginx.conf"
+  WEB_ROOT="" HEALTH=/healthz
+fi
+
 env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" GHOSTDEV_TTYD_PORT="$TTYD_PORT" "${AGENT_PATH_SET[@]}" "${RELAY_SET[@]}" "${TERMINAL_SET[@]}" "${HOST_SET[@]}" \
   GHOSTDEV_AGENT_UPDATES="$AGENT_UPDATES" GHOSTDEV_AGENT_REGISTRY="$REGISTRY_URL" \
   GHOSTDEV_STATE_DIR="$STATE_DIR" GHOSTDEV_FILES_ROOT="$FILES_ROOT" \
-  GHOSTDEV_WEB_ROOT="$ROOT/web" GHOSTDEV_STATS_BIND=127.0.0.1 GHOSTDEV_STATS_PORT="$PORT" \
+  GHOSTDEV_WEB_ROOT="$WEB_ROOT" GHOSTDEV_STATS_BIND=127.0.0.1 GHOSTDEV_STATS_PORT="$PORT" \
   GHOSTDEV_ENTER_KEY="$ENTER_KEY" GHOSTDEV_NODE_LABEL="$LABEL" GHOSTDEV_SHOW_PUBLIC_IP=false \
-  GHOSTDEV_PUSH=false GHOSTDEV_LOGIN_PATH=false GHOSTDEV_AUTH="$AUTH_MODE" \
+  GHOSTDEV_PUSH=false GHOSTDEV_LOGIN_PATH=false GHOSTDEV_AUTH="$AUTH_MODE" "${SSO_SET[@]}" \
   $([[ "$FAKE_AGENT" -eq 1 ]] && echo GHOSTDEV_FAKE_AGENT=1) \
   $([[ "$PREVIEW" -eq 1 ]] && echo "GHOSTDEV_PREVIEW_PORT=$PREVIEW_PORT GHOSTDEV_PREVIEW_ORIGIN=$PREVIEW_ORIGIN") \
   node "$ROOT/server/index.js" >"$WORK/server.log" 2>&1 &
@@ -355,7 +392,7 @@ for _ in $(seq 200); do
     tail -n 20 "$WORK/server.log" >&2
     exit 1
   fi
-  node -e 'fetch(process.argv[1]).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))' "$ORIGIN/api/healthz" && break
+  node -e 'fetch(process.argv[1]).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))' "$ORIGIN$HEALTH" && break
   sleep 0.1
 done
 
@@ -365,9 +402,22 @@ if [[ "$TTYD" -eq 1 ]]; then
     "$ROOT/config/ghostdev-ttyd" >"$WORK/ttyd.log" 2>&1 &
   TTYD_PID=$!
   PROXY_PORT="$(free_port)"
-  node "$ROOT/scripts/ui-tty-proxy.mjs" "$PROXY_PORT" "$PORT" "$TTYD_PORT" $([[ "$AUTH" -eq 0 ]] || echo auth) >"$WORK/proxy.log" 2>&1 &
+  if [[ "$SSO" -eq 1 ]]; then
+    "$NGINX" -e "$WORK/nginx/error.log" -c "$WORK/nginx/nginx.conf" >"$WORK/nginx/log" 2>&1 &
+    NGINX_PID=$!
+    SSO_SECRET="$UI_STACK_SSO_SECRET" node "$ROOT/scripts/ui-sso-proxy.mjs" "$PROXY_PORT" "$NGINX_PORT" "$SSO_FROM" "$SSO_HEADER" >"$WORK/proxy.log" 2>&1 &
+  else
+    node "$ROOT/scripts/ui-tty-proxy.mjs" "$PROXY_PORT" "$PORT" "$TTYD_PORT" $([[ "$AUTH" -eq 0 ]] || echo auth) >"$WORK/proxy.log" 2>&1 &
+  fi
   PROXY_PID=$!
   ORIGIN="http://127.0.0.1:${PROXY_PORT}"
+  if [[ "$SSO" -eq 1 ]]; then
+    for _ in $(seq 100); do
+      node -e 'Promise.all([fetch(process.argv[1] + "/api/healthz"), fetch(process.argv[2] + "/sso/login")]).then((r) => process.exit(r.every((x) => x.ok) ? 0 : 1), () => process.exit(1))' "$UI_STACK_NGINX" "$ORIGIN" && break
+      kill -0 "$NGINX_PID" 2>/dev/null || { echo "ui-stack: nginx stopped:" >&2; tail -n 20 "$WORK/nginx/error.log" "$WORK/nginx/log" >&2; exit 1; }
+      sleep 0.1
+    done
+  fi
   for _ in $(seq 100); do
     # ttyd itself, and then the proxy, which refuses (401) with the sign-in on.
     node -e 'const [ttyd, front] = process.argv.slice(1); fetch(ttyd + "/tty/").then((r) => (r.ok ? fetch(front + "/tty/") : r)).then((r) => process.exit(r.ok || r.status === 401 ? 0 : 1), () => process.exit(1))' \

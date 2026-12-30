@@ -61,6 +61,7 @@ function connect() {
     retryDelay = 2000;
     setStreaming(true);
     store.setOnline(true);
+    bus.emit('stream-open'); // ours, not the server's
     // Anything emitted while disconnected is gone; read the current state again.
     for (const name of ['sessions', 'workspaces', 'projects', 'usage', 'notices']) refresh(name);
   });

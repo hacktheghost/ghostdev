@@ -14,6 +14,7 @@ import { fail, toast } from '../ui/toast.js';
 import { closeMenu, closePopovers } from '../ui/menu.js';
 import { createRasterPicture } from '../fx/art.js';
 import { myRole, setRole } from '../core/role.js';
+import { bus } from '../core/live.js';
 
 const roleName = (role) => t('pp_' + role);
 
@@ -207,7 +208,7 @@ async function askProxy() {
   if (answer.type === 'opaqueredirect' || [401, 403].includes(answer.status)) { ended(); return; }
   if (!answer.ok) return; // the server is away: the app says so
   const now = await answer.json().catch(() => null);
-  if (now && (!now.authenticated || now.user !== status.user || now.role !== status.role)) ended();
+  if (now && (!now.authenticated || now.user !== status.user || now.role !== status.role)) ended(now);
 }
 
 // Somebody opened an invitation: they choose a password and are signed in. Resolves only to go on
@@ -266,8 +267,10 @@ async function showInvitation(token) {
 // The server says this page has no session any more (it expired, or was ended elsewhere).
 // Reloading takes the page's terminals and streams down with it; the sign-in screen that
 // follows says why. Should the reload change nothing, the screen is shown in place instead.
-function ended() {
+function ended(now) {
   if (leaving) return;
+  // Still let in, as somebody else or in another role: only another page is needed.
+  if (now?.authenticated) { location.reload(); return; }
   const before = Number(stored((s) => s.getItem(ENDED))) || 0;
   if (screen || Date.now() - before < 10000) { if (status.mode === 'proxy') showNoEntry(); else showScreen('auth_expired'); return; }
   stored((s) => s.setItem(ENDED, String(Date.now())));
@@ -277,7 +280,12 @@ function ended() {
 async function signOut(everywhere) {
   if (everywhere && !await askDialog({ title: t('auth_signOutAllTitle'), body: t('auth_signOutAllBody'), okLabel: t('auth_signOutAll'), danger: true })) return;
   leaving = true;
-  if (status.mode === 'proxy') { location.assign(status.signOutUrl); return; }
+  if (status.mode === 'proxy') {
+    // A browser may keep the page it leaves for a while, open terminals and all.
+    for (const frame of document.querySelectorAll('iframe')) frame.remove();
+    location.assign(status.signOutUrl);
+    return;
+  }
   try {
     await post(everywhere ? 'auth/logout-all' : 'auth/logout');
     stored((s) => s.removeItem(ENDED));
@@ -328,4 +336,6 @@ export function init() {
   $('auth-logout-all').hidden = true;
   setInterval(askProxy, ASK_MS);
   document.addEventListener('visibilitychange', askProxy);
+  // Another role or other projects cut the event stream; it comes back as who they are now.
+  bus.on('stream-open', askProxy);
 }

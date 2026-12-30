@@ -90,6 +90,7 @@ const RULES = {
   'preview.needsSession': none,
   // the built-in sign-in
   'auth.required': none, 'auth.invalid': none, 'auth.notConfigured': none, 'auth.off': none,
+  'auth.proxyRequired': none, 'auth.proxyName': none, 'auth.notAdded': pick('user'),
   'auth.throttled': pick('seconds'),
   // crews, missions, tasks and messages (every orchestration refusal has a code)
   'check.blocking': (p, x) => ({ checks: Array.isArray(p.checks) ? x.list(p.checks) : undefined }),
