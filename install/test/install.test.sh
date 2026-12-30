@@ -30,8 +30,8 @@ check "allowlist rendered" grep -q 'allow 127.0.0.1; allow ::1; allow 192.0.2.10
 api_csp() { grep -qE "^ +~\^/api\(/\|\\\$\) +\"default-src 'none'; [^\"]*frame-ancestors 'self'; sandbox\";\$" "$1" && ! grep -E '^ +~\^/api' "$1" | grep -qE "script-src|unsafe-eval|allow-same-origin"; }
 tty_csp() { grep -qE "^ +~\^/tty\(/\|\\\$\) +\"frame-ancestors 'self'\";\$" "$1"; }
 check "the API gets a policy that runs nothing" api_csp "$site"
-# The first expression that matches wins, so the page of a plugin comes before the rest of the API.
-page_csp() { [ "$(grep -oE '^ +~\^/api[^ ]*' "$1" | tr -d ' ' | tr '\n' ' ')" = '~^/api/plugins/page$ ~^/api(/|$) ' ] && grep -qE "^ +~\^/api/plugins/page\\\$ +\"frame-ancestors 'self'; sandbox allow-scripts\";\$" "$1"; }
+# The first expression that matches wins, so the page of a plugin and the pages agents publish come before the rest of the API.
+page_csp() { [ "$(grep -oE '^ +~\^/api[^ ]*' "$1" | tr -d ' ' | tr '\n' ' ')" = '~^/api/plugins/page$ ~^/api/artifacts/page/ ~^/api(/|$) ' ] && grep -qE "^ +~\^/api/plugins/page\\\$ +\"frame-ancestors 'self'; sandbox allow-scripts\";\$" "$1"; }
 check "the page of a plugin runs in a sandbox" page_csp "$site"
 check "the terminal page keeps only the framing rule" tty_csp "$site"
 same_csp() { diff <(sed -n '/^map \$uri \$ghostdev_csp/,/^}/p' "$repo/install/nginx-ghostdev.conf.tmpl") <(sed -n '/^map \$uri \$ghostdev_csp/,/^}/p' "$repo/docker/nginx.conf.tmpl"); }
