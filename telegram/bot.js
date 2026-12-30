@@ -30,7 +30,7 @@ const INBOX_TTL_MS = 24 * 3600 * 1000;
 const NOTIFY_POLL_MS = 10000;
 const PERMISSION_MODES = ['default', 'acceptEdits', 'auto', 'bypassPermissions', 'manual', 'dontAsk', 'plan'];
 const SESSION_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$/;
-const SECRET_ENV = ['GHOSTDEV_TELEGRAM_TOKEN', 'TELEGRAM_BOT_TOKEN', 'GHOSTDEV_BASIC_AUTH', 'GHOSTDEV_PROXMOX_TOKEN_SECRET'];
+const SECRET_ENV = ['GHOSTDEV_TELEGRAM_TOKEN', 'TELEGRAM_BOT_TOKEN', 'GHOSTDEV_BASIC_AUTH', 'GHOSTDEV_PROXMOX_TOKEN_SECRET', 'GHOSTDEV_RELAY_TOKEN'];
 
 // ---------------------------------------------------------------------------
 // Bot strings (Claude itself answers in whatever language you write)

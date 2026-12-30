@@ -5,6 +5,6 @@
   "main": "server.js",
   "private": true,
   "engines": { "node": ">=20" },
-  "scripts": { "start": "node server.js", "test": "node --test" },
+  "scripts": { "start": "node server.js", "test": "node --test ../server/test/relay-units.test.js ../server/test/relay-e2e.test.js" },
   "license": "MIT"
 }

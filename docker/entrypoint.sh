@@ -73,7 +73,7 @@ trap 'stopping=1' TERM INT
 start_telegram() {
   # $1: seconds to wait first (restart back-off).
   (sleep "$1"
-   exec env -u GHOSTDEV_PROXMOX_TOKEN_SECRET -u GHOSTDEV_BASIC_AUTH \
+   exec env -u GHOSTDEV_PROXMOX_TOKEN_SECRET -u GHOSTDEV_BASIC_AUTH -u GHOSTDEV_RELAY_TOKEN \
      node /opt/ghostdev-telegram/bot.js) &
   TG_PID=$!
 }
