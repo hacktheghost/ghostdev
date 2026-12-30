@@ -5,7 +5,7 @@ const { createHarness, waitFor } = require('./helpers/server-harness');
 
 const box = createHarness('gdsse-');
 let app;
-test.before(async () => { app = await box.boot({}, { events: { maxClients: 3, heartbeat: 30, maxBuffer: 64 * 1024 } }); });
+test.before(async () => { app = await box.boot({ GHOSTDEV_QWEN_USAGE: 'off' }, { events: { maxClients: 3, heartbeat: 30, maxBuffer: 64 * 1024 } }); });
 test.after(box.cleanup);
 
 const emit = (type, payload) => app.server.app.parts.events.emit(type, payload);
@@ -71,4 +71,25 @@ test('closing the server ends the streams', async () => {
   await stream.wait('sessions');
   await other.close();
   await waitFor(() => stream.closed(), { what: 'stream to close' });
+});
+
+test('what happens while the first data is being gathered follows it', async () => {
+  const { sessions } = app.server.app.parts;
+  const list = sessions.list;
+  let answer;
+  const gathering = new Promise((started) => {
+    sessions.list = () => { started(); return new Promise((r) => { answer = r; }); };
+  });
+  const stream = app.subscribe();
+  await gathering;
+  sessions.list = list;
+  assert.strictEqual(clients(), 1);
+  emit('notice', { id: 'meanwhile' });
+  emit('usage', { old: true });
+  answer([]);
+  await stream.wait('notice', (n) => n.id === 'meanwhile');
+  assert.deepStrictEqual(stream.events.slice(0, 3).map((x) => x.type), ['restore', 'sessions', 'usage']);
+  assert.ok(!stream.events.some((x) => x.type === 'usage' && x.data.old), 'read again when it was sent');
+  stream.close();
+  await gone();
 });

@@ -5,6 +5,7 @@ import { addStrings, t } from '../../i18n/index.js';
 import strings from '../../i18n/crews.js';
 import { COMMANDS } from '../../app/commands.js';
 import * as sidebar from '../../sidebar/index.js';
+import { noticeOpeners } from '../../topbar/inbox.js';
 import * as data from './data.js';
 import { assign, openCrews } from './home.js';
 import { openCrewEditor } from './editor.js';
@@ -30,5 +31,11 @@ export function initCrews() {
     { needs: 'owner', label: t('or_crAssignMission'), icon: 'or-crew', action: () => assign({ projectId: row.id }) },
     { label: t('or_crTitle'), icon: 'or-crew', action: () => openCrews({ tab: 'missions', project: row.id }) },
   ]));
+  // What asks for a decision, or says how a mission ended, is answered in its office.
+  noticeOpeners.push((n) => {
+    if (!/^(crew\.approve$|mission\.)/.test(n.code || '') || !data.missions.has(n.params?.mission)) return false;
+    openOffice(n.params.mission);
+    return true;
+  });
   data.start();
 }

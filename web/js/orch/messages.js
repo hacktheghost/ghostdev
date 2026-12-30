@@ -22,6 +22,7 @@ export function openMessages(projectId, thread) {
     key: 'messages:' + projectId,
     title: () => t('or_messagesTitle', { name: store.project(projectId)?.name || '' }),
     icon: 'or-chat',
+    project: projectId,
     build: (root) => messagesView(root, projectId),
   });
   for (const view of views) view.takeIntent();

@@ -102,6 +102,8 @@ function loadConfig(env, options = {}) {
     showPublicIp: (env.GHOSTDEV_SHOW_PUBLIC_IP || 'true') !== 'false',
     tmuxUser,
     tmuxSocket,
+    // The configuration a new tmux server starts with; tmux's own rules when not given.
+    tmuxArgs: env.GHOSTDEV_TMUX_CONF ? ['-f', env.GHOSTDEV_TMUX_CONF] : [],
     tmuxSocketName: env.GHOSTDEV_TERMINAL === 'host' ? null : tmuxSocketName(tmuxSocket),
     // Reading another user's tmux works as root; starting agents as that user does not.
     canLaunch: !(tmuxUser && tmuxUser !== 'root' && process.getuid && process.getuid() === 0),

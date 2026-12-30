@@ -190,6 +190,19 @@ export function draftProblems(draft) {
   return out;
 }
 
+// What the editor saves of a crew; the rest (id, dates) is the server's.
+const CREW_FIELDS = ['name', 'description', 'projects', 'members', 'limits', 'approveSpawns', 'autoAllowCrewCommands', 'paused'];
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The fields of a draft that differ from the crew it was made from: only those are saved. */
+export const draftChanges = (draft, base) => Object.fromEntries(CREW_FIELDS.filter((k) => !same(draft[k], base[k])).map((k) => [k, draft[k]]));
+
+/** A draft left open, on the crew as it is now: what the user changed stays, the rest follows. */
+export const rebaseDraft = (draft, base, crew) => ({ ...structuredClone(crew), ...draftChanges(draft, base) });
+
+/** Whether a crew can be given a mission in a project. */
+export const takes = (crew, projectId) => crew.projects === 'all' || crew.projects.includes(projectId);
+
 /** There is always exactly one lead: choosing one unsets the others, removing it moves it up. */
 export function withLead(members, index) {
   const at = index ?? members.findIndex((m) => m.lead);

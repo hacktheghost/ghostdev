@@ -32,7 +32,15 @@ fn repo_root() -> PathBuf {
     plain(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap())
 }
 
+/// The checkout, or the files of an installed or unpacked application (CI, after the packages
+/// are built): `GHOSTDEV_TEST_BUNDLE=<folder of the executables>:<resource folder>`.
 fn layout() -> Layout {
+    if let Some(bundle) = std::env::var_os("GHOSTDEV_TEST_BUNDLE") {
+        let dirs: Vec<PathBuf> = std::env::split_paths(&bundle).collect();
+        let layout = Layout::bundled(&dirs[0], &dirs[1]);
+        layout.check().expect("GHOSTDEV_TEST_BUNDLE names a complete application");
+        return layout;
+    }
     let target = repo_root().join("desktop/target/debug");
     let layout = Layout::checkout(&repo_root(), &target, std::env::var_os("PATH").as_deref());
     layout.check().expect("build the host first (cargo build -p ghostdev-host) and have node in PATH");
@@ -433,8 +441,9 @@ fn server_environment_is_the_dev_script_plus_stop_on_stdin() {
     assert_eq!(get("GHOSTDEV_PUSH").as_deref(), Some("false"));
     assert_eq!(get("GHOSTDEV_STOP_ON_STDIN").as_deref(), Some("1"));
     assert_eq!(get("GHOSTDEV_STATE_DIR"), Some(scratch.state().to_string_lossy().into_owned()));
-    assert_eq!(get("GHOSTDEV_WEB_ROOT"), Some(repo_root().join("web").to_string_lossy().into_owned()));
+    assert_eq!(get("GHOSTDEV_WEB_ROOT"), Some(cfg.layout.web_root.to_string_lossy().into_owned()));
     assert_eq!(get("GHOSTDEV_FILES_ROOT"), Some(scratch.home().to_string_lossy().into_owned()));
+    assert_eq!(get("GHOSTDEV_DESKTOP_VERSION"), None, "only the application has a version to update");
     // Every variable set here but the stop flag is one the script sets for the server.
     let script = fs::read_to_string(repo_root().join("scripts/dev-host-stack.sh")).unwrap();
     for (name, _) in &env {

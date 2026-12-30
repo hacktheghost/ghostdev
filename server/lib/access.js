@@ -141,6 +141,7 @@ GET /handoff/options GET /handoff/draft GET /handoff/list GET /handoff/get POST 
 GET /harness GET /harness/starters GET /harness/file GET /harness/trash GET /harness/audit
 POST /harness/file/save POST /harness/item/create POST /harness/item/delete POST /harness/item/restore POST /harness/settings/patch
 GET /machines POST /machines/add POST /machines/update POST /machines/remove POST /machines/retry POST /machines/allow POST /machines/allow/cancel POST /machines/revoke
+GET /machines/ssh/job POST /machines/ssh/add POST /machines/ssh/accept POST /machines/ssh/cancel
 GET /machines/call POST /machines/call PUT /machines/call DELETE /machines/call PATCH /machines/call POST /machines/ticket
 GET /fanout GET /fanout/get POST /fanout/create POST /fanout/pick POST /fanout/remove
 POST /messages/read POST /pastes/remove
@@ -152,6 +153,7 @@ GET /relay POST /relay/pair POST /relay/pair/cancel POST /relay/revoke POST /rel
 GET /roots POST /roots/check POST /roots/add POST /roots/remove
 POST /artifacts/remove POST /artifacts/links POST /artifacts/share POST /artifacts/unshare
 GET /sessions/restore/settings POST /sessions/restore/settings
+GET /desktop/update POST /desktop/update POST /desktop/update/check
 GET /db/files POST /db/save POST /db/test POST /db/remove
 GET /plugins GET /plugins/places GET /plugins/file GET /plugins/page POST /plugins/install POST /plugins/enable POST /plugins/disable POST /plugins/update POST /plugins/remove
 `.trim().split(/\s+(?=[A-Z]+ \/)/);

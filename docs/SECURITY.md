@@ -136,6 +136,14 @@ Off until the user adds a machine or lets one in. Guide: [machines.md](machines.
 - With `GHOSTDEV_AUTH=password`, "sign everybody out" and a new password end the access of every machine. Without a sign-in, whoever can open ghostdev, local processes included, can let a machine in.
 - Over plain `http` the token travels readable. ghostdev asks before it does that.
 
+Machines added [by SSH](machines.md#by-ssh):
+
+- The system's `ssh` does it, with `BatchMode=yes` and `StrictHostKeyChecking=yes`. ghostdev never handles private keys, passwords or passphrases, and does not forward the agent.
+- An unknown host key is shown with its fingerprint and written to the user's `known_hosts` only after an explicit yes that names that fingerprint. A changed one is refused and never replaced. Accepting without comparing is trust on first use, with its risk.
+- The address is checked by shape, passed as arguments after `--`, and never through a shell. A leading `-` is refused. Remote commands are constant texts.
+- A copy of this server is written to `~/.ghostdev/remote` (0700) and runs there as that user, on loopback, reached through `ssh -L` between two loopback ports. Other users of that machine can connect to the port, and get `401`: the gateway's key is random and discarded, and `/api/peer/` wants the token of the pair, of which only the SHA-256 is there.
+- **Weak points.** The token is sent to whatever listens on the port: a local user of the other machine who takes it while its server is down can collect the token and use it from there once the server is back. The same holds for the forwarded port here, in the instant between ssh ending and ghostdev noticing. And this ghostdev can do whatever the SSH keys and the agent of its user can.
+
 ## Built-in sign-in
 
 Off by default (`GHOSTDEV_AUTH=off`): nothing below exists then, no route asks for anything new and no file is written. `GHOSTDEV_AUTH=password` turns it on, `proxy` is [another way](#sign-in-by-a-reverse-proxy); any other value stops the server at start instead of leaving it open. Setting it up: [configuration.md](configuration.md#built-in-sign-in).
@@ -434,6 +442,7 @@ A [plugin](plugins.md) is third-party code or instructions. Installing one runs 
 - `GHOSTDEV_FILES_ROOT`, the other allowed folders and `GHOSTDEV_FILES_READONLY` restrict the file panel and the harness manager, not terminals, agents or git operations. They are not a sandbox.
 - **No host name check.** nginx answers for any `Host`. A malicious web page could use DNS rebinding to reach an unauthenticated instance on localhost or your LAN. Turn on authentication if that matters to you: with `GHOSTDEV_AUTH=password` or basic auth such a page gets nothing without the cookie or the password.
 - **Outbound requests.** With `GHOSTDEV_SHOW_PUBLIC_IP=true` (default) the server asks api.ipify.org for the public IP. Git fetch, pull and push and `gh` contact your remotes. "Generate" for a commit message sends the staged diff to Claude. The optional Telegram bridge sends messages, and screen excerpts, to Telegram. Agents have their own network access.
+- **Update check of the desktop application.** Once a day it reads one public file (by default from GitHub), with a plain `GET` that has no version, system or identifier in it; the host of the file sees the IP address and the time. It accepts only `https`, does not follow a redirect to this machine, and offers `https` links that open in the browser: nothing is downloaded or run. Settings, About or `GHOSTDEV_UPDATE_URL=off` turns it off. A server installation never does this.
 - **Push notifications.** For each subscribed device the server posts to the browser vendor's push service (Google, Mozilla, Apple, Microsoft) an encrypted message holding the kind of notice, the workspace or session name and ids, never screen text; the service sees the server's IP address and the timing. Nothing is sent until a device subscribes; `GHOSTDEV_PUSH=false` turns it off. See [push.md](push.md).
 - The Proxmox host stats provider does not verify the TLS certificate. See [host-stats.md](host-stats.md).
 

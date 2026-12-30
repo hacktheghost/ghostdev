@@ -41,6 +41,10 @@ pub struct Config {
     pub show_public_ip: bool,
     /// `GHOSTDEV_PUSH`. Off, as in the dev script: the shell has native notifications.
     pub push: bool,
+    /// The application's version, for the server's update check. `None`, as in most tests: no check.
+    pub app_version: Option<String>,
+    /// Which download a newer version would be: a key of the update manifest (docs/desktop-plan.md).
+    pub package: &'static str,
     pub timeouts: Timeouts,
 }
 
@@ -55,6 +59,8 @@ impl Config {
             host_idle_exit: 600,
             show_public_ip: false,
             push: false,
+            app_version: None,
+            package: "",
             timeouts: Timeouts::default(),
         }
     }

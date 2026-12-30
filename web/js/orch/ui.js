@@ -66,11 +66,13 @@ const WINDOW_SIZES = {
 
 /*
  * Open (or show) a tab. `build(root)` fills it and returns { destroy() }; it runs again when
- * the language changes. `where` is the workbench view to open it in, the current one by
- * default.
+ * the language changes. `where` is the workbench view to open it in. A view about one project
+ * names it as `project` instead: it opens in the current view, or, when that is a workspace of
+ * another project, in one of its own.
  */
-export function openView({ key, title, icon: name, build, where }) {
+export function openView({ key, title, icon: name, build, where, project }) {
   uncover();
+  const place = where || (project ? wb.placeOf(project, 'orch:' + key) : undefined);
   let handle = null;
   handle = wb.openPanelTab({
     type: 'orch',
@@ -98,7 +100,7 @@ export function openView({ key, title, icon: name, build, where }) {
         },
       };
     },
-  }, where);
+  }, place);
   return handle;
 }
 

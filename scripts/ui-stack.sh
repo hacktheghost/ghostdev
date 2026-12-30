@@ -21,6 +21,9 @@
 #   --fake-npm     a machine on which `npm install -g` fails: stand-in Node 20.19.2 and npm 9.2.0
 #                  whose global folder belongs to root, and a registry and a nodejs.org on
 #                  loopback (server/test/helpers/fake-npm.js). Nothing real is installed
+#   --fake-ssh     a stand-in for ssh (server/test/helpers/fake-ssh.js): any address leads to a second
+#                  "machine" in this stack's folder (UI_STACK_SSH_DIR), with a home and a tmux of
+#                  its own. ~/.ssh is not touched and nothing goes out
 #   --no-clis      no agent CLI is found at all (the first-run offer to install one)
 #   --demo         a small git repository with changes in the files root (demo/)
 #   --preview      the preview proxy on a second free loopback port (UI_STACK_PREVIEW_ORIGIN),
@@ -47,7 +50,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0 RELAY=0 HOST_TERMINAL=0 TTYD=0 SSO=0 FAKE_NPM=0 LABEL=ui-stack FAKE_HOST=0
+FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0 RELAY=0 HOST_TERMINAL=0 TTYD=0 SSO=0 FAKE_NPM=0 LABEL=ui-stack FAKE_HOST=0 FAKE_SSH=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --fake-usage) FAKE_USAGE=1 ;;
@@ -55,6 +58,7 @@ while [[ $# -gt 0 ]]; do
     --fake-agent) FAKE_AGENT=1 ;;
     --fake-clis) FAKE_CLIS=1 ;;
     --no-clis) NO_CLIS=1 ;;
+    --fake-ssh) FAKE_SSH=1 ;;
     --fake-npm) FAKE_NPM=1 ;;
     --demo) DEMO=1 ;;
     --preview) PREVIEW=1 ;;
@@ -106,6 +110,7 @@ cleanup() {
   [[ -z "$NGINX_PID" ]] || kill -TERM "$NGINX_PID" 2>/dev/null || true
   [[ -z "$TTYD_PID" ]] || kill -TERM "$TTYD_PID" 2>/dev/null || true
   [[ -z "$REGISTRY_PID" ]] || kill -TERM "$REGISTRY_PID" 2>/dev/null || true
+  [[ "$FAKE_SSH" -eq 0 ]] || node "$ROOT/server/test/helpers/fake-ssh.js" --cleanup "$WORK/ssh" || true
   # Only this stack's private tmux server (derived from STATE_DIR, inside TMUX_DIR).
   if [[ -n "$TMUX_SOCKET" && "$TMUX_SOCKET" != "default" ]]; then
     TMUX_TMPDIR="$TMUX_DIR" tmux -L "$TMUX_SOCKET" kill-server 2>/dev/null || true
@@ -290,6 +295,12 @@ if [[ "$DEMO" -eq 1 ]]; then
     printf 'export const greet = (name) => `Hello, ${name}!`;\nexport const bye = () => "bye";\n' > greet.js
     printf 'notes\n' > notes.txt
   )
+fi
+
+if [[ "$FAKE_SSH" -eq 1 ]]; then
+  export FAKE_SSH_DIR="$WORK/ssh" UI_STACK_SSH_DIR="$WORK/ssh"
+  node "$ROOT/server/test/helpers/fake-ssh.js" --setup "$FAKE_SSH_DIR" "$BIN_DIR"
+  [[ "$DEMO" -eq 0 ]] || cp -r "$FILES_ROOT/demo" "$FAKE_SSH_DIR/home/demo"
 fi
 
 PORT="$(node -e 'const s = require("net").createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); });')"

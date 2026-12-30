@@ -613,7 +613,7 @@ mod tests {
         let mut env = stages::base_env();
         env.insert("PS1".into(), "shell$ ".into());
         env.insert("ENV".into(), String::new());
-        let plan = Plan::load(&dir, env, &std::env::temp_dir(), vec!["sh".into()]);
+        let plan = Plan::load(&dir, env, &std::env::temp_dir(), vec!["sh".into()], Default::default());
         let (session, ended) = start(Work::Launch(Box::new(plan)));
         (dir, session, ended)
     }
@@ -858,7 +858,7 @@ mod windows_tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, content).unwrap();
         }
-        let plan = Plan::load(&dir, stages::base_env(), &std::env::temp_dir(), vec!["cmd.exe".into()]);
+        let plan = Plan::load(&dir, stages::base_env(), &std::env::temp_dir(), vec!["cmd.exe".into()], Default::default());
         let (session, ended) = start(Work::Launch(Box::new(plan)));
         let screen = screen_with(&session, "[ghostdev] Agent exited with status 3");
         assert!(screen.contains("agent-world"), "{screen}");

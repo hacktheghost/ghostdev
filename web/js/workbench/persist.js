@@ -3,7 +3,7 @@
 // turns the ghostdev 2 tab bar into the sessions layout.
 import { isOwner } from '../core/role.js';
 import { readStore, writeStore, settings } from '../core/settings.js';
-import { nodeId, makeLayout, sanitize, tabOrder } from '../layout/tree.js';
+import { groups, nodeId, makeLayout, sanitize, tabOrder } from '../layout/tree.js';
 import * as W from '../layout/windows.js';
 import { displayName, sessionNameFor } from '../sessions/labels.js';
 
@@ -70,14 +70,28 @@ export function loadLayout(key) {
   return { ...makeLayout(), tabs: new Map(), closed: new Set(), mode: defaultMode(), win: W.makeWindows() };
 }
 
+// The terminal a reload brings back in front where a view was: the one it was opened from, or
+// the one beside it.
+function behind(layout, { tabs, active }) {
+  const terminal = (id) => tabs.includes(id) && layout.tabs.get(id)?.kind === 'terminal';
+  const seen = new Set();
+  let id = active;
+  while (id && !terminal(id) && !seen.has(id)) { seen.add(id); id = layout.tabs.get(id)?.opener; }
+  if (terminal(id)) return id;
+  const at = tabs.indexOf(active);
+  return tabs.slice(0, Math.max(at, 0)).reverse().find(terminal) || tabs.find(terminal) || active;
+}
+
 export function saveLayout(key, layout) {
   if (key.startsWith('tmp-') || (key === SESSIONS && !isOwner())) return;
   // Panel tabs hold live mount functions; they are not restored after a reload.
   const tabs = {};
   for (const [id, tab] of layout.tabs) if (tab.kind === 'terminal') tabs[id] = { kind: 'terminal', session: tab.session, name: tab.name, agent: tab.agent };
   const known = new Set(Object.keys(tabs));
-  const kept = sanitize(JSON.parse(JSON.stringify({ root: layout.root, focus: layout.focus, max: layout.max })), known);
-  const win = W.sanitize(JSON.parse(JSON.stringify(layout.win)), known);
+  const plain = JSON.parse(JSON.stringify({ root: layout.root, focus: layout.focus, max: layout.max, win: layout.win }));
+  for (const holder of [...groups(plain.root), ...plain.win.list]) holder.active = behind(layout, holder);
+  const kept = sanitize(plain, known);
+  const win = W.sanitize(plain.win, known);
   writeStore(PREFIX + key, { root: kept.root, focus: kept.focus, max: kept.max, tabs, closed: [...layout.closed], mode: layout.mode, win });
   // Keep the ghostdev 2 key current, so going back to 2.x restores the same tabs.
   if (key === SESSIONS) {

@@ -200,6 +200,7 @@ test('ending a session or archiving a workspace waits for the user, who may say 
   const g = await ghost();
   const alive = async (name) => (await app().get('/sessions')).some((x) => x.name === name);
   const stream = app().subscribe();
+  await stream.wait('sessions');
 
   const asked = await ok(t.agent(g, 'POST', '/agent/assistant/kill', { session: b.session, reason: 'it is stuck' }));
   assert.strictEqual(asked.state, 'pending');

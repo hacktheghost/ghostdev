@@ -27,6 +27,7 @@ export function openBoard(projectId, intent) {
     key: 'board:' + projectId,
     title: () => t('or_boardTitle', { name: store.project(projectId)?.name || '' }),
     icon: 'or-board',
+    project: projectId,
     build: (root) => boardView(root, projectId),
   });
   for (const view of views) view.takeIntent();
@@ -462,7 +463,7 @@ function boardView(root, projectId) {
       column = tasks.get(intent.task).status;
       render();
       openEditor(intent.task);
-    }
+    } else if (intent.task) toast(t('or_taskDeleted'), 'error');
   }
 
   const offs = [

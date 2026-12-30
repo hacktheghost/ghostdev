@@ -138,7 +138,7 @@ The host's own environment, minus `GHOSTDEV_BASIC_AUTH`, `GHOSTDEV_TELEGRAM_TOKE
 | `stdin` | Optional file that becomes the agent's standard input. **Unix only**: on Windows the agent is not started and the reason is printed (status 127) |
 | `verbatim` | Marker for a cmd.exe command line in `argv/1`. Ignored on Unix; **refused on Windows** the same way as `stdin` |
 | `shell/<i>` | The interactive shell left behind. Default: `shellArgv` of `setDefaults`, else `$SHELL -l` (Windows: PowerShell 7, else Windows PowerShell, else `%ComSpec%`) |
-| `shell-env/<NAME>` | Added to the environment of that shell only |
+| `shell-env/<NAME>` | Added to the environment of that shell only. Without `shell/`, on top of `shellEnv` of `setDefaults` |
 
 Written back, as `<number>\n` through a temporary file and a rename: `setup-exit`, `exit`. Printed in the terminal, with the text of run-agent.sh: `[ghostdev] running the project setup command` (dim), `[ghostdev] setup failed with status N` (then the shell, without the agent), `[ghostdev] <label> exited with status N`. A command that cannot be started counts as status 127 and its reason is printed. With `http_proxy` or `HTTP_PROXY` set, `127.0.0.1,localhost` is appended to `NO_PROXY` and `no_proxy` (one variable on Windows, where the case of a name does not count).
 

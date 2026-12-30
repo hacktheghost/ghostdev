@@ -245,8 +245,9 @@ fn no_proxy_for_loopback(env: &mut Env, fold: bool) {
 
 impl Plan {
     /// `env` is the base environment with the request's variables; `cwd` the request's
-    /// directory, used when the launch directory names none; `shell` the default shell.
-    pub fn load(dir: &Path, mut env: Env, cwd: &Path, shell: Vec<String>) -> Plan {
+    /// directory, used when the launch directory names none; `shell` the default shell and
+    /// `shell_env` its variables, used when the launch directory names no shell of its own.
+    pub fn load(dir: &Path, mut env: Env, cwd: &Path, shell: Vec<String>, shell_env: Env) -> Plan {
         let missing = !dir.is_dir();
         merge(&mut env, named(&dir.join("env")));
         no_proxy_for_loopback(&mut env, FOLD);
@@ -262,6 +263,8 @@ impl Plan {
         }
         let stdin = Some(dir.join("stdin")).filter(|f| f.is_file());
         let own_shell = numbered(&dir.join("shell"));
+        let mut own_env = if own_shell.is_empty() { shell_env } else { Env::new() };
+        merge(&mut own_env, named(&dir.join("shell-env")));
         Plan {
             missing,
             env,
@@ -272,7 +275,7 @@ impl Plan {
             stdin,
             verbatim: dir.join("verbatim").exists(),
             shell: if own_shell.is_empty() { shell } else { own_shell },
-            shell_env: named(&dir.join("shell-env")),
+            shell_env: own_env,
             dir: dir.to_path_buf(),
         }
     }
@@ -397,7 +400,7 @@ mod tests {
         let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
         let env =
             Env::from([(home.to_string(), test_home().to_str().unwrap().to_string()), ("GHOSTDEV_SESSION".to_string(), "s".to_string())]);
-        Plan::load(dir, env, Path::new("/"), vec!["sh".into(), "-i".into()])
+        Plan::load(dir, env, Path::new("/"), vec!["sh".into(), "-i".into()], Env::from([("DEFAULT".to_string(), "1".to_string())]))
     }
 
     fn run_with(dir: &Path, codes: Vec<Result<i32, Stop>>) -> (Option<i32>, Fake) {
@@ -440,7 +443,7 @@ mod tests {
         assert_eq!(plan.stdin, Some(dir.join("stdin")));
         assert_eq!(plan.setup.as_deref(), Some(&["sh".to_string()][..]));
         assert_eq!(plan.shell, ["zsh"]);
-        assert_eq!(plan.shell_env["B"], "2");
+        assert_eq!(plan.shell_env, Env::from([("B".to_string(), "2".to_string())])); // not those of the default shell
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -450,6 +453,7 @@ mod tests {
         let plan = load(&dir);
         assert_eq!(plan.cwd, test_home());
         assert_eq!(plan.shell, ["sh", "-i"]);
+        assert_eq!(plan.shell_env["DEFAULT"], "1");
         assert!(plan.argv.is_empty() && plan.stdin.is_none());
         let setup = plan.setup.unwrap();
         #[cfg(unix)]
@@ -468,7 +472,7 @@ mod tests {
         assert_eq!(fake.printed, "");
         assert_eq!(fake.ran[0].argv, ["agent"]);
         assert_eq!(fake.ran[0].stdin, Some(dir.join("stdin")));
-        assert!(!fake.ran[0].env.contains_key("B"));
+        assert!(!fake.ran[0].env.contains_key("B") && !fake.ran[0].env.contains_key("DEFAULT"));
         assert_eq!(fake.ran[1].argv, ["sh", "-i"]);
         assert!(fake.ran[1].stdin.is_none());
         assert_eq!(fake.ran[1].env["B"], "2");

@@ -22,6 +22,7 @@ Docker reads `.env` next to `docker-compose.yml`. The native install reads `/etc
 | `GHOSTDEV_STATS_BIND` | `127.0.0.1` | Its listen address. The units and the container force `127.0.0.1` |
 | `GHOSTDEV_TTYD_PORT` | `7681` | Port of ttyd |
 | `GHOSTDEV_WEB_ROOT` | none | Folder of the interface (`web/`). When set, the server is its own gateway: it serves the interface, the API under `/api` and the terminal page under `/tty/` on `GHOSTDEV_STATS_PORT`, without nginx or ttyd. It then refuses to start on an address that is not loopback. For the desktop app; a server install leaves it unset. See [SECURITY.md](SECURITY.md#the-gateway) |
+| `GHOSTDEV_DESKTOP_VERSION`, `GHOSTDEV_DESKTOP_PACKAGE` | none | Set by the desktop application for its own server: its version, and which package it is (`linux-x64-deb`…). Do not set them on a server |
 | `GHOSTDEV_ENTER_KEY` | none | With the gateway: a one-time key. `GET /api/local/enter?k=<key>` trades it for the access cookie that everything but `/api/healthz`, `/agent/…` and `/hooks/…` then requires. Whoever starts the server makes it up (32 random bytes) and opens that address first. Without it the gateway asks for no cookie, which is for development only. Removed from the environment agents inherit |
 | `GHOSTDEV_STOP_ON_STDIN` | off | `1`: the server also stops cleanly when its standard input closes. For the desktop app, which runs it as a child process |
 | `GHOSTDEV_TMUX_SOCKET` | `default` for `~/.ghostdev`, else `gd-<hash>` | tmux socket name (`-L`) or path (`-S`). When unset, the user's `~/.ghostdev` keeps the default tmux server and any other `GHOSTDEV_STATE_DIR` gets a stable private socket (`gd-` + 12 hex digits of SHA-256 of its real path). Set `default` to force the default tmux server with a custom state directory (the installer writes this on upgrade when `GHOSTDEV_STATE_DIR` is non-default) |
@@ -82,6 +83,8 @@ The relay's own settings are in `relay/relay.env.example`.
 
 Using other ghostdev servers from this one has no variables: it is off until a machine is added or let in, in Settings, Machines ([machines.md](machines.md)). Pairings are in `<state>/machines/machines.json`. A machine that is used by others opens its terminals at `GHOSTDEV_TTYD_PORT` with `GHOSTDEV_BASIC_AUTH`, so the server needs the same values as ttyd; the installer and the Docker image see to it.
 
+The copy that runs on a machine [added by SSH](machines.md#by-ssh) gets its settings from the ghostdev that starts it, `GHOSTDEV_SSH_KEYS` (the folder that says who may come in) and `GHOSTDEV_TMUX_CONF` (the file a new tmux server starts with) among them; they are not meant to be set by hand. Lines `GHOSTDEV_...=value` in `~/.ghostdev/remote/env` on that machine add to them.
+
 ## Agent workspaces
 
 | Variable | Default | Meaning |
@@ -89,6 +92,7 @@ Using other ghostdev servers from this one has no variables: it is off until a m
 | `GHOSTDEV_STATE_DIR` | `~/.ghostdev` | State: workspaces, events, tasks, hook files, history. A path other than the user's `~/.ghostdev` also gets its own tmux socket unless `GHOSTDEV_TMUX_SOCKET` is set |
 | `GHOSTDEV_WORKTREES_DIR` | `worktrees/` in the state directory, or `.ghostdev-worktrees` in the files root when the state directory is outside it | Where worktrees are created; must be inside `GHOSTDEV_FILES_ROOT` or another allowed folder. Projects outside the files root have their worktrees here too |
 | `GHOSTDEV_LOGIN_PATH` | `true` | Also look for agents and tools on the login shell's `PATH` |
+| `GHOSTDEV_UPDATE_URL` | a file of the project's latest GitHub release | Desktop application only: the `https` address of the JSON file that names the newest version ([format](desktop-plan.md#update-notice)). `off`: never look, and the switch in Settings cannot turn it on |
 | `GHOSTDEV_AGENT_UPDATES` | on | `off`: never ask the public npm registry for the newest version of the agent CLIs. Installed versions are still shown. See [agent-updates.md](agent-updates.md) |
 | `GHOSTDEV_AGENT_MODELS` | on | `off`: never ask an agent CLI for its models (this starts it for a moment, without a prompt); the table that comes with ghostdev is used. See [handoff.md](handoff.md#models) |
 | `GHOSTDEV_AGENT_UPDATES` | on | `off`: never ask the public npm registry for the newest version of the agent CLIs. Installed versions are still shown, and the check before an installation asks neither the registry nor the vendor's host. See [agent-updates.md](agent-updates.md) |

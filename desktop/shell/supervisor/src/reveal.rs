@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use crate::appimage::restore_env;
 use crate::net::http_get;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -92,6 +93,7 @@ pub fn show(path: &Path) -> io::Result<()> {
     let folder = path.parent().and_then(Path::to_str).unwrap_or(text);
     let (program, args) = command(HERE, text, folder);
     let mut program = Command::new(program);
+    restore_env(&mut program);
     with_args(&mut program, &args);
     let mut child = program.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
     std::thread::spawn(move || child.wait());

@@ -6,7 +6,7 @@ use crate::{Error, Result};
 /// Where the four things the shell starts or serves are on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
-    /// The Node runtime: bundled `node.exe`, or `node` from PATH in a checkout.
+    /// The Node runtime: bundled (`node.exe`, on Linux `ghostdev-node`), or `node` from PATH in a checkout.
     pub node: PathBuf,
     /// `server/index.js`.
     pub server_entry: PathBuf,
@@ -20,13 +20,17 @@ fn exe_name(base: &str) -> String {
     format!("{base}{}", std::env::consts::EXE_SUFFIX)
 }
 
+/// The bundled Node runtime. The Linux packages put it in `/usr/bin`, where `node` belongs to
+/// the distribution's own package.
+const NODE_SIDECAR: &str = if cfg!(target_os = "linux") { "ghostdev-node" } else { "node" };
+
 impl Layout {
     /// The installed application. Tauri puts `externalBin` sidecars next to the main
     /// executable with the target triple removed, and `resources` under the resource
     /// directory with the names `tauri.conf.json` maps them to (`server/`, `web/`).
     pub fn bundled(exe_dir: &Path, resource_dir: &Path) -> Self {
         Layout {
-            node: exe_dir.join(exe_name("node")),
+            node: exe_dir.join(exe_name(NODE_SIDECAR)),
             server_entry: resource_dir.join("server").join("index.js"),
             web_root: resource_dir.join("web"),
             host_bin: exe_dir.join(exe_name("ghostdev-host")),
@@ -103,12 +107,20 @@ mod tests {
         fs::write(path, b"").unwrap();
     }
 
+    /// The update notice compares this version with the published one.
+    #[test]
+    fn the_package_and_the_code_have_one_version() {
+        let conf = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../src-tauri/tauri.conf.json")).unwrap();
+        let conf: serde_json::Value = serde_json::from_str(&conf).unwrap();
+        assert_eq!(conf["version"], env!("CARGO_PKG_VERSION"));
+    }
+
     #[test]
     fn bundled_layout_resolves_when_complete() {
         let root = scratch("bundled");
         let (exe, res) = (root.join("app"), root.join("app").join("resources"));
         for path in
-            [exe.join(exe_name("node")), exe.join(exe_name("ghostdev-host")), res.join("server/index.js"), res.join("web/index.html")]
+            [exe.join(exe_name(NODE_SIDECAR)), exe.join(exe_name("ghostdev-host")), res.join("server/index.js"), res.join("web/index.html")]
         {
             touch(&path);
         }

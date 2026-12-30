@@ -12,6 +12,8 @@ import { fail, failTexts, toast } from '../ui/toast.js';
 import { leftText } from '../settings/relay.js';
 import { openNewWorkspace } from '../workspaces/new-dialog.js';
 import { openAddProject } from '../workspaces/projects.js';
+import { sshText } from './model.js';
+import { sshForm } from './ssh.js';
 import { byId, current, load, machineMark, machines, onMachines, stateText } from './index.js';
 
 const textOf = (e) => failTexts.reduce((found, say) => found || say(e), null) || e.message;
@@ -23,7 +25,7 @@ async function renameMachine(m) {
 async function removeMachine(m) {
   if (!await askDialog({ title: t('mc_removeTitle', { name: m.name }), body: t('mc_removeBody'), okLabel: t('mc_remove'), danger: true })) return;
   const { told } = await post('machines/remove', { id: m.id }, { timeout: 15000 });
-  if (!told) toast(t('mc_notTold', { name: m.name }), 'error');
+  if (!told) toast(t(m.via === 'ssh' ? 'mc_sshNotTold' : 'mc_notTold', { name: m.name }), 'error');
 }
 const act = (fn) => () => fn().then(load, (e) => { fail(e); load(); });
 const retry = (m) => post('machines/retry', { id: m.id });
@@ -43,7 +45,21 @@ export function machineMenu(id, at) {
   ].filter(Boolean), at);
 }
 
-function addForm({ done, cancel }) {
+// With a code of the other machine, or by its SSH address.
+function addForm(options) {
+  const ways = [['code', 'mc_byCode', codeForm(options)], ['ssh', 'mc_bySsh', sshForm({ ...options, textOf })]];
+  const buttons = ways.map(([way, label]) => h('button', { type: 'button', class: 'btn', id: 'mc-way-' + way, text: t(label), onclick: () => choose(way) }));
+  let now = ways[0][2];
+  function choose(way, focus = true) {
+    ways.forEach(([name, , form], i) => { form.el.hidden = name !== way; buttons[i].setAttribute('aria-pressed', String(name === way)); if (name === way) now = form; });
+    if (focus) now.focus();
+  }
+  choose('code', false);
+  return { el: h('div', { class: 'mc-add' }, h('div', { class: 'mc-ways', role: 'group', 'aria-label': t('mc_add') }, buttons), ways.map(([, , form]) => form.el)),
+    focus: () => now.focus(), stop: () => ways[1][2].stop() };
+}
+
+function codeForm({ done, cancel }) {
   const address = h('input', { type: 'text', id: 'mc-address', class: 'mono', inputmode: 'url', placeholder: 'https://dev.example.com', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off' });
   const code = h('input', { type: 'text', id: 'mc-code', class: 'mono', placeholder: 'gd-…', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off' });
   const name = h('input', { type: 'text', id: 'mc-name', maxlength: '40', autocomplete: 'off', spellcheck: 'false' });
@@ -97,6 +113,7 @@ export function openMachines({ add = false } = {}) {
   let form = null, code = null, drawnUsed = '', drawnAllowed = '';
 
   const showForm = (on) => {
+    form?.stop();
     form = on ? addForm({ done: () => { showForm(false); load(); }, cancel: () => showForm(false) }) : null;
     drawnUsed = '';
     render();
@@ -106,6 +123,8 @@ export function openMachines({ add = false } = {}) {
   const row = (m, remote) => h('li', { class: 'mc-row' }, machineMark(m),
     h('div', { class: 'mc-text' }, h('strong', { text: m.name }),
       h('span', { class: `mc-state is-${m.state}`, 'data-state': m.state, text: stateText(m) }),
+      m.state === 'attention' ? h('span', { class: 'field-hint', text: sshText(m.reason, { name: m.name, version: m.detail || '?' }) }) : null,
+      m.state === 'attention' && m.detail ? h('span', { class: 'field-hint mono', text: m.detail }) : null,
       h('span', { class: 'field-hint', text: [m.address, m.version && 'ghostdev ' + m.version].filter(Boolean).join(' · ') })),
     h('div', { class: 'mc-buttons' },
       m.state === 'online' ? null : iconButton('refresh', `${t('mc_retry')}: ${m.name}`, act(() => retry(m))),
@@ -182,6 +201,7 @@ export function openMachines({ add = false } = {}) {
   dialog.addEventListener('close', () => {
     timers.forEach(clearInterval);
     offs.forEach((off) => off());
+    form?.stop();
     if (code) post('machines/allow/cancel').catch(() => {}); // it is not on screen any more
   });
   openDialog(dialog);

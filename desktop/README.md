@@ -1,6 +1,6 @@
 # ghostdev desktop
 
-The Windows desktop application of ghostdev (ADR: [`docs/adr/0001-desktop-app.md`](../docs/adr/0001-desktop-app.md), plan: [`docs/desktop-plan.md`](../docs/desktop-plan.md)). One cargo workspace:
+The desktop application of ghostdev for Windows and Linux (ADR: [`docs/adr/0001-desktop-app.md`](../docs/adr/0001-desktop-app.md), plan: [`docs/desktop-plan.md`](../docs/desktop-plan.md)). One cargo workspace:
 
 ```
 desktop/
@@ -14,8 +14,9 @@ desktop/
       tests/stack.rs     against the real host binary and the real Node server (Unix and Windows)
       tests/control.rs   the control client against the real host binary (Unix and Windows)
     src-tauri/           ghostdev-desktop: the Tauri 2 application (binary `ghostdev`)
-      tauri.conf.json  capabilities/local.json  build.rs  src/main.rs
+      tauri.conf.json  tauri.linux.conf.json (merged over it on Linux)  capabilities/local.json  build.rs  src/main.rs
       binaries/          sidecars, copied in before a build; not in git
+    smoke/               linux.js: starts the packaged Linux application and checks it from outside
     ui/                  bundled pages: start and error (index.html), Quit question (quit.html)
 ```
 
@@ -47,6 +48,7 @@ Environment of the server, on top of the inherited one with the script's `unset`
 | `GHOSTDEV_SHOW_PUBLIC_IP` | `false` (`Config::show_public_ip`) |
 | `GHOSTDEV_PUSH` | `false` (`Config::push`) |
 | `GHOSTDEV_STOP_ON_STDIN` | `1` (not in the script: Windows has no SIGTERM) |
+| `GHOSTDEV_DESKTOP_VERSION`, `GHOSTDEV_DESKTOP_PACKAGE` | the application's version and which package it is; only from the application itself. They turn on the [update notice](../docs/desktop-plan.md#update-notice) |
 | `GHOSTDEV_FILES_ROOT` | only when `Config::files_root` is set; the server's default is the user's home |
 
 Output of both children is appended to `<state>/logs/host.log` and `server.log`; the error page shows the end of it.
@@ -84,7 +86,7 @@ Nobody has done this yet. Expect to correct these steps.
 9. Run from the checkout: `cd shell\src-tauri` then `cargo tauri dev`.
 10. Installer: `cargo tauri build --bundles nsis`. Result: `desktop\target\release\bundle\nsis\ghostdev_0.1.0_x64-setup.exe`, per user, no administrator.
 
-The same in CI: [`.github/workflows/desktop.yml`](../.github/workflows/desktop.yml), by hand (`workflow_dispatch`) or on a `desktop-v*` tag; the installer is an artifact of the run. Two jobs:
+The same in CI: [`.github/workflows/desktop.yml`](../.github/workflows/desktop.yml), by hand (`workflow_dispatch`) or on a `desktop-v*` tag; the installer is an artifact of the run. The jobs for Windows (Linux has [its own section](#linux)):
 
 - `windows`, in this order, each step stopping the build when it fails:
   1. Build the host; start `ghostdev-host.exe` on an empty state directory, wait for `host.json`, run `host/examples/smoke.js` against it (hello over the named pipe, one session, kill, shutdown). When the host exits early the step prints the host's stderr.
@@ -92,6 +94,42 @@ The same in CI: [`.github/workflows/desktop.yml`](../.github/workflows/desktop.y
   3. **The stack test**, `tests/stack.rs`: the supervisor starts the host and `node server/index.js` exactly as the installed application does, waits for `/api/healthz`, and the test goes on through the gateway with the access cookie, as the window would: a workspace on a plain folder with the default shell (PowerShell), a line typed into it and its result read back, `ghostdev status` typed into it (the launcher of `bin/win`), a project on a git repository, a worktree workspace with an agent that is given Claude Code's hook settings and whose `ghostdev-hook` and `ghostdev-statusline` commands have to reach the server, a second session with a prompt as an argument, closing a session, an ordered stop. A second test starts an agent that is a batch file. A failed test prints the end of `logs/server.log` and `logs/host.log`.
   4. Only then the sidecars and the installer.
 - `server-tests`: `cd server && node --test` with `GHOSTDEV_HOST_BIN`, every server of the tests on the session host. It runs next to the first job and does not hold the installer back, because the suite was written on Linux and its first runs on Windows will find tests that assume a POSIX system. It is not `continue-on-error`: a failure makes the run red, and its last step lists every failed and every skipped test (the TAP file is an artifact).
+
+## Linux
+
+The same shell, packaged as `.deb`, `.rpm` and AppImage for x86-64. Decisions, with their reasons, are in [`docs/desktop-plan.md`](../docs/desktop-plan.md#linux-package). What differs from Windows:
+
+| | Linux |
+|---|---|
+| Files | `/usr/bin/ghostdev-desktop`, `ghostdev-host`, `ghostdev-node` and `/usr/lib/ghostdev`. The names leave `ghostdev` (the command) and `node` (the distribution's) alone |
+| Terminals | the session host, as on Windows; tmux and ttyd are not used, needed or touched |
+| State | `$XDG_DATA_HOME/ghostdev-desktop`, else `~/.local/share/ghostdev-desktop`. `~/.ghostdev` belongs to a server installed on the same machine, and two servers must not share one. `GHOSTDEV_STATE_DIR` overrides it |
+| Closing the window | asks what Quit asks, because many desktops show no tray icon and a hidden window could not be brought back |
+| Needs | glibc 2.35 or newer (Ubuntu 22.04, Debian 12), WebKitGTK 4.1, GTK 3, the Ayatana indicator library, OpenSSL 3, `xdg-utils`; git for projects. The packages declare them; the AppImage brings its libraries except glibc |
+| Environment | what an AppImage sets for itself (`LD_LIBRARY_PATH`, `GTK_*`, entries of `PATH`) is taken out again for the host, the server and `xdg-open` (`supervisor/src/appimage.rs`) |
+
+Build it on Ubuntu 22.04 or newer (the result needs the glibc of the machine it was built on):
+
+1. `sudo apt install build-essential pkg-config file patchelf rpm libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev`, rustup, Node.js 20.
+2. In `desktop/`: `cargo build --release --locked -p ghostdev-host`.
+3. Sidecars, with mode 755 (the packages keep the mode they find):
+   ```sh
+   bin=shell/src-tauri/binaries
+   install -m 755 target/release/ghostdev-host $bin/ghostdev-host-x86_64-unknown-linux-gnu
+   install -m 755 "$(command -v node)" $bin/ghostdev-node-x86_64-unknown-linux-gnu
+   ```
+   CI takes the official Node 20.19.2 and checks its SHA-256. A distribution's `node` may need libraries of that distribution.
+4. `cargo install tauri-cli --version 2.13.1 --locked`, then in `shell/src-tauri`: `NO_STRIP=true cargo tauri build --bundles deb,rpm,appimage`. Result: `desktop/target/release/bundle/`.
+
+The job `linux` of the workflow does this and then, before it keeps the packages: runs `tests/stack.rs` on the installed `.deb` and on the unpacked AppImage (`GHOSTDEV_TEST_BUNDLE=<folder of the programs>:<resource folder>`), starts the application itself from both with `shell/smoke/linux.js`, and installs the packages in clean Debian 12, Ubuntu 24.04 and Fedora containers. Logs, the requests the server answered and pictures of the window are the artifact `linux-logs`, also when it fails.
+
+What `shell/smoke/linux.js` shows when it passes: the packaged application starts its host and server; `/api/healthz` answers and nothing else does without the cookie; the window's page loads in WebKitGTK as far as its event stream; a terminal over the host's websocket runs a line; the host and its sessions outlive a killed application, from an AppImage too, and a second start takes them over. What it does not show: any real desktop. Nothing is clicked or typed in the window; the tray, the close button, `ghostdev://` links, opening a browser, "Show in folder", input methods, Wayland, a GPU and whether the interface looks right in WebKitGTK are not checked.
+
+**State.** On a development machine without WebKitGTK: the `.deb` and `.rpm` were built with the real host and Node and a stand-in for the window's program; the stack test passes on the unpacked `.deb`, and so does the smoke script with a stand-in that starts the supervisor and loads the page with curl. The window itself was only type-checked there. **The workflow's job has not run yet, no AppImage has been built, and nobody has used the application on a Linux desktop.**
+
+Known gaps: an AppImage registers `ghostdev://` and a menu entry only through a tool such as AppImageLauncher; a login shell that sets `PATH` from scratch does not find the `ghostdev` command (`$GHOSTDEV_CLI` has its path); the packages do not bring Node's licence file; no arm64.
+
+macOS is not built. What it would take: [`docs/desktop-plan.md`](../docs/desktop-plan.md#macos).
 
 ## State on Windows
 

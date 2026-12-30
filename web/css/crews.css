@@ -229,6 +229,9 @@ button.cr-name:hover, .cr-link:hover { text-decoration: underline; }
 }
 @container orview (max-width: 519px) {
   .cr-mission-open { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "status title" "meta meta" "stack flags"; }
+  /* No pointer to hover over what was cut: a title gets a second line, and the facts wrap. */
+  .cr-mission-title, .cr-office .or-title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+  .cr-mission-meta, .cr-office .or-meta { white-space: normal; }
   .cr-tree ul { margin-left: 8px; }
   .cr-tree ul > li { padding-left: 12px; }
   .cr-tree ul > li::after { width: 12px; }

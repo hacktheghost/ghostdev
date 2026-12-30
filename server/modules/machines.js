@@ -6,6 +6,7 @@
  *
  *   GET  /machines                      both lists
  *   POST /machines/add | update | remove | retry
+ *   POST /machines/ssh/add | accept | cancel, GET /machines/ssh/job   by its SSH address (ssh-jobs.js)
  *   POST /machines/allow | allow/cancel | revoke
  *   any  /machines/call?machine=&call=  one request of that machine's API
  *   POST /machines/ticket               opens /machines/tty, the websocket of a terminal
@@ -18,6 +19,9 @@ const { accept } = require('./relay/ws');
 const S = require('./machines/shared');
 const { createVault } = require('./machines/vault');
 const { createPeer, plainCode } = require('./machines/peer');
+const { createSsh } = require('./machines/ssh');
+const { createSshJobs } = require('./machines/ssh-jobs');
+const { createTunnel, createSshLink } = require('./machines/ssh-tunnel');
 const { createLink, ask, explain, reasonOf } = require('./machines/link');
 
 const MAX_MACHINES = 20, MAX_NAME = 40;
@@ -48,7 +52,7 @@ function parseAddress(text) {
 }
 function decodeURIComponentSafe(text) { try { return decodeURIComponent(text); } catch (e) { return ''; } }
 
-// options (tests): now, codeMs, timing (link.js), version.
+// options (tests): now, codeMs, timing (link.js, ssh-tunnel.js), version.
 exports.register = (app, options = {}) => {
   const now = options.now || (() => Date.now());
   const version = options.version || VERSION;
@@ -57,6 +61,7 @@ exports.register = (app, options = {}) => {
   const links = new Map();   // machine id -> link
   const tickets = new Map(); // ticket -> { machine, session, until }
   const terminals = new Set(); // { machine, session, conn }
+  const ssh = createSsh(app.cfg.env);
   let closed = false, offUpgrade = null, idleTimer = null, lastLook = Date.now();
 
   const changed = () => { if (!closed) app.events.emit('machines', {}); };
@@ -69,14 +74,18 @@ exports.register = (app, options = {}) => {
 
   const remember = (patch) => { try { vault.set(patch); } catch (e) { console.error(`[machines] cannot save: ${e.message}`); } };
 
-  function link(id) {
-    const made = createLink({
+  const tunnelTo = (target, token, port) => createTunnel({ ssh, target, port, timing: options.timing, identity: { uid: vault.uid(), name: app.cfg.label, token } });
+  function link(id, tunnel = null) {
+    const record = vault.machines().find((m) => m.id === id);
+    if (record.ssh && !tunnel) tunnel = tunnelTo(record.ssh, record.token, record.ssh.remote);
+    const made = (tunnel ? createSshLink : createLink)({
+      tunnel,
       machine: () => vault.machines().find((m) => m.id === id) || { id, name: '', address: 'http://127.0.0.1', token: '', uid: '' },
       fail, timing: options.timing,
       onState: () => {
-        const { state, version: seen } = links.get(id) ? links.get(id).status() : {};
+        const { state, version: seen, uid } = links.get(id) ? links.get(id).status() : {};
         // Remembered for a machine that is off when this server starts.
-        if (state === 'online') remember({ machines: vault.machines().map((m) => (m.id === id ? Object.assign({}, m, { version: seen, seen: now() }) : m)) });
+        if (state === 'online') remember({ machines: vault.machines().map((m) => (m.id === id ? Object.assign({}, m, { version: seen, seen: now() }, m.ssh ? { uid, ssh: Object.assign({}, m.ssh, { remote: tunnel.port() }) } : {}) : m)) });
         changed();
       },
       onEvent: (type, data) => { if (!closed) app.events.emit('machine-event', { machine: id, type, data }); }
@@ -110,7 +119,7 @@ exports.register = (app, options = {}) => {
   }
   const view = (m) => {
     const s = links.get(m.id) ? links.get(m.id).status() : { state: 'offline', reason: '' };
-    return { id: m.id, name: m.name, address: m.address, created: m.created, state: s.state, reason: s.reason, since: s.since, version: s.version || m.version || '', seen: m.seen || 0 };
+    return { id: m.id, name: m.name, address: m.address, via: m.ssh ? 'ssh' : 'code', created: m.created, state: s.state, reason: s.reason, detail: s.detail || '', since: s.since, version: s.version || m.version || '', seen: m.seen || 0 };
   };
 
   app.route('GET', '/machines', (req) => {
@@ -143,18 +152,25 @@ exports.register = (app, options = {}) => {
       throw fail(502, `${parsed.address} does not answer`, 'machine.unreachable', { address: parsed.address, reason });
     }
     if (typeof said.token !== 'string' || !/^[\w-]{32,128}$/.test(said.token) || typeof said.uid !== 'string' || !/^[\w-]{16,64}$/.test(said.uid)) throw fail(502, 'that is not the answer of a ghostdev', 'machine.badAnswer', { name: parsed.address });
+    return keep(said, { name: body.name, address: parsed.address, token: said.token, usual: new URL(parsed.address).hostname });
+  });
+
+  // said: how the machine presented itself. Added again it is the same machine, with what the
+  // browser remembers of it.
+  function keep(said, { name, address, token, usual, target = null, tunnel = null }) {
     const old = vault.machines().find((m) => m.uid === said.uid);
     if (!old && vault.machines().length >= MAX_MACHINES) throw fail(409, `at most ${MAX_MACHINES} machines`, 'machine.tooMany', { max: MAX_MACHINES });
-    // Paired again: the same machine, with what the browser remembers of it.
-    const machine = { id: old ? old.id : `m${newId()}`, uid: said.uid, name: S.cleanName(body.name, old ? old.name : S.cleanName(said.name, new URL(parsed.address).hostname)), address: parsed.address, token: said.token,
+    const machine = { id: old ? old.id : `m${newId()}`, uid: said.uid, name: S.cleanName(name, old ? old.name : S.cleanName(said.name, usual)), address, token,
       created: old ? old.created : now(), seen: now(), version: String(said.version || '').slice(0, 40) };
+    if (target) machine.ssh = Object.assign({}, target, { remote: tunnel.port() });
     if (old) unlink(old.id);
     vault.set({ machines: old ? vault.machines().map((m) => (m.id === old.id ? machine : m)) : [...vault.machines(), machine] });
-    link(machine.id);
+    link(machine.id, tunnel);
     sync();
     changed();
     return view(machine);
-  });
+  }
+  const jobs = createSshJobs({ app, ssh, tunnelTo, keep, manage, fail, full: () => vault.machines().length >= MAX_MACHINES, max: MAX_MACHINES, known: (uid) => vault.machines().some((m) => m.uid === uid) });
 
   app.route('POST', '/machines/update', async (req) => {
     manage(req);
@@ -171,12 +187,15 @@ exports.register = (app, options = {}) => {
   app.route('POST', '/machines/remove', async (req) => {
     manage(req);
     const machine = find((await app.readJson(req)).id);
+    const leave = (address, host) => ask(address, '/peer/leave', { method: 'POST', token: machine.token, host, body: {}, timeout: 4000 }).then((a) => a.status === 200 || a.status === 401 || explain(a)[1] === 'closed', () => false);
+    // Through its tunnel, which goes with it.
+    const place = machine.ssh && links.get(machine.id).place();
+    const heard = place ? await leave(place.address, place.host) : false;
     unlink(machine.id);
     vault.set({ machines: vault.machines().filter((m) => m.id !== machine.id) });
     sync();
     changed();
-    const told = await ask(machine.address, '/peer/leave', { method: 'POST', token: machine.token, body: {}, timeout: 4000 }).then((a) => a.status === 200 || a.status === 401 || explain(a)[1] === 'closed', () => false);
-    return { ok: true, told };
+    return { ok: true, told: machine.ssh ? heard : await leave(machine.address) };
   });
 
   app.route('POST', '/machines/retry', async (req) => {
@@ -245,6 +264,7 @@ exports.register = (app, options = {}) => {
   app.events.on('shutdown', () => {
     closed = true;
     offEnd();
+    jobs.stop();
     sync();
     peer.stop();
     for (const id of [...links.keys()]) unlink(id);

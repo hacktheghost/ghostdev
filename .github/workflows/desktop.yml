@@ -1,13 +1,16 @@
-# Builds the Windows desktop application and keeps the installer as an artifact.
+# Builds the desktop application for Windows and Linux and keeps the packages as artifacts.
 # Runs by hand or on a `desktop-v*` tag, never on an ordinary push.
 #
-# Two jobs, side by side:
+# Three jobs, side by side:
 # - windows: the session host, its tests, then the stack as the installed application starts
 #   it (supervisor, host and the Node server, with a workspace, a shell and an agent), and
 #   only then the installer. A stack that does not work produces no installer.
 # - server-tests: the Node server's own test suite on Windows, on the session host. It does
 #   not hold the installer back: the suite was written on Linux and its first runs here are
 #   expected to find tests that assume a POSIX system. It is not allowed to fail quietly.
+# - linux: .deb, .rpm and AppImage; then the stack on the files of the packages, the packaged
+#   application itself on a virtual screen, and an installation in clean containers. The
+#   packages are kept only when all of it worked; the logs and pictures always.
 #
 # Nothing here is signed (owner decision P2 of docs/adr/0001-desktop-app.md), and no
 # release is created. See desktop/README.md for what has run here and what has not.
@@ -163,6 +166,151 @@ jobs:
           name: ghostdev-windows-x64-unsigned
           path: desktop/target/${{ env.TARGET }}/release/bundle/nsis/*.exe
           if-no-files-found: error
+          retention-days: 14
+
+  linux:
+    # The oldest Ubuntu there is a runner of: the packages need its glibc (2.35) or a newer one.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      TARGET: x86_64-unknown-linux-gnu
+      # https://nodejs.org/dist/v20.19.2/SHASUMS256.txt, line node-v20.19.2-linux-x64.tar.xz
+      NODE_LINUX_SHA256: cbe59620b21732313774df4428586f7222a84af29e556f848abf624ba41caf90
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config file patchelf rpm \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev \
+            libfuse2 xdg-utils xvfb xauth dbus dbus-x11 imagemagick fonts-dejavu-core
+
+      - name: Rust toolchain (desktop/rust-toolchain.toml)
+        run: |
+          rustup show
+          cargo --version
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/cargo-tauri
+            desktop/target
+          key: desktop-linux-22.04-${{ env.TAURI_CLI_VERSION }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml') }}
+
+      - name: Build the session host
+        run: cargo build --release --locked -p ghostdev-host
+
+      # Mode 755 is given, not kept: the packages take the files as they are here.
+      - name: Sidecars (the session host and the pinned Node runtime)
+        run: |
+          name="node-v$NODE_VERSION-linux-x64"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/node.tar.xz" "https://nodejs.org/dist/v$NODE_VERSION/$name.tar.xz"
+          echo "$NODE_LINUX_SHA256  $RUNNER_TEMP/node.tar.xz" | sha256sum --check
+          tar -xJf "$RUNNER_TEMP/node.tar.xz" -C "$RUNNER_TEMP" "$name/bin/node"
+          mkdir -p shell/src-tauri/binaries
+          install -m 755 "$RUNNER_TEMP/$name/bin/node" "shell/src-tauri/binaries/ghostdev-node-$TARGET"
+          install -m 755 target/release/ghostdev-host "shell/src-tauri/binaries/ghostdev-host-$TARGET"
+
+      - name: Lint and test, the window included
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo test --locked
+
+      - name: Tauri CLI
+        run: |
+          if ! cargo tauri --version 2>/dev/null | grep -qF "$TAURI_CLI_VERSION"; then
+            cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked --force
+          fi
+
+      # The tools that make the AppImage are AppImages themselves; they are unpacked, not mounted.
+      # NO_STRIP: their strip does not know the sections of newer libraries.
+      - name: Build the packages
+        working-directory: desktop/shell/src-tauri
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          NO_STRIP: 'true'
+        run: |
+          rm -rf ../../target/release/bundle
+          cargo tauri build --verbose --bundles deb,rpm,appimage -- --locked
+
+      - name: What is in the packages
+        run: |
+          mkdir -p "$RUNNER_TEMP/packages" "$RUNNER_TEMP/logs"
+          cp target/release/bundle/{deb/*.deb,rpm/*.rpm,appimage/*.AppImage} "$RUNNER_TEMP/packages/"
+          cd "$RUNNER_TEMP/packages"
+          chmod 755 ./*.AppImage
+          ls -l
+          dpkg-deb --info ./*.deb
+          rpm -qp --requires ./*.rpm
+          (cd "$RUNNER_TEMP" && packages/*.AppImage --appimage-extract >/dev/null)
+          for list in "$(dpkg-deb --contents ./*.deb)" "$(rpm -qplv ./*.rpm)"; do
+            for file in ghostdev-desktop ghostdev-host ghostdev-node; do
+              grep -E "^-rwxr-xr-x.*[ /]usr/bin/$file\$" <<<"$list" || { echo "::error::/usr/bin/$file is missing or not executable"; exit 1; }
+            done
+          done
+          test -x "$RUNNER_TEMP/squashfs-root/usr/bin/ghostdev-node"
+          sha256sum ./* | tee "$RUNNER_TEMP/logs/SHA256SUMS"
+
+      - name: Install the .deb
+        run: |
+          sudo apt-get install -y "$RUNNER_TEMP"/packages/*.deb
+          cat /usr/share/applications/*ghostdev*.desktop
+
+      # Supervisor, session host and Node server as the window starts them: a workspace, a shell
+      # and an agent, on the files of the packages.
+      - name: The stack, from the installed .deb
+        run: GHOSTDEV_TEST_BUNDLE=/usr/bin:/usr/lib/ghostdev cargo test --locked -p ghostdev-supervisor --test stack -- --test-threads=1
+
+      - name: The stack, from the AppImage
+        run: GHOSTDEV_TEST_BUNDLE="$RUNNER_TEMP/squashfs-root/usr/bin:$RUNNER_TEMP/squashfs-root/usr/lib/ghostdev" cargo test --locked -p ghostdev-supervisor --test stack -- --test-threads=1
+
+      # The application with its window, on a virtual screen (shell/smoke/linux.js says what this
+      # shows and what it does not). The AppImage is mounted, as on a desktop.
+      - name: The application, from the installed .deb
+        timeout-minutes: 8
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" node shell/smoke/linux.js "$RUNNER_TEMP/logs/deb" ghostdev-desktop
+
+      - name: The application, from the AppImage
+        timeout-minutes: 8
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" node shell/smoke/linux.js "$RUNNER_TEMP/logs/appimage" "$(ls "$RUNNER_TEMP"/packages/*.AppImage)"
+
+      # Only that the package manager finds every dependency and every library is there.
+      - name: Install in clean containers
+        run: |
+          check='for f in ghostdev-desktop ghostdev-host ghostdev-node; do if ldd /usr/bin/$f | grep "not found"; then exit 1; fi; done; ghostdev-node --version; ghostdev-host --version'
+          for image in debian:12 ubuntu:24.04; do
+            echo "== $image"
+            docker run --rm -v "$RUNNER_TEMP/packages:/p:ro" "$image" sh -ec "apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends /p/*.deb >/dev/null; $check"
+          done
+          echo "== fedora:latest"
+          docker run --rm -v "$RUNNER_TEMP/packages:/p:ro" fedora:latest sh -ec "dnf install -y -q /p/*.rpm >/dev/null; $check"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ghostdev-linux-x64-unsigned
+          path: ${{ runner.temp }}/packages/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-logs
+          path: ${{ runner.temp }}/logs
+          if-no-files-found: warn
           retention-days: 14
 
   # The Node server's test suite on Windows. Every server the tests boot runs on the session

@@ -78,11 +78,8 @@ Addresses, times, sizes, and a random id for your computer. Not what you type, y
 
 ## Limits
 
-<<<<<<< HEAD
 - Folders cannot be allowed through the relay: do it on the computer, in Settings > Files > Allowed folders ([SECURITY.md](SECURITY.md#allowed-folders)).
-=======
 - Files of any size ghostdev allows go through, in pieces; see [files-drop.md](files-drop.md#limits).
->>>>>>> main-ghost-desarrollar-y-mejorar-ghost-dev-con-f
 - No push notifications and no dev server previews through the relay.
 - One computer per relay name in each browser; pairing another replaces it.
 - After a cut of up to 2 minutes, terminals and requests go on where they were. After more, the app reconnects.

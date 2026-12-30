@@ -63,7 +63,7 @@ function fitBar() {
     renderTrouble();
   }
 }
-const refit = () => schedule(fitBar);
+export const refit = () => schedule(fitBar);
 
 function moreMenu() {
   const ghost = COMMANDS.find((c) => c.id === 'ghost.open'); // its button steps aside when a screen is full

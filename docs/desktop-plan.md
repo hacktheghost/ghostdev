@@ -418,9 +418,69 @@ The outline:
 - Start at sign-in (hidden in the tray), off by default.
 - CI release job on tags `desktop-v*`: tests, build, a draft release with installer, signature and `latest.json`.
 
+### Linux package
+
+Built by the job `linux` of `.github/workflows/desktop.yml`; how, what is checked and what is not: [`desktop/README.md`](../desktop/README.md#linux).
+
+- **Terminals: the session host, not tmux.** The gateway has no terminal page for tmux (`POST /api/tty/ticket` answers 501): it would need ttyd in the package or a new bridge, and tmux as a dependency. The host is the code path of the Windows application, its sessions outlive the window and a restart of the server, and the user's own tmux server is not touched. The price: a session of the application cannot be attached from another terminal. A server installation keeps tmux, ttyd and nginx (ADR P6 stays open for it).
+- **State in a directory of its own**, so that the application and a server on the same machine never share one.
+- **Built on Ubuntu 22.04**, the oldest runner there is, for the oldest glibc. When GitHub retires it, use the next one and correct the requirement in `desktop/README.md`.
+- Not signed: `.deb` and `.rpm` files downloaded by hand do not need it; a repository would.
+
+### macOS
+
+Not built. The supervisor, the host and the server have Unix code paths, and Tauri builds for macOS, but nothing here has been compiled or run there. Missing:
+
+1. An Apple Developer Program account (paid, yearly). Without a signature and notarization Gatekeeper stops the downloaded application.
+2. In the repository's secrets: a "Developer ID Application" certificate as `.p12` in base64 (`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`) and access for the notary service (`APPLE_ID`, `APPLE_PASSWORD`, an app-specific password, and `APPLE_TEAM_ID`). `cargo tauri build` signs and notarizes with them.
+3. A job on `macos-latest`: sidecars for `aarch64-apple-darwin` (and `x86_64-apple-darwin`) with the official Node of each, `--bundles app,dmg`, an `.icns` icon, and entitlements for the hardened runtime, which the bundled Node needs for its JIT (`com.apple.security.cs.allow-jit`, `com.apple.security.cs.allow-unsigned-executable-memory`).
+4. In the code: the state directory (`~/Library/Application Support`), `PATH` for an application started from the Finder (it does not get the shell's), and the host's process list, which has to be checked there.
+5. Somebody with a Mac to use it.
+
+### Update notice
+
+The application says when there is a newer version; it does not download or install it. Its server reads a small public JSON file 20 seconds after the start and once a day (`server/modules/desktop.js`); when the version there is higher, the window shows "Update available" in the top bar with the notes, a link to the download for its own package and "Hide until the next version". Settings, About has the switch and "Check now". The request is a plain `GET` without version, system or identifier; whoever hosts the file sees an IP address and the time. When the file is missing or cannot be read nothing is shown outside Settings.
+
+`GHOSTDEV_UPDATE_URL` names another file, or `off`. The default is `https://github.com/hacktheghost/ghostdev/releases/latest/download/desktop-manifest.json`: until a release has that file, the check finds nothing. It also needs the repository to be public.
+
+To publish a version:
+
+1. Raise `version` in `desktop/Cargo.toml` and in `desktop/shell/src-tauri/tauri.conf.json`, both to the same. (Tags `desktop-v0.1.0-preview.N` all build version 0.1.0, which is never newer than itself.)
+2. Tag, let the workflow finish, download the artifacts and try them.
+3. Make a GitHub release that is not a draft or a pre-release (`latest` skips those) with the packages and a file `desktop-manifest.json`:
+   ```json
+   {
+     "version": "0.2.0",
+     "notes": { "en": "What changed, in a few lines.", "es": "Qué ha cambiado, en pocas líneas." },
+     "page": "https://github.com/hacktheghost/ghostdev/releases/tag/desktop-v0.2.0",
+     "downloads": {
+       "windows-x64": "https://github.com/hacktheghost/ghostdev/releases/download/desktop-v0.2.0/ghostdev_0.2.0_x64-setup.exe",
+       "linux-x64-appimage": "https://github.com/hacktheghost/ghostdev/releases/download/desktop-v0.2.0/ghostdev_0.2.0_amd64.AppImage",
+       "linux-x64-deb": "https://github.com/hacktheghost/ghostdev/releases/download/desktop-v0.2.0/ghostdev_0.2.0_amd64.deb",
+       "linux-x64-rpm": "https://github.com/hacktheghost/ghostdev/releases/download/desktop-v0.2.0/ghostdev-0.2.0-1.x86_64.rpm"
+     }
+   }
+   ```
+   Only `version` is required. `notes` may be one text or one per language (`en`, `es`, `pt`, `fr`; English is the fallback). A package without a link gets the `page`. Links that are not `https` are ignored, and so is a file over 64 KiB.
+
+Every later release that becomes `latest`, a server release included, must carry the file again, or the address stops working.
+
+### Real auto-update: what is needed
+
+Tauri's updater downloads a package, checks its signature against a public key in the application, and installs it. The plugin is registered and unused. To turn it on:
+
+1. **The owner makes the key**, on a machine of theirs: `cargo tauri signer generate -w ghostdev-updater.key`, with a password. The private key and its password are kept offline as well: without them no installed application can ever be updated again, and whoever has them can install code on every one.
+2. **Public key** (the content of `ghostdev-updater.key.pub`) in `plugins.updater.pubkey` of `tauri.conf.json`, in place of the placeholder, and `bundle.createUpdaterArtifacts: true`.
+3. **GitHub secrets**: `TAURI_SIGNING_PRIVATE_KEY` (the content of the key file) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+4. **Workflow**: both secrets as `env` of the two `cargo tauri build` steps; the `.sig` file of each package among the artifacts; a last job, after `windows` and `linux`, with `permissions: contents: write`, that makes a draft release with the packages and `latest.json`: `{ "version", "notes", "pub_date", "platforms": { "windows-x86_64": { "url", "signature" }, "linux-x86_64": { "url", "signature" } } }`, where `signature` is the content of the `.sig` file.
+5. **Code** that does not exist: ask the updater, download, and install when the application quits, after the server is stopped (on Windows the installer replaces the running `ghostdev-host.exe`, so a host kept alive has to be handled first). On Linux check which packages the updater can replace: an AppImage it can; a `.deb` or `.rpm` needs an administrator and may best keep the notice.
+6. The first version with the key has to be installed by hand; the ones before it cannot check a signature.
+
+This is independent of code signing (SmartScreen, Gatekeeper), which needs certificates of its own.
+
 ## 9. Not in this plan
 
-- Linux moving to the host (ADR P6); macOS and Linux desktop packages; arm64.
+- Server installations on Linux moving to the host (ADR P6); arm64.
 - The Telegram bridge and the Proxmox provider on Windows.
 - Reaching the Windows instance from another device; connecting the app to a remote server.
 - Porting any server part to Rust (ADR section 9 gives the rule).
