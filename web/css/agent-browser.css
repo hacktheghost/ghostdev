@@ -49,7 +49,7 @@
 
 .ab-keys { flex: none; display: flex; gap: 6px; padding: 0 6px 6px; overflow-x: auto; scrollbar-width: none; }
 .ab-keys .btn { flex: 1 0 auto; justify-content: center; }
-.ab-keys [aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.ab-keys .btn[aria-pressed="true"], .ab-keys .btn[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); }
 
 .ab-settings { min-width: 0; margin: 10px 0 4px; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px; }
 .ab-settings legend { padding: 0; margin-bottom: 4px; }
