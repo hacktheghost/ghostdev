@@ -1,0 +1,10 @@
+{
+  "name": "ghostdev-relay",
+  "version": "1.0.0",
+  "description": "Relay for ghostdev remote access: passes encrypted frames between a phone and a ghostdev. No dependencies.",
+  "main": "server.js",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node server.js", "test": "node --test" },
+  "license": "MIT"
+}

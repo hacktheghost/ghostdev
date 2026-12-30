@@ -303,7 +303,8 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
   // Both names, so a browser that got one over http and one over https forgets both.
   const clearCookies = () => [`${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`, `${SECURE_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure`];
 
-  function open(req) {
+  // A new session: { key, session, token }.
+  function mint() {
     // The token is made here and nowhere else: nothing a browser sends is ever adopted as one.
     const token = crypto.randomBytes(32).toString('base64url');
     const key = sha(token).toString('hex');
@@ -314,6 +315,10 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
     const session = { created: now(), seen: now(), expires: now() + settings.sessionMs };
     sessions.set(key, session);
     persist(true);
+    return { key, session, token };
+  }
+  function open(req) {
+    const { key, session, token } = mint();
     return { key, session, cookie: cookieLine(req, token, settings.sessionMs) };
   }
 
@@ -471,6 +476,16 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
     // The session of a request the gate let through ('' when sign-in is off or the caller is local).
     sessionOf: (req) => (enabled && req.authSession) || '',
     isAlive: (key) => alive(sessions.get(key)),
+    // For a caller that another credential vouches for (a paired phone, modules/relay.js), which
+    // checks it: { key, cookie } of a session of its own, or null when there is no password.
+    openFor() {
+      if (!enabled || !credentials()) return null;
+      const { key, token } = mint();
+      return { key, cookie: `${COOKIE}=${token}` };
+    },
+    end(key) { if (end(key)) persist(true); },
+    // Changes with every new password; '' when sign-in is off.
+    epoch() { if (enabled) credentials(); return enabled ? epoch : ''; },
     // fn(keys): sessions ended; null for all of them.
     onEnd: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
     sweep,

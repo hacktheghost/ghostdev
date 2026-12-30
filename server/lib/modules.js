@@ -47,7 +47,7 @@ function createGuards() {
   };
 }
 
-function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, gitStats, notices, hooks, agentAuth, auth = null,
+function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, gitStats, notices, hooks, agentAuth, auth = null, front = () => null,
   hookSettings, terminal, inspector, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags() }) {
   const key = (k) => `mod:${name}:${k}`;
   return {
@@ -145,8 +145,16 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     auth: {
       enabled: !!(auth && auth.enabled),
       sessionOf: (req) => (auth ? auth.sessionOf(req) : ''),
-      isAlive: (session) => !!auth && auth.isAlive(session)
+      isAlive: (session) => !!auth && auth.isAlive(session),
+      // Sessions for a caller the module has authenticated by itself, and what ends them (see auth.js).
+      openFor: () => (auth ? auth.openFor() : null),
+      end: (session) => { if (auth) auth.end(session); },
+      epoch: () => (auth ? auth.epoch() : ''),
+      onEnd: (fn) => (auth ? auth.onEnd(fn) : () => {})
     },
+    // Where this server listens: { origin, gateway, cookie, wsPort() }, null before it does.
+    // gateway: it serves the interface too (GHOSTDEV_WEB_ROOT), and `cookie` opens it.
+    front,
     // What has to hold before a task counts as done: add(fn({ task, workspaceId })), which
     // throws the refusal; whoever completes tasks calls run({ task, workspaceId }).
     beforeComplete,

@@ -46,7 +46,7 @@ function createServer(options = {}) {
   server.keepAliveTimeout = 65 * 1000;
   server.config = cfg;
   server.app = app;
-  server.on('listening', () => app.start(server.address().port));
+  server.on('listening', () => app.start(server.address().port, gateway));
   // Closing ends the event streams and stops the background work too.
   const close = server.close.bind(server);
   server.close = (callback) => {

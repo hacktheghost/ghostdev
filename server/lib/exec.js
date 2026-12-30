@@ -9,7 +9,7 @@ const { cached, logLimited } = require('./util');
 const fsp = fs.promises;
 
 // Same list config/ghostdev-ttyd strips: service secrets must not reach terminals or tools.
-const SECRET_ENV = ['GHOSTDEV_BASIC_AUTH', 'GHOSTDEV_TELEGRAM_TOKEN', 'TELEGRAM_BOT_TOKEN', 'GHOSTDEV_PROXMOX_TOKEN_SECRET', 'GHOSTDEV_HOST_TOKEN'];
+const SECRET_ENV = ['GHOSTDEV_BASIC_AUTH', 'GHOSTDEV_TELEGRAM_TOKEN', 'TELEGRAM_BOT_TOKEN', 'GHOSTDEV_PROXMOX_TOKEN_SECRET', 'GHOSTDEV_HOST_TOKEN', 'GHOSTDEV_RELAY_TOKEN'];
 // The agent token of a surrounding ghostdev session (a server run from inside a workspace).
 const PARENT_TOKEN = 'GHOSTDEV_TOKEN';
 // Markers of a surrounding tmux, systemd unit or Claude Code session: children are not nested.
