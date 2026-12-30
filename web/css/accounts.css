@@ -1,0 +1,105 @@
+/* The accounts of the AI services, the card of a running sign-in, and the limits view. */
+
+/* ---- marks ---- */
+/* OpenAI's file includes its clear space: the same drawing needs a larger box. */
+.usage-mark.mark-openai { width: 24px; height: 24px; }
+.usage-mark.mark-opencode { width: 16px; height: 20px; }
+.service-letters { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--text-2); font: 600 12px var(--mono); }
+
+/* ---- limits: the bar ---- */
+.usage .usage-part { display: inline-flex; align-items: center; gap: 4px; }
+.usage { align-items: center; }
+.usage-part.high .usage-label { color: var(--danger); }
+.usage-blocked { width: 13px; height: 13px; color: var(--danger); }
+.usage.is-reached .usage-label { font-weight: 600; }
+
+/* ---- limits: the panel ---- */
+.limit-value { display: inline-flex; align-items: center; gap: 4px; }
+.limit-value .icon { width: 13px; height: 13px; }
+.limit.reached { padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent); border-radius: var(--radius); background: color-mix(in srgb, var(--danger) 8%, transparent); }
+.limit.reached .limit-head { margin-bottom: 2px; }
+.limit.reached .limit-value { font-weight: 600; }
+.limit .limit-pace { color: var(--warn); }
+.limit-bucket { margin: 14px 0 6px; color: var(--text-3); font-size: 11.5px; }
+.limit-bucket:first-child { margin-top: 0; }
+.limit-bucket + .limit { margin-top: 0; }
+.limit-account { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.limit-source + .limit-account { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.limit-source { margin-top: 12px; color: var(--text-3); font-size: 11.5px; line-height: 1.45; }
+.limit-source + .limit-source { margin-top: 4px; }
+
+/* ---- limits: before starting an agent ---- */
+.limit-warning { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: var(--radius); font-size: 12px; line-height: 1.45; }
+.limit-warning[hidden] { display: none; }
+.limit-warning > .icon { flex: none; width: 14px; height: 14px; color: var(--warn); }
+.limit-warning-text { flex: 1 1 200px; min-width: 0; }
+.limit-warning-picks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--text-3); }
+.limit-warning-picks .btn { min-height: 24px; padding: 1px 8px; font: 12px var(--mono); }
+.or-variant > .limit-warning { grid-column: 2 / -1; }
+
+/* ---- the accounts dialog ---- */
+@media (min-width: 800px) { #accounts-dialog { max-height: calc(var(--app-height, 100vh) - 80px); } }
+.acc-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); }
+.acc-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.acc-card + .acc-card { border-top: 1px solid var(--line); }
+.acc-card[aria-busy="true"] { opacity: .6; }
+.acc-head { display: flex; align-items: center; gap: 10px; }
+.acc-mark { flex: none; display: grid; place-items: center; width: 40px; height: 40px; }
+.acc-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.acc-title h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.acc-provider { color: var(--text-3); font-size: 11.5px; }
+.acc-head .chip { flex: none; }
+.chip.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
+.acc-card.is-absent { padding-block: 8px; }
+.acc-card.is-absent .acc-mark { opacity: .55; }
+.acc-accounts { display: flex; flex-direction: column; gap: 8px; padding-left: 50px; }
+.acc-account { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 30px; }
+.acc-pick { display: flex; align-items: center; gap: 8px; flex: 1 1 180px; min-width: 0; cursor: pointer; }
+.acc-text { flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; }
+.acc-name { font-weight: 600; overflow-wrap: anywhere; }
+.acc-about { color: var(--text-2); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.acc-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.acc-more { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding-left: 50px; font-size: 12px; }
+.acc-more .linklike, .acc-key > summary { color: var(--text-2); }
+.acc-more .linklike:hover, .acc-key > summary:hover { color: var(--text); }
+.acc-key { width: 100%; }
+.acc-key > summary { width: fit-content; cursor: pointer; }
+.acc-key .note { margin: 8px 0; }
+.acc-key-form { display: flex; gap: 8px; margin-bottom: 6px; }
+.acc-key-form input { flex: 1; min-width: 0; }
+.acc-resume { align-self: flex-start; margin-left: 50px; }
+.acc-modes { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; border: 0; }
+.acc-modes legend { padding: 0; margin-bottom: 6px; }
+
+/* ---- a sign-in while its terminal is open ---- */
+.acc-flow { position: fixed; z-index: 20; top: calc(var(--app-top, 0px) + var(--bar) + var(--tabs) + 12px); right: 16px; width: min(380px, calc(100vw - 16px)); padding: 10px 12px 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); }
+.acc-flow-head { display: flex; align-items: center; gap: 8px; }
+.acc-flow-head h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.acc-flow-head .usage-mark { flex: none; }
+.acc-flow .acc-fold .icon { transform: rotate(90deg); }
+.acc-flow.is-folded .acc-fold .icon { transform: none; }
+.acc-flow.is-folded .acc-flow-body { display: none; }
+.acc-flow-body { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; font-size: 12.5px; line-height: 1.5; }
+.acc-steps { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.acc-step { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.acc-step .btn { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.acc-step-code > span, .acc-step-inside > span { flex: 1 0 100%; }
+.acc-host { color: var(--text-3); font: 11.5px var(--mono); }
+.acc-code { padding: 2px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-2); font: 600 15px var(--mono); letter-spacing: .04em; user-select: all; }
+.acc-help { color: var(--text-3); font-size: 11.5px; }
+.acc-help > summary { cursor: pointer; }
+.acc-help p { margin-top: 4px; }
+.acc-flow-body > .btn { align-self: flex-start; }
+.acc-end { display: flex; align-items: center; gap: 8px; margin: 0; }
+.acc-end.ok .icon { color: var(--ok); }
+.acc-end.warn .icon { color: var(--warn); }
+
+@media (max-width: 799px), (pointer: coarse) and (max-height: 500px) and (max-width: 960px) {
+  /* In a phone's bar there is room for one thing about limits: that one has been reached. */
+  .bar .usage.is-reached:not([hidden]) { display: flex; order: 4; height: var(--bar); padding: 0 6px; }
+  .bar .usage.is-reached ~ .usage.is-reached { display: none; }
+  .usage.is-reached .usage-label { max-width: 72px; overflow: hidden; text-overflow: ellipsis; }
+  .acc-accounts, .acc-more { padding-left: 0; }
+  .acc-resume { margin-left: 0; }
+  .acc-flow { right: 8px; top: calc(var(--app-top, 0px) + var(--bar) + env(safe-area-inset-top) + 8px); }
+}

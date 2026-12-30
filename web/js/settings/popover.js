@@ -5,6 +5,7 @@ import { lang, setLang, t } from '../i18n/index.js';
 import { keybarVisible, updateKeybar } from '../terminal/keybar.js';
 import { audioContext, beep, notificationsSupported } from '../app/attention.js';
 import { openAgents } from './agents.js';
+import { openAccounts } from './accounts.js';
 import { initPush, syncPush } from './push.js';
 import { closePopovers } from '../ui/menu.js';
 import { BACKGROUNDS, contrastForced, currentBackground, dimming, glassState, reducedByDefault, translucency } from '../core/background.js';
@@ -95,6 +96,7 @@ export function init({ shortcutList, onFontSize }) {
     saveSetting('backgroundDim', 0);
     syncGlass();
   });
+  $('set-accounts').addEventListener('click', () => { closePopovers(); openAccounts(); });
   $('set-agents').addEventListener('click', () => { closePopovers(); openAgents(); });
   initPush($('set-notif-finished').closest('label'));
 }

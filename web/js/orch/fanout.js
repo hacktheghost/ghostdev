@@ -16,6 +16,7 @@ import { openAddProject } from '../workspaces/projects.js';
 import { openAgents } from '../settings/agents.js';
 import { LIMITS, fanoutProblem, firstFree, groupName, memberNames } from './model.js';
 import { upsertGroup } from './data.js';
+import { showLimitWarning } from '../ui/limit-warning.js';
 import { button, field, isSubmitKey, option, stateBlock } from './ui.js';
 
 let draft = null; // what was typed in a dialog that got closed
@@ -113,8 +114,10 @@ export function openFanout(preset = {}, onCreated = () => {}) {
         permission.hidden = !modes.length;
         model.hidden = !takesModel(def);
       };
-      agent.addEventListener('change', () => { v.agent = agent.value; sync(); renderPlan(); });
-      model.addEventListener('input', () => { v.model = model.value.trim(); renderPlan(); });
+      const limit = h('p', { class: 'limit-warning', role: 'status', hidden: true });
+      const syncLimit = () => showLimitWarning(limit, { agent: v.agent, model: model.hidden ? '' : model.value, pick: (m) => { model.value = v.model = m; syncLimit(); renderPlan(); model.focus(); } });
+      agent.addEventListener('change', () => { v.agent = agent.value; sync(); syncLimit(); renderPlan(); });
+      model.addEventListener('input', () => { v.model = model.value.trim(); syncLimit(); renderPlan(); });
       permission.addEventListener('change', () => { v.permission = permission.value; renderPlan(); });
       const remove = iconButton('x', t('or_removeVariant', { n }), () => {
         variants.splice(i, 1);
@@ -123,7 +126,8 @@ export function openFanout(preset = {}, onCreated = () => {}) {
       });
       remove.disabled = variants.length <= LIMITS.variantsMin;
       sync();
-      return h('li', { class: 'or-variant' }, h('span', { class: 'or-variant-n', text: String(n) }), agent, model, permission, remove);
+      syncLimit();
+      return h('li', { class: 'or-variant' }, h('span', { class: 'or-variant-n', text: String(n) }), agent, model, permission, remove, limit);
     }));
     add.disabled = variants.length >= LIMITS.variantsMax || !agents.length;
     renderPlan();

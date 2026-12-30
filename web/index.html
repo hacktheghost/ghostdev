@@ -36,6 +36,7 @@
 <link rel="stylesheet" href="css/chat.css?v=3.0.0">
 <link rel="stylesheet" href="css/forge.css?v=3.0.0">
 <link rel="stylesheet" href="css/login.css?v=3.0.0">
+<link rel="stylesheet" href="css/accounts.css?v=3.0.0">
 <link rel="stylesheet" href="css/touch.css?v=3.0.0">
 <script type="module" src="js/start.js?v=3.0.0"></script>
 <link rel="modulepreload" href="js/main.js">
@@ -108,6 +109,7 @@
     <span class="bar-spacer"></span>
     <button type="button" id="offline" class="offline" data-i18n="offline" data-i18n-label="offlineHint" hidden></button>
     <button type="button" id="usage" class="usage" popovertarget="usage-pop" hidden></button>
+    <button type="button" id="usage-codex" class="usage" popovertarget="usage-codex-pop" hidden></button>
     <button type="button" id="usage-antigravity" class="usage" popovertarget="usage-antigravity-pop" hidden></button>
     <button type="button" id="stats" class="stats" popovertarget="status-pop" data-i18n-label="nodeStatus">
       <span id="meters-node" class="meters"></span>
@@ -143,6 +145,7 @@
             <button type="button" class="btn" id="side-empty-workspace" data-i18n="newWorkspace"></button>
             <p id="side-empty-agents" class="side-empty-agents" hidden data-i18n="noAgentHint"></p>
             <button type="button" class="btn" id="side-empty-install" hidden data-i18n="installAgent"></button>
+            <button type="button" class="btn" id="side-empty-accounts" hidden data-i18n="acc_firstRun"></button>
           </div>
           <div id="ws-tree" class="tree" role="tree" data-i18n-aria="workspaces"></div>
         </section>
@@ -184,12 +187,17 @@
     <div id="status-body"></div>
   </div>
 
-  <div id="usage-pop" class="pop" popover data-width="300">
+  <div id="usage-pop" class="pop" popover data-width="320">
     <h2 data-i18n="usageTitle"></h2>
     <div id="usage-body"></div>
   </div>
 
-  <div id="usage-antigravity-pop" class="pop" popover data-width="300">
+  <div id="usage-codex-pop" class="pop" popover data-width="320">
+    <h2 data-i18n="usageCodexTitle"></h2>
+    <div id="usage-codex-body"></div>
+  </div>
+
+  <div id="usage-antigravity-pop" class="pop" popover data-width="320">
     <h2 data-i18n="usageAntigravityTitle"></h2>
     <div id="usage-antigravity-body"></div>
   </div>
@@ -233,6 +241,7 @@
     <label class="field check"><span data-i18n="keybar"></span><input type="checkbox" id="set-keybar"></label>
     <label class="field check"><span data-i18n="showHidden"></span><input type="checkbox" id="set-hidden"></label>
     <label class="field check"><span><span data-i18n="passCtrlK"></span><small data-i18n="passCtrlKHint"></small></span><input type="checkbox" id="set-ctrlk"></label>
+    <button type="button" class="btn wide" id="set-accounts" data-i18n="acc_manage"></button>
     <button type="button" class="btn wide" id="set-agents" data-i18n="manageAgents"></button>
     <div id="auth-box" class="auth-box" hidden>
       <p id="auth-who" class="field-hint"></p>

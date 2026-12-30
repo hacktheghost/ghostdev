@@ -4,6 +4,7 @@ import { createEmitter } from './emitter.js';
 import { readStore, writeStore } from './settings.js';
 import { toMs } from './format.js';
 import { aggregate, sessionStatus } from './status.js';
+import { pickServices } from '../topbar/limits-model.js';
 
 const events = createEmitter();
 export const on = events.on;
@@ -271,7 +272,8 @@ export function setUsage(raw) {
   const fiveHour = pick(source?.fiveHour);
   const sevenDay = pick(source?.sevenDay);
   const antigravity = pickAntigravity(source?.antigravity);
-  const next = fiveHour || sevenDay || antigravity ? { fiveHour, sevenDay, antigravity } : null;
+  const services = pickServices(source);
+  const next = services.length ? { fiveHour, sevenDay, antigravity, services } : null;
   if (same(data.usage, next)) return;
   data.usage = next;
   emit('usage');

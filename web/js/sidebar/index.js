@@ -15,6 +15,7 @@ import * as actions from '../workspaces/actions.js';
 import { openNewWorkspace } from '../workspaces/new-dialog.js';
 import { openAddProject, openProjectSettings } from '../workspaces/projects.js';
 import { openAgents } from '../settings/agents.js';
+import { offerSignIn, openAccounts } from '../settings/accounts.js';
 import { noAgentInstalled } from '../settings/agent-model.js';
 import { buildSidebar } from './model.js';
 import { createRow, updateRow } from './rows.js';
@@ -27,6 +28,7 @@ const open = {
   parents: new Set(saved.parents || []),
   archived: !!saved.archived,
 };
+let syncSignIn = null; // the first-run offer to sign in (init)
 const persist = () => writeStore(KEY, { collapsed: [...open.collapsed], groups: [...open.groups], parents: [...open.parents], archived: open.archived });
 
 let root = null;
@@ -211,6 +213,7 @@ function renderNow() {
     // First run on a machine without any agent CLI: offer to install one.
     const noAgent = store.data.loaded.agents && noAgentInstalled(store.data.agents);
     $('side-empty-agents').hidden = $('side-empty-install').hidden = !noAgent;
+    syncSignIn?.();
   }
   $('side-nomatch').hidden = !filter.value || !!(model.workspaces.length || model.sessions.length || model.archived.length);
 
@@ -265,6 +268,8 @@ export function init({ onNavigate }) {
   $('side-add-project').addEventListener('click', () => openAddProject({ onAdded: (p) => openNewWorkspace({ projectId: p.id }) }));
   $('side-empty-project').addEventListener('click', () => openAddProject({ onAdded: (p) => openNewWorkspace({ projectId: p.id }) }));
   $('side-empty-workspace').addEventListener('click', () => openNewWorkspace());
+  syncSignIn = offerSignIn($('side-empty-accounts'), () => store.data.loaded.agents && !$('side-empty').hidden && !noAgentInstalled(store.data.agents));
+  $('side-empty-accounts').addEventListener('click', () => { closeDrawer(); openAccounts(); });
   $('side-empty-install').addEventListener('click', () => { closeDrawer(); openAgents(); });
   $('side-all-sessions').addEventListener('click', () => { closeDrawer(); allSessions(); });
   $('side-new-session').addEventListener('click', () => { closeDrawer(); wb.newLooseSession(); });
