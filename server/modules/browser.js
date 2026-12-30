@@ -327,6 +327,7 @@ exports.register = (app, options = {}) => {
 
   // ---- for agents ------------------------------------------------------------------------------------
 
+  const READING = { snapshot: 'read the page', console: 'read the console', network: 'read the failed requests' };
   const refuseUser = () => fail(409, 'userControl', 'the user is using the browser right now: wait with "ghostdev browser wait user", or go on with something else');
 
   // One at a time per workspace, in the order they came.
@@ -339,7 +340,7 @@ exports.register = (app, options = {}) => {
   }
 
   // Runs a verb for the agent: refused while the user drives, recorded as the last action.
-  async function act(slot, work, { starts = false, queue = true } = {}) {
+  async function act(slot, work, { starts = false, queue = true, verb = '' } = {}) {
     const go = async () => {
       if (slot.control === 'user') throw refuseUser();
       if (!slot.session) {
@@ -354,7 +355,9 @@ exports.register = (app, options = {}) => {
         const answer = await work(slot.actions, session);
         // Read before the user got here, answered after: it may show what they are typing.
         if (slot.control === 'user') throw refuseUser();
-        if (answer.did) slot.last = { did: String(answer.did).slice(0, 200), at: Date.now(), ok: true };
+        // verb and target are for the panel, which says it in the user's language.
+        const did = answer.did || READING[verb];
+        if (did) slot.last = { did: String(did).slice(0, 200), verb, target: String(answer.target || '').slice(0, 120), at: Date.now() };
         const notes = session.takeNotes();
         return notes.length ? Object.assign(answer, { notes }) : answer;
       } catch (e) {
@@ -381,7 +384,7 @@ exports.register = (app, options = {}) => {
     learnFrom(req);
     const body = await app.readJson(req, 128 * 1024);
     const slot = slotOf(agent.workspaceId); // whatever the body says: the token decides
-    return act(slot, (actions, session) => work(actions, body, slot, session), how);
+    return act(slot, (actions, session) => work(actions, body, slot, session), Object.assign({ verb }, how));
   });
 
   app.agentRoute('GET', '/agent/browser/status', async (req, res, query, agent) => {
@@ -396,7 +399,7 @@ exports.register = (app, options = {}) => {
   agentRoute('open', async (actions, body, slot, session) => {
     if (body.size) await session.resize(sizeOf(body.size));
     const answer = await actions.open(text(body.url, 'url', 4096), { fresh: flag(body.fresh) });
-    return Object.assign(answer, { did: `opened ${answer.url}` });
+    return Object.assign(answer, { did: `opened ${answer.url}`, target: answer.url });
   }, { starts: true });
   agentRoute('tabs', (actions, body, slot, session) => {
     const active = session.active();
@@ -455,7 +458,7 @@ exports.register = (app, options = {}) => {
       return Object.assign({ did: 'the browser is yours' }, tab ? slot.actions.where(tab) : { running: false });
     }
     // Not in the queue: what is waited for may come from a command given meanwhile.
-    return act(slot, (actions) => actions.wait(text(body.for, 'for', 20), body.value === undefined ? undefined : text(body.value, 'value', 2000), { ms, stop: () => slot.control === 'user' || res.destroyed }), { queue: false });
+    return act(slot, (actions) => actions.wait(text(body.for, 'for', 20), body.value === undefined ? undefined : text(body.value, 'value', 2000), { ms, stop: () => slot.control === 'user' || res.destroyed }), { queue: false, verb: 'wait' });
   });
 
   // They only read the browser of the agent's own workspace.
@@ -469,12 +472,14 @@ exports.register = (app, options = {}) => {
     return handler(req, res, query);
   };
   // The slot, and proof that the request comes from a panel that is showing it now.
-  async function panel(req) {
+  async function panel(req, { leaving = false } = {}) {
     const body = await app.readJson(req, 256 * 1024);
     const ws = workspace(body.ws);
     if (ws.status === 'archived') throw fail(409, 'archived', 'the workspace is archived');
     const slot = slotOf(ws.id);
     const viewer = typeof body.viewer === 'string' ? slot.live.viewers.get(body.viewer) : null;
+    // One that drives and closes hands back as it goes: its stream may be gone before that arrives.
+    if (!viewer && leaving && body.take === false && slot.driver && slot.driver === body.viewer) return { body, slot, viewer: { id: slot.driver } };
     if (!viewer) throw fail(409, 'noViewer', 'open the browser panel first');
     return { body, slot, viewer };
   }
@@ -504,7 +509,7 @@ exports.register = (app, options = {}) => {
   }));
 
   app.route('POST', '/browser/control', guard(async (req) => {
-    const { body, slot, viewer } = await panel(req);
+    const { body, slot, viewer } = await panel(req, { leaving: true });
     if (body.take === true) {
       if (!slot.session) throw fail(409, 'notOpen', 'no page is open');
       await take(slot, viewer.id);
@@ -527,7 +532,7 @@ exports.register = (app, options = {}) => {
   // The bar of the panel. Using it is taking over.
   const DO = {
     back: (a) => a.history(-1), forward: (a) => a.history(1), reload: (a) => a.reload(),
-    open: (a, body) => a.open(text(body.url, 'url', 4096), { fresh: flag(body.fresh) }),
+    open: async (a, body, session) => { if (body.size) await session.resize(sizeOf(body.size)); return a.open(text(body.url, 'url', 4096), { fresh: flag(body.fresh) }); },
     tab: (a, body, session) => { session.activate(a.current(text(body.tab, 'tab', 10)).id); return {}; },
     closeTab: async (a, body, session) => { const tab = a.current(text(body.tab, 'tab', 10)); if (session.tabs.size <= 1) await session.stop('closed'); else await session.closeTab(tab); return {}; },
     size: async (a, body, session) => { await session.resize(sizeOf(body.size)); return {}; },
@@ -599,7 +604,7 @@ exports.register = (app, options = {}) => {
       const used = await memoryOf(session.pid);
       if (used !== null && used > limits.memoryMb && slot.session === session) {
         await end(slot, 'memory');
-        slot.last = { did: `closed the browser: it used ${Math.round(used)} MB, more than the ${limits.memoryMb} allowed`, at: Date.now(), ok: false };
+        slot.last = { did: `closed the browser: it used ${Math.round(used)} MB, more than the ${limits.memoryMb} allowed`, verb: 'memory', target: String(Math.round(used)), at: Date.now(), ok: false };
         tell(slot);
       }
     }

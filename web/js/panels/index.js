@@ -54,6 +54,12 @@ import('../forge/index.js')
   .then(renderTools)
   .catch((error) => console.warn('Forge browser not loaded:', error.message));
 
+// The browser agents drive (ghostdev browser), live, next to the ports.
+import('../agent-browser/index.js')
+  .then((module) => module.init((panel) => register(panel, (panels.findIndex((p) => p.id === 'preview') + 1) || panels.length)))
+  .then(renderTools)
+  .catch((error) => console.warn('Agent browser not loaded:', error.message));
+
 // Ghost, the assistant that sees every workspace (a floating mascot and its panel).
 import('../assistant/index.js')
   .then((module) => module.init())

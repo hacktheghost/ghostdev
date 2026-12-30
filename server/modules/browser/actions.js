@@ -293,6 +293,7 @@ function createActions({ session, policy, fail, navigationMs }) {
     const tab = current();
     if (tab.dialog) throw fail(409, 'dialog', 'the page is waiting for an answer to a dialog');
     const from = ref ? entryOf(tab, ref) : null;
+    await session.readTitle(tab);
     const { main, inFrames } = await trees(tab);
     const context = (tree) => ({
       ref: (backendId, role, name) => refOf(tab, tree.sessionId, backendId, role, name),
@@ -383,7 +384,7 @@ function createActions({ session, policy, fail, navigationMs }) {
     let extra;
     try { extra = await act(tab, entry); await settle(tab, loads); } finally { tab.answerNext = null; }
     const done = `${verb} ${label(entry)}`;
-    return outcome(tab, Object.assign({ did: done, moved: tab.url !== url || tab.loads > loads || !!tab.closed }, extra));
+    return outcome(tab, Object.assign({ did: done, target: redact(entry.name) || entry.role, moved: tab.url !== url || tab.loads > loads || !!tab.closed }, extra));
   }
 
   const click = (ref, { accept, double, right } = {}) => on(ref, accept, double ? 'double-clicked' : right ? 'right-clicked' : 'clicked', async (tab, entry) => {
@@ -428,7 +429,7 @@ function createActions({ session, policy, fail, navigationMs }) {
     const loads = tab.loads;
     tab.answerNext = accept ? {} : null;
     try { await go(tab); await settle(tab, loads); } finally { tab.answerNext = null; }
-    return outcome(tab, { did: `pressed ${key}`, moved: tab.loads > loads });
+    return outcome(tab, { did: `pressed ${key}`, target: key, moved: tab.loads > loads });
   }
 
   const WAYS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
@@ -445,7 +446,7 @@ function createActions({ session, policy, fail, navigationMs }) {
     } else throw fail(400, 'scroll', 'scroll up, down, left, right, top, bottom, or to a reference such as e12');
     await sleep(250);
     const { cssLayoutViewport: v, cssContentSize: content } = await send('Page.getLayoutMetrics', {}, tab.sessionId);
-    return outcome(tab, { did: `scrolled ${to}`, scroll: { y: Math.round(v.pageY), height: Math.round(content.height), view: v.clientHeight } });
+    return outcome(tab, { did: `scrolled ${to}`, target: '', scroll: { y: Math.round(v.pageY), height: Math.round(content.height), view: v.clientHeight } });
   }
 
   // ---- waiting ---------------------------------------------------------------------------------
@@ -554,6 +555,7 @@ function createActions({ session, policy, fail, navigationMs }) {
     if (!tab || tab.dialog) return;
     const { width, height } = session.viewport();
     const say = (method, params) => { send(method, params, tab.sessionId).catch(() => {}); };
+    session.glance();
     for (const e of events) {
       const at = { x: Math.round(e.x * width), y: Math.round(e.y * height), modifiers: e.mods };
       if (e.t === 'move') say('Input.dispatchMouseEvent', Object.assign({ type: 'mouseMoved', button: e.button || 'none', buttons: BUTTONS[e.button] || 0 }, at));

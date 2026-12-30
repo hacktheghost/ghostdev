@@ -377,11 +377,12 @@ function mount(container, wsId, first) {
   return view;
 }
 
-// Shows the browser of the panel's workspace next to its terminal; `port` opens that port in it.
-export function openBrowser(ctx, port) {
+// Shows the browser of the panel's workspace next to its terminal; `port` opens that port in it,
+// at `at` ({ path, hash }) when given.
+export function openBrowser(ctx, port, at = {}) {
   const id = ctx.workspace?.id;
   if (!id) return null;
-  const want = port ? { port, path: '/', hash: '' } : null;
+  const want = port ? { port, path: at.path || '/', hash: at.hash || '' } : null;
   const open = views.get(id);
   const tab = ctx.openTab({
     type: 'browser', id, title: t('or_browser'), icon: 'or-globe', split: 'right', size: SIZE,

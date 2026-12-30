@@ -240,12 +240,19 @@ async function createSession({ binary, dir, env, noSandbox, check, limits, saveD
       if (p.type !== 'beforeunload') note(`the page showed ${p.type === 'alert' ? 'an alert' : `a ${p.type}`} ${JSON.stringify(String(p.message).slice(0, 300))}: ${accept ? 'accepted' : 'dismissed (add --accept to the command to accept it)'}`);
       answer(accept, text);
     },
-    'Page.javascriptDialogClosed': (tab) => { if (tab.dialog) { tab.dialog = null; changed(); } },
+    'Page.javascriptDialogClosed': (tab) => { if (tab.dialog) { tab.dialog = null; changed(); } glance(); },
     'Page.fileChooserOpened': () => note('the page asked for a file; choosing files is not supported'),
-    'Page.screencastFrame': (tab, p) => frame(tab, p),
+    'Page.screencastFrame': (tab, p) => { frame(tab, p); glance(); },
     'Inspector.targetCrashed': (tab) => { note(`${tab.id} crashed and was closed`); quiet(send('Target.closeTarget', { targetId: tab.targetId })); }
   };
 
+  // A page that changes its own title says so to nobody: looked at soon after input or a repaint.
+  let glancing = null;
+  function glance() {
+    if (glancing || stopped) return;
+    glancing = setTimeout(() => { glancing = null; const tab = tabs.get(active); if (tab && !tab.dialog && !stopped) readTitle(tab); }, 300);
+    glancing.unref();
+  }
   function readTitle(tab) {
     return quiet(send('Runtime.evaluate', { expression: 'document.title', returnByValue: true }, tab.sessionId).then(({ result }) => {
       const title = String((result && result.value) || '').replace(/\s+/g, ' ').trim().slice(0, 200);
@@ -346,6 +353,7 @@ async function createSession({ binary, dir, env, noSandbox, check, limits, saveD
     send,
     note,
     readTitle,
+    glance,
     refusalFor,
     lastBlocked: (since) => [...blocked].reverse().find((b) => b.at >= since) || null,
     hidden: new Set(),              // digests of what the user typed while driving (actions.js)
