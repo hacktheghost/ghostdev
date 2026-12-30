@@ -105,13 +105,14 @@ fake('agy', `case "$*" in "login --status") echo "Not signed in."; exit 1;; *) e
 fake('pi', 'sleep 60');
 
 let app, project;
+const bootEnv = { PATH: ['/usr/bin', '/bin'].join(P.delimiter), GHOSTDEV_AGENT_PATH: bin, SHELL: '/bin/sh', GHOSTDEV_FILES_ROOT: h.tmp };
 const byId = async (id, refresh) => (await app.get('/accounts' + (refresh ? '?refresh=1' : ''))).agents.find((a) => a.id === id);
 const flowOf = (session) => app.get('/accounts/flow?session=' + session);
 const opts = { skip: WIN && 'the stand-ins are scripts for /bin/sh; typedLine is tested above' };
 
 test.before(async () => {
   if (WIN) return;
-  app = await h.boot({ PATH: ['/usr/bin', '/bin'].join(P.delimiter), GHOSTDEV_AGENT_PATH: bin, SHELL: '/bin/sh', GHOSTDEV_FILES_ROOT: h.tmp });
+  app = await h.boot(bootEnv);
 });
 test.after(() => h.cleanup());
 
@@ -191,6 +192,15 @@ test('several accounts: a folder each, sessions use the active one, and one in u
   assert.ok(ws.status < 300, ws.text);
   const env = await waitFor(() => fs.existsSync(P.join(h.tmp, 'claude-env')) && fs.readFileSync(P.join(h.tmp, 'claude-env'), 'utf8'), { what: 'the agent' });
   assert.ok(env.split('\n').includes(`CLAUDE_CONFIG_DIR=${dir}`));
+  // After a reboot the session comes back on its own account, whatever is selected by then.
+  await app.post('/accounts/use', { id: 'claude', account: 'default' });
+  await app.close();
+  await h.terminal.killAll();
+  fs.rmSync(P.join(h.tmp, 'claude-env'));
+  app = await h.boot(bootEnv);
+  assert.strictEqual((await app.post('/sessions/restore', {})).json.restored.length, 1);
+  const again = await waitFor(() => fs.existsSync(P.join(h.tmp, 'claude-env')) && fs.readFileSync(P.join(h.tmp, 'claude-env'), 'utf8'), { what: 'the restored agent' });
+  assert.ok(again.split('\n').includes(`CLAUDE_CONFIG_DIR=${dir}`));
   const busy = await app.post('/accounts/remove', { id: 'claude', account: added.account });
   assert.deepStrictEqual([busy.status, busy.json.code], [409, 'account.inUse']);
   for (const s of await app.get('/sessions')) if (s.workspaceId) await app.post('/sessions/kill', { s: s.name });
