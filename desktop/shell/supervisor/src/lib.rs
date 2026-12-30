@@ -5,6 +5,7 @@
 //! The Tauri application (`../src-tauri`) only calls this crate, so that the logic can
 //! be tested where the application cannot be built.
 
+mod appimage;
 mod backoff;
 mod children;
 mod control;

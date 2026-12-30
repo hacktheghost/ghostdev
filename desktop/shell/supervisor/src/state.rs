@@ -5,12 +5,22 @@ use std::path::{Path, PathBuf};
 
 use crate::{Error, Result};
 
-/// The state directory the server would pick itself: `GHOSTDEV_STATE_DIR`, else
-/// `.ghostdev` in the user's home (`docs/configuration.md`). The host's `host.json`
-/// and socket, the logs and the instance lock live there too.
+/// `GHOSTDEV_STATE_DIR`, else the state directory the server would pick itself, `.ghostdev` in
+/// the user's home (`docs/configuration.md`). The host's `host.json` and socket, the logs and
+/// the instance lock live there too.
+///
+/// On Linux it is a directory of the application's own, `$XDG_DATA_HOME/ghostdev-desktop`:
+/// there `~/.ghostdev` belongs to a server install (tmux, nginx), which may run on the same
+/// machine, and two servers must not write one state directory.
 pub fn default_state_dir(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     if let Some(dir) = var("GHOSTDEV_STATE_DIR").filter(|dir| !dir.is_empty()) {
         return Some(PathBuf::from(dir));
+    }
+    if cfg!(target_os = "linux") {
+        // The specification: a relative path here is to be ignored.
+        let data = var("XDG_DATA_HOME").map(PathBuf::from).filter(|dir| dir.is_absolute());
+        let home = var("HOME").filter(|home| !home.is_empty()).map(|home| PathBuf::from(home).join(".local/share"));
+        return data.or(home).map(|dir| dir.join("ghostdev-desktop"));
     }
     let home = if cfg!(windows) { var("USERPROFILE") } else { var("HOME") };
     home.filter(|home| !home.is_empty()).map(|home| PathBuf::from(home).join(".ghostdev"))
@@ -148,8 +158,14 @@ mod tests {
         );
         assert_eq!(
             default_state_dir(env(&[("GHOSTDEV_STATE_DIR", ""), ("HOME", "/h"), ("USERPROFILE", "/h")])),
-            Some(PathBuf::from("/h").join(".ghostdev"))
+            Some(PathBuf::from("/h").join(if cfg!(target_os = "linux") { ".local/share/ghostdev-desktop" } else { ".ghostdev" }))
         );
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(default_state_dir(env(&[("XDG_DATA_HOME", "/d"), ("HOME", "/h")])), Some(PathBuf::from("/d/ghostdev-desktop")));
+            let relative = default_state_dir(env(&[("XDG_DATA_HOME", "d"), ("HOME", "/h")]));
+            assert_eq!(relative, Some(PathBuf::from("/h/.local/share/ghostdev-desktop")));
+        }
         assert_eq!(default_state_dir(|key: &str| (key != home).then(|| OsString::from(""))), None);
     }
 

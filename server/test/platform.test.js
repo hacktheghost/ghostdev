@@ -10,8 +10,8 @@ const { execFileSync } = require('child_process');
 const { cpuSampler, localMem, localDisk, loadAndUptime, diskRoot } = require('../lib/stats');
 const { loadConfig } = require('../lib/config');
 const { copyIncluded } = require('../lib/worktreeinclude');
-const { run } = require('../lib/exec');
-const { gitPath } = require('./helpers/platform');
+const { run, whichSync } = require('../lib/exec');
+const { WIN, gitPath } = require('./helpers/platform');
 
 const tmp = fs.mkdtempSync(P.join(os.tmpdir(), 'gd-platform-'));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -230,6 +230,21 @@ test('Windows sessions get the launchers of bin/win and the runtime to start the
   const env = agentEnv(Object.assign({ path: 'C:\\Windows', platform: 'win32', node: 'C:\\app\\node.exe' }, base));
   assert.strictEqual(env.GHOSTDEV_NODE, 'C:\\app\\node.exe');
   assert.ok(!('GHOSTDEV_NODE' in agentEnv(Object.assign({ path: '/usr/bin', platform: 'linux' }, base))));
+});
+
+test('the desktop application on Linux gives sessions its own Node to run the ghostdev command with', { skip: WIN && 'a POSIX launcher' }, async () => {
+  const { findAgentFiles, agentEnv } = require('../lib/agent-access');
+  const files = await findAgentFiles({ GHOSTDEV_DESKTOP_VERSION: '0.1.0' }, { platform: 'linux' });
+  assert.strictEqual(files.cli, P.join(__dirname, '..', '..', 'bin', 'win', 'ghostdev'));
+  const env = agentEnv({ url: 'u', workspaceId: 'w', token: 'k', path: '/usr/bin', platform: 'linux', files, node: process.execPath });
+  assert.strictEqual(env.PATH, `${P.dirname(files.cli)}:/usr/bin`);
+  // No node on this PATH: the launcher finds the one it was given.
+  const empty = fs.mkdtempSync(P.join(os.tmpdir(), 'gd-nonode-'));
+  try {
+    for (const tool of ['sh', 'dirname']) fs.symlinkSync(whichSync(tool, process.env.PATH), P.join(empty, tool));
+    const out = execFileSync('ghostdev', ['--help'], { encoding: 'utf8', env: { PATH: `${P.dirname(files.cli)}:${empty}`, GHOSTDEV_NODE: env.GHOSTDEV_NODE } });
+    assert.match(out, /ghostdev/);
+  } finally { fs.rmSync(empty, { recursive: true, force: true }); }
 });
 
 test('Windows: an agent the session host cannot start is refused with a reason', () => {

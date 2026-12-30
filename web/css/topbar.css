@@ -73,6 +73,16 @@
 .machine-chip.mid .machine-chip-value { color: var(--warn); }
 .machine-chip.high .machine-chip-value { color: var(--danger); font-weight: 600; }
 
+/* The desktop application has a newer version (js/app/update.js). */
+.update-chip { flex: none; gap: 5px; height: 22px; cursor: pointer; color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.update-chip:not([hidden]) { display: inline-flex; align-items: center; }
+.update-chip .icon { width: 13px; height: 13px; }
+.update-pop:popover-open { display: grid; gap: 8px; padding: 12px; }
+.update-pop p { font-size: 12.5px; }
+.update-notes { max-height: 30vh; overflow: auto; white-space: pre-line; overflow-wrap: anywhere; color: var(--text-2); }
+.update-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 899px) { .update-chip > span { display: none; } }
+
 #more-button { display: none; }
 .topbar-tabs { display: none; }
 
@@ -131,6 +141,7 @@
   #limits-button.is-reached:not([hidden]) { display: flex; order: 4; height: var(--bar); padding: 0 6px; }
   #limits-button .usage-label { max-width: 72px; overflow: hidden; text-overflow: ellipsis; }
   .usage-more { display: none; }
+  .update-chip { order: 5; align-self: center; }
   #inbox-button { order: 6; height: var(--bar); }
   #more-button { display: grid; order: 7; height: var(--bar); }
   .topbar-tabs { display: flex; order: 3; flex: 1 1 0; min-width: 0; height: var(--bar); }

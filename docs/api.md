@@ -610,6 +610,16 @@ See [checks-and-history.md](checks-and-history.md#checks).
 | `GET /checkpoints/settings` | `project`; returns `{ project, includeSecrets }` |
 | `POST /checkpoints/settings` | `{ project, includeSecrets }`: whether untracked files that look like secrets are saved |
 
+## Desktop application
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /desktop/update` | | `{desktop: false}` on a server installation. In the desktop application `{desktop, current, enabled, fixed, checking, checkedAt, error, update}`; `fixed`: the environment says off; `error`: `{code, params}` of the last check or null; `update`: null or `{version, notes: {en, …}, page, download, hidden}` when a newer version is known |
+| `POST /desktop/update` | `{enabled?, hide?}`: the daily check on or off; the version not to show again | the same |
+| `POST /desktop/update/check` | | looks now; the same, with `error` when it failed |
+
+Owner only. Refusals: 409 `desktopUpdate.notDesktop`, `desktopUpdate.fixed`, `desktopUpdate.off`; 400 `desktopUpdate.badValue`. The event `desktop-update` carries the same object. What is read, and how to publish it: [desktop-plan.md](desktop-plan.md#update-notice).
+
 ## Push notifications
 
 Web Push to the browser's push service; see [push.md](push.md) for what is sent. `GHOSTDEV_PUSH=false` turns it off (`enabled: false`, and subscribing answers `403`, `push.disabled`).

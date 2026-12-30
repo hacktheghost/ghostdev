@@ -1,8 +1,7 @@
 //! The ghostdev desktop application: a window on the gateway, a tray icon, single
 //! instance, the `ghostdev://` scheme and the updater plugin. Thin on purpose: what it
 //! starts, watches and stops is decided in the `ghostdev-supervisor` crate, which is
-//! tested without a GUI. Nothing in this file has been built or run yet on any
-//! platform's webview: see ../../README.md for what that leaves open.
+//! tested without a GUI. What has been seen of it on each system: ../../README.md.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -17,6 +16,8 @@ use serde_json::json;
 use tauri::ipc::CapabilityBuilder;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
+use tauri::utils::config::BundleType;
+use tauri::utils::platform::bundle_type;
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
@@ -104,6 +105,18 @@ fn fail(app: &AppHandle, message: String) {
     }
 }
 
+/// The download of the update manifest that would replace this copy (docs/desktop-plan.md).
+/// A build that was not packaged has none, and is sent to the manifest's page.
+fn package() -> &'static str {
+    match bundle_type() {
+        Some(BundleType::Nsis | BundleType::Msi) => "windows-x64",
+        Some(BundleType::AppImage) => "linux-x64-appimage",
+        Some(BundleType::Deb) => "linux-x64-deb",
+        Some(BundleType::Rpm) => "linux-x64-rpm",
+        _ => "",
+    }
+}
+
 fn start_supervisor(app: &AppHandle) -> Result<Supervisor, Error> {
     let exe = std::env::current_exe().map_err(|e| Error::Io { context: "cannot find the application's own path".into(), source: e })?;
     let exe_dir = exe.parent().unwrap_or(&exe).to_path_buf();
@@ -111,7 +124,10 @@ fn start_supervisor(app: &AppHandle) -> Result<Supervisor, Error> {
     let layout = Layout::resolve(&exe_dir, &resource_dir, std::env::var_os("PATH").as_deref())?;
     let state_dir =
         default_state_dir(|name| std::env::var_os(name)).ok_or_else(|| Error::Server("the user has no home directory".into()))?;
-    Supervisor::start(Config::new(layout, state_dir))
+    let mut config = Config::new(layout, state_dir);
+    config.app_version = Some(app.package_info().version.to_string());
+    config.package = package();
+    Supervisor::start(config)
 }
 
 /// Start the stack, show it, and keep it alive. Runs on its own thread for the whole
@@ -152,8 +168,9 @@ fn finish(app: &AppHandle, mode: QuitMode) {
     app.exit(0);
 }
 
-/// Quit from the tray. P1 is open, so the policy is the default, `Ask`: with a live
-/// session the user chooses between keeping the agents and stopping everything.
+/// Quit from the tray, and on Linux from the window's close button. P1 is open, so the
+/// policy is the default, `Ask`: with a live session the user chooses between keeping the
+/// agents and stopping everything.
 /// When the owner decides, this is the one line to change (or to read from settings).
 fn request_quit(app: &AppHandle) {
     let policy = QuitPolicy::default();
@@ -265,14 +282,28 @@ fn main() {
         .setup(|app| {
             let handle = app.handle().clone();
             local_window(&handle, MAIN, "index.html", json!({}), (1280.0, 800.0))?;
-            tray(&handle)?;
+            // Without a tray the window still has everything; on Windows it is the only way to quit.
+            match tray(&handle) {
+                Err(error) if cfg!(target_os = "linux") => eprintln!("[shell] no tray icon: {error}"),
+                result => result?,
+            }
             handle_args(&handle, &std::env::args().collect::<Vec<_>>());
             thread::spawn(move || run_stack(handle));
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing the main window hides it: the agents and the tray stay.
-            if let (MAIN, WindowEvent::CloseRequested { api, .. }) = (window.label(), event) {
+            let (label, WindowEvent::CloseRequested { api, .. }) = (window.label(), event) else { return };
+            if cfg!(target_os = "linux") {
+                // Many Linux desktops (GNOME) show no tray icon, and nothing tells us: a hidden
+                // window could not be brought back or quit. Closing it is Quit, which asks when
+                // sessions are alive; "keep them running" leaves them to the session host.
+                if matches!(label, MAIN | ERROR) {
+                    api.prevent_close();
+                    let app = window.app_handle().clone();
+                    drop(thread::spawn(move || request_quit(&app)));
+                }
+            } else if label == MAIN {
+                // Closing the main window hides it: the agents and the tray stay.
                 api.prevent_close();
                 let _ = window.hide();
             }

@@ -77,7 +77,7 @@ Read [docs/SECURITY.md](docs/SECURITY.md) before running agents unattended: appr
 | Harness manager (Claude Code configuration) | UI + API. Seen working: project memory, permission rules, history. Not run: skills, subagents, commands, hooks, MCP servers, trash | [harness.md](docs/harness.md) |
 | Plugins: themes, panels in a closed frame, skills and MCP servers, from a folder, a git address or a small catalog | UI + API, CLI. Seen working with desktop Chromium: theme, note panel, a hostile test panel kept in its frame, a skill and an MCP entry written to a project, update and removal. Not run: a real Claude Code session using an installed skill or MCP server, a remote git host, Windows, Safari, Firefox | [plugins.md](docs/plugins.md) |
 
-Not tested: real phones and tablets (only narrow browser windows), Safari, Firefox, and building the Docker image. There is no desktop app.
+Not tested: real phones and tablets (only narrow browser windows), Safari, Firefox, and building the Docker image. A desktop application for Windows and Linux is being built and is not released: [desktop/README.md](desktop/README.md) says what works.
 
 ## What you get
 

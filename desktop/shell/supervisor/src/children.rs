@@ -3,6 +3,7 @@ use std::fs::{File, OpenOptions};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
+use crate::appimage::restore_env;
 use crate::supervisor::Config;
 use crate::{Error, Result};
 
@@ -46,11 +47,15 @@ pub const SCRUBBED_ENV: &[&str] = &[
     "GHOSTDEV_AGENT_HINT",
     "GHOSTDEV_HOST_STATS_MODULE",
     "GHOSTDEV_NODE_LABEL",
+    "GHOSTDEV_DESKTOP_VERSION",
+    "GHOSTDEV_DESKTOP_PACKAGE",
 ];
 
 /// What the server is started with, on top of the scrubbed environment. The first nine
 /// are the script's; `GHOSTDEV_STOP_ON_STDIN` is how the server is stopped cleanly on
 /// every platform (server/index.js): closing its stdin, since Windows has no SIGTERM.
+/// `GHOSTDEV_DESKTOP_VERSION` and `_PACKAGE` tell the server that it is the application's: the
+/// `ghostdev` command then runs on the bundled Node, and the server looks for a newer version.
 pub fn server_env(cfg: &Config, port: u16, enter_key: &str) -> Vec<(&'static str, OsString)> {
     let flag = |on: bool| OsString::from(if on { "true" } else { "false" });
     let mut env: Vec<(&'static str, OsString)> = vec![
@@ -64,6 +69,10 @@ pub fn server_env(cfg: &Config, port: u16, enter_key: &str) -> Vec<(&'static str
         ("GHOSTDEV_PUSH", flag(cfg.push)),
         ("GHOSTDEV_STOP_ON_STDIN", "1".into()),
     ];
+    if let Some(version) = &cfg.app_version {
+        env.push(("GHOSTDEV_DESKTOP_VERSION", version.into()));
+        env.push(("GHOSTDEV_DESKTOP_PACKAGE", cfg.package.into()));
+    }
     if let Some(root) = &cfg.files_root {
         env.push(("GHOSTDEV_FILES_ROOT", root.clone().into()));
     }
@@ -79,6 +88,7 @@ fn log_file(state_dir: &Path, name: &str) -> Result<File> {
 /// to a log file (a pipe to this process would break a host that outlives it), and
 /// no tie to this process's console or terminal.
 fn prepare(mut command: Command, cfg: &Config, log: &str) -> Result<Command> {
+    restore_env(&mut command);
     for name in SCRUBBED_ENV {
         command.env_remove(name);
     }

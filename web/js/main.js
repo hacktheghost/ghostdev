@@ -37,6 +37,7 @@ import { registerServiceWorker } from './app/pwa.js';
 import * as auth from './app/auth.js';
 import * as people from './settings/people.js';
 import * as machines from './machines/index.js';
+import { initUpdate } from './app/update.js';
 
 applyI18n();
 initTheme();
@@ -142,6 +143,7 @@ onLang(() => {
 store.on('agents', () => topbar.renderChrome());
 startLive();
 machines.init();
+initUpdate();
 registerServiceWorker();
 document.documentElement.dataset.ready = 'true';
 $('boot-error')?.remove();

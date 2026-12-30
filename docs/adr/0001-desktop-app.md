@@ -397,7 +397,7 @@ Decided items are in section 2. These remain.
 | P5 | Left out of the first Windows release: previews, Telegram bridge, Proxmox stats | Agree | No |
 | P6 | Should Linux later move from tmux, ttyd and nginx to the same host? | Not now. Decide after phase 7, with the host proven | **Yes** |
 | P7 | Minimum Windows: ConPTY exists from Windows 10 1809; Gemini CLI asks for Windows 11 24H2 | Windows 10 22H2 and Windows 11; agents state their own minimum | No |
-| P8 | macOS and Linux desktop apps, given they would run on WebKit | Not planned; would start with testing the UI on WebKit | n/a |
+| P8 | macOS and Linux desktop apps, given they would run on WebKit | Not planned; would start with testing the UI on WebKit. Since then: Linux packages are built in CI on the session host and not tried on a real desktop; macOS is not built ([plan](../desktop-plan.md#linux-package)) | n/a |
 | P9 | Remote-server mode in the app | Not planned | No |
 | P10 | Accept the thresholds of section 9 as the rule for porting server parts to Rust | Accept | No |
 | P11 | Telemetry and crash reports | None | No |

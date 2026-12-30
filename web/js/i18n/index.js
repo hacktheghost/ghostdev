@@ -11,10 +11,11 @@ import accounts from './accounts.js';
 import machines from './machines.js';
 import roots from './roots.js';
 import people from './people.js';
+import update from './update.js';
 
 export const LANGS = ['en', 'es', 'pt', 'fr'];
 const KEY = 'ghost.dev.lang';
-export const tables = [common, shell, workspaces, files, windows, auth, fx, relay, accounts, machines, roots, people];
+export const tables = [common, shell, workspaces, files, windows, auth, fx, relay, accounts, machines, roots, people, update];
 const strings = Object.assign(Object.create(null), ...tables);
 const listeners = new Set();
 

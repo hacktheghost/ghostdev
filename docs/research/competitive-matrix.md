@@ -180,10 +180,10 @@ Status: **yes**, **partial**, **no**, **unknown** (no source found; not the same
 
 | Feature | ghostdev v3 | Orca | Deska |
 |---|---|---|---|
-| Windows desktop app | no (`README.md:67`: "There is no desktop app") | yes (x64 and ARM64 installers, signed) [O-DL], [O-README] | yes (x64, ZIP with installer; SmartScreen may warn) [D-START] |
-| macOS desktop app | no | yes (signed and notarized) [O-INSTALL] | yes (notarized) [D-START] |
-| Linux desktop app | no | yes (AppImage, `.deb`, `.rpm`) [O-INSTALL] | yes (AppImage, `.deb`) [D-DL] |
-| Auto-update | no (`git pull` and the installer) | yes (three modes) [O-INSTALL] | yes (download on click, install on quit) [D-UPD] |
+| Windows desktop app | partial (an unsigned x64 installer built in CI, preview; `desktop/README.md` says what has run) | yes (x64 and ARM64 installers, signed) [O-DL], [O-README] | yes (x64, ZIP with installer; SmartScreen may warn) [D-START] |
+| macOS desktop app | no (what is missing: `docs/desktop-plan.md`, macOS) | yes (signed and notarized) [O-INSTALL] | yes (notarized) [D-START] |
+| Linux desktop app | partial (`.deb`, `.rpm` and AppImage, x64: a CI job builds them and starts them on a virtual screen, `.github/workflows/desktop.yml`; that job has not run yet and nobody has used the application on a real desktop) | yes (AppImage, `.deb`, `.rpm`) [O-INSTALL] | yes (AppImage, `.deb`) [D-DL] |
+| Auto-update | no (`git pull` and the installer; the desktop app only says that there is a newer version and links to it, once the owner publishes a manifest) | yes (three modes) [O-INSTALL] | yes (download on click, install on quit) [D-UPD] |
 | Updates for the agent CLIs | no | yes [O-INSTALL] | yes (Update Center) [D-UPD] |
 | Use from a browser | yes (it is a web app) | partial (a "paired web client" comes with the desktop app) [O-RS], [O-WAYS] | yes (`app.deska.dev`, paid plan to open a computer) [D-MOBILE] |
 | Installable PWA | yes | unknown | unknown |

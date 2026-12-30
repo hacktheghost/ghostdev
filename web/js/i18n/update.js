@@ -1,0 +1,30 @@
+// The update notice of the desktop application (app/update.js). { key: [en, es, pt, fr] }
+export default {
+  upd_chip: ['Update available', 'Actualización disponible', 'Atualização disponível', 'Mise à jour disponible'],
+  upd_versions: ['ghostdev {version} (you have {current})', 'ghostdev {version} (tienes la {current})', 'ghostdev {version} (você tem a {current})', 'ghostdev {version} (vous avez la {current})'],
+  upd_get: ['Download', 'Descargar', 'Baixar', 'Télécharger'],
+  upd_page: ['Open the download page', 'Abrir la página de descarga', 'Abrir a página de download', 'Ouvrir la page de téléchargement'],
+  upd_news: ['What’s new', 'Novedades', 'Novidades', 'Nouveautés'],
+  upd_hide: ['Hide until the next version', 'Ocultar hasta la próxima versión', 'Ocultar até a próxima versão', 'Masquer jusqu’à la prochaine version'],
+  upd_manual: [
+    'It opens in your browser. Nothing is installed until you do it.',
+    'Se abre en tu navegador. No se instala nada hasta que lo hagas tú.',
+    'Abre no seu navegador. Nada é instalado até você fazer isso.',
+    'S’ouvre dans votre navigateur. Rien n’est installé sans vous.',
+  ],
+  upd_app: ['Desktop app', 'Aplicación de escritorio', 'Aplicativo de desktop', 'Application de bureau'],
+  upd_switch: ['Look for new versions', 'Buscar versiones nuevas', 'Procurar novas versões', 'Rechercher les nouvelles versions'],
+  upd_switchHint: [
+    'Once a day, by reading a public file. Nothing about you or this computer is sent.',
+    'Una vez al día, leyendo un archivo público. No se envía nada sobre ti ni este equipo.',
+    'Uma vez por dia, lendo um arquivo público. Nada sobre você ou este computador é enviado.',
+    'Une fois par jour, en lisant un fichier public. Rien n’est envoyé sur vous ou cet ordinateur.',
+  ],
+  upd_fixed: ['Turned off by GHOSTDEV_UPDATE_URL.', 'Desactivado por GHOSTDEV_UPDATE_URL.', 'Desativado por GHOSTDEV_UPDATE_URL.', 'Désactivé par GHOSTDEV_UPDATE_URL.'],
+  upd_check: ['Check now', 'Buscar ahora', 'Verificar agora', 'Vérifier maintenant'],
+  upd_checking: ['Checking…', 'Buscando…', 'Verificando…', 'Vérification…'],
+  upd_newer: ['Version {version} is available.', 'La versión {version} está disponible.', 'A versão {version} está disponível.', 'La version {version} est disponible.'],
+  upd_newest: ['No newer version. Checked {when}.', 'No hay ninguna versión más nueva. Comprobado {when}.', 'Nenhuma versão mais nova. Verificado {when}.', 'Aucune version plus récente. Vérifié {when}.'],
+  upd_failed: ['Could not look for new versions: {detail}.', 'No se pudieron buscar versiones nuevas: {detail}.', 'Não foi possível procurar novas versões: {detail}.', 'Impossible de rechercher de nouvelles versions : {detail}.'],
+  upd_never: ['Not checked yet.', 'Aún no se ha comprobado.', 'Ainda não verificado.', 'Pas encore vérifié.'],
+};

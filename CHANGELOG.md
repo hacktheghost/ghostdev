@@ -8,6 +8,8 @@ ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-t
 
 ### Added
 
+- Desktop application for Linux: `.deb`, `.rpm` and AppImage (x86-64), built in CI, with their own Node and session host, and sessions that outlive the window. Not yet used on a real desktop ([desktop/README.md](desktop/README.md#linux)).
+- The desktop application says when there is a newer version, with a link to it; it installs nothing. It reads one public file a day and sends nothing about you; Settings, About turns it off (`GHOSTDEV_UPDATE_URL`, [docs/desktop-plan.md](docs/desktop-plan.md#update-notice)).
 - Sessions after a reboot: tabs stay in place as stopped, and each session, or all, can be resumed: agents with their own conversation where the CLI allows it, shells in their last folder. Also when tmux or the session host ends while the server runs. A setting resumes everything at startup, another puts idle Claude Code and Codex agents to sleep; both are off by default (`docs/resume.md`, `GHOSTDEV_RESTORE_SESSIONS=off|ask|auto`, `/sessions/restore`).
 - Projects and workspaces: one git worktree and branch per task, with archive, restore and delete, a setup command and `.worktreeinclude`.
 - Allowed folders: projects, workspaces and the file explorer can use folders outside `GHOSTDEV_FILES_ROOT`, set with `GHOSTDEV_EXTRA_ROOTS` or allowed in the interface after showing what that grants. Add project explains a refused path and offers to allow the folder, open it without git, or run `git init` ([docs/SECURITY.md](docs/SECURITY.md#allowed-folders)).

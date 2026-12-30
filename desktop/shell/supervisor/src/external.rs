@@ -5,6 +5,8 @@
 use std::io;
 use std::process::{Command, Stdio};
 
+use crate::appimage::restore_env;
+
 /// Longer than any sign-in address, and within what Windows hands to a browser.
 const MAX_LENGTH: usize = 2048;
 
@@ -61,7 +63,9 @@ pub fn open(url: &str) -> io::Result<()> {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a web address"));
     }
     let (program, args) = command(url);
-    let mut child = Command::new(program).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    let mut program = Command::new(program);
+    restore_env(&mut program);
+    let mut child = program.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
     std::thread::spawn(move || child.wait());
     Ok(())
 }

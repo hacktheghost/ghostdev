@@ -35,16 +35,18 @@ async function firstOf(candidates, test) {
 // Windows: the command is the launcher bin/win/ghostdev.cmd. Its folder goes on the PATH of
 // every session (agentEnv), and it also holds the launchers of the hook and the status line,
 // each as a batch file (cmd.exe, PowerShell) and as a shell script (Git Bash): bin/ghostdev
-// itself is a script for "#!", which Windows cannot start.
+// itself is a script for "#!", which Windows cannot start. The desktop application on Linux and
+// macOS uses the shell script too (`launcher`): the machine may have no Node but the bundled one.
 async function findAgentFiles(env, { platform = process.platform } = {}) {
   const off = env.GHOSTDEV_SKILL_DIR === 'off';
+  const launcher = platform !== 'win32' && !!env.GHOSTDEV_DESKTOP_VERSION;
   const cli = await firstOf(platform === 'win32'
     ? [env.GHOSTDEV_CLI_BIN, P.join(ROOT, 'bin', 'win', 'ghostdev.cmd')]
-    : [env.GHOSTDEV_CLI_BIN, P.join(ROOT, 'bin', 'ghostdev'), '/usr/local/bin/ghostdev'], (s) => s.isFile());
+    : [env.GHOSTDEV_CLI_BIN, launcher && P.join(ROOT, 'bin', 'win', 'ghostdev'), P.join(ROOT, 'bin', 'ghostdev'), '/usr/local/bin/ghostdev'], (s) => s.isFile());
   const skill = off ? null : await firstOf(
     [env.GHOSTDEV_SKILL_DIR, P.join(ROOT, 'agent-skill', 'ghostdev')].concat(platform === 'win32' ? [] : ['/usr/local/share/ghostdev/skill'])
       .map((dir) => dir && P.join(dir, 'SKILL.md')), (s) => s.isFile());
-  return { cli, skillDir: skill && P.dirname(skill) };
+  return { cli, launcher, skillDir: skill && P.dirname(skill) };
 }
 
 // Environment of a new session. The token must only travel through the private launch
@@ -53,7 +55,7 @@ function agentEnv({ url, workspaceId, token, path, files, stateDir, platform = p
   const env = { PATH: path, GHOSTDEV_URL: url, GHOSTDEV_WS: workspaceId, GHOSTDEV_TOKEN: token };
   // What the launchers of bin/win run the scripts with: the desktop app brings its own Node,
   // and the user's machine may have none on PATH.
-  if (platform === 'win32') env.GHOSTDEV_NODE = node;
+  if (platform === 'win32' || files.launcher) env.GHOSTDEV_NODE = node;
   // Where `ghostdev-hook <session>` and `ghostdev-statusline <session>` find the session's files.
   if (stateDir) env.GHOSTDEV_STATE_DIR = stateDir;
   if (files.cli) {
