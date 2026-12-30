@@ -104,7 +104,11 @@ function createQwenScreen({ cfg, agents, resolvePath, terminal, homeEnv = () => 
       let tabbed = 0, seen = 'none';
       while (Date.now() < until) {
         await sleep(stepMs);
-        const screen = readUsageScreen((await terminal.peek(SESSION, 200)).text, now());
+        const shown = await terminal.peek(SESSION, 200).catch((e) => {
+          if (e.status === 404) throw new Error('Qwen Code ended before its usage screen opened');
+          throw e;
+        });
+        const screen = readUsageScreen(shown.text, now());
         seen = screen.at;
         if (seen === 'closed') return null;
         if (seen === 'usage') {

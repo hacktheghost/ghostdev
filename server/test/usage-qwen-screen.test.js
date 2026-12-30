@@ -84,6 +84,7 @@ test('opened in a terminal of its own, read and closed', { skip: (WIN || HOST_BA
   assert.ok(Math.abs(got.resetsAt * 1000 - (Date.now() + 6 * DAY + 23 * HOUR)) < MIN);
   assert.strictEqual(await real.terminal.has(SESSION), false, 'nothing is left open');
   await assert.rejects(make({ FAKE_QWEN_LEFT: '-' }).read(), /could not get the plan usage/);
+  await assert.rejects(make({}, '/bin/false').read(), /ended before its usage screen/);
   assert.strictEqual(await make({ FAKE_QWEN_TABS: 'none' }).read(), null);
   assert.strictEqual(await real.terminal.has(SESSION), false);
 });

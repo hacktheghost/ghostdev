@@ -46,6 +46,10 @@ For a Claude Code session without hooks:
 
 The app receives changes over server-sent events and falls back to polling.
 
+## Usage limits
+
+Claude Code's status line also carries its usage limits, which is where ghostdev reads them. Qwen Code has a status line too, but its input has no plan or limit; the weekly limit is read from its `/usage` screen instead ([research/qwen-usage.md](research/qwen-usage.md#the-weekly-limit-of-the-plan)).
+
 ## Limits
 
 - The screen patterns were checked against Claude Code **2.1.358**. A new release can change the interface and make screen-read states wrong.

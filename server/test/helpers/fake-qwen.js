@@ -6,6 +6,7 @@
 //   FAKE_QWEN_TABS   "none": an account without a plan, whose dialog has no Usage tab
 const args = process.argv.slice(2);
 if (args.includes('--version')) { console.log('0.34.0'); process.exit(0); }
+if (!args.length) process.exit(0); // node --test runs every file of this folder
 if (args[args.indexOf('-i') + 1] !== '/usage' || !args.includes('--safe-mode')) process.exit(2);
 
 const left = process.env.FAKE_QWEN_LEFT || '25%';
