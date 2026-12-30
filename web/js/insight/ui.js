@@ -151,8 +151,8 @@ export function timeEl(ms, cls = 'in-time') {
 
 // ---- states and errors ----
 
-export function button(label, onclick, { kind = '', icon: name, title, disabled } = {}) {
-  return h('button', { type: 'button', class: ('btn ' + kind).trim(), onclick, title, disabled }, name ? icon(name) : null, h('span', { text: label }));
+export function button(label, onclick, { kind = '', icon: name, title, disabled, needs = null } = {}) {
+  return h('button', { type: 'button', 'data-needs': needs, class: ('btn ' + kind).trim(), onclick, title, disabled }, name ? icon(name) : null, h('span', { text: label }));
 }
 
 export function stateBlock(text, { kind = 'empty', actions = [], detail = '' } = {}) {

@@ -31,11 +31,16 @@ const mainRoot = (cfg) => ({ id: '', path: cfg.filesRoot, source: 'main' });
 // A configuration made by hand (tests) may know its files root only.
 const others = (cfg) => (cfg.roots ? cfg.roots.list() : []);
 const allRoots = (cfg) => [mainRoot(cfg), ...others(cfg)];
-const extraRoots = (cfg) => others(cfg).map(({ id, path }) => ({ id, path }));
+const extraRoots = (cfg) => others(cfg).filter((r) => !cfg.only || cfg.only.some((dir) => inside(r.path, dir))).map(({ id, path }) => ({ id, path }));
+// The same configuration with nothing allowed but `folders` (real paths), whatever the roots
+// hold: for a person who shares some projects only (access.js). Paths keep their names.
+const onlyFolders = (cfg, folders) => Object.assign(Object.create(cfg), { only: folders });
+const among = (cfg, abs) => !cfg.only || cfg.only.some((dir) => inside(dir, abs));
 
 // The root that holds `abs` (a real path): the main one before any other, so that what it holds
 // keeps the name it has, then the closest. Null when none does.
 function rootOf(cfg, abs, { without = null } = {}) {
+  if (!among(cfg, abs)) return null;
   const holding = allRoots(cfg).filter((r) => (r.id === '' || r.id !== without) && inside(r.path, abs));
   return holding.find((r) => r.id === '') || holding.sort((a, b) => b.path.length - a.path.length)[0] || null;
 }
@@ -46,10 +51,12 @@ const allows = (cfg, abs, options) => !!rootOf(cfg, abs, options);
 function locate(cfg, shown) {
   const text = String(shown === null || shown === undefined ? '' : shown);
   const m = SHOWN.exec(text);
-  if (!m) return { root: mainRoot(cfg), rel: text };
-  const root = others(cfg).find((r) => r.id === m[1]);
+  const root = m ? others(cfg).find((r) => r.id === m[1]) : mainRoot(cfg);
   if (!root) throw refuse(404, 'that folder is not allowed any more', 'fs.rootGone');
-  return { root, rel: text.slice(m[0].length) };
+  const rel = m ? text.slice(m[0].length) : text;
+  // Before the disk is looked at, so that the answer does not tell what exists elsewhere.
+  if (!among(cfg, P.join(root.path, cleanRel(rel)))) throw refuse(403, 'that is not shared with you', 'auth.notShared');
+  return { root, rel };
 }
 const shownIn = (root, rel) => (root.id ? `//${root.id}${rel ? `/${rel}` : ''}` : rel);
 
@@ -81,6 +88,7 @@ async function resolveShownEntry(cfg, shown) {
   const abs = await resolveEntry(root.path, rel, within(cfg));
   // A root can lie inside another one: it is not moved or deleted from there.
   if (allRoots(cfg).some((r) => inside(abs, r.path))) throw refuse(400, 'cannot modify an allowed folder itself', 'fs.isRoot');
+  if (cfg.only && cfg.only.some((dir) => inside(abs, dir))) throw refuse(400, 'cannot modify a shared folder itself', 'fs.isRoot');
   return abs;
 }
 
@@ -357,6 +365,6 @@ function createRoots({ env = {}, filesRoot, stateDir, log = (line) => console.er
 }
 
 module.exports = {
-  createRoots, neverRoot, expand, leadingTo, rootOf, allows, allRoots, extraRoots, locate, cleanShown, shownPath,
+  createRoots, onlyFolders, neverRoot, expand, leadingTo, rootOf, allows, allRoots, extraRoots, locate, cleanShown, shownPath,
   resolveShown, resolveShownDir, resolveShownEntry, realFolder, confineFolder, suggestFolders
 };

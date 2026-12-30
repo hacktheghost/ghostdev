@@ -169,8 +169,8 @@ export function stateBlock(text, { actions = [], kind = 'empty', detail = '', ar
     actions.length ? h('div', { class: 'or-state-actions' }, actions) : null);
 }
 
-export const button = (label, onclick, { kind = '', icon: name = null, title = null } = {}) =>
-  h('button', { type: 'button', class: ('btn ' + kind).trim(), title, onclick }, name ? icon(name) : null, h('span', { text: label }));
+export const button = (label, onclick, { kind = '', icon: name = null, title = null, needs = null } = {}) =>
+  h('button', { type: 'button', 'data-needs': needs, class: ('btn ' + kind).trim(), title, onclick }, name ? icon(name) : null, h('span', { text: label }));
 
 export const field = (label, control, hint = null) => h('label', { class: 'field-block' }, h('span', { class: 'field-label', text: label }), control, hint);
 

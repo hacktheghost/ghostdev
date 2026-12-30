@@ -10,6 +10,9 @@ import { askDialog } from '../ui/dialog.js';
 import { fail, toast } from '../ui/toast.js';
 import { closeMenu, closePopovers } from '../ui/menu.js';
 import { createRasterPicture } from '../fx/art.js';
+import { myRole, setRole } from '../core/role.js';
+
+const roleName = (role) => t('pp_' + role);
 
 const LANG_NAMES = { en: 'English', es: 'Español', pt: 'Português', fr: 'Français' };
 const ENDED = 'ghost.dev.auth.ended'; // sessionStorage: when this tab's session ended under it
@@ -150,9 +153,70 @@ function showScreen(notice) {
  */
 export async function gate() {
   try { status = await get('auth/status', null, { timeout: 6000 }); } catch (e) { return; }
+  const token = /^#invite=([\w-]+)$/.exec(location.hash)?.[1];
+  if (token && status.mode === 'password') {
+    // Out of the address bar and the history before anything else.
+    history.replaceState(null, '', location.pathname + location.search);
+    await showInvitation(token);
+  }
+  setRole(status);
+  document.documentElement.dataset.role = myRole();
   if (status.mode !== 'password' || status.authenticated) return;
   showScreen(status.configured === false ? 'auth_notConfigured' : stored((s) => s.getItem(ENDED)) ? 'auth_expired' : '');
   await new Promise(() => {});
+}
+
+// Somebody opened an invitation: they choose a password and are signed in. Resolves only to go on
+// to the ordinary start, when the invitation is no good.
+async function showInvitation(token) {
+  $('boot-error')?.remove();
+  let invite = null, problem = '';
+  const explain = (err) => {
+    const code = err?.data?.code;
+    if (code === 'people.badInvite') return t('pp_e_badInvite');
+    if (code === 'people.password') return t('pp_e_password', err.data.params);
+    const said = refusal(err);
+    return said.wait ? t('auth_throttled', { time: waitText(said.wait) }) : said.key ? t(said.key) : said.text;
+  };
+  try { invite = await post('auth/invite', { token }, { timeout: 8000 }); } catch (err) { problem = explain(err); }
+  await new Promise((goOn) => {
+    const error = h('p', { id: 'invite-error', class: 'form-error', role: 'alert', text: problem, hidden: !problem });
+    const field = (id, name) => h('input', { id, name, type: 'password', autocomplete: 'new-password', required: true, 'aria-describedby': 'invite-error' });
+    const password = field('invite-password', 'new-password'), again = field('invite-again', 'new-password-again');
+    const submit = h('button', { type: 'submit', class: 'btn primary wide', text: t('pp_enter') });
+    const leave = () => { dialog.close(); dialog.remove(); goOn(); };
+    const form = invite && h('form', { class: 'login-form', novalidate: true },
+      // For the password manager: which user this password is of.
+      h('input', { type: 'text', name: 'username', autocomplete: 'username', value: invite.user, readonly: true, hidden: true }),
+      h('div', { class: 'field-block' }, h('label', { for: 'invite-password', class: 'field-label', text: t('auth_password') }), password),
+      h('div', { class: 'field-block' }, h('label', { for: 'invite-again', class: 'field-label', text: t('pp_again') }), again),
+      error, submit);
+    const dialog = h('dialog', { class: 'login', 'aria-labelledby': 'invite-title' }, h('main', { class: 'login-card' },
+      h('img', { class: 'login-mark', src: 'ghost-mark.png', alt: '', width: '56', height: '56' }),
+      h('h1', { id: 'invite-title', text: invite ? t('pp_welcome', { user: invite.user }) : t('pp_link') }),
+      invite ? h('p', { class: 'login-notice', text: t(invite.role === 'editor' ? 'pp_acceptEditor' : 'pp_acceptViewer') }) : null,
+      form || [error, h('button', { type: 'button', class: 'btn primary wide', id: 'invite-leave', text: t('pp_toSignIn'), onclick: leave })]));
+    dialog.addEventListener('cancel', (e) => e.preventDefault());
+    form?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const wrong = password.value.length < (invite.minPassword || 8) ? t('pp_e_password', { min: invite.minPassword || 8 }) : password.value !== again.value ? t('pp_differ') : '';
+      error.textContent = wrong;
+      error.hidden = !wrong;
+      if (wrong) { (password.value === again.value ? password : again).focus(); return; }
+      submit.disabled = true;
+      try {
+        await post('auth/accept', { token, password: password.value }, { timeout: 20000 });
+        location.reload();
+      } catch (err) {
+        error.textContent = explain(err);
+        error.hidden = false;
+        submit.disabled = false;
+      }
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+    (form ? password : dialog.querySelector('#invite-leave')).focus();
+  });
 }
 
 // The server says this page has no session any more (it expired, or was ended elsewhere).
@@ -193,7 +257,12 @@ async function checkTerminal() {
 }
 
 function relabelBox() {
-  $('auth-who').textContent = status.user ? t('auth_signedInAs', { user: status.user }) : '';
+  $('auth-who').textContent = status.user ? `${t('auth_signedInAs', { user: status.user })} (${roleName(myRole())})` : '';
+  const badge = $('role-badge');
+  badge.hidden = myRole() === 'owner';
+  badge.textContent = roleName(myRole());
+  badge.title = t(myRole() === 'editor' ? 'pp_badgeEditor' : 'pp_badgeViewer');
+  badge.setAttribute('aria-label', `${roleName(myRole())}. ${badge.title}`);
   if (!$('auth-warning').hidden) $('auth-warning').textContent = t('auth_ttyOpen');
 }
 
@@ -205,6 +274,7 @@ export function init() {
   $('auth-off').hidden = true;
   $('auth-logout').addEventListener('click', () => signOut(false));
   $('auth-logout-all').addEventListener('click', () => signOut(true));
+  $('role-badge').addEventListener('click', () => import('../settings/surface.js').then((surface) => surface.openSettings('security')));
   relabelBox();
   onLang(relabelBox);
   checkTerminal();

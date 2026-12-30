@@ -1,6 +1,7 @@
 // Same-origin API client. Paths are relative to api/ ("workspaces/create"); a leading
 // "/" or "api/" is accepted too.
 import { t } from '../i18n/index.js';
+import { mayAsk } from './role.js';
 
 export class ApiError extends Error {
   constructor(message, status, data) {
@@ -52,6 +53,8 @@ export async function request(path, options = {}) {
 // expect: 'json' (default) rejects anything else, such as a login page served with 200.
 async function send(path, { method, body, query, timeout, signal, expect = 'json' } = {}) {
   const verb = method || (body !== undefined ? 'POST' : 'GET');
+  // The server would refuse it: said here at once, without asking.
+  if (!mayAsk(verb, path)) throw new ApiError('not allowed for your role', 403, { code: 'auth.role', params: {} });
   const headers = {};
   if (verb !== 'GET' && verb !== 'HEAD') headers['X-Ghostdev'] = '1';
   let payload;

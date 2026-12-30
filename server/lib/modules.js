@@ -70,7 +70,7 @@ function createGuards() {
   };
 }
 
-function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models = null, gitStats, notices, hooks, agentAuth, auth = null, upgrades = null, reveal = null, front = () => null,
+function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models = null, gitStats, notices, hooks, agentAuth, auth = null, access = null, upgrades = null, reveal = null, front = () => null,
   hookSettings, terminal, inspector, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags(),
   succeeded = createFlags(), needsUser = createNeeds(), conversations = createConversations() }) {
   const key = (k) => `mod:${name}:${k}`;
@@ -186,6 +186,8 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
       epoch: () => (auth ? auth.epoch() : ''),
       onEnd: (fn) => (auth ? auth.onEnd(fn) : () => {})
     },
+    // What the central check (lib/access.js) cannot find out by itself: whose project a task is.
+    access: { provideTasks: (fn) => { if (access) access.provideTasks(fn); } },
     // onUpgrade(path, fn(req, socket, head, query)): websockets on this server's port, which
     // nothing has authenticated; returns what removes it. clients(): pages with an event stream.
     // Tickets for the desktop shell to show a file in its folder (reveal.js).

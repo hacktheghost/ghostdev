@@ -4,6 +4,7 @@ import { $, reconcile, setText } from '../core/dom.js';
 import { schedule } from '../core/emitter.js';
 import * as store from '../core/store.js';
 import { readStore, writeStore } from '../core/settings.js';
+import { atLeast } from '../core/role.js';
 import { t } from '../i18n/index.js';
 import { openMenu } from '../ui/menu.js';
 import { inlineInput } from '../ui/inline.js';
@@ -97,6 +98,7 @@ function flip(set, id) {
 }
 
 function renameRow(row) {
+  if (!atLeast(row.type === 'session' ? 'owner' : 'editor')) return null;
   if (row.type === 'session') return renameSessionDialog(row.name);
   if (row.type !== 'workspace' || store.isTemp(row.ws.id)) return null;
   const node = root.querySelector(`[data-key="${CSS.escape(row.key)}"] .item-name`);
@@ -112,19 +114,19 @@ function workspaceMenu(row, at) {
   const ready = ws.status === 'ready';
   openMenu([
     { label: t('open'), icon: 'terminal', action: () => { wb.select(ws.id); closeDrawer(); } },
-    ready && { label: t('newTerminalEllipsis'), icon: 'plus', action: () => openMenu(actions.terminalItems(ws.id), at) },
-    ready && ws.kind !== 'dir' && ws.projectId && { label: t('newChildWorkspace'), icon: 'branch', action: () => openNewWorkspace({ projectId: ws.projectId, parentId: ws.id, base: ws.branch || '' }) },
+    ready && { needs: 'editor', label: t('newTerminalEllipsis'), icon: 'plus', action: () => openMenu(actions.terminalItems(ws.id), at) },
+    ready && ws.kind !== 'dir' && ws.projectId && { needs: 'editor', label: t('newChildWorkspace'), icon: 'branch', action: () => openNewWorkspace({ projectId: ws.projectId, parentId: ws.id, base: ws.branch || '' }) },
     '-',
-    { label: t('rename'), icon: 'rename', hint: 'F2', action: () => renameRow(row) },
-    { label: t(ws.unread ? 'markRead' : 'markUnread'), icon: 'unread', action: () => actions.setUnread(ws.id, !ws.unread) },
+    { needs: 'editor', label: t('rename'), icon: 'rename', hint: 'F2', action: () => renameRow(row) },
+    { needs: 'editor', label: t(ws.unread ? 'markRead' : 'markUnread'), icon: 'unread', action: () => actions.setUnread(ws.id, !ws.unread) },
     ws.path && { label: t('copyPath'), icon: 'copy', action: () => copyWithToast(ws.path) },
     ws.branch && { label: t('copyBranch'), icon: 'copy', action: () => copyWithToast(ws.branch, t('branchCopied')) },
     ...extra('workspace', row),
     '-',
-    ready && { label: t('archiveWorkspace'), icon: 'archive', action: () => actions.archive(ws.id) },
-    ws.status === 'archived' && { label: t('restore'), icon: 'restore', action: () => actions.restore(ws.id) },
-    ws.status === 'error' && { label: t('retry'), icon: 'refresh', action: () => actions.retry(ws.id) },
-    ws.status !== 'creating' && { label: t(ws.kind && ws.kind !== 'worktree' ? 'forgetWorkspace' : 'deleteWorkspace'), icon: 'trash', danger: true, action: () => actions.remove(ws.id) },
+    ready && { needs: 'editor', label: t('archiveWorkspace'), icon: 'archive', action: () => actions.archive(ws.id) },
+    ws.status === 'archived' && { needs: 'editor', label: t('restore'), icon: 'restore', action: () => actions.restore(ws.id) },
+    ws.status === 'error' && { needs: 'editor', label: t('retry'), icon: 'refresh', action: () => actions.retry(ws.id) },
+    ws.status !== 'creating' && { needs: 'editor', label: t(ws.kind && ws.kind !== 'worktree' ? 'forgetWorkspace' : 'deleteWorkspace'), icon: 'trash', danger: true, action: () => actions.remove(ws.id) },
   ], at);
 }
 
@@ -132,9 +134,9 @@ function sessionMenu(row, at) {
   openMenu([
     { label: t('open'), icon: 'terminal', action: () => { wb.openSession(row.name); closeDrawer(); } },
     { label: t('peek'), icon: 'eye', action: () => peek(row.name) },
-    { label: t('rename'), icon: 'rename', action: () => renameSessionDialog(row.name) },
+    { needs: 'owner', label: t('rename'), icon: 'rename', action: () => renameSessionDialog(row.name) },
     '-',
-    { label: t('killSession'), icon: 'trash', danger: true, action: () => killSession(row.name) },
+    { needs: 'editor', label: t('killSession'), icon: 'trash', danger: true, action: () => killSession(row.name) },
   ], at);
 }
 
@@ -142,8 +144,8 @@ function projectMenu(row, at) {
   const project = store.project(row.id);
   if (!project) return;
   openMenu([
-    { label: t('newWorkspace'), icon: 'plus', action: () => openNewWorkspace({ projectId: row.id }) },
-    { label: t('projectSettingsShort'), icon: 'settings', action: () => openProjectSettings(row.id) },
+    { needs: 'editor', label: t('newWorkspace'), icon: 'plus', action: () => openNewWorkspace({ projectId: row.id }) },
+    { needs: 'owner', label: t('projectSettingsShort'), icon: 'settings', action: () => openProjectSettings(row.id) },
     { label: t('copyPath'), icon: 'copy', action: () => copyWithToast(project.path) },
     ...extra('project', row),
   ], at);
@@ -170,7 +172,7 @@ function onKeydown(e) {
     else focus(all.slice(0, i).reverse().find((el) => Number(el.getAttribute('aria-level')) < row.level));
   } else if (e.key === 'Enter' || e.key === ' ') api.activate(row);
   else if (e.key === 'F2') renameRow(row);
-  else if (e.key === 'Delete') {
+  else if (e.key === 'Delete' && atLeast('editor')) {
     if (row.type === 'workspace') actions.remove(row.ws.id);
     else if (row.type === 'session') killSession(row.name);
     else return;

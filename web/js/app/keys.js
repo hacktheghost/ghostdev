@@ -5,7 +5,7 @@ import { IS_MAC, isMod } from '../core/platform.js';
 import * as wb from '../workbench/index.js';
 import { closePalette, openPalette, paletteOpen } from '../palette/index.js';
 import { closeSessions } from '../sessions/actions.js';
-import { COMMANDS } from './commands.js';
+import { COMMANDS, applies } from './commands.js';
 
 const ARROWS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
 
@@ -78,9 +78,9 @@ export function onShortcut(e) {
   }
   const code = e.code === 'IntlBackslash' ? 'Backslash' : e.code;
   const command = COMMANDS.find((c) => c.key && c.key.code === code && !!c.key.shift === e.shiftKey);
-  if (!command || (command.passthrough && !command.when())) return;
+  if (!command || (command.passthrough && !applies(command))) return;
   consume(e);
-  if (command.when && !command.when()) return;
+  if (!applies(command)) return;
   dismissTransient({ keepPeek: command.id === 'sessions.next' });
   command.run();
 }

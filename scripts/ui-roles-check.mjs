@@ -1,0 +1,253 @@
+#!/usr/bin/env node
+// Signs in as an owner, an editor and a viewer, each in a browser context of its own, against
+// real terminals (ttyd, tmux), and fails when a role can do more, or see more, than it should.
+//
+//   scripts/ui-stack.sh --auth --open --ttyd -- node scripts/ui-roles-check.mjs [--out PREFIX]
+//
+// The owner invites both from Settings, People; both accept in the page. Then the editor types
+// into a terminal and tmux shows it; the viewer sees that, presses real keys, and sends input
+// straight over the websocket and the API: nothing of it reaches the shell. A change of role
+// closes an open terminal. Screenshots: PREFIX-NAME.png.
+// Exit status: 0 clean, 1 findings, 2 the run itself failed.
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const require = createRequire(import.meta.url);
+const { launchBrowser, pressKey } = require('../server/lib/cdp.js');
+const { UI_STACK_ORIGIN: origin, UI_STACK_WORK: work, UI_STACK_USER: user, UI_STACK_PASSWORD: password } = process.env;
+if (!origin || !work || !password || !fs.existsSync(path.join(work, 'ttyd.log'))) {
+  console.error('ui-roles-check: run it through scripts/ui-stack.sh --auth --open --ttyd -- ...');
+  process.exit(2);
+}
+const args = process.argv.slice(2);
+const out = args.includes('--out') ? args[args.indexOf('--out') + 1] : '/tmp/ghostdev-roles';
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let failures = 0;
+const expect = (what, ok, more = '') => { if (!ok) failures++; console.log(`${ok ? 'ok    ' : 'FAIL  '}${what}${ok || !more ? '' : `: ${more}`}`); };
+
+// ---- the stack's own files and tmux ----
+const files = path.join(work, 'files');
+for (const name of ['shared', 'private']) {
+  const dir = path.join(files, name);
+  fs.mkdirSync(dir, { recursive: true });
+  const git = (...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=ui', '-c', 'user.email=ui@example.invalid', ...a], { stdio: 'ignore' });
+  git('init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(dir, 'README.md'), `# ${name}\n`);
+  git('add', '-A');
+  git('commit', '-q', '-m', 'first');
+  fs.writeFileSync(path.join(dir, 'README.md'), `# ${name}\n\nchanged\n`);
+}
+const socket = require('../server/lib/config.js').loadConfig({ HOME: path.join(work, 'home'), GHOSTDEV_STATE_DIR: path.join(work, 'state') }).tmuxSocket;
+if (!socket || socket === 'default') { console.error('ui-roles-check: this stack has no tmux socket of its own'); process.exit(2); }
+const env = { ...process.env, HOME: path.join(work, 'home'), TMUX_TMPDIR: path.join(work, 'tmux') };
+delete env.TMUX;
+const tmux = (...a) => execFileSync('tmux', ['-L', socket, ...a], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+const typed = (name) => fs.existsSync(path.join(files, 'shared', name));
+
+// ---- the browser ----
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ui-roles-'));
+const browser = launchBrowser({ binary: process.env.CHROMIUM || 'chromium', profile });
+process.on('exit', () => {
+  browser.kill();
+  for (let i = 0; i < 20; i++) try { fs.rmSync(profile, { recursive: true, force: true }); break; } catch { execFileSync('sleep', ['0.1']); }
+});
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(130));
+
+const exceptions = [];
+browser.cdp.on((m) => { if (m.method === 'Runtime.exceptionThrown') exceptions.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); });
+async function openPage(url, [width, height] = [1280, 800]) {
+  const { browserContextId } = await browser.cdp.send('Target.createBrowserContext');
+  const { targetId } = await browser.cdp.send('Target.createTarget', { url: 'about:blank', browserContextId });
+  const { sessionId } = await browser.cdp.send('Target.attachToTarget', { targetId, flatten: true });
+  const send = (method, params) => browser.cdp.send(method, params, sessionId);
+  await send('Page.enable');
+  await send('Runtime.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 500 });
+  const evaluate = async (expression) => {
+    const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true });
+    if (exceptionDetails) throw new Error(`${exceptionDetails.exception?.description || exceptionDetails.text} in ${expression.slice(0, 120)}`);
+    return result.value;
+  };
+  const until = async (expression, ms = 20000) => {
+    for (const end = Date.now() + ms; ;) {
+      if (await evaluate(expression).catch(() => false)) return true;
+      if (Date.now() > end) throw new Error('never came true: ' + expression);
+      await sleep(50);
+    }
+  };
+  const visible = (sel) => evaluate(`!!document.querySelector(${JSON.stringify(sel)})?.checkVisibility()`);
+  const page = {
+    send, evaluate, until, visible,
+    click: async (sel) => { await until(`!!document.querySelector(${JSON.stringify(sel)})?.checkVisibility()`); await evaluate(`document.querySelector(${JSON.stringify(sel)}).click()`); },
+    fill: (sel, text) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); el.focus(); el.value = ${JSON.stringify(text)}; for (const type of ['input', 'change']) el.dispatchEvent(new Event(type, { bubbles: true })); })()`),
+    ready: () => until('document.documentElement.dataset.ready === "true"'),
+    key: (combo) => pressKey(send, combo),
+    text: (text) => send('Input.insertText', { text }),
+    // The status of a request the page's own code would refuse to send.
+    ask: (method, at, body) => evaluate(`fetch(${JSON.stringify('/api/' + at)}, { method: '${method}', headers: { 'X-Ghostdev': '1' }, body: ${body ? JSON.stringify(JSON.stringify(body)) : 'undefined'} }).then((r) => r.status)`),
+    json: (at) => evaluate(`fetch(${JSON.stringify('/api/' + at)}).then((r) => r.json())`),
+    shot: async (name) => fs.writeFileSync(`${out}-${name}.png`, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64')),
+  };
+  await send('Page.navigate', { url });
+  return page;
+}
+const FRAME = 'document.querySelector("iframe.terminal")';
+const screenOf = (page) => page.evaluate(`(() => { const b = ${FRAME}.contentWindow.term.buffer.active; return Array.from({ length: b.length }, (_, y) => b.getLine(y).translateToString(true)).join('\\n'); })()`);
+const SCREEN_HAS = (text) => `(() => { const b = ${FRAME}.contentWindow.term.buffer.active; return Array.from({ length: b.length }, (_, y) => b.getLine(y).translateToString(true)).join('\\n').includes(${JSON.stringify(text)}); })()`;
+const waitFor = async (check, ms = 10000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (check()) return true; return false; };
+
+try {
+  // ---- the owner, and two invitations ----
+  const owner = await openPage(origin);
+  await owner.until('!!document.querySelector("#login-user")');
+  await owner.fill('#login-user', user);
+  await owner.fill('#login-password', password);
+  await owner.click('.login-form .btn.primary');
+  await owner.ready();
+  expect('the owner sees no badge and all of the bar', !await owner.visible('#role-badge') && await owner.visible('#stats'));
+  const make = (at, body) => owner.evaluate(`import('/js/core/api.js').then((api) => api.post('${at}', ${JSON.stringify(body)}))`);
+  const shared = await make('projects/add', { path: 'shared' });
+  const secret = await make('projects/add', { path: 'private' });
+  const ws = await make('workspaces/create', { projectId: shared.id, kind: 'main', agent: 'shell' });
+  const hidden = await make('workspaces/create', { projectId: secret.id, kind: 'main', agent: 'shell' });
+  await owner.until(`fetch('/api/sessions').then((r) => r.json()).then((l) => l.filter((s) => s.workspaceId).length >= 2)`);
+  const session = (await owner.json('sessions')).find((s) => s.workspaceId === ws.id).name;
+
+  const invite = async (name, role) => {
+    await owner.evaluate(`import('/js/settings/surface.js').then((s) => s.openSettings('people'))`);
+    await owner.click('#pp-invite');
+    await owner.until('!!document.querySelector("#pp-user")');
+    await owner.fill('#pp-user', name);
+    await owner.fill('.pp-form .pp-role', role);
+    await owner.click(`.pp-projects input[value="${shared.id}"]`);
+    if (role === 'editor') {
+      expect('an editor needs the owner to agree to what it means', await owner.visible('.pp-warning') && await owner.evaluate('document.querySelector(".pp-form button[type=submit]").disabled'));
+      await owner.shot('invite-editor');
+      await owner.click('.pp-agree');
+    }
+    await owner.click('.pp-form button[type=submit]');
+    await owner.until('!!document.querySelector("#pp-link")');
+    const link = await owner.evaluate('document.querySelector("#pp-link").value');
+    await owner.evaluate('document.querySelector("#pp-link").closest("dialog").close()');
+    return link;
+  };
+  const accept = async (link, name, size) => {
+    const page = await openPage(link, size);
+    await page.until('!!document.querySelector("#invite-password")');
+    expect(`${name}: the invitation says who it is for and leaves the address bar`, (await page.evaluate('document.querySelector("#invite-title").textContent')).includes(name) && await page.evaluate('location.hash') === '');
+    await page.shot(`accept-${name}`);
+    await page.fill('#invite-password', 'a password of ' + name);
+    await page.fill('#invite-again', 'a password of ' + name);
+    await page.click('dialog.login button[type=submit]');
+    await page.ready();
+    await page.until(`!!${FRAME}?.contentWindow?.term`);
+    return page;
+  };
+  const editor = await accept(await invite('eva', 'editor'), 'eva');
+  const viewerLink = await invite('vic', 'viewer');
+  const viewer = await accept(viewerLink, 'vic');
+  const again = await openPage(viewerLink);
+  await again.until('!!document.querySelector("#invite-leave")');
+  expect('a link that was used says so', /used/.test(await again.evaluate('document.querySelector("#invite-error").textContent')));
+
+  // ---- what each sees ----
+  for (const [name, page, badge] of [['editor', editor, 'Editor'], ['viewer', viewer, 'Viewer']]) {
+    expect(`${name}: the badge says ${badge}`, await page.evaluate('document.querySelector("#role-badge").textContent') === badge && await page.visible('#role-badge'));
+    expect(`${name}: only the shared project`, JSON.stringify((await page.json('projects')).map((p) => p.name)) === '["shared"]' && !(await page.evaluate('document.body.innerText')).includes('private'));
+    expect(`${name}: only its session`, JSON.stringify((await page.json('sessions')).map((s) => s.name)) === JSON.stringify([session]));
+    expect(`${name}: not offered what is the owner's`, !await page.visible('#side-add-project') && !await page.visible('#stats') && !await page.visible('#side-new-session'));
+    expect(`${name}: ttyd is out of reach`, await page.evaluate(`fetch('/tty/?arg=${session}').then((r) => r.status)`) === 403);
+    expect(`${name}: another project is refused`, await page.ask('GET', `git/status?ws=${hidden.id}`) === 403 && await page.ask('GET', 'fs/read?path=private/README.md') === 403);
+    expect(`${name}: the owner's routes are refused`, await page.ask('POST', 'projects/add', { path: 'private' }) === 403 && await page.ask('GET', 'people') === 403 && await page.ask('GET', 'accounts') === 403);
+  }
+  expect('viewer: no way offered to start or type', !await viewer.visible('#side-new-workspace') && !await viewer.visible('.group-add') && await editor.visible('#side-new-workspace'));
+
+  // ---- typing ----
+  const type = async (page, text) => {
+    await page.evaluate(`${FRAME}.focus(); ${FRAME}.contentWindow.term.focus()`);
+    await page.text(text);
+    await page.key('Enter');
+  };
+  await editor.until(`${FRAME}.contentWindow.document.documentElement.dataset.state === 'attached'`);
+  await viewer.until(`${FRAME}.contentWindow.document.documentElement.dataset.state === 'attached'`);
+  await type(editor, 'echo by-the-editor | tee typed-by-editor');
+  expect('the editor types into the real shell', await waitFor(() => typed('typed-by-editor')));
+  await viewer.until(SCREEN_HAS('by-the-editor')).then(() => expect('the viewer sees it', true), () => expect('the viewer sees it', false));
+  await editor.shot('editor');
+  await viewer.shot('viewer');
+
+  await type(viewer, 'touch typed-by-viewer');
+  // The page is theirs to change: with its own guard off, and by hand over a socket of its own.
+  await viewer.evaluate(`${FRAME}.contentWindow.term.options.disableStdin = false`);
+  await type(viewer, 'touch typed-by-viewer');
+  const sent = await viewer.evaluate(`(async () => {
+    const { ticket, readOnly } = await (await fetch('/api/shared/ticket', { method: 'POST', headers: { 'X-Ghostdev': '1' }, body: JSON.stringify({ s: '${session}', readOnly: false, role: 'editor' }) })).json();
+    const ws = new WebSocket(location.origin.replace('http', 'ws') + '/api/shared/tty?arg=${session}&readOnly=false&t=' + ticket);
+    await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
+    let got = 0;
+    ws.onmessage = () => { got += 1; };
+    ws.send('{"columns":100,"rows":30}');
+    for (const text of ['0touch typed-by-viewer\\r', '0\\u0002(', '0\\u0002:run-shell "touch ${files}/shared/typed-by-viewer"\\r']) { ws.send(text); ws.send(new TextEncoder().encode(text)); }
+    await new Promise((r) => setTimeout(r, 1500));
+    const open = ws.readyState === 1;
+    ws.close();
+    return { got, open, readOnly };
+  })()`);
+  expect('the viewer has a live, read-only socket of their own', sent.got > 0 && sent.open && sent.readOnly === true, JSON.stringify(sent));
+  for (const [at, body] of [['sessions/send', { s: session, text: 'touch typed-by-viewer', enter: true }], ['sessions/kill', { s: session }], ['workspaces/terminal', { id: ws.id, agent: 'shell' }],
+    ['workspaces/delete', { id: ws.id }], ['fs/create', { path: 'shared', name: 'typed-by-viewer' }], ['git/stage', { ws: ws.id, paths: ['README.md'] }]]) {
+    expect(`viewer: POST ${at} is refused`, await viewer.ask('POST', at, body) === 403);
+  }
+  const ttySocket = await viewer.evaluate(`new Promise((done) => { const ws = new WebSocket(location.origin.replace('http', 'ws') + '/tty/ws?arg=${session}', ['tty']); ws.onopen = () => done('open'); ws.onerror = () => done('refused'); })`);
+  expect('viewer: ttyd\'s own websocket is refused', ttySocket === 'refused');
+  await sleep(500);
+  expect('nothing the viewer typed or sent reached the shell', !typed('typed-by-viewer') && !tmux('capture-pane', '-p', '-S', '-', '-t', `=${session}:`).includes('typed-by-viewer'));
+  expect('tmux has the viewer as read-only', tmux('list-clients', '-t', `=${session}`, '-F', '#{client_readonly}').trim().split('\n').includes('1'));
+
+  // ---- the views ----
+  await viewer.evaluate(`import('/js/panels/host.js').then((p) => p.open('files'))`);
+  await viewer.until('[...document.querySelectorAll("#files-list li")].some((li) => li.textContent.includes("README.md"))');
+  expect('viewer: the files are there, and no way to change them', await viewer.until('document.querySelector("#files-list").checkVisibility()') && !await viewer.visible('#files-upload'));
+  await viewer.evaluate(`import('/js/panels/host.js').then((p) => p.open('changes'))`);
+  await viewer.until('document.querySelector("#panel-changes")?.textContent.includes("README.md")');
+  expect('viewer: the changes, without the commit box', !await viewer.visible('.ch-footer'));
+  await viewer.shot('viewer-changes');
+  await editor.evaluate(`import('/js/panels/host.js').then((p) => p.open('files'))`);
+  await editor.until('[...document.querySelectorAll("#files-list li")].some((li) => li.textContent.includes("README.md"))');
+  await editor.until('document.querySelector("#files-list").checkVisibility()');
+  expect('editor: files can be changed', await editor.visible('#files-upload'));
+
+  // ---- the owner changes their mind ----
+  await owner.evaluate(`import('/js/settings/surface.js').then((s) => s.openSettings('people'))`);
+  await owner.until('document.querySelectorAll(".pp-row").length === 3');
+  await owner.shot('people');
+  const people = (await owner.json('people')).people;
+  await make('people/update', { id: people.find((p) => p.user === 'eva').id, role: 'viewer' });
+  await editor.until('!!document.querySelector("dialog.login #login-user")');
+  expect('an editor made a viewer is signed out, terminal and all', true);
+  await make('people/remove', { id: people.find((p) => p.user === 'vic').id });
+  await viewer.until('!!document.querySelector("dialog.login #login-user")');
+  expect('somebody removed is at the sign-in screen', await viewer.ask('GET', 'sessions') === 401);
+  expect('their terminals are closed', await waitFor(() => !tmux('list-clients', '-t', `=${session}`, '-F', '#{client_readonly}').includes('1')));
+  const audit = await owner.json('people/audit');
+  expect('the owner can read who did what', audit.some((e) => e.user === 'vic' && e.status === 403 && e.action === 'POST /sessions/send') && !JSON.stringify(audit).includes('touch typed-by-viewer'));
+
+  // ---- a phone ----
+  const phone = await accept(await invite('pia', 'viewer'), 'pia', [390, 844]);
+  expect('phone: the badge fits in the bar', await phone.visible('#role-badge') && await phone.evaluate('document.documentElement.scrollWidth <= innerWidth && document.querySelector("#role-badge").getBoundingClientRect().right <= innerWidth'));
+  expect('phone: no keys bar for a viewer', !await phone.visible('#keybar'));
+  await phone.shot('phone');
+  await owner.evaluate(`import('/js/settings/surface.js').then((s) => s.openSettings('people'))`);
+  await owner.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await sleep(400);
+  await owner.shot('people-phone');
+  expect('no uncaught exception', !exceptions.length, exceptions.join('\n'));
+} catch (e) {
+  console.error(e.stack || e);
+  process.exit(2);
+}
+console.log(failures ? `${failures} finding(s)` : 'clean');
+process.exit(failures ? 1 : 0);

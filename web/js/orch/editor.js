@@ -45,12 +45,12 @@ export function createEditor(projectId, taskId, api) {
   const resultBox = h('div', { class: 'field-block', hidden: true }, resultLabel, result);
   const facts = h('p', { class: 'field-hint' });
   const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
-  const submit = h('button', { type: 'submit', class: 'btn primary', text: taskId ? t('save') : t('or_createTask') });
-  const remove = button(t('del'), () => api.remove(tasks.get(taskId)), { kind: 'danger' });
-  const approve = button(t('or_approve'), () => act(api.approve), { icon: 'check', kind: 'primary' });
-  const reject = button(t('or_sendBack'), () => act(api.reject), { icon: 'restore' });
+  const submit = h('button', { type: 'submit', class: 'btn primary', 'data-needs': 'editor', text: taskId ? t('save') : t('or_createTask') });
+  const remove = button(t('del'), () => api.remove(tasks.get(taskId)), { kind: 'danger', needs: 'editor' });
+  const approve = button(t('or_approve'), () => act(api.approve), { icon: 'check', kind: 'primary', needs: 'editor' });
+  const reject = button(t('or_sendBack'), () => act(api.reject), { icon: 'restore', needs: 'editor' });
   const review = h('div', { class: 'or-review-actions', hidden: true }, approve, reject);
-  const toCrew = button(t('or_crAssignToCrew'), () => api.crew(tasks.get(taskId)), { icon: 'or-crew' });
+  const toCrew = button(t('or_crAssignToCrew'), () => api.crew(tasks.get(taskId)), { icon: 'or-crew', needs: 'owner' });
   const chosen = new Set(base.dependsOn);
 
   // One row per field: the control and, after a clash, what the newer version says.

@@ -2,6 +2,7 @@
 import { h, icon, setClass } from '../core/dom.js';
 import * as store from '../core/store.js';
 import { t } from '../i18n/index.js';
+import { isOwner } from '../core/role.js';
 import { createArt } from '../fx/art.js';
 import { createMiniGhost } from '../fx/mini-ghost.js';
 
@@ -41,6 +42,7 @@ function branchLine(ws) {
 
 function content(model, api) {
   const { key, ws, closed, loaded } = model;
+  if (key === 'sessions' && !isOwner()) return block(t('pp_nothingShared'), line(t('pp_nothingSharedHint')), []);
   if (key === 'sessions') {
     // With nothing open this is the home screen: the way into workspaces comes first.
     const start = !store.data.supported ? null : store.projects().length

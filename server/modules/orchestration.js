@@ -61,6 +61,7 @@ exports.register = (app) => {
     delegated: (task) => crews.delegated(task)
   });
   const fanout = createFanout({ app, valid });
+  if (app.access) app.access.provideTasks((id) => { try { return board.find(id).project; } catch (e) { return null; } });
 
   const others = (project, except) => app.workspaces.list()
     .filter((w) => w.projectId === project && w.id !== except && w.status !== 'archived').map((w) => w.id);

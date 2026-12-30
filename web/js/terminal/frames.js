@@ -9,6 +9,7 @@ import { patchTerm } from './patches.js';
 import { syncSize } from './size-sync.js';
 import { watchTerminal } from '../drop/index.js';
 import { machineOf } from '../machines/ids.js';
+import { isOwner } from '../core/role.js';
 import { get } from '../core/api.js';
 import { t } from '../i18n/index.js';
 import { createLink } from './reconnect.js';
@@ -19,8 +20,9 @@ export const MAX_LIVE_TERMINALS = 12;
 export const typing = (el) => !!el?.matches?.('input:not([type="checkbox"], [type="radio"], [type="button"]), textarea, select, [contenteditable=""], [contenteditable="true"]');
 
 // disableResizeOverlay: xterm's "143x51" readout would flash in every pane on each refit.
-// A terminal of another machine is this app's own page (web/term), attached through this server.
-const frameUrl = (session) => (machineOf(session) ? 'term/?machine=' + machineOf(session) + '&arg=' : 'tty/?arg=') + encodeURIComponent(session) + '&disableResizeOverlay=true' + (settings.fontSize ? '&fontSize=' + settings.fontSize : '');
+// A terminal of another machine is this app's own page (web/term), attached through this server;
+// so are all of them for who is not the owner: ttyd is not theirs to reach (docs/sharing.md).
+const frameUrl = (session) => (!isOwner() ? 'term/?shared=1&arg=' : machineOf(session) ? 'term/?machine=' + machineOf(session) + '&arg=' : 'tty/?arg=') + encodeURIComponent(session) + '&disableResizeOverlay=true' + (settings.fontSize ? '&fontSize=' + settings.fontSize : '');
 
 // Something can stand in front of a terminal (the chat view of its session): it then takes
 // the focus meant for that terminal. `cover(tabId, focus)` says whether it does.

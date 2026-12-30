@@ -7,7 +7,7 @@ const TYPE_RE = /^[a-z][a-z0-9-]*$/;
 
 function createEvents({ maxClients = 64, maxBuffer = 1 << 20, heartbeat = 20000 } = {}) {
   const listeners = new Map(); // type -> Set of functions
-  const clients = new Set();
+  const clients = new Map(); // response -> what its reader may see: fn(type, payload), or null for all
   let beat = null;
 
   function on(type, fn) {
@@ -31,8 +31,18 @@ function createEvents({ maxClients = 64, maxBuffer = 1 << 20, heartbeat = 20000 
       try { Promise.resolve(fn(payload)).catch(fail); } catch (e) { fail(e); }
     }
     if (!clients.size) return;
-    const frame = frameOf(type, payload);
-    for (const res of clients) send(res, frame);
+    let frame = null;
+    for (const [res, view] of clients) {
+      if (view) sendSeen(res, view, type, payload);
+      else send(res, frame || (frame = frameOf(type, payload)));
+    }
+  }
+
+  // What a view leaves out (undefined), or fails on, is not sent.
+  function sendSeen(res, view, type, payload) {
+    let seen;
+    try { seen = view(type, payload); } catch (e) { logLimited(`view:${type}`, e); }
+    if (seen !== undefined) send(res, frameOf(type, seen));
   }
 
   function release(res) {
@@ -41,7 +51,8 @@ function createEvents({ maxClients = 64, maxBuffer = 1 << 20, heartbeat = 20000 
   }
 
   // Turn a request into an event stream, starting with `initial` ([type, payload] pairs).
-  function attach(req, res, initial = []) {
+  // `view`: what of each event this reader gets (lib/access.js).
+  function attach(req, res, initial = [], view = null) {
     if (res.destroyed) return; // gave up while the initial data was being gathered
     if (clients.size >= maxClients) throw new HttpError(503, 'too many event streams', { code: 'request.tooManyStreams', params: {} });
     res.writeHead(200, {
@@ -51,14 +62,14 @@ function createEvents({ maxClients = 64, maxBuffer = 1 << 20, heartbeat = 20000 
     if (req.method === 'HEAD') return res.end();
     req.socket.setNoDelay(true);
     res.on('close', () => release(res));
-    clients.add(res);
-    if (!beat) beat = setInterval(() => { for (const c of clients) send(c, ': ping\n\n'); }, heartbeat).unref();
+    clients.set(res, view);
+    if (!beat) beat = setInterval(() => { for (const c of clients.keys()) send(c, ': ping\n\n'); }, heartbeat).unref();
     send(res, 'retry: 3000\n\n');
-    for (const [type, payload] of initial) send(res, frameOf(type, payload));
+    for (const [type, payload] of initial) { if (view) sendSeen(res, view, type, payload); else send(res, frameOf(type, payload)); }
   }
 
   function close() {
-    for (const res of clients) res.end();
+    for (const res of clients.keys()) res.end();
     clients.clear();
     clearInterval(beat);
     beat = null;

@@ -188,7 +188,8 @@ function createGateway({ cfg, dispatch, terminal = {}, webRoot, enterKey = '', p
     // 6. The terminal websocket belongs to the backend; a ticket lets the page open it.
     if (path === '/api/tty/ticket') {
       if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); throw refuse(405, 'method not allowed', 'request.method'); }
-      if (auth) auth.gate(req, res, '/tty/ticket', null); // no session, no terminal
+      // No session, no terminal; and it is any terminal of this machine, so the Owner's alone.
+      if (auth) { auth.gate(req, res, '/tty/ticket', null); auth.ownerOnly(req); }
       if (req.headers['x-ghostdev'] !== '1') throw refuse(403, 'missing X-Ghostdev header', 'request.header');
       req.resume();
       if (typeof terminal.ticket !== 'function') throw refuse(501, 'this terminal backend has no websocket of its own', 'gateway.noTerminal');

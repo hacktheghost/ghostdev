@@ -4,7 +4,7 @@
 import * as store from '../core/store.js';
 import { $, h, icon } from '../core/dom.js';
 import { t } from '../i18n/index.js';
-import { COMMANDS } from '../app/commands.js';
+import { COMMANDS, applies } from '../app/commands.js';
 import * as wb from '../workbench/index.js';
 
 const TOOLS = [
@@ -25,7 +25,7 @@ function renderNow() {
   const buttons = [];
   for (const [id, label] of TOOLS) {
     const command = COMMANDS.find((c) => c.id === id);
-    if (!command || (command.when && !command.when())) continue;
+    if (!command || !applies(command)) continue;
     buttons.push(h('button', { type: 'button', class: 'side-tool', title: command.title(), onclick: () => { closeDrawer(); command.run(); } },
       icon(command.icon), h('span', { text: t(label) })));
   }

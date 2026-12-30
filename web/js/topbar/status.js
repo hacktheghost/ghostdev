@@ -5,6 +5,7 @@ import { $, h, setAttr, setText } from '../core/dom.js';
 import * as store from '../core/store.js';
 import { ago, bytes, duration } from '../core/format.js';
 import { t } from '../i18n/index.js';
+import { isOwner } from '../core/role.js';
 import { level, machineOf, metrics, percent, troubleOf, worstOf, worstTrouble } from './machine-model.js';
 
 function meter([key, pct]) {
@@ -25,6 +26,7 @@ function meters(container, node, title, stale) {
 export function renderStats() {
   const s = store.data.stats;
   if (!s) return;
+  if (!isOwner()) { setText($('node-label'), s.label || ''); return; } // the machine is not theirs to watch
   const m = machineOf(s);
   setText($('node-label'), m.vm.label || s.label || '');
   meters($('meters-node'), m.vm);
@@ -40,6 +42,7 @@ export function renderStats() {
 // One chip for the worst thing in trouble; every metric in trouble, and the rest, is in the
 // panel. While this machine's own meters are in the bar it speaks of the host alone.
 export function renderTrouble() {
+  if (!isOwner()) return;
   const el = $('machine-trouble');
   const m = machineOf(store.data.stats);
   const only = $('topbar').classList.contains('fit-host') && !$('topbar').classList.contains('fit-stats') ? 'node' : undefined;
@@ -61,6 +64,7 @@ export function renderDetails() {
     body.replaceChildren(h('p', { class: 'muted', text: t(store.data.online ? 'loading' : 'offline') }));
     return;
   }
+  if (!isOwner()) { body.replaceChildren(h('dl', {}, h('dt', { text: t('appVersion') }), h('dd', { text: s.version }))); return; }
   const m = machineOf(s);
   const amount = (o) => (o && o.total ? bytes(o.used) + ' / ' + bytes(o.total) + ' (' + percent(o) + '%)' : null);
   const rows = (n) => [

@@ -25,6 +25,7 @@ import { createWindowView } from './windows/view.js';
 import { createGestures } from './windows/gestures.js';
 import { createTaskbar } from './windows/taskbar.js';
 import { createWindowActions } from './windows/actions.js';
+import { isOwner } from '../core/role.js';
 import { SESSIONS, dropLayout, loadLayout, orderedTabs, pruneLayouts, saveLayout, tabId, terminalTab } from './persist.js';
 
 export { SESSIONS };
@@ -43,6 +44,7 @@ const justCreated = new Set(); // workspaces created here: show the agent when i
 const lastAgents = new Map(); // workspace id -> agent session last worked with
 const suspended = new Set();
 let current = SESSIONS;
+let settledIn = false;
 let layer = null;
 let renderer = null;
 let view = null; // the windows
@@ -433,6 +435,7 @@ export function renameSession(from, to, name, originTabId) {
 }
 
 export async function newLooseSession(groupId) {
+  if (!isOwner()) return;
   if (!store.data.loaded.sessions) await refresh('sessions');
   const tabs = looseTabs();
   const taken = (n) => store.session('g-dev-' + n) || tabs.some((x) => x.session === 'g-dev-' + n || x.name === 'dev-' + n);
@@ -723,7 +726,7 @@ function tabItems(id) {
     rename: loose && { label: t('rename'), icon: 'edit', action: () => renameTab(id) },
     peek: terminal && { label: t('peek'), icon: 'eye', action: () => actions.peek(tab.session) },
     attach: terminal && attachItem(tab.session),
-    kill: terminal && { label: t('killSession'), icon: 'trash', danger: true, action: () => actions.killSession(tab.session) },
+    kill: terminal && { needs: 'editor', label: t('killSession'), icon: 'trash', danger: true, action: () => actions.killSession(tab.session) },
     newHere: current === SESSIONS || currentWorkspace()?.status === 'ready',
   };
 }
@@ -739,21 +742,21 @@ function tabMenu(id, ...at) {
   const loose = terminal && !WORKSPACE_NAME.test(tab.session);
   const wideEnough = !narrow.matches;
   openMenu([
-    loose && { label: t('rename'), icon: 'edit', action: () => renameTab(id) },
+    loose && { needs: 'owner', label: t('rename'), icon: 'edit', action: () => renameTab(id) },
     terminal && { label: t('peek'), icon: 'eye', action: () => actions.peek(tab.session) },
     terminal && attachItem(tab.session),
     '-',
     ...tabMenuItems.map((item) => item(tab)),
     '-',
-    wideEnough && { label: t('splitRight'), icon: 'split-right', hint: keyLabel('Alt+Backslash'), action: () => split('right', { tabId: id }) },
-    wideEnough && { label: t('splitDown'), icon: 'split-down', hint: keyLabel('Alt+Minus'), action: () => split('bottom', { tabId: id }) },
+    wideEnough && { needs: 'editor', label: t('splitRight'), icon: 'split-right', hint: keyLabel('Alt+Backslash'), action: () => split('right', { tabId: id }) },
+    wideEnough && { needs: 'editor', label: t('splitDown'), icon: 'split-down', hint: keyLabel('Alt+Minus'), action: () => split('bottom', { tabId: id }) },
     wideEnough && T.groups(layout.root).length > 1 && { label: t(layout.max === group.id ? 'restorePane' : 'maximizePane'), icon: layout.max === group.id ? 'minimize' : 'maximize', hint: keyLabel('Alt+Z'), action: () => toggleMaximize(group.id) },
     i > 0 && { label: t('moveLeft'), icon: 'left', action: () => moveTabBy(id, -1) },
     i < order.length - 1 && { label: t('moveRight'), icon: 'right', action: () => moveTabBy(id, 1) },
     '-',
     { label: t('closeTab'), icon: 'x', hint: keyLabel('Alt+W'), action: () => closeTab(id) },
     group.tabs.length > 1 && { label: t('closeOtherTabs'), icon: 'blank', action: () => group.tabs.filter((x) => x !== id).forEach((x) => closeTab(x)) },
-    terminal && { label: t('killSession'), icon: 'trash', danger: true, action: () => actions.killSession(tab.session) },
+    terminal && { needs: 'editor', label: t('killSession'), icon: 'trash', danger: true, action: () => actions.killSession(tab.session) },
   ], ...at);
 }
 
@@ -762,8 +765,8 @@ function groupMenu(groupId, anchor) {
   const group = realGroup(layout, groupId);
   const many = T.groups(layout.root).length > 1;
   openMenu([
-    { label: t('splitRight'), icon: 'split-right', hint: keyLabel('Alt+Backslash'), action: () => split('right', { groupId: group.id }) },
-    { label: t('splitDown'), icon: 'split-down', hint: keyLabel('Alt+Minus'), action: () => split('bottom', { groupId: group.id }) },
+    { needs: 'editor', label: t('splitRight'), icon: 'split-right', hint: keyLabel('Alt+Backslash'), action: () => split('right', { groupId: group.id }) },
+    { needs: 'editor', label: t('splitDown'), icon: 'split-down', hint: keyLabel('Alt+Minus'), action: () => split('bottom', { groupId: group.id }) },
     many && { label: t(layout.max === group.id ? 'restorePane' : 'maximizePane'), icon: layout.max === group.id ? 'minimize' : 'maximize', hint: keyLabel('Alt+Z'), action: () => toggleMaximize(group.id) },
     '-',
     group.tabs.length > 0 && { label: t('closeAllTabs'), icon: 'x', action: () => [...group.tabs].forEach((x) => closeTab(x)) },
@@ -834,6 +837,11 @@ function onWorkspaces() {
     if (current !== SESSIONS && !store.workspace(current)) {
       select(SESSIONS, { focus: false });
       return;
+    }
+    // Nobody but the owner has loose sessions: the first shared workspace, then.
+    if (!isOwner() && current === SESSIONS && !settledIn) {
+      const first = store.workspaces().find((w) => w.status === 'ready');
+      if (first) { settledIn = true; select(first.id, { focus: false }); return; }
     }
     if (!pruned && store.data.supported) {
       pruned = true;

@@ -61,7 +61,7 @@ export function checkpointsView(root, wsId) {
   let narrowDetail = false;  // on narrow widths: the detail instead of the list
 
   const title = h('h2', { class: 'in-h' });
-  const save = button(t('in_saveCheckpoint'), () => create(), { icon: 'plus' });
+  const save = button(t('in_saveCheckpoint'), () => create(), { icon: 'plus', needs: 'editor' });
   const head = h('header', { class: 'in-head' }, h('div', { class: 'in-title' }, title), h('div', { class: 'in-actions' }, save));
   const list = h('ul', { class: 'in-cplist', 'aria-label': t('in_checkpoints') });
   const listNote = h('p', { class: 'muted pad in-cpnote', hidden: true });
@@ -73,8 +73,8 @@ export function checkpointsView(root, wsId) {
   const back = button(t('in_back'), () => { narrowDetail = false; layout(); }, { icon: 'left', kind: 'in-small in-back' });
   const detailTitle = h('h3', { class: 'in-h3' });
   const detailTotals = h('span', { class: 'muted in-cptotals' });
-  const restoreChosen = button('', () => restore([...chosen]), { kind: 'in-small' });
-  const restoreAll = button(t('in_restoreAll'), () => restore(null), { kind: 'in-small', icon: 'restore' });
+  const restoreChosen = button('', () => restore([...chosen]), { kind: 'in-small', needs: 'editor' });
+  const restoreAll = button(t('in_restoreAll'), () => restore(null), { kind: 'in-small', icon: 'restore', needs: 'editor' });
   const detailBar = h('div', { class: 'in-cpbar' }, back, h('div', { class: 'in-cpheading' }, detailTitle, detailTotals), h('span', { class: 'spacer' }), restoreChosen, restoreAll);
   const skippedNote = h('div', { class: 'in-skipped', role: 'status', hidden: true });
   const leftOutSummary = h('summary', {});

@@ -73,7 +73,7 @@ test('a value that is neither off nor password stops the server instead of leavi
 test('without a session every browser route is refused, whatever it is', async () => {
   const app = await boot();
   try {
-    const open = new Set(['/healthz', '/auth/status', '/auth/login', '/auth/logout', '/auth/check']);
+    const open = new Set(['/healthz', '/auth/status', '/auth/login', '/auth/logout', '/auth/check', '/auth/invite', '/auth/accept']);
     const routes = app.server.app.routes();
     const browser = routes.filter((r) => r.kind === 'browser' && !open.has(r.path));
     assert.ok(browser.length > 100, `only ${browser.length} routes found`);
@@ -288,7 +288,7 @@ test('many addresses failing together are slowed down as one', async () => {
   const app = await boot();
   try {
     advance(2 * HOUR); // away from the failures of the tests above
-    for (let i = 0; i < 60; i++) assert.strictEqual((await login(app, { password: 'guess guess guess', headers: { 'X-Forwarded-For': `192.0.2.${i + 1}` } })).status, 401);
+    for (let i = 0; i < 60; i++) assert.strictEqual((await login(app, { user: `nobody${i}`, password: 'guess guess guess', headers: { 'X-Forwarded-For': `192.0.2.${i + 1}` } })).status, 401);
     const res = await login(app, { headers: { 'X-Forwarded-For': '192.0.2.200' } });
     assert.deepStrictEqual([res.status, res.json.code], [429, 'auth.throttled']);
     advance(61 * 1000);

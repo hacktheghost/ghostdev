@@ -1,0 +1,447 @@
+'use strict';
+// Sharing with other people (docs/sharing.md): lib/access.js decides by role and by project,
+// lib/people.js holds who they are, lib/shared-tty.js is their only way to a terminal.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const P = require('path');
+const { execFile, spawn } = require('child_process');
+const auth = require('../lib/auth');
+const People = require('../lib/people');
+const audit = require('../lib/audit');
+const { RULES, routesFor } = require('../lib/access');
+const { viewerFilter } = require('../lib/shared-tty');
+const { connect } = require('../modules/relay/ws');
+const { whichSync } = require('../lib/exec');
+const { WIN, HOST_BACKEND, assertMode } = require('./helpers/platform');
+const { createHarness, waitFor } = require('./helpers/server-harness');
+
+const h = createHarness('gdaccess-');
+const STATE = h.env.GHOSTDEV_STATE_DIR;
+const CLI = P.join(__dirname, '..', '..', 'bin', 'ghostdev');
+const OWNER = 'dani', PASSWORD = 'correct horse battery staple';
+const HOUR = 3600 * 1000;
+const needsTtyd = (WIN || HOST_BACKEND || !whichSync('ttyd', process.env.PATH)) && 'needs tmux and ttyd';
+
+let offset = 0;
+const now = () => Date.now() + offset;
+let app, owner, mine, other, ws, foreign, session, foreignSession, task, foreignTask;
+let host = 0; // each sign-in from an address of its own, unless a test is about that
+
+const cookieOf = (res) => String((res.headers['set-cookie'] || [])[0] || '').split(';')[0];
+const login = (user, password = PASSWORD, address = `203.0.113.${++host % 250}`) => app.api('POST', '/auth/login', { body: { user, password }, headers: { 'X-Forwarded-For': address } });
+// As somebody: { get, post, api }
+function as(cookie) {
+  const api = (method, path, body) => app.api(method, path, { body, headers: { Cookie: cookie } });
+  return { cookie, api, get: (path) => api('GET', path), post: (path, body = {}) => api('POST', path, body) };
+}
+async function invite(user, role, projects = [mine.id], more = {}) {
+  const res = await owner.post('/people/invite', Object.assign({ user, role, projects }, more));
+  assert.strictEqual(res.status, 200, res.text);
+  return res.json;
+}
+async function join(user, role, projects) {
+  const { token } = await invite(user, role, projects);
+  const res = await app.api('POST', '/auth/accept', { body: { token, password: PASSWORD } });
+  assert.strictEqual(res.status, 200, res.text);
+  return Object.assign(as(cookieOf(res)), { user, id: (await owner.get('/people')).json.people.find((p) => p.user === user).id });
+}
+const gone = (person) => owner.post('/people/remove', { id: person.id });
+const denied = (res, code, what) => assert.deepStrictEqual([res.status, res.json && res.json.code], [403, code], `${what}: ${res.status} ${res.text.slice(0, 200)}`);
+
+test.before(async () => {
+  await auth.setPassword(STATE, { user: OWNER, password: PASSWORD, scrypt: { N: 1 << 14 } });
+  app = await h.boot({ GHOSTDEV_AUTH: 'password' }, { authNow: now });
+  owner = as(cookieOf(await login(OWNER)));
+  h.repo('mine', { 'README.md': 'shared\n', '.env': 'K=1\n' });
+  h.repo('other', { 'README.md': 'private\n' });
+  const need = async (path, body) => { const res = await owner.post(path, body); assert.strictEqual(res.status, 200, `${path}: ${res.text}`); return res.json; };
+  mine = await need('/projects/add', { path: 'mine' });
+  other = await need('/projects/add', { path: 'other' });
+  const make = async (project) => {
+    const made = await need('/workspaces/create', { projectId: project.id, kind: 'main', agent: 'shell' });
+    const view = await waitFor(async () => (await owner.get('/workspaces')).json.find((w) => w.id === made.id && w.status === 'ready'), { what: 'the workspace' });
+    const s = await waitFor(async () => (await owner.get('/sessions')).json.find((x) => x.workspaceId === made.id), { what: 'its session' });
+    return [view, s.name];
+  };
+  [ws, session] = await make(mine);
+  [foreign, foreignSession] = await make(other);
+  task = await need('/tasks/create', { project: mine.id, title: 'shared task' });
+  foreignTask = await need('/tasks/create', { project: other.id, title: 'private task' });
+});
+test.after(async () => { if (app) await app.close(); await h.cleanup(); });
+
+// ---- the table ----
+
+test('every browser route says which role it needs, and the table names no route that is gone', () => {
+  const routes = app.server.app.routes().filter((r) => r.kind === 'browser').map((r) => `${r.method} ${r.path}`);
+  assert.ok(routes.length > 200);
+  assert.deepStrictEqual(routes.filter((r) => !RULES.has(r)), [], 'declare these in lib/access.js');
+  assert.deepStrictEqual([...RULES.keys()].filter((r) => !routes.includes(r)), [], 'no such routes');
+});
+
+test('below the owner every rule says what it is about, and a viewer changes nothing', () => {
+  for (const [route, rule] of RULES) {
+    if (rule.least === 'owner' || rule.least === 'anybody') continue;
+    assert.ok(rule.open || rule.files || rule.q || rule.b, `${route} has no scope`);
+    if (rule.least === 'viewer') assert.ok(route.startsWith('GET ') || route === 'POST /shared/ticket', `${route} for a viewer`);
+  }
+  assert.strictEqual(routesFor('owner'), null);
+  assert.ok(!routesFor('viewer').includes('POST /sessions/send') && routesFor('editor').includes('POST /sessions/send'));
+});
+
+test('a route nobody declared is the owner\'s', async () => {
+  const { createAccess } = require('../lib/access');
+  const access = createAccess({ cfg: { stateDir: STATE }, projects: { get: () => null }, workspaces: { get: () => null, list: () => [] } });
+  const asked = (role) => access.authorize({ person: { role, projects: [] } }, 'GET', '/brand/new', new URLSearchParams());
+  await assert.rejects(asked('viewer'), { status: 403 });
+  await assert.rejects(asked('editor'), { status: 403 });
+  await assert.rejects(asked('admin'), { status: 403 });
+  assert.strictEqual(await asked('owner'), null);
+});
+
+test('over the wire: each role is refused every route above it', async () => {
+  for (const role of ['viewer', 'editor']) {
+    const person = await join(`walk-${role}`, role);
+    let count = 0;
+    for (const [route, rule] of RULES) {
+      if (rule.least !== 'owner' && !(rule.least === 'editor' && role === 'viewer')) continue;
+      const [method, path] = route.split(' ');
+      denied(await person.api(method, `${path}?ws=${ws.id}&project=${mine.id}&s=${session}`, method === 'GET' ? undefined : { ws: ws.id, id: ws.id, project: mine.id, s: session }), 'auth.role', `${role} ${route}`);
+      count += 1;
+    }
+    assert.ok(count > 100);
+    await gone(person);
+  }
+  // Nothing of that happened.
+  assert.ok((await owner.get('/sessions')).json.some((s) => s.name === session));
+});
+
+test('over the wire: what is not shared is refused on every route, and so is saying nothing', async () => {
+  const person = await join('scoped', 'editor');
+  const theirs = { ws: foreign.id, project: other.id, session: foreignSession, task: foreignTask.id };
+  const ours = { ws: ws.id, project: mine.id, session, task: task.id };
+  let count = 0;
+  for (const [route, rule] of RULES) {
+    if (rule.least === 'owner' || (!rule.q && !rule.b)) continue;
+    const [method, path] = route.split(' ');
+    const ask = (values) => {
+      const pairs = Object.entries(values);
+      return rule.q ? person.api(method, `${path}?${new URLSearchParams(pairs)}`, method === 'GET' ? undefined : {}) : person.api(method, path, Object.fromEntries(pairs));
+    };
+    const keys = Object.entries(rule.q || rule.b).map(([key, kind]) => [key, kind === 'any' ? 'ws' : kind.replace('?', '')]);
+    denied(await ask({}), 'auth.notShared', `${route} about nothing`);
+    // One that is not shared among others that are.
+    for (const [wrong] of keys) denied(await ask(Object.fromEntries(keys.map(([key, kind]) => [key, (key === wrong ? theirs : ours)[kind]]))), 'auth.notShared', `${route} with ${wrong} of another project`);
+    if (rule.b) for (const bad of [[ws.id], { id: ws.id }, 7, true]) denied(await ask(Object.fromEntries(keys.map(([key]) => [key, bad]))), 'auth.notShared', `${route} with ${JSON.stringify(bad)}`);
+    count += 1;
+  }
+  assert.ok(count > 60);
+  denied(await person.post('/messages/send', { to: 'all', body: 'x' }), 'auth.notShared', 'a message to everybody');
+  denied(await person.post('/messages/send', { to: 'all', project: other.id, body: 'x' }), 'auth.notShared', 'a message to another project');
+  denied(await person.post('/workspaces/create', { projectId: mine.id, kind: 'dir', path: 'other', agent: 'shell' }), 'auth.role', 'a plain folder');
+  await gone(person);
+});
+
+test('lists and events hold the shared projects only', async () => {
+  const person = await join('lists', 'viewer');
+  const ids = async (path, key) => (await person.get(path)).json.map((x) => x[key]);
+  assert.deepStrictEqual(await ids('/projects', 'id'), [mine.id]);
+  assert.deepStrictEqual(await ids('/workspaces', 'id'), [ws.id]);
+  assert.deepStrictEqual(await ids('/sessions', 'name'), [session]);
+  assert.deepStrictEqual(await ids(`/tasks?project=${mine.id}`, 'id'), [task.id]);
+  assert.strictEqual((await person.get(`/tasks/get?id=${task.id}`)).json.title, 'shared task');
+  assert.strictEqual((await person.get(`/sessions/peek?s=${session}`)).status, 200);
+  assert.strictEqual((await person.get(`/git/status?ws=${ws.id}`)).status, 200);
+  const stats = (await person.get('/stats')).json;
+  assert.strictEqual(stats.filesRw, false);
+  for (const key of ['ips', 'tmuxSocket', 'host', 'machine']) assert.strictEqual(stats[key], undefined, key);
+
+  const events = [];
+  let raw = '';
+  const req = require('http').get({ host: '127.0.0.1', port: app.port, path: '/events', headers: { Cookie: person.cookie } }, (res) => res.on('data', (c) => { raw += c; }));
+  req.on('error', () => events.push('closed'));
+  req.on('close', () => events.push('closed'));
+  await waitFor(() => raw.includes('event: sessions'), { what: 'the first event' });
+  await owner.post('/workspaces/update', { id: foreign.id, note: 'secret-note' });
+  await owner.post('/tasks/create', { project: other.id, title: 'secret-task' });
+  await owner.post('/workspaces/update', { id: ws.id, note: 'public-note' });
+  await owner.post('/tasks/create', { project: mine.id, title: 'public-task' });
+  await waitFor(() => raw.includes('public-note') && raw.includes('public-task'), { what: 'the shared events' });
+  assert.doesNotMatch(raw, /secret-|event: usage/);
+  assert.ok(!raw.includes(foreign.id) && !raw.includes(foreignSession));
+  // Removed: the stream ends by itself.
+  await gone(person);
+  await waitFor(() => events.includes('closed'), { what: 'the stream to end' });
+});
+
+test('files: the folders of the shared projects, whatever the path says', async () => {
+  const person = await join('files', 'editor');
+  fs.symlinkSync(P.join(app.server.config.filesRoot, 'other'), P.join(app.server.config.filesRoot, 'mine', 'way-out'), 'junction');
+  assert.strictEqual((await person.get('/fs/read?path=mine/README.md')).text, 'shared\n');
+  assert.strictEqual((await person.get('/fs/list?path=mine')).status, 200);
+  assert.deepStrictEqual((await person.get('/fs/list?path=')).json.entries, []);
+  for (const path of ['.', '/', 'other', 'other/README.md', 'mine/../other/README.md', 'mine/way-out/README.md', 'nothing-here', 'mineral']) {
+    for (const route of ['/fs/list', '/fs/read']) {
+      const res = await person.get(`${route}?path=${encodeURIComponent(path)}`);
+      assert.ok(res.status >= 400 && res.status < 500 && !res.text.includes('private'), `${route} ${path}: ${res.status} ${res.text}`);
+    }
+  }
+  // What exists elsewhere is not told apart from what does not.
+  assert.strictEqual((await person.get('/fs/read?path=other/README.md')).text, (await person.get('/fs/read?path=other/none')).text);
+  assert.strictEqual((await person.post('/fs/create', { path: 'mine', name: 'new.txt' })).status, 200);
+  assert.ok((await person.post('/fs/move', { path: 'mine/new.txt', toDir: 'other' })).status >= 400);
+  assert.ok((await person.post('/fs/delete', { path: 'mine', recursive: true })).status >= 400);
+  assert.ok((await person.post('/fs/rename', { path: 'mine', to: 'taken' })).status >= 400);
+  assert.ok(fs.existsSync(P.join(app.server.config.filesRoot, 'mine', 'new.txt')));
+  await gone(person);
+});
+
+test('a project that holds ghostdev\'s own folder is not shared', async () => {
+  const { createAccess } = require('../lib/access');
+  const project = { id: 'p1', name: 'home', path: P.dirname(STATE) };
+  const access = createAccess({ cfg: { stateDir: STATE }, projects: { get: () => project }, workspaces: { get: () => ({ projectId: 'p1' }), list: () => [] } });
+  const view = access.viewOf({ role: 'viewer', projects: ['p1'] });
+  assert.deepStrictEqual([access.shareable(project), view.project('p1'), view.ws('w1')], [false, false, false]);
+});
+
+// ---- invitations and sessions ----
+
+test('an invitation works once, for a while, and only its hash is kept', async () => {
+  const { token, invite: made } = await invite('ana', 'viewer');
+  const file = P.join(STATE, People.FILE);
+  assert.ok(!fs.readFileSync(file, 'utf8').includes(token));
+  assertMode(file, 0o600);
+  const seen = await app.api('POST', '/auth/invite', { body: { token } });
+  assert.deepStrictEqual([seen.json.user, seen.json.role, seen.json.expires], ['ana', 'viewer', made.expires]);
+  assert.strictEqual((await app.api('POST', '/auth/accept', { body: { token, password: 'short' } })).json.code, 'people.password');
+  // Twice at the same time: one of them.
+  const both = await Promise.all([1, 2].map(() => app.api('POST', '/auth/accept', { body: { token, password: PASSWORD } })));
+  assert.deepStrictEqual(both.map((r) => r.status).sort(), [200, 410]);
+  const { people, invites } = (await owner.get('/people')).json;
+  assert.strictEqual(people.filter((p) => p.user === 'ana').length, 1);
+  assert.strictEqual(invites.length, 0);
+  assert.ok(!JSON.stringify(people).includes('hash'));
+  assert.strictEqual((await app.api('POST', '/auth/invite', { body: { token } })).status, 410);
+  // A name is taken once, the owner's too, whatever the capitals.
+  for (const user of ['ana', 'ANA', OWNER, 'Dani']) assert.strictEqual((await owner.post('/people/invite', { user, role: 'viewer', projects: [mine.id] })).json.code, 'people.taken');
+  await gone({ id: people.find((p) => p.user === 'ana').id });
+
+  const late = await invite('late', 'viewer', [mine.id], { hours: 1 });
+  offset += HOUR + 1000;
+  assert.strictEqual((await app.api('POST', '/auth/accept', { body: { token: late.token, password: PASSWORD } })).status, 410);
+  offset -= HOUR + 1000;
+  await owner.post('/people/remove', { id: late.invite.id });
+  assert.strictEqual((await app.api('POST', '/auth/accept', { body: { token: late.token, password: PASSWORD } })).status, 410);
+
+  for (const [body, code] of [[{ role: 'owner' }, 'people.role'], [{ role: undefined }, 'people.role'], [{ projects: [] }, 'people.projects'], [{ projects: ['nope'] }, 'project.notFound'],
+    [{ hours: 100000 }, 'people.hours'], [{ user: 'a b' }, 'people.user']]) {
+    assert.strictEqual((await owner.post('/people/invite', Object.assign({ user: 'x', role: 'viewer', projects: [mine.id] }, body))).json.code, code, JSON.stringify(body));
+  }
+});
+
+test('another role, other projects, sign out and removal end the sessions at once', async () => {
+  const person = await join('eva', 'editor');
+  assert.strictEqual((await person.get('/auth/status')).json.role, 'editor');
+  const change = async (path, body) => {
+    const res = await owner.post(path, Object.assign({ id: person.id }, body));
+    assert.strictEqual(res.status, 200, res.text);
+    assert.strictEqual((await person.get('/sessions')).status, 401, `${path} left the session alive`);
+    Object.assign(person, as(cookieOf(await login('eva'))));
+  };
+  await change('/people/update', { role: 'viewer' });
+  denied(await person.post('/sessions/send', { s: session, text: 'x' }), 'auth.role', 'typing as a viewer');
+  await change('/people/update', { projects: [other.id] });
+  assert.deepStrictEqual((await person.get('/projects')).json.map((p) => p.id), [other.id]);
+  await change('/people/signout', {});
+  // Their "everywhere" is theirs alone.
+  assert.strictEqual((await person.post('/auth/logout-all')).status, 200);
+  assert.strictEqual((await person.get('/sessions')).status, 401);
+  assert.strictEqual((await owner.get('/sessions')).status, 200);
+  await gone(person);
+  assert.strictEqual((await login('eva')).status, 401);
+});
+
+test('sessions outlive a restart in a file of their own, and never as the owner\'s', async () => {
+  const person = await join('keep', 'viewer');
+  await app.close();
+  const owners = fs.readFileSync(P.join(STATE, auth.SESSIONS_FILE), 'utf8');
+  const others = JSON.parse(fs.readFileSync(P.join(STATE, 'auth-people-sessions.json'), 'utf8'));
+  assertMode(P.join(STATE, 'auth-people-sessions.json'), 0o600);
+  assert.ok(!owners.includes('person') && Object.values(others.sessions).some((s) => s.person === person.id));
+  // One put in the owner's file by mistake is nobody's.
+  const mixed = JSON.parse(owners);
+  const forged = 'B'.repeat(43);
+  mixed.sessions[require('crypto').createHash('sha256').update(forged).digest('hex')] = { created: now(), seen: now(), expires: now() + HOUR, person: person.id };
+  fs.writeFileSync(P.join(STATE, auth.SESSIONS_FILE), JSON.stringify(mixed));
+  app = await h.boot({ GHOSTDEV_AUTH: 'password' }, { authNow: now });
+  assert.strictEqual((await person.get('/auth/status')).json.role, 'viewer');
+  assert.strictEqual((await owner.get('/auth/status')).json.role, 'owner');
+  assert.strictEqual((await as(`gd_session=${forged}`).get('/sessions')).status, 401);
+  await gone(person);
+});
+
+test('a file of people that cannot be read lets nobody in and is not written over', async () => {
+  const person = await join('broken', 'editor');
+  const file = P.join(STATE, People.FILE), good = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, '{ "people": [');
+  offset += 2000;
+  assert.strictEqual((await person.get('/sessions')).status, 401);
+  assert.strictEqual((await owner.post('/people/invite', { user: 'x', role: 'viewer', projects: [mine.id] })).status, 500);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), '{ "people": [');
+  // A role nobody knows is no role.
+  const odd = JSON.parse(good);
+  odd.people.find((p) => p.user === 'broken').role = 'owner';
+  fs.writeFileSync(file, JSON.stringify(odd));
+  offset += 2000;
+  assert.strictEqual((await login('broken')).status, 401);
+  fs.writeFileSync(file, good);
+  offset += 2000;
+  assert.strictEqual((await login('broken')).status, 200);
+  await gone(person);
+});
+
+test('failures are counted per user as well, known or not, and do not hold up who is known there', async () => {
+  offset += 3 * HOUR; // sessions idle for longer than that still live; earlier failures are forgotten
+  const person = await join('slow', 'viewer');
+  assert.strictEqual((await login('slow', PASSWORD, '198.51.100.250')).status, 200);
+  for (const user of ['slow', 'nobody-at-all']) {
+    for (let i = 0; i < 10; i++) assert.strictEqual((await login(user, 'wrong wrong', `198.51.100.${++host % 200}`)).status, 401, `${user} ${i}`);
+    const held = await login(user, PASSWORD, `198.51.100.${++host % 200}`);
+    assert.deepStrictEqual([held.status, held.json.code], [429, 'auth.throttled'], user);
+  }
+  assert.strictEqual((await login('slow', PASSWORD, '198.51.100.250')).status, 200);
+  assert.strictEqual((await login(OWNER)).status, 200);
+  await gone(person);
+});
+
+test('ttyd is the owner\'s: nginx is told no for everybody else', async () => {
+  const person = await join('nginx', 'editor');
+  assert.strictEqual((await owner.get('/auth/check')).status, 204);
+  assert.strictEqual((await person.get('/auth/check')).status, 403);
+  assert.strictEqual((await app.api('GET', '/auth/check')).status, 401);
+  await gone(person);
+});
+
+test('who did what is written down, without what was typed', async () => {
+  const person = await join('noted', 'viewer');
+  await person.post('/sessions/send', { s: session, text: 'my-secret-text' });
+  await waitFor(() => audit.list(STATE).some((e) => e.user === 'noted' && e.action === 'POST /sessions/send'), { what: 'the entry' });
+  const list = (await owner.get('/people/audit')).json;
+  const entry = list.find((e) => e.action === 'POST /sessions/send' && e.user === 'noted');
+  assert.deepStrictEqual([entry.role, entry.status], ['viewer', 403]);
+  assert.ok(list.some((e) => e.action === 'POST /people/invite' && e.user === OWNER && e.about !== null));
+  const text = fs.readFileSync(P.join(STATE, audit.FILE), 'utf8');
+  assert.doesNotMatch(text, /my-secret-text|correct horse/);
+  assertMode(P.join(STATE, audit.FILE), 0o600);
+  await gone(person);
+});
+
+// ---- terminals ----
+
+test('of what a viewer sends only sizes go on, written again', () => {
+  const pass = viewerFilter();
+  assert.strictEqual(String(pass('{"columns":100,"rows":30,"AuthToken":"x","more":1}')), '{"columns":100,"rows":30}');
+  for (const data of ['0rm -rf /\r', '0', '', '2', '3', '9', '1', '1nonsense', `1${' '.repeat(500)}{}`, '{"columns":1}']) assert.strictEqual(pass(data), null, data);
+  assert.strictEqual(String(pass(Buffer.from('1{"columns":90,"rows":99999,"x":"0ls"}'))), '1{"columns":90,"rows":24}');
+  // A first message that is input is not taken for one.
+  assert.strictEqual(String(viewerFilter()('0touch x\r')), '{"columns":80,"rows":24}');
+});
+
+test('the session host shares no terminals', async () => {
+  const { registerSharedTty } = require('../lib/shared-tty');
+  let handler;
+  registerSharedTty((method, path, fn) => { handler = fn; }, { cfg: {}, auth: { enabled: true, onEnd: () => () => {} }, access: {}, sessions: {}, terminal: { ticket() {} }, upgrades: { on: () => () => {} } });
+  await assert.rejects(async () => handler({ bodyRead: Buffer.from('{"s":"gw-abcdefgh-1"}') }), { status: 501 });
+});
+
+test('a real terminal: an editor types, a viewer only watches, and it ends with the role', { skip: needsTtyd }, async () => {
+  const child = spawn(P.join(__dirname, '..', '..', 'config', 'ghostdev-ttyd'), [], { env: Object.assign({}, h.env, { GHOSTDEV_TTYD_PORT: '0' }), stdio: ['ignore', 'ignore', 'pipe'] });
+  let said = '';
+  child.stderr.on('data', (c) => { said += c; });
+  try {
+    const port = await waitFor(() => (/Listening on port: (\d+)/.exec(said) || [])[1], { what: 'ttyd' });
+    app.server.config.env.GHOSTDEV_TTYD_PORT = port;
+    const editor = await join('typing', 'editor'), viewer = await join('watching', 'viewer');
+    const ticketOf = async (person, s = session) => (await person.post('/shared/ticket', { s })).json;
+    const dial = (ticket, cookie, extra = '') => connect(`ws://127.0.0.1:${app.port}/shared/tty?t=${ticket}${extra}`, { protocols: ['tty'], headers: { cookie } });
+    const openAs = async (person, extra) => {
+      const { ticket, readOnly } = await ticketOf(person);
+      const conn = await dial(ticket, person.cookie, extra);
+      const t = { conn, readOnly, text: '', closed: false };
+      conn.on('message', (data) => { t.text += String(data); });
+      conn.on('close', () => { t.closed = true; });
+      conn.send('{"columns":100,"rows":30}');
+      return t;
+    };
+    const file = (name) => P.join(app.server.config.filesRoot, 'mine', name);
+
+    const e = await openAs(editor);
+    assert.strictEqual(e.readOnly, false);
+    await waitFor(() => e.text.length > 0, { what: 'the editor\'s screen' });
+    e.conn.send('0echo made > typed-by-editor; echo seen-by-all\r');
+    await waitFor(() => fs.existsSync(file('typed-by-editor')), { what: 'what the editor typed' });
+
+    const v = await openAs(viewer, '&arg=rw&readOnly=false&role=owner');
+    assert.strictEqual(v.readOnly, true);
+    await waitFor(() => v.text.includes('seen-by-all'), { what: 'the viewer\'s screen' });
+    // Typing, tmux keys, and a frame made to look like a size.
+    for (const data of ['0echo x > typed-by-viewer\r', Buffer.from('0echo x > typed-by-viewer\r'), '0\u0002:run-shell "touch typed-by-viewer"\r', '0\u0002(', '0\u0002d', '1{"columns":90,"rows":25}0echo x > typed-by-viewer\r']) v.conn.send(data);
+    e.conn.send('0echo after-the-viewer > second\r');
+    await waitFor(() => fs.existsSync(file('second')), { what: 'the editor again' });
+    await new Promise((r) => setTimeout(r, 500));
+    assert.ok(!fs.existsSync(file('typed-by-viewer')));
+    assert.strictEqual(v.closed, false);
+    const clients = h.tmux('list-clients', '-F', '#{session_name} #{client_readonly}').trim().split('\n').sort();
+    assert.deepStrictEqual(clients, [`${session} 0`, `${session} 1`]);
+
+    // A ticket is for one use, for whoever asked, and for what is shared.
+    denied(await viewer.post('/shared/ticket', { s: foreignSession }), 'auth.notShared', 'a terminal of another project');
+    denied(await viewer.post('/shared/ticket', { s: 'main' }), 'auth.notShared', 'a personal terminal');
+    const once = (await ticketOf(editor)).ticket;
+    await assert.rejects(dial(once, viewer.cookie), { status: 403 });
+    await assert.rejects(dial(once, editor.cookie), { status: 403 }, 'spent by the attempt above');
+    await assert.rejects(dial('nope', editor.cookie), { status: 403 });
+    const old = (await ticketOf(editor)).ticket;
+    offset += 31000;
+    await assert.rejects(dial(old, editor.cookie), { status: 403 });
+
+    // An editor who becomes a viewer loses the terminal that could type.
+    await owner.post('/people/update', { id: editor.id, role: 'viewer' });
+    await waitFor(() => e.closed, { what: 'the editor\'s terminal to end', timeout: 3000 });
+    assert.strictEqual(v.closed, false);
+    await gone(viewer);
+    await waitFor(() => v.closed, { what: 'the viewer\'s terminal to end', timeout: 3000 });
+    await gone(editor);
+  } finally { child.kill(); }
+});
+
+// ---- the command line ----
+
+test('ghostdev auth: invites, lists, changes and revokes, and a running server follows', async () => {
+  const run = (...words) => new Promise((resolve) => execFile(process.execPath, [CLI, 'auth', ...words], { env: h.env }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr })));
+  const made = await run('invite', 'cli-user', '--role', 'editor', '--project', 'mine', '--hours', '48');
+  assert.strictEqual(made.code, 0, made.stderr);
+  assert.match(made.stdout, /every file and program/); // what an editor can really do
+  const token = /#invite=([\w-]{43})/.exec(made.stdout)[1];
+  offset += 1100;
+  const joined = await app.api('POST', '/auth/accept', { body: { token, password: PASSWORD } });
+  assert.strictEqual(joined.status, 200, joined.text);
+  const person = as(cookieOf(joined));
+  assert.match((await run('people')).stdout, /cli-user +editor +mine/);
+  assert.strictEqual((await run('role', 'cli-user', 'viewer')).code, 0);
+  offset += 1100;
+  assert.strictEqual((await person.get('/sessions')).status, 401);
+  const again = as(cookieOf(await login('cli-user')));
+  assert.strictEqual((await again.get('/auth/status')).json.role, 'viewer');
+  assert.strictEqual((await run('revoke', 'cli-user')).code, 0);
+  offset += 1100;
+  assert.strictEqual((await again.get('/sessions')).status, 401);
+  assert.match((await run('audit')).stdout, /cli-user/);
+  for (const words of [['invite', 'x', '--role', 'owner', '--project', 'mine'], ['invite', 'x', '--role', 'viewer'], ['invite', 'x', '--role', 'viewer', '--project', 'nope'], ['revoke', 'nobody'], ['role', 'nobody', 'viewer']]) {
+    assert.notStrictEqual((await run(...words)).code, 0, words.join(' '));
+  }
+  // The owner cannot take the name of somebody else.
+  await invite('named', 'viewer').then(({ token: t }) => app.api('POST', '/auth/accept', { body: { token: t, password: PASSWORD } }));
+  await assert.rejects(auth.setPassword(STATE, { user: 'Named', password: PASSWORD }), /needs another name/);
+});

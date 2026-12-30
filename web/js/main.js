@@ -32,6 +32,7 @@ import { onShortcut } from './app/keys.js';
 import { remember } from './palette/index.js';
 import { registerServiceWorker } from './app/pwa.js';
 import * as auth from './app/auth.js';
+import * as people from './settings/people.js';
 import * as machines from './machines/index.js';
 
 applyI18n();
@@ -91,6 +92,7 @@ topbar.init();
 controls.init({ shortcutList: commands.shortcutList, onFontSize: () => wb.applyFontSize() });
 attention.init();
 restore.init();
+people.init();
 auth.init();
 initSetupCard();
 
