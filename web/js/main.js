@@ -27,6 +27,7 @@ import * as attention from './app/attention.js';
 import * as restore from './app/restore.js';
 import * as commands from './app/commands.js';
 import * as settingsPop from './settings/popover.js';
+import { initSetupCard } from './settings/setup-card.js';
 import { onShortcut } from './app/keys.js';
 import { remember } from './palette/index.js';
 import { registerServiceWorker } from './app/pwa.js';
@@ -90,6 +91,7 @@ settingsPop.init({ shortcutList: commands.shortcutList, onFontSize: () => wb.app
 attention.init();
 restore.init();
 auth.init();
+initSetupCard();
 
 document.addEventListener('keydown', onShortcut, true);
 // A file dropped outside the file panel must not navigate away from the terminals.

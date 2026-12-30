@@ -19,6 +19,13 @@ function registerWork(route, { agents, agentVersions, models, projects, workspac
     return result;
   });
 
+  route('GET', '/agents/preflight', (req, res, query) => agentVersions.setup.preflight({
+    id: query.get('id'), action: query.get('action') || 'install', method: query.get('method') || null, refresh: query.get('refresh') === '1'
+  }));
+  route('GET', '/agents/setup-state', () => agentVersions.setup.state());
+  post('/agents/setup-dismiss', (body) => agentVersions.setup.dismiss(body));
+  post('/agents/runtime', (body) => agentVersions.setup.runtime(body));
+
   route('GET', '/projects', () => projects.list());
   route('GET', '/projects/discover', () => projects.discover());
   route('GET', '/projects/refs', (req, res, query) => projects.refs(query.get('id')));

@@ -147,6 +147,15 @@ If it still does not answer, read the end of "it did not answer in 30 seconds: �
 
 So 6 are tmux only and 11 are tests to port with `nodeProgram`. None is a feature known to be missing. "a port of the workspace's own processes…" of `browser-e2e.test.js` is skipped from now on with `needsPortScan`: without the scan the browser opens none of the workspace's own ports on Windows, which is part of the missing preview feature.
 
+## Installing agent CLIs
+
+`agent-setup-units.test.js` runs everywhere and checks the Windows plans, commands, launchers and messages as text; its test of `PATH` folders is POSIX only. `agent-setup-e2e.test.js` is skipped on Windows (its stand-in `npm` and `node` are POSIX scripts). So nothing of this has run on Windows. To try there by hand:
+
+1. The setup terminal is PowerShell, and `[ghostdev] exit <n>` appears after a command that works, one that fails, and an `irm … | iex`.
+2. An npm installation writes a `.cmd` into `%USERPROFILE%\.ghostdev\tools\npm`, and the agents list shows its version.
+3. The private Node: `tar.exe` unpacks the zip, the antivirus does not hold the folder while it is renamed, and the launcher in `tools\bin` starts the CLI, also from a folder with spaces or `%` in its name.
+4. An update while a session runs the CLI says so before, and the failure (`EBUSY`) is read as "in use".
+
 ## Private files
 
 NTFS has no permission bits: `stat` answers 0666 whatever was asked for. What keeps the state directory private there is its access list, inherited from `%USERPROFILE%`: the user, SYSTEM and the administrators. A state directory moved elsewhere has the access list of that place, and the server does not check it.

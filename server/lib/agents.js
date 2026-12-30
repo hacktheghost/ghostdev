@@ -6,6 +6,7 @@ const { which } = require('./exec');
 const { cached, newId } = require('./util');
 const { trustArgs } = require('./agent-trust');
 const { createTraits } = require('./agent-traits');
+const { ownPath } = require('./agent-setup/own-tools');
 
 const MAX_PROMPT = 64 * 1024;
 // Spaces and parentheses: Antigravity names its models by label.
@@ -296,7 +297,7 @@ function createAgents({ cfg, store, resolvePath }) {
   // GHOSTDEV_AGENT_PATH (tests and the interface stack): agent commands are looked for in
   // these folders only, so the CLIs installed on the machine are neither found nor run.
   const only = cfg.env && typeof cfg.env.GHOSTDEV_AGENT_PATH === 'string' ? cfg.env.GHOSTDEV_AGENT_PATH : null;
-  const searchPath = () => (only === null ? resolvePath() : only);
+  const searchPath = () => (only === null ? resolvePath() : ownPath(cfg).concat(only).join(P.delimiter));
 
   function lookup(command) {
     if (!found.has(command)) found.set(command, cached(30000, async () => which(command, await searchPath())));
@@ -316,6 +317,8 @@ function createAgents({ cfg, store, resolvePath }) {
     get,
     // agent-traits.js: family(def), trait(def, name), capabilities(def).
     traits,
+    searchPath,
+    forget: () => found.clear(),
     // Absolute path of a command or null; `fresh` forgets what was found before.
     locate(command, { fresh = false } = {}) {
       if (fresh) found.delete(command);
