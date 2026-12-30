@@ -10,7 +10,7 @@ desktop/
   shell/
     supervisor/          ghostdev-supervisor: all the shell's logic, no GUI dependency
       src/  paths.rs net.rs state.rs control.rs children.rs supervisor.rs
-            backoff.rs quit.rs deeplink.rs nav.rs i18n.rs error.rs
+            backoff.rs quit.rs deeplink.rs nav.rs external.rs i18n.rs error.rs
       tests/stack.rs     against the real host binary and the real Node server (Unix and Windows)
       tests/control.rs   the control client against the real host binary (Unix and Windows)
     src-tauri/           ghostdev-desktop: the Tauri 2 application (binary `ghostdev`)
@@ -160,6 +160,7 @@ On Linux (this machine has no WebKitGTK, no pkg-config and no display):
 
 - `desktop/shell/{supervisor,src-tauri,ui}` instead of `desktop/app`, so that the logic is a crate without GUI dependencies.
 - The server is given a port chosen by the supervisor, as the dev script does, not `GHOSTDEV_STATS_PORT=0` with a ready line: the server prints the configured port, not the bound one. The supervisor retries on another port if the server exits early.
-- Not here, and still to do from T4.1–T4.5: the bridge (`window.ghostdevShell`, opening external links, notifications, attention), delivering a deep link's workspace and session to the interface (it is parsed and the window comes forward), the tray's agent count, Reload and Settings, the prerequisites page, autostart, window state. "Running agents" at Quit is the host's session count, not the working agents of `GET /api/sessions`.
+- Not here, and still to do from T4.1–T4.5: the bridge (`window.ghostdevShell`, downloads, notifications, attention), delivering a deep link's workspace and session to the interface (it is parsed and the window comes forward), the tray's agent count, Reload and Settings, the prerequisites page, autostart, window state. "Running agents" at Quit is the host's session count, not the working agents of `GET /api/sessions`.
+- Links that leave the application (`window.open`) are caught by the window's new-window handler and opened in the system browser by `external::open` of the supervisor crate: http and https only, through `rundll32 url.dll,FileProtocolHandler` on Windows, without a shell. The check and the command line are tested; that WebView2 calls the handler for these links, and that the browser opens, needs a Windows machine. `mailto:` links are refused.
 - The host is started with `--idle-exit 600`, not `0`: a host left by "keep running" ends by itself ten minutes after its last session.
 - The state directory is the server's default, `~/.ghostdev` (`%USERPROFILE%\.ghostdev`). On a machine that also runs the tmux install both would share it; whether the desktop application should use its own (`%LOCALAPPDATA%\ghostdev`) is open.

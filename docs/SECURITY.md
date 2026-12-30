@@ -242,6 +242,12 @@ The microphone button uses the browser's speech recognizer (Web Speech API). gho
 - **Checkpoints contain your files.** They are commits under `refs/ghostdev/*` in the repository, including untracked files that are not ignored (up to 20 MB each), except those whose name looks like a secret unless the project opts in. A normal push does not send them, but **`git push --mirror` would publish them**, as would copying the repository. The name check will miss some: add secrets to `.gitignore`.
 - The state directory (`~/.ghostdev`, mode 0700) holds prompts, messages, notices, command summaries, check output and session tokens. With the built-in sign-in it also holds the password hash (`auth.json`), the hashes of the browser sessions (`auth-sessions.json`) and, while the server runs, the local token (`auth-local.token`), each mode 0600.
 
+## Accounts of the agent CLIs
+
+Signing in runs the CLI's own command in a terminal; ghostdev holds no OAuth client and does not open the CLIs' credential files. From that terminal's screen it reads the sign-in address (https, and a host on the provider's list) and the one-time code. While the terminal is open, anybody who can use the interface can see it, as with any session.
+
+API keys are in `~/.ghostdev/secrets` (folder 0700, file 0600) and, while a session that uses one exists, in that session's folder under `~/.ghostdev/run`. The file endpoints refuse `secrets`, `accounts` and `run`, and moving a folder that contains them. This does not protect against the agents themselves: they run as your user. See [accounts.md](accounts.md).
+
 ## systemd units (native install)
 
 Hardening of `ghostdev-stats.service` is **weaker than in 2.0**, because terminals and agents can now be started by this service and inherit its restrictions.
