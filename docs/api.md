@@ -651,9 +651,13 @@ Other ghostdev servers used from this one; see [machines.md](machines.md). Chang
 
 | Endpoint | Body | Notes |
 |---|---|---|
-| `GET /machines` | | `{name, version, machines, allowed, pairing, paired, remote, reachable}`. `machines` have `id`, `name`, `address`, `created`, `state`, `reason`, `since`, `version`, `seen`; `allowed` (who may use this one) `id`, `name`, `created`, `seen`, `connected`. `state` is `connecting`, `online`, `offline`, `refused`, `blocked`, `incompatible` or `asleep`. No token is ever returned |
+| `GET /machines` | | `{name, version, machines, allowed, pairing, paired, remote, reachable}`. `machines` have `id`, `name`, `address`, `via` (`code` or `ssh`), `created`, `state`, `reason`, `detail`, `since`, `version`, `seen`; `allowed` (who may use this one) `id`, `name`, `created`, `seen`, `connected`. `state` is `connecting`, `online`, `offline`, `refused`, `blocked`, `incompatible`, `asleep` or, by SSH, `attention`. No token is ever returned |
 | `POST /machines/add` | `{address, code?, name?, insecure?}` | `address` may be the whole line, `address/#code`. `409` `machine.insecure` for plain `http` to another computer without `insecure: true`; `409` `machine.badCode`, `machine.noCode`, `machine.blocked`; `502` `machine.unreachable` |
 | `POST /machines/update` | `{id, name}` | |
+| `POST /machines/ssh/add` | `{address, name?}` | Starts adding a machine by its SSH address; answers the attempt, as below. `400` `machine.badTarget` |
+| `GET /machines/ssh/job?id=` | | `{id, target, state, steps, reason, detail, hostKey, machine}`. `state` is `running`, `hostkey` (waits for `accept`), `failed` or `done`; `steps` are `{name, state, detail}` for `reach`, `hostkey`, `signin`, `node`, `tmux`, `server`, `tunnel`; `hostKey` is `{host, type, fingerprint, file}`. Kept 10 minutes, then `404` `machine.noJob` |
+| `POST /machines/ssh/accept` | `{id, fingerprint}` | Writes the key that was shown to `known_hosts` and goes on. `409` `machine.otherKey` for any other fingerprint |
+| `POST /machines/ssh/cancel` | `{id}` | |
 | `POST /machines/remove` | `{id}` | `{ok, told}`: `told` is whether the other side heard |
 | `POST /machines/retry` | `{id}` | Tries now |
 | `POST /machines/allow` | | `{id, code, expires}`: lets one machine in, once, for 10 minutes. `409` `machine.desktop` in the desktop app |

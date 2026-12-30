@@ -6,10 +6,16 @@
  * A code pairs once, within 10 minutes. The other server gets a token of its own; its SHA-256
  * is kept here. Its requests are made again on this machine, to this server's own address, with
  * this server's own credentials: the token never becomes a browser session anywhere.
+ *
+ * The server that runs on a machine added by SSH has no codes: who may come in is in the folder
+ * GHOSTDEV_SSH_KEYS, where ssh-remote.js puts it for whoever has a shell of this user already.
  */
 const crypto = require('crypto');
+const fs = require('fs');
+const P = require('path');
 const http = require('http');
 const { accept, connect } = require('../relay/ws');
+const { attachPty } = require('../shared/attach-pty');
 const { attachTtyd, withToken: tokenFor } = require('../shared/attach-tty');
 const S = require('./shared');
 
@@ -71,6 +77,25 @@ function createPeer({ app, vault, version, fail, changed, now, codeMs = CODE_MS 
     res.on('close', () => { const set = live.get(id); if (set) set.delete(end); });
   }
 
+  // ---- let in through SSH ----
+  const keysDir = app.cfg.env.GHOSTDEV_SSH_KEYS || '';
+  function readKeys() {
+    let files = [];
+    try { files = fs.readdirSync(keysDir).filter((f) => /^[\w-]{16,64}\.json$/.test(f)); } catch (e) { /* nobody yet */ }
+    for (const file of files) {
+      let key = {};
+      try { key = JSON.parse(fs.readFileSync(P.join(keysDir, file), 'utf8')) || {}; } catch (e) { /* being written */ }
+      if (`${key.uid}.json` !== file || !/^[0-9a-f]{64}$/.test(key.hash)) continue;
+      const old = vault.grants().find((g) => g.uid === key.uid);
+      if (old && old.hash === key.hash) continue;
+      const grant = { id: crypto.randomBytes(9).toString('base64url'), uid: key.uid, name: S.cleanName(key.name, 'ghostdev'), hash: key.hash, created: now(), seen: now(), epoch: app.auth.epoch(), ssh: true };
+      vault.set({ grants: [...vault.grants().filter((g) => g.uid !== key.uid), grant] });
+      if (old) cut(old.id);
+    }
+    sync();
+  }
+  const holds = (req) => typeof req.headers[S.TOKEN_HEADER] === 'string' && vault.grants().some((g) => g.hash === S.sha(req.headers[S.TOKEN_HEADER]).toString('hex'));
+
   const nothing = () => fail(404, 'not found', 'request.notFound');
   function grantOf(req) {
     if (!active()) throw nothing();
@@ -85,6 +110,7 @@ function createPeer({ app, vault, version, fail, changed, now, codeMs = CODE_MS 
   }
   // Errors thrown after this carry the mark too; "not found" while nobody may come in does not.
   function enter(req, res) {
+    if (keysDir && !holds(req)) readKeys();
     if (active()) res.setHeader(S.MARK, '1');
     return grantOf(req);
   }
@@ -141,7 +167,13 @@ function createPeer({ app, vault, version, fail, changed, now, codeMs = CODE_MS 
   app.hookRoute('POST', '/peer/leave', (req, res) => {
     const grant = enter(req, res);
     req.resume();
-    setTimeout(() => drop([grant.id]), 50).unref(); // after the answer, which ends with it
+    if (grant.ssh) fs.rmSync(P.join(keysDir, `${grant.uid}.json`), { force: true });
+    setTimeout(() => {
+      drop([grant.id]);
+      // Nobody is left who could reach it. Its tmux sessions go on, and the next one starts it again.
+      if (keysDir) readKeys(); // another one may be on its way
+      if (keysDir && !vault.grants().length) process.kill(process.pid, 'SIGTERM');
+    }, 50).unref(); // after the answer, which ends with it
     return { ok: true };
   });
 
@@ -192,16 +224,17 @@ function createPeer({ app, vault, version, fail, changed, now, codeMs = CODE_MS 
   for (const method of METHODS) app.hookRoute(method, '/peer/call', call);
 
   // ---- terminals ----
-  // Where a terminal of this machine is attached: the session host's websocket, or ttyd's.
+  // Where a terminal of this machine is attached: the session host's websocket, or ttyd's. Where
+  // it was added by SSH there is no ttyd: a pty of our own.
   async function attach(session) {
     const front = app.front();
     if (app.terminal.ticket) {
       const { url, ticket } = await app.terminal.ticket(front.origin);
       return connect(`${url}${url.includes('?') ? '&' : '?'}arg=${encodeURIComponent(session)}&t=${encodeURIComponent(ticket)}`, { headers: { origin: front.origin }, maxMessage: 4 * 1024 * 1024 });
     }
-    return attachTtyd(app.cfg.env, session);
+    return keysDir ? attachPty(app.cfg, session) : attachTtyd(app.cfg.env, session);
   }
-  const withToken = (data) => (app.terminal.ticket ? data : tokenFor(app.cfg.env, data));
+  const withToken = (data) => (app.terminal.ticket || keysDir ? data : tokenFor(app.cfg.env, data));
 
   async function terminal(req, socket, head, query) {
     const grant = grantOf(req);

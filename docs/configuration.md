@@ -68,6 +68,8 @@ The relay's own settings are in `relay/relay.env.example`.
 
 Using other ghostdev servers from this one has no variables: it is off until a machine is added or let in, in Settings, Machines ([machines.md](machines.md)). Pairings are in `<state>/machines/machines.json`. A machine that is used by others opens its terminals at `GHOSTDEV_TTYD_PORT` with `GHOSTDEV_BASIC_AUTH`, so the server needs the same values as ttyd; the installer and the Docker image see to it.
 
+The copy that runs on a machine [added by SSH](machines.md#by-ssh) gets its settings from the ghostdev that starts it, `GHOSTDEV_SSH_KEYS` (the folder that says who may come in) and `GHOSTDEV_TMUX_CONF` (the file a new tmux server starts with) among them; they are not meant to be set by hand. Lines `GHOSTDEV_...=value` in `~/.ghostdev/remote/env` on that machine add to them.
+
 ## Agent workspaces
 
 | Variable | Default | Meaning |

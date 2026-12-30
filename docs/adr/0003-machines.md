@@ -82,6 +82,7 @@ Both ends state a protocol number and the oldest they still speak; if the ranges
 - Crews, missions, fan-out and hand-off across machines.
 - Ghost seeing or acting on other machines.
 - The relay between machines: home must reach the machine by itself (LAN, VPN, reverse proxy).
+- ~~SSH targets~~: added later, on the same model. A machine added by SSH is a paired one behind a forwarded port; design and threats are in [machines.md](../machines.md#how-it-works-and-why-this-way).
 - The desktop app as a machine: it only answers its own window. It can be home.
 - File explorer, previews, Browser panel and messages of other machines.
 

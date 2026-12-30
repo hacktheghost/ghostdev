@@ -2,6 +2,7 @@
 import { FOLDERS, buildSidebar } from '../sidebar/model.js';
 import { fold } from '../core/format.js';
 import { aggregate, sessionStatus } from '../core/status.js';
+import { t } from '../i18n/index.js';
 import { machineOf } from './ids.js';
 
 /** Quiet colours that are told apart next to each other; never the ones that mean a state. */
@@ -18,11 +19,16 @@ const REASONS = {
 export function stateKey({ state, reason }) {
   if (state === 'online') return 'mc_online';
   if (state === 'blocked') return 'mc_blocked';
+  if (state === 'attention') return 'mc_attention';
   if (state === 'connecting' || state === 'asleep') return 'mc_connecting';
   const table = REASONS[state];
   if (!table) return 'mc_offline';
   return table[reason] ? `mc_${state}_${table[reason]}` : state === 'incompatible' ? 'mc_incompatible_older' : `mc_${state}`;
 }
+
+/** Why ssh, or what it found there, did not lead to a machine: a sentence that says what to do. */
+export const SSH_AS = { older: 'mc_incompatible_older', newer: 'mc_incompatible_newer', name: 'mc_offline_name', timeout: 'mc_offline_timeout', unreachable: 'mc_ssh_unreachable', lost: 'mc_ssh_unreachable' };
+export const sshText = (reason, vars = {}) => t(SSH_AS[reason] || (reason === 'tooMany' ? 'mc_e_tooMany' : 'mc_ssh_' + reason), { max: vars.version, ...vars });
 
 /** What is known of a machine that does not answer: its sessions exist, how they are is unknown. */
 export const unknownSession = (s) => (s.state === 'unknown' && !s.attention ? s : { ...s, state: 'unknown', claude: 'unknown', attention: null, detail: '', background: 0 });

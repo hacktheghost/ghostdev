@@ -12,6 +12,9 @@
  *   blocked      a sign-in page of a proxy answers instead of ghostdev
  *   incompatible older or newer, by protocol
  *   asleep       nobody has the interface open
+ *
+ * A machine added by SSH is reached through a tunnel (ssh-tunnel.js): its address is a port of
+ * this computer, and `host` is what its server is called there.
  */
 const http = require('http');
 const https = require('https');
@@ -25,12 +28,12 @@ const REASONS = { ENOTFOUND: 'name', EAI_AGAIN: 'name', ETIMEDOUT: 'timeout', TI
 const reasonOf = (e) => REASONS[e.code] || (/CERT|SSL|TLS|SELF_SIGNED|UNABLE_TO/.test(String(e.code)) ? 'tls' : 'unreachable');
 
 // A small request to an address, its JSON answer: { status, marked, json, location }.
-function ask(address, path, { method = 'GET', token = '', body, timeout = TIMING.hello, agent } = {}) {
+function ask(address, path, { method = 'GET', token = '', body, timeout = TIMING.hello, agent, host = '' } = {}) {
   return new Promise((resolve, reject) => {
     const url = new URL(`${address}/api${path}`);
     const payload = body === undefined ? null : JSON.stringify(body);
     const req = (url.protocol === 'https:' ? https : http).request(url, { method, agent, headers: Object.assign({ accept: 'application/json' },
-      token ? { [S.TOKEN_HEADER]: token } : {}, payload === null ? {} : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) }) });
+      host ? { Host: host } : {}, token ? { [S.TOKEN_HEADER]: token } : {}, payload === null ? {} : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) }) });
     const timer = setTimeout(() => req.destroy(Object.assign(new Error('no answer in time'), { code: 'TIMEOUT' })), timeout);
     req.on('error', (e) => { clearTimeout(timer); reject(e); });
     req.on('response', (res) => {
@@ -61,6 +64,9 @@ function explain({ status, marked, json }) {
 // machine(): the stored record. fail as in machines.js.
 function createLink({ machine, fail, onState, onEvent, timing: given = {} }) {
   const timing = Object.assign({}, TIMING, given);
+  const named = () => machine().name;
+  // Who we are, and the name its server goes by.
+  const headers = () => Object.assign({ [S.TOKEN_HEADER]: machine().token }, machine().host ? { Host: machine().host } : {});
   const secure = machine().address.startsWith('https:');
   const agent = new (secure ? https : http).Agent({ keepAlive: true, maxSockets: 64, timeout: 20 * 1000 });
   const open = new Set(); // functions that end what goes through this link
@@ -96,22 +102,23 @@ function createLink({ machine, fail, onState, onEvent, timing: given = {} }) {
     clearTimeout(timer);
     if (status.state === 'asleep') set('connecting');
     let answer;
-    try { answer = await ask(machine().address, '/peer/hello', { token: machine().token, timeout: timing.hello, agent }); } catch (e) {
+    try { answer = await ask(machine().address, '/peer/hello', { token: machine().token, host: machine().host, timeout: timing.hello, agent }); } catch (e) {
       if (mine === attempt) lost('offline', reasonOf(e));
       return;
     }
     if (mine !== attempt || stopped) return;
     if (answer.status !== 200 || !answer.marked || !answer.json) { lost(...explain(answer)); return; }
     const { protocol, oldest, uid, name, version } = answer.json;
-    facts = { version: String(version || '').slice(0, 40), name: S.cleanName(name, '') };
-    if (uid !== machine().uid) { lost('refused', 'other'); return; }
+    facts = { version: String(version || '').slice(0, 40), name: S.cleanName(name, ''), uid };
+    // ssh has already checked which machine this is; its server's id is new when its state was deleted.
+    if (uid !== machine().uid && !machine().host) { lost('refused', 'other'); return; }
     if (!(protocol >= S.OLDEST) || !(oldest <= S.PROTOCOL)) { lost('incompatible', protocol >= S.OLDEST ? 'newer' : 'older'); return; }
     listen(mine);
   }
 
   function listen(mine) {
     const url = new URL(`${machine().address}/api/peer/call?call=/events`);
-    const req = stream = (secure ? https : http).request(url, { agent: false, headers: { accept: 'text/event-stream', [S.TOKEN_HEADER]: machine().token } });
+    const req = stream = (secure ? https : http).request(url, { agent: false, headers: Object.assign({ accept: 'text/event-stream' }, headers()) });
     let silent = null, since = 0;
     const heard = (ms) => { clearTimeout(silent); silent = setTimeout(() => over('offline', 'silent'), ms); silent.unref(); };
     const over = (state, reason) => {
@@ -144,7 +151,6 @@ function createLink({ machine, fail, onState, onEvent, timing: given = {} }) {
     req.end();
   }
 
-  const named = () => machine().name;
   function ready() {
     if (status.state === 'asleep') wake();
     if (status.state !== 'online') throw fail(503, `${named()} is not connected`, 'machine.offline', { name: named(), state: status.state, reason: status.reason });
@@ -165,7 +171,7 @@ function createLink({ machine, fail, onState, onEvent, timing: given = {} }) {
     for (const [key, value] of query) url.searchParams.append(key, value);
     const reading = req.method === 'GET' || req.method === 'HEAD';
     return new Promise((resolve, reject) => {
-      const up = (secure ? https : http).request(url, { method: req.method, agent, headers: Object.assign(S.pick(req.headers, S.REQUEST_HEADERS), { 'accept-encoding': 'identity', [S.TOKEN_HEADER]: machine().token }) });
+      const up = (secure ? https : http).request(url, { method: req.method, agent, headers: Object.assign(S.pick(req.headers, S.REQUEST_HEADERS), { 'accept-encoding': 'identity' }, headers()) });
       let answered = false;
       const no = (error) => { if (answered) res.destroy(); else { answered = true; reject(error); } up.destroy(); };
       const gone = () => no(fail(503, `${named()} is not connected`, 'machine.offline', { name: named(), state: status.state, reason: status.reason }));
@@ -228,7 +234,7 @@ function createLink({ machine, fail, onState, onEvent, timing: given = {} }) {
     ready();
     const url = `${machine().address.replace(/^http/, 'ws')}/api/peer/tty?s=${encodeURIComponent(session)}`;
     let far;
-    try { far = await connect(url, { headers: { [S.TOKEN_HEADER]: machine().token }, maxMessage: 4 * 1024 * 1024, timeout: timing.hello }); } catch (e) {
+    try { far = await connect(url, { headers: headers(), maxMessage: 4 * 1024 * 1024, timeout: timing.hello }); } catch (e) {
       if (e.status === 401) lost('refused', 'revoked');
       throw e;
     }
