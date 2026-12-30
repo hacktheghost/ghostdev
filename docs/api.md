@@ -75,6 +75,12 @@ Only with `GHOSTDEV_AUTH=password` ([SECURITY.md](SECURITY.md#built-in-sign-in))
     "uptime": 3600            // seconds
   },
   "host": { "cpu": 0, "mem": {}, "disk": {}, "node": "pve" },  // only with a host provider; { "error": true } if it fails
+  "machine": {                // one model for the bar and the panel (host-stats.md)
+    "vm":   { "cpu": 12, "mem": {}, "disk": {}, "load": [0.4, 0.6, 0.5], "uptime": 3600, "temp": 55, "label": "devbox", "ip": "192.0.2.5" },
+    "node": null,             // or { cpu, mem, disk, node, ip, load, uptime, temp, guest, at, stale, error }; guest = this VM as the node sees it
+    "constraint": { "scope": "vm", "metric": "mem", "pct": 50 },  // the fullest resource of either, or null
+    "at": 0                   // epoch ms when computed
+  },
   "ips": { "ct": "192.0.2.5", "host": "192.0.2.10", "public": "203.0.113.7" },
   "claudeVersion": "2.1.358", // or null
   "antigravityVersion": "1.6.5", // or null: the version `agy` reports, when it is installed
@@ -83,6 +89,8 @@ Only with `GHOSTDEV_AUTH=password` ([SECURITY.md](SECURITY.md#built-in-sign-in))
 ```
 
 `ips.host` is present when a host provider gives one. `ips.public` is present unless `GHOSTDEV_SHOW_PUBLIC_IP=false`, and is `–` until known.
+
+`machine` is the unified view ([host-stats.md](host-stats.md)): `vm` is this machine, `node` the hypervisor under it when a provider is configured (else `null`), `constraint` the fullest resource of either. A `node` that goes unreachable keeps its last good numbers with `stale: true` and `error: true`; one that never answered is `null`. `temp` is `null` where no sensor is known. The older `ct`, `host` and `ips` fields are unchanged.
 
 ### GET /shells
 

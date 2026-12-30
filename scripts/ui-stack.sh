@@ -11,6 +11,8 @@
 #   --fake-usage   usage limits for every meter: a Claude record in the state, with the limit
 #                  of one model reached, a stand-in `agy` on PATH, stand-in Qwen usage records
 #                  in the temporary home, and with --fake-clis a stand-in `codex app-server`
+#   --fake-host    a stand-in Proxmox node under this VM (GHOSTDEV_HOST_STATS_MODULE): a hot CPU
+#                  to show the trouble colours, with load, uptime, temperature and this guest
 #   --fake-agent   GHOSTDEV_FAKE_AGENT=1: the test suite's stand-in agent is offered
 #   --fake-clis    stand-in `claude`, `codex` and `agy` that print a version and play their
 #                  sign-in (claude and codex signed out, agy signed in; nothing real), and a
@@ -35,10 +37,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0 RELAY=0 HOST_TERMINAL=0 TTYD=0
+FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0 RELAY=0 HOST_TERMINAL=0 TTYD=0 FAKE_HOST=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --fake-usage) FAKE_USAGE=1 ;;
+    --fake-host) FAKE_HOST=1 ;;
     --fake-agent) FAKE_AGENT=1 ;;
     --fake-clis) FAKE_CLIS=1 ;;
     --no-clis) NO_CLIS=1 ;;
@@ -51,7 +54,7 @@ while [[ $# -gt 0 ]]; do
     --ttyd) TTYD=1 ;;
     --keep) KEEP=1 ;;
     --) shift; break ;;
-    -h|--help) sed -n '2,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,36p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "ui-stack: unknown option $1" >&2; exit 2 ;;
   esac
   shift
@@ -291,7 +294,21 @@ if [[ "$HOST_TERMINAL" -eq 1 ]]; then
   TERMINAL_SET=(GHOSTDEV_TERMINAL=host)
 fi
 
-env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" "${AGENT_PATH_SET[@]}" "${RELAY_SET[@]}" "${TERMINAL_SET[@]}" \
+# A stand-in Proxmox node under this VM, shaped as the built-in provider answers: a hot CPU to
+# show the trouble colours, load, uptime, temperature, and this guest as the node sees it.
+HOST_SET=()
+if [[ "$FAKE_HOST" -eq 1 ]]; then
+  cat > "$WORK/host-stats.js" <<'JS'
+exports.hostStats = async () => ({
+  cpu: 91, mem: { used: 12e9, total: 16e9 }, disk: { used: 70e9, total: 100e9 },
+  node: 'pve', ip: '10.0.0.9', load: [3.2, 2.1, 1.4], uptime: 5 * 86400, temp: 62,
+  guest: { name: 'ui-stack', vmid: 101, cpu: 12, mem: { used: 3e9, total: 4e9 }, disk: { used: 12e9, total: 20e9 }, uptime: 3600 }
+});
+JS
+  HOST_SET=("GHOSTDEV_HOST_STATS_MODULE=$WORK/host-stats.js")
+fi
+
+env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" "${AGENT_PATH_SET[@]}" "${RELAY_SET[@]}" "${TERMINAL_SET[@]}" "${HOST_SET[@]}" \
   GHOSTDEV_AGENT_UPDATES="$AGENT_UPDATES" GHOSTDEV_AGENT_REGISTRY="$REGISTRY_URL" \
   GHOSTDEV_STATE_DIR="$STATE_DIR" GHOSTDEV_FILES_ROOT="$FILES_ROOT" \
   GHOSTDEV_WEB_ROOT="$ROOT/web" GHOSTDEV_STATS_BIND=127.0.0.1 GHOSTDEV_STATS_PORT="$PORT" \

@@ -62,6 +62,16 @@
 .meter.high .meter-value { color: var(--danger); }
 .meter.high .meter-bar span { background: var(--danger); }
 .stale .stats, .stale .usage { opacity: .45; }
+.meters.stale { opacity: .5; }
+
+/* A phone sees only what is in trouble, in the bar; the rest is in the panel. */
+.machine-trouble { display: none; flex: none; align-items: center; gap: 6px; height: var(--hit); padding: 0 8px; border-radius: var(--radius); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.machine-trouble:hover { background: var(--surface); }
+.machine-chip { display: inline-flex; align-items: baseline; gap: 3px; }
+.machine-chip-label { color: var(--text-3); }
+.machine-chip-value { color: var(--text-2); }
+.machine-chip.mid .machine-chip-value { color: var(--warn); }
+.machine-chip.high .machine-chip-value { color: var(--danger); font-weight: 600; }
 
 #more-button { display: none; }
 .topbar-tabs { display: none; }
@@ -72,6 +82,11 @@
 #status-body dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 12px; }
 #status-body dt { color: var(--text-3); }
 #status-body dd { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#status-body .machine-stale { opacity: .55; }
+#status-body .machine-updated { margin-top: 4px; font-size: 11px; }
+#status-body .machine-constraint { margin-bottom: 10px; padding: 6px 9px; border: 1px solid var(--line); border-radius: var(--radius); font-size: 12px; color: var(--text-2); }
+#status-body .machine-constraint.mid { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); color: var(--warn); }
+#status-body .machine-constraint.high { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); color: var(--danger); }
 .limit + .limit { margin-top: 12px; }
 .limit-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
 .limit-head h3 { font-weight: 500; }
@@ -105,9 +120,10 @@
     text-align: left;
     font-weight: 600;
   }
-  .offline { order: 4; max-width: 84px; overflow: hidden; text-overflow: ellipsis; }
-  #inbox-button { order: 5; height: var(--bar); }
-  #more-button { display: grid; order: 6; height: var(--bar); }
+  .offline { order: 5; max-width: 84px; overflow: hidden; text-overflow: ellipsis; }
+  .machine-trouble:not([hidden]) { display: flex; order: 4; height: var(--bar); }
+  #inbox-button { order: 6; height: var(--bar); }
+  #more-button { display: grid; order: 7; height: var(--bar); }
   .topbar-tabs { display: flex; order: 3; flex: 1 1 0; min-width: 0; height: var(--bar); }
   /* Loose sessions: one row, as in ghostdev 2. A workspace gets its name above its tabs. */
   body:not(.in-workspace) .nav-title { display: none; }
