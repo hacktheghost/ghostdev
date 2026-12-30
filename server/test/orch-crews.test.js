@@ -143,7 +143,8 @@ test('validation names the field and gives a code', async () => {
     [{ limits: { maxDepth: 3 } }, 'crew.range', 'limits.maxDepth'],
     [{ limits: { maxSpawnsPerMission: 41 } }, 'crew.range', 'limits.maxSpawnsPerMission'],
     [{ projects: ['zzzzzzzz'] }, 'crew.project', 'projects'],
-    [{ projects: 7 }, 'crew.projects', 'projects']
+    [{ projects: 7 }, 'crew.projects', 'projects'],
+    [{ projects: [] }, 'crew.projects', 'projects'] // nothing could be assigned to it
   ];
   for (const [body, code, field] of cases) {
     const out = refusal(await create(body), 400, code);

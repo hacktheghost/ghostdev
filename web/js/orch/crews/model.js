@@ -178,6 +178,7 @@ export function draftProblems(draft) {
   if (!draft.name.trim()) out.push({ code: 'field.required', field: 'name', params: { field: 'name' } });
   if (!draft.members.length) out.push({ code: 'crew.members', field: 'members', params: { max: 12 } });
   else if (draft.members.filter((m) => m.lead).length !== 1) out.push({ code: 'crew.lead', field: 'members', params: {} });
+  if (Array.isArray(draft.projects) && !draft.projects.length) out.push({ code: 'crew.projects', field: 'projects', params: {} });
   const seen = new Set();
   draft.members.forEach((m, i) => {
     const name = m.name.trim().toLowerCase();

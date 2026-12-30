@@ -94,7 +94,8 @@ function createCrews(ctx) {
 
   function projects(value) {
     if (value === 'all') return 'all';
-    if (!Array.isArray(value) || value.length > MAX_PROJECTS) throw bad('crew.projects', 'projects', 'projects must be "all" or a list of project ids');
+    // An empty list would be a crew nothing can be assigned to.
+    if (!Array.isArray(value) || !value.length || value.length > MAX_PROJECTS) throw bad('crew.projects', 'projects', 'projects must be "all" or a list of project ids');
     for (const id of value) {
       if (typeof id !== 'string' || !app.projects.get(id)) throw bad('crew.project', 'projects', 'no such project', { project: String(id).slice(0, 40) });
     }
@@ -177,6 +178,8 @@ function createCrews(ctx) {
       return { ok: true };
     },
 
+    // A crew whose last project is removed keeps an empty list: it says so where it is shown,
+    // and the assign dialog offers to add a project to it.
     dropProject(project) {
       for (const crew of crews.values()) {
         if (crew.projects === 'all' || !crew.projects.includes(project)) continue;

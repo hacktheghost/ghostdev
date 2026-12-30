@@ -27,10 +27,16 @@ export async function openAssign({ projectId, crewId, task, onDone, onNewCrew } 
   }
 
   const crewSelect = h('select', { id: 'cr-as-crew' });
-  const project = h('select', { id: 'cr-as-project' }, store.projects().map((p) => option(p.id, p.name, p.id === (task?.project || projectId))));
+  // Opened from a crew: on a project that crew works on, not on whichever comes first.
+  const asked = data.crews.get(crewId);
+  const start = task?.project || projectId
+    || (Array.isArray(asked?.projects) && asked.projects.find((id) => store.projects().some((p) => p.id === id)));
+  const project = h('select', { id: 'cr-as-project' }, store.projects().map((p) => option(p.id, p.name, p.id === start)));
   if (task) project.disabled = true;
   const who = h('div', { class: 'cr-as-who' });
-  const note = h('p', { class: 'or-banner is-warn', role: 'status', hidden: true });
+  const noteText = h('span');
+  const add = h('button', { type: 'button', class: 'btn', id: 'cr-as-add' });
+  const note = h('div', { class: 'or-banner is-warn cr-as-note', role: 'status', hidden: true }, noteText, add);
   const title = h('input', { type: 'text', id: 'cr-as-title', maxlength: '200', autocomplete: 'off' });
   const body = h('textarea', { rows: '6', maxlength: '8000', id: 'cr-as-body', placeholder: t('or_crBodyPlaceholder') });
   const base = h('input', { type: 'text', id: 'cr-as-base', autocomplete: 'off', spellcheck: 'false', placeholder: t('or_crBasePlaceholder') });
@@ -39,18 +45,15 @@ export async function openAssign({ projectId, crewId, task, onDone, onNewCrew } 
   const error = h('p', { class: 'or-banner is-warn', role: 'alert', hidden: true });
   const submit = h('button', { type: 'submit', class: 'btn primary', text: t('or_crAssign') });
 
+  // The crew the user means: the one the dialog was opened for, then the one they chose.
+  let wanted = crewId || '';
   function paintCrews() {
-    const wanted = crewSelect.value || crewId;
     const list = [...data.crews.values()].sort((a, b) => a.name.localeCompare(b.name));
-    crewSelect.replaceChildren(...list.map((c) => {
-      const el = option(c.id, takes(c, project.value) ? c.name : t('or_crNotForProject', { name: c.name }), c.id === wanted);
-      el.disabled = !takes(c, project.value);
-      return el;
-    }));
+    // Every crew can be chosen: one that does not work on the project can be given it below.
+    crewSelect.replaceChildren(...list.map((c) => option(c.id, takes(c, project.value) ? c.name : t('or_crNotForProject', { name: c.name }), c.id === wanted)));
     // With nothing chosen yet, start on a crew that can actually take it.
-    const chosen = data.crews.get(crewSelect.value);
-    if (!wanted || !chosen || !takes(chosen, project.value)) {
-      crewSelect.value = (list.find((c) => !c.paused && takes(c, project.value)) || list.find((c) => takes(c, project.value)))?.id || '';
+    if (!data.crews.has(wanted)) {
+      crewSelect.value = (list.find((c) => !c.paused && takes(c, project.value)) || list.find((c) => takes(c, project.value)) || list[0])?.id || '';
     }
     paintWho();
   }
@@ -60,11 +63,29 @@ export async function openAssign({ projectId, crewId, task, onDone, onNewCrew } 
       portrait(m.avatar, m.name, { size: 's' }),
       h('span', { text: m.name + (m.lead ? ` · ${t('or_crLead')}` : '') }),
       h('span', { class: 'muted', text: roleName(m.role) }))));
-    note.hidden = !crew?.paused && !!crew;
-    setText(note, !crew ? t('or_crNoneForProject', { name: projectName(project.value) }) : crew.paused ? t('or_c_crew_paused') : '');
-    submit.disabled = !crew || crew.paused;
+    const outside = !!crew && !takes(crew, project.value);
+    note.hidden = !!crew && !crew.paused && !outside;
+    add.hidden = !outside;
+    setText(add, outside ? t('or_crAddProject', { project: projectName(project.value) }) : '');
+    setText(noteText, !crew ? t('or_crNoneForProject', { name: projectName(project.value) })
+      : outside ? t('or_crNotInProject', { crew: crew.name, project: projectName(project.value) }) : crew.paused ? t('or_c_crew_paused') : '');
+    submit.disabled = !crew || crew.paused || outside;
   }
-  crewSelect.addEventListener('change', paintWho);
+  add.addEventListener('click', async () => {
+    const crew = data.crews.get(crewSelect.value);
+    if (!crew || takes(crew, project.value)) return;
+    add.disabled = true;
+    error.hidden = true;
+    try {
+      await data.saveCrew({ id: crew.id, projects: [...crew.projects, project.value] });
+      paintCrews();
+    } catch (err) {
+      setText(error, errorText(err));
+      error.hidden = false;
+    }
+    add.disabled = false;
+  });
+  crewSelect.addEventListener('change', () => { wanted = crewSelect.value; paintWho(); });
   project.addEventListener('change', paintCrews);
 
   const form = h('form', { class: 'cr-as-form', novalidate: true },

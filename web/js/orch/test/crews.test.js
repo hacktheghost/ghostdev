@@ -121,6 +121,8 @@ test('a draft has exactly one lead and unique names before the server is asked',
   const m = (name, lead) => ({ name, role: 'r', lead });
   assert.deepEqual(draftProblems({ name: 'C', members: [m('a', true), m('b', false)] }), []);
   assert.equal(draftProblems({ name: 'C', members: [m('a', false)] })[0].code, 'crew.lead');
+  assert.equal(draftProblems({ name: 'C', projects: [], members: [m('a', true)] })[0].code, 'crew.projects');
+  assert.deepEqual(draftProblems({ name: 'C', projects: 'all', members: [m('a', true)] }), []);
   assert.equal(draftProblems({ name: 'C', members: [m('a', true), m('A', false)] })[0].code, 'crew.nameTaken');
   assert.equal(draftProblems({ name: 'C', members: [m('all', true)] })[0].code, 'crew.nameReserved');
   assert.deepEqual(withLead([m('a', true), m('b', false)], 1).map((x) => x.lead), [false, true]);

@@ -104,6 +104,8 @@ export default {
   or_crCrew: ['Crew', 'Equipo', 'Equipe', 'Équipe'],
   or_crProject: ['Project', 'Proyecto', 'Projeto', 'Projet'],
   or_crNotForProject: ['{name} (not for this project)', '{name} (no es de este proyecto)', '{name} (não é deste projeto)', '{name} (pas pour ce projet)'],
+  or_crNotInProject: ['{crew} does not work on {project}.', '{crew} no trabaja en {project}.', '{crew} não trabalha em {project}.', '{crew} ne travaille pas sur {project}.'],
+  or_crAddProject: ['Add {project} to this crew', 'Añadir {project} a este equipo', 'Adicionar {project} a esta equipe', 'Ajouter {project} à cette équipe'],
   or_crNoneForProject: ['No crew works on {name}. Add the project to a crew first.', 'Ningún equipo trabaja en {name}. Añade antes el proyecto a un equipo.', 'Nenhuma equipe trabalha em {name}. Adicione o projeto a uma equipe primeiro.', 'Aucune équipe ne travaille sur {name}. Ajoutez d’abord le projet à une équipe.'],
   or_crMissionTitle: ['Mission', 'Misión', 'Missão', 'Mission'],
   or_crMissionBody: ['Details', 'Detalles', 'Detalhes', 'Détails'],

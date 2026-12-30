@@ -237,3 +237,8 @@ button.cr-name:hover, .cr-link:hover { text-decoration: underline; }
 }
 
 .cr-editor .check-row, .cr-assign .check-row { display: flex; align-items: center; gap: 7px; }
+
+/* The assign dialog's remark about the chosen crew, with what to do about it. */
+.cr-as-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cr-as-note[hidden] { display: none; }
+.cr-as-note .btn { min-height: 32px; }
