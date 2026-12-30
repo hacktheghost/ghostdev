@@ -44,7 +44,10 @@ export function openKeyEditor() {
       cap(KEYS[id]), h('span', { class: 'key-name', text: nameOf(KEYS[id]) }),
       act(id, 'earlier', 'key_earlier', 'up', i === 0, () => save(moveKey(ids, id, -1), `[data-act="earlier"][data-id="${id}"]`)),
       act(id, 'later', 'key_later', 'down', i === list.length - 1, () => save(moveKey(ids, id, 1), `[data-act="later"][data-id="${id}"]`)),
-      act(id, 'remove', 'key_remove', 'x', list.length === 1, () => save(ids.filter((other) => other !== id))))));
+      act(id, 'remove', 'key_remove', 'x', list.length === 1, () => {
+        const near = list[i + 1] || list[i - 1];
+        save(ids.filter((other) => other !== id), `[data-act="remove"][data-id="${near}"]`);
+      }))));
     const room = ids.length < MOST_KEYS;
     full.textContent = room ? '' : t('key_full');
     more.replaceChildren(...Object.keys(KEYS).filter((id) => offered(id) && !ids.includes(id)).map((id) => h('button', {

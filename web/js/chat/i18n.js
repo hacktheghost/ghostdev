@@ -78,6 +78,8 @@ export default {
   chat_planNeedText: ['Say what should change first.', 'Indica primero qué debe cambiar.', 'Diga primeiro o que deve mudar.', 'Dites d’abord ce qui doit changer.'],
   chat_planApproved: ['Plan approved', 'Plan aprobado', 'Plano aprovado', 'Plan approuvé'],
   chat_planReturned: ['Plan sent back', 'Plan devuelto', 'Plano devolvido', 'Plan renvoyé'],
+  chat_reqOpen: ['Review', 'Revisar', 'Revisar', 'Examiner'],
+  chat_reqFold: ['Fold', 'Plegar', 'Recolher', 'Replier'],
   chat_reqOf: ['{i} of {n}', '{i} de {n}', '{i} de {n}', '{i} sur {n}'],
   chat_reqPrev: ['Previous request', 'Petición anterior', 'Pedido anterior', 'Demande précédente'],
   chat_reqNext: ['Next request', 'Petición siguiente', 'Próximo pedido', 'Demande suivante'],

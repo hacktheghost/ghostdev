@@ -130,8 +130,8 @@ export function restFromDrop({ x, y }, { width, height, size, margin = 12, top =
   return { side: x + size / 2 < width / 2 ? 'left' : 'right', y: Math.round(share * 1000) / 1000 };
 }
 
-/** Where the button starts on a screen nobody has arranged: bottom right; higher on a phone, clear of a message box. */
-export const defaultRest = (narrow) => ({ side: 'right', y: narrow ? 0.72 : 1 });
+/** Where the button starts on a screen nobody has arranged: bottom right; higher on a touch screen, clear of a message box and a commit button, and near the top of a short one. */
+export const defaultRest = (touch, short = false) => ({ side: 'right', y: short ? 0.12 : touch ? 0.72 : 1 });
 
 /** The quick actions under the conversation: an id and the key of the prompt it sends. `compose`: it is put in the box to be finished. */
 export const QUICK_ACTIONS = [

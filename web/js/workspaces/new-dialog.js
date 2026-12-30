@@ -86,7 +86,7 @@ export function openNewWorkspace(preset = {}, error = null) {
   const permissionNote = h('p', { class: 'field-hint warn', text: t('yoloWarning'), hidden: true });
   const model = h('input', { type: 'text', id: 'nw-model', class: 'mono', spellcheck: 'false', autocapitalize: 'off', placeholder: t('modelDefault') });
   const prompt = h('textarea', { id: 'nw-prompt', rows: '4', spellcheck: 'true' });
-  const promptHint = h('span', { class: 'field-hint', text: t(IS_MAC ? 'submitHintMac' : 'submitHint', { key: keyLabel('Mod+Enter') }) });
+  const promptHint = h('span', { class: 'field-hint keys-hint', text: t(IS_MAC ? 'submitHintMac' : 'submitHint', { key: keyLabel('Mod+Enter') }) });
   const authorNote = source && state.author ? h('p', { class: 'field-hint', text: t('fg_authorNote', { author: state.author }) }) : null;
   const promptCutNote = source && state.promptTruncated ? h('p', { class: 'field-hint warn', text: t('fg_promptCut') }) : null;
   const prNote = source && state.prNoteKey ? h('p', { class: 'field-hint', text: t(state.prNoteKey) }) : null;

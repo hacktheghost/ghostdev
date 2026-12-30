@@ -53,7 +53,7 @@ function position(args) {
 }
 
 /*
- * Items: {label, icon?, action, hint?, danger?, disabled?, checked?} or '-'.
+ * Items: {label, icon?, action, hint?, info? (the hint is no key), danger?, disabled?, checked?} or '-'.
  * `onSelect` and `onClick` are accepted as aliases of `action`.
  */
 export function openMenu(items, ...at) {
@@ -79,7 +79,7 @@ export function openMenu(items, ...at) {
     },
     checkable ? icon('check', item.checked ? '' : 'invisible') : icon(item.icon || 'blank'),
     h('span', { class: 'menu-text', text: item.label }),
-    item.hint ? h('kbd', { text: item.hint }) : null));
+    item.hint ? h('kbd', { text: item.hint, class: item.info ? null : 'keys-hint' }) : null));
   }
   el.addEventListener('keydown', (e) => {
     const buttons = [...el.querySelectorAll('button:not(:disabled)')];

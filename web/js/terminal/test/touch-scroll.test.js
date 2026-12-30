@@ -118,3 +118,21 @@ test('a flick against the glide does not inherit its speed', () => {
   single.run(5000);
   assert.equal(r.lines() - up, single.lines());
 });
+
+test('a busy page that handles touches late still reads the speed of the finger', () => {
+  let queued = null;
+  let clock = 0, lines = 0;
+  const kinetic = createKinetic({ cell: () => CELL, scroll: (n) => { lines += n; }, schedule: (fn) => { queued = fn; return 1; }, cancel: () => { queued = null; }, now: () => clock });
+  kinetic.start(300, 0);
+  for (let i = 1; i <= 5; i++) { clock = i * 90; kinetic.move(300 + i * 40, i * 20); }
+  clock = 600;
+  kinetic.end(110);
+  assert.ok(queued, 'a flick of 2 px/ms glides, though its events took 600 ms to handle');
+});
+
+test('steps that are not whole lines add up to the lines the finger covered', () => {
+  const c = carry();
+  let sum = 0;
+  for (let i = 0; i < 120; i++) sum += c.take(0.1);
+  assert.equal(sum, 12);
+});

@@ -292,7 +292,13 @@ export function select(key, { focus = true } = {}) {
 
 // Skipped on touch devices: focusing a terminal would pop up the on-screen keyboard.
 export function focusTerminal() {
-  if (coarsePointer.matches || anyDialogOpen() || menuOpen() || inlineActive()) return;
+  if (anyDialogOpen() || menuOpen() || inlineActive()) return;
+  if (coarsePointer.matches) {
+    // Focus in a terminal is the phone's keyboard: only a tap asks for that. What closed must
+    // still leave the focus somewhere, for a screen reader and a keyboard that is attached.
+    if (document.activeElement === document.body) $('center').focus({ preventScroll: true });
+    return;
+  }
   const tab = activeTab();
   if (tab) layer.focus(tab.id);
 }

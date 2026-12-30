@@ -22,6 +22,9 @@ export function createDock(ctx) {
   let sig = '';
   let known = new Set();
   let busy = false;
+  // A phone on its side, or with its keyboard open: the request is one line until it is opened.
+  const short = window.matchMedia('(pointer: coarse) and (max-height: 500px)');
+  let open = false;
   let digits = null; // what the number keys do on the card shown
 
   const stepOf = (p) => (p.stepId ? store.state.steps.find((s) => s.id === p.stepId) : null);
@@ -147,13 +150,35 @@ export function createDock(ctx) {
       h('button', { type: 'button', class: 'btn cv-mini', 'aria-label': t('chat_reqNext'), text: '›', disabled: shown === pending.length - 1, onclick: () => { shown += 1; render(); } })) : null;
     const title = h('h3', { class: 'cv-card-title', id: 'cv-card-title-' + shown, text: card.title });
     el.replaceChildren(h('div', { class: 'cv-card' + (card.destructive ? ' is-destructive' : ''), role: 'group', 'aria-labelledby': title.id },
-      h('div', { class: 'cv-card-head' }, h('span', { class: 'cv-mark is-waiting', 'aria-hidden': 'true' }, h('i')), title, h('span', { class: 'spacer' }), nav),
+      h('div', {
+        class: 'cv-card-head',
+        // Folded, the whole line opens it.
+        onclick: (e) => { if (el.classList.contains('is-folded') && !e.target.closest('button')) { open = true; fold(); } },
+      }, h('span', { class: 'cv-mark is-waiting', 'aria-hidden': 'true' }, h('i')), title,
+        h('span', { class: 'cv-card-peek', text: p.title || stepOf(p)?.questions?.[0]?.question || '' }), h('span', { class: 'spacer' }), nav,
+        h('button', { type: 'button', class: 'btn cv-card-fold', onclick: () => { open = !open; fold(); } })),
       h('div', { class: 'cv-card-body' }, card.body), h('div', { class: 'cv-card-actions' }, card.actions)), alert);
     // A request is announced once, when it arrives.
     const keys = new Set(pending.map(requestKey));
     if (!known.has(requestKey(p))) setText(alert, card.said);
+    if (known.size && !known.has(requestKey(p))) open = false;
     known = keys;
+    fold();
   }
+
+  function fold() {
+    el.classList.toggle('is-folded', short.matches && !open);
+    el.classList.toggle('is-unfolded', short.matches && open);
+    const button = el.querySelector('.cv-card-fold');
+    if (!button) return;
+    button.setAttribute('aria-expanded', String(open));
+    setText(button, t(open ? 'chat_reqFold' : 'chat_reqOpen'));
+  }
+  short.addEventListener('change', () => {
+    // The keyboard that made the screen short was opened by a field of the card.
+    if (short.matches) open = el.contains(document.activeElement);
+    fold();
+  });
 
   return {
     el,

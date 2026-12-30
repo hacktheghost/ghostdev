@@ -117,10 +117,10 @@ export function checksView(root, projectId, { preferred } = {}) {
     required.checked = !!check?.required;
     const error = h('p', { class: 'in-formerror', role: 'alert', hidden: true });
     const save = h('button', { type: 'submit', class: 'btn primary', text: t('in_save') });
-    const field = (label, control, hint) => h('label', { class: 'in-field', for: control.id }, h('span', { class: 'field-label', text: label }), control, hint ? h('small', { class: 'muted', text: hint }) : null);
+    const field = (label, control, hint) => h('label', { class: 'in-field', for: control.id }, h('span', { class: 'field-label', text: label }), control, hint ? h('small', { class: 'muted' }, hint) : null);
     const form = h('form', { class: 'in-form' },
       field(t('in_name'), name),
-      field(t('in_command'), command, t('in_commandHint', { keys: keyLabel('Mod+Enter') })),
+      field(t('in_command'), command, [t('in_commandHint') + ' ', h('span', { class: 'keys-hint', text: t('in_commandKeys', { keys: keyLabel('Mod+Enter') }) })]),
       field(t('in_when'), whenSel),
       field(t('in_timeout'), timeout, t('in_timeoutHint')),
       h('label', { class: 'check-row' }, required, h('span', {}, h('span', { text: t('in_required') }), h('small', { class: 'muted', text: t('in_requiredHint') }))),

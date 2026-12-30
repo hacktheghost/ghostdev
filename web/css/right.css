@@ -1,5 +1,5 @@
 /* The right panel: tabs for the registered panels and their bodies. Docked on wide
-   screens, an overlay below 1200px and a full-screen sheet on phones. */
+   screens, an overlay below 1200px with a mouse and a full-screen sheet on phones. */
 .right {
   flex: none;
   position: relative;
@@ -24,7 +24,9 @@
 .right-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .panel-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 
-@media (max-width: 1199px) {
+/* Not for a finger: with nothing to hover, what lies under the panel is only lost. There it
+   stays docked and the terminal or the diff is as narrow as it leaves. */
+@media (max-width: 1199px) and (pointer: fine) {
   .right {
     position: absolute;
     top: 0;
@@ -38,7 +40,7 @@
     background: var(--chrome); /* lies over a terminal: opaque */
   }
 }
-@media (max-width: 799px), (pointer: coarse) and (max-height: 500px) and (max-width: 960px) {
+@media (max-width: 799px), (pointer: coarse) and (max-width: 999px) {
   /* A full-screen sheet, over the top bar and key bar too, following the visual viewport. */
   .right {
     position: fixed;

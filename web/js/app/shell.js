@@ -31,7 +31,7 @@ export function toggleSidebar() {
     drawer = !drawer;
     applySidebar();
     if (drawer) sidebar.focus();
-    else wb.focusTerminal();
+    else $('nav-toggle').focus({ preventScroll: true });
     return;
   }
   const open = !settings.sidebarOpen;
@@ -43,8 +43,10 @@ export function toggleSidebar() {
 
 export function closeDrawer() {
   if (!drawer) return;
+  const hadFocus = $('sidebar').contains(document.activeElement);
   drawer = false;
   applySidebar();
+  if (hadFocus) $('nav-toggle').focus({ preventScroll: true });
 }
 
 export function revealSidebar() {

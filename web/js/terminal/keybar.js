@@ -8,9 +8,10 @@ import { micKey, openDictation } from '../dictation/index.js';
 import { KEYS, clustered, keysFrom } from './keys.js';
 import { createModifiers } from './modifiers.js';
 
-// Narrow: a phone held upright, and one on its side (short, touch, and not as wide as a tablet).
+// Narrow: a phone, upright or on its side, and a tablet held upright: with the sidebar and a side
+// panel in columns, under 1000 px leaves a terminal too few of them. A tablet on its side is a desk.
 // The same query is in the css of every area that has a phone layout.
-export const narrow = window.matchMedia('(max-width: 799px), (pointer: coarse) and (max-height: 500px) and (max-width: 960px)');
+export const narrow = window.matchMedia('(max-width: 799px), (pointer: coarse) and (max-width: 999px)');
 export const coarsePointer = window.matchMedia('(pointer: coarse)');
 export const keybarVisible = () => (settings.keybar === null ? narrow.matches || coarsePointer.matches : settings.keybar);
 

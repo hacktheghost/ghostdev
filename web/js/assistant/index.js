@@ -96,6 +96,7 @@ function currentState() {
 
 // ---- the floating button ---------------------------------------------------
 
+const restHere = () => defaultRest(narrow.matches || coarsePointer.matches, coarsePointer.matches && window.innerHeight <= 500 && window.innerWidth >= 600);
 function bottomReserve() {
   const keybar = $('keybar');
   return keybar && !keybar.hidden ? keybar.offsetHeight : 0;
@@ -104,7 +105,7 @@ function place({ animate = false } = {}) {
   if (!fab) return;
   const box = document.body.getBoundingClientRect();
   const top = $('topbar')?.offsetHeight || 0;
-  const rest = prefs.rest || defaultRest(narrow.matches);
+  const rest = prefs.rest || restHere();
   const at = placeFab(rest, { width: box.width, height: box.height, size: FAB, top, bottom: bottomReserve() });
   fab.classList.toggle('is-settling', animate);
   fab.dataset.side = rest.side === 'left' ? 'left' : 'right';
@@ -305,7 +306,7 @@ function menuItems() {
     '-',
     { label: t('ghost_terminal'), icon: 'terminal', disabled: !s.session, action: showTerminal },
     { label: t('ghost_dock'), icon: fab.dataset.side === 'left' ? 'right' : 'left', action: () => {
-      const rest = prefs.rest || defaultRest(narrow.matches);
+      const rest = prefs.rest || restHere();
       saveSetting('ghostRest', { side: rest.side === 'left' ? 'right' : 'left', y: rest.y });
       place({ animate: true });
     } },

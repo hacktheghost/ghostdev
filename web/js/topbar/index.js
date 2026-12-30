@@ -51,8 +51,8 @@ function moreMenu() {
     { label: t('rightPanel'), icon: 'panel', action: () => panels.toggle() },
     '-',
     { label: t('nodeStatus'), icon: 'info', action: openStatus },
-    hasClaudeUsage(usage) && { label: t('usageTitle'), icon: 'gauge', hint: usageHint(usage), action: () => showPopover('usage-pop', $('more-button')) },
-    hasAntigravityUsage(usage) && { label: t('usageAntigravityTitle'), icon: 'gauge', hint: usageHint(usage.antigravity.gemini), action: () => showPopover('usage-antigravity-pop', $('more-button')) },
+    hasClaudeUsage(usage) && { label: t('usageTitle'), icon: 'gauge', hint: usageHint(usage), info: true, action: () => showPopover('usage-pop', $('more-button')) },
+    hasAntigravityUsage(usage) && { label: t('usageAntigravityTitle'), icon: 'gauge', hint: usageHint(usage.antigravity.gemini), info: true, action: () => showPopover('usage-antigravity-pop', $('more-button')) },
     { label: t('settings'), icon: 'settings', action: openSettings },
   ], $('more-button'));
 }

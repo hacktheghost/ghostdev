@@ -70,7 +70,7 @@ export function openFanout(preset = {}, onCreated = () => {}) {
   const form = h('form', { class: 'form', novalidate: true },
     h('div', { class: 'form-body' },
       field(t('project'), project),
-      field(t('or_prompt'), prompt, h('span', { class: 'field-hint', text: t('or_fanoutHint', { key: keyLabel('Mod+Enter') }) })),
+      field(t('or_prompt'), prompt, h('span', { class: 'field-hint keys-hint', text: t('or_fanoutHint', { key: keyLabel('Mod+Enter') }) })),
       h('div', { class: 'field-row' }, field(t('or_groupName'), name), field(t('baseBranch'), base)),
       h('fieldset', { class: 'or-fieldset' },
         h('legend', { class: 'field-label', text: t('or_variants') }),

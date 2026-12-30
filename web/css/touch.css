@@ -31,10 +31,14 @@
   .cv-input { min-height: 40px; padding: 8px 0; }
   .cv-latest { height: 40px; border-radius: 20px; padding: 0 16px; }
   .cv-option { min-height: 44px; }
+  .cv-step, .cv-summary { min-height: 40px; }
   .cv-card-actions .btn, .cv-send, .cv-stop { min-height: 44px; }
   .cv-instead { height: 44px; flex-basis: 100%; }
   /* A text link in a message's heading: the finger gets more than the word, the line no more height. */
   .cv-link { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 40px; margin: -11px 0; padding: 0 6px; }
+
+  /* ---- keys nobody has ---- */
+  .keys-hint, .search kbd, .palette-item kbd, .cv-card-actions kbd, .cv-option kbd { display: none; }
 
   /* ---- text ---- */
   .cv-text, .cv-input, .dict-text { font-size: 15px; }

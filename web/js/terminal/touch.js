@@ -23,11 +23,14 @@ export function attachTouch(term, win) {
   const mouseOwned = () => !!term.modes && term.modes.mouseTrackingMode !== 'none';
   const ownHistory = () => !mouseOwned() && term.buffer?.active?.type !== 'alternate';
 
+  // The rows and columns themselves: the terminal's element is a part of a row taller.
+  const grid = () => (el.querySelector('.xterm-screen') || el).getBoundingClientRect();
+
   const wheel = createWheel({
     // Only tmux has the bindings, and only a server that saw them there says so.
     fine: () => store.data.stats?.touchScroll === true,
     report(button, times) {
-      const rect = el.getBoundingClientRect();
+      const rect = grid();
       const col = Math.max(1, Math.min(term.cols, Math.floor((at.x - rect.left) / (rect.width / term.cols)) + 1));
       const row = Math.max(1, Math.min(term.rows, Math.floor((at.y - rect.top) / (rect.height / term.rows)) + 1));
       term.input(`\x1b[<${button};${col};${row}M`.repeat(times), false);
@@ -58,7 +61,7 @@ export function attachTouch(term, win) {
   }
 
   const kinetic = createKinetic({
-    cell: () => el.getBoundingClientRect().height / term.rows,
+    cell: () => grid().height / term.rows,
     scroll,
     schedule: (fn) => view.requestAnimationFrame(fn),
     cancel: (id) => view.cancelAnimationFrame(id),
@@ -80,7 +83,7 @@ export function attachTouch(term, win) {
     selecting = scrolling = false;
     const moving = kinetic.gliding();
     wheel.reset();
-    kinetic.start(at.y);
+    kinetic.start(at.y, e.timeStamp);
     // A finger that stops a glide is not choosing a word.
     if (!moving) hold = view.setTimeout(() => { hold = null; selecting = true; kinetic.stop(); selection.begin(from.x, from.y); }, HOLD_MS);
   }, { passive: true, capture: true });
@@ -96,7 +99,7 @@ export function attachTouch(term, win) {
     }
     if (hold && Math.abs(at.x - from.x) >= SLOP) unhold();
     // Once it is a scroll the touch is no tap: no click follows, so the keyboard stays as it was.
-    if (kinetic.move(at.y)) {
+    if (kinetic.move(at.y, e.timeStamp)) {
       scrolling = true;
       unhold();
       if (e.cancelable) e.preventDefault();
@@ -105,7 +108,7 @@ export function attachTouch(term, win) {
   el.addEventListener('touchend', (e) => {
     touchedAt = view.performance.now();
     unhold();
-    kinetic.end();
+    kinetic.end(e.timeStamp);
     if (selecting) {
       // Not a tap: no click, so no keyboard.
       selecting = false;

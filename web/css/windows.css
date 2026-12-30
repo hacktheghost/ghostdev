@@ -178,7 +178,7 @@ body.windows-mode .content { border-radius: 0 0 5px 5px; }
 @media (pointer: coarse) {
   .mode-switch > .iconbtn { width: 36px; height: 32px; }
 }
-@media (max-width: 799px), (pointer: coarse) and (max-height: 500px) and (max-width: 960px) {
+@media (max-width: 799px), (pointer: coarse) and (max-width: 999px) {
   .mode-switch { order: 4; }
 }
 @media (max-width: 719px) {

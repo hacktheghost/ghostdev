@@ -41,7 +41,7 @@ html[data-bg="extreme-deep-field-hubble"] body.app::before { background-image: l
 /* Sticky section titles must hide the rows that scroll under them without showing as darker
    bands, so they paint the same composite the docked sidebar sits on. The phone drawer is
    opaque and keeps its opaque titles. */
-@media (min-width: 800px) and (not ((pointer: coarse) and (max-height: 500px) and (max-width: 960px))) {
+@media (min-width: 800px) and (not ((pointer: coarse) and (max-width: 999px))) {
   html[data-bg]:not([data-bg="none"]) .side-head {
     background: linear-gradient(var(--chrome-bg), var(--chrome-bg)), linear-gradient(var(--bg-shade), var(--bg-shade)), var(--bg-image) center / cover no-repeat;
     background-attachment: fixed;
