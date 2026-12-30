@@ -24,12 +24,13 @@ import { openAutomations } from './automations.js';
 import { button, registerIcons } from './ui.js';
 import { knownText, noticeText } from './text.js';
 import { failTexts } from '../ui/toast.js';
+import { machineOf } from '../machines/ids.js';
 import { crewCommands, initCrews } from './crews/index.js';
 
 const fanout = (preset) => openFanout(preset, (group) => openCompare(group.id));
 
 // The project an unqualified command is about.
-const currentProject = () => [wb.currentWorkspace()?.projectId, settings.lastProject, store.projects()[0]?.id].find((id) => id && store.project(id));
+const currentProject = () => [wb.currentWorkspace()?.projectId, settings.lastProject, store.projects()[0]?.id].find((id) => id && !machineOf(id) && store.project(id));
 const currentGroup = () => (wb.currentWorkspace() ? groupOf(wb.currentKey()) : null);
 const hasProject = () => store.data.supported && !!currentProject();
 

@@ -83,6 +83,14 @@ function createGateway({ cfg, dispatch, terminal = {}, webRoot, enterKey = '', p
   const uiCsp = cspUi(preview && !preview.error ? preview.origin.origin : '');
   const refuse = (status, message, code) => new HttpError(status, message, { code, params: {} });
 
+  // Why a request is not from our own page or a program of this machine; null when it is.
+  function foreign(req) {
+    const allowed = hosts();
+    if (!allowed.includes(String(req.headers.host || '').toLowerCase())) return refuse(421, 'this server only answers on its loopback address', 'gateway.host');
+    const { origin } = req.headers;
+    return origin !== undefined && !allowed.some((h) => origin === `http://${h}`) ? refuse(403, 'requests from another origin are refused', 'gateway.origin') : null;
+  }
+
   function common(res, csp) {
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -143,16 +151,14 @@ function createGateway({ cfg, dispatch, terminal = {}, webRoot, enterKey = '', p
     const path = q < 0 ? req.url : req.url.slice(0, q);
     const query = new URLSearchParams(q < 0 ? '' : req.url.slice(q + 1));
     const csp = path === '/api' || path.startsWith('/api/') ? CSP_API
-      : path === '/tty' || path.startsWith('/tty/') ? cspTerminal(typeof terminal.wsPort === 'function' ? terminal.wsPort() : terminal.wsPort) : uiCsp;
+      : path === '/tty' || path.startsWith('/tty/') || path.startsWith('/term/') ? cspTerminal(typeof terminal.wsPort === 'function' ? terminal.wsPort() : terminal.wsPort) : uiCsp;
     common(res, csp);
 
     // 1. A name that resolves here but is not ours is DNS rebinding; a page of another site
     // that calls us says so in Origin.
-    const allowed = hosts();
     const host = String(req.headers.host || '').toLowerCase();
-    if (!allowed.includes(host)) throw refuse(421, 'this server only answers on its loopback address', 'gateway.host');
-    const origin = req.headers.origin;
-    if (origin !== undefined && !allowed.some((h) => origin === `http://${h}`)) throw refuse(403, 'requests from another origin are refused', 'gateway.origin');
+    const wrong = foreign(req);
+    if (wrong) throw wrong;
 
     // 2, 3. Open, or with tokens of their own.
     if (path === '/api/healthz') return api(req, res, '/healthz');
@@ -194,6 +200,7 @@ function createGateway({ cfg, dispatch, terminal = {}, webRoot, enterKey = '', p
   }
 
   return {
+    foreign,
     handle: (req, res) => route(req, res).catch((e) => {
       if (res.headersSent) { res.destroy(); return; }
       res.removeHeader('ETag');

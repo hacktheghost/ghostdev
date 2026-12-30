@@ -81,7 +81,7 @@ const loops = {
   projects: { every: () => (streaming ? 120000 : 30000), run: async () => store.setProjects(await get('projects', null, { timeout: 8000 })), v3: true },
   agents: { every: () => 120000, run: async () => store.setAgents(await get('agents', null, { timeout: 8000 })), v3: true },
   usage: { every: () => (streaming ? 120000 : 30000), run: async () => store.setUsage(await get('usage', null, { timeout: 8000 })), v3: true },
-  notices: { every: () => (streaming ? 0 : 10000), run: async () => store.setNotices(await get('notices', { since: store.latestNoticeTs() || undefined, limit: 100 }, { timeout: 8000 })), v3: true },
+  notices: { every: () => (streaming ? 0 : 10000), run: async () => store.setNotices(await get('notices', { since: store.latestNoticeTs({ local: true }) || undefined, limit: 100 }, { timeout: 8000 })), v3: true },
   stats: { every: () => (hidden() ? 0 : 5000), run: async () => store.setStats(await get('stats', null, { timeout: 8000 })), health: true },
 };
 

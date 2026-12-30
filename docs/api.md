@@ -547,6 +547,25 @@ Pairing phones through a relay; see [remote-access.md](remote-access.md). Reques
 | `POST /relay/revoke` | `{id}` | Unpairs a phone and closes its connections. `404` `relay.notFound` |
 | `POST /relay/rotate` | | New keys for this computer; every phone is unpaired |
 
+## Machines
+
+Other ghostdev servers used from this one; see [machines.md](machines.md). Changes from a paired phone are refused (`403` `machine.fromPhone`). The event `machines` says that something here changed; `machine-event` is `{machine, type, data}`, an event of another machine.
+
+| Endpoint | Body | Notes |
+|---|---|---|
+| `GET /machines` | | `{name, version, machines, allowed, pairing, paired, remote, reachable}`. `machines` have `id`, `name`, `address`, `created`, `state`, `reason`, `since`, `version`, `seen`; `allowed` (who may use this one) `id`, `name`, `created`, `seen`, `connected`. `state` is `connecting`, `online`, `offline`, `refused`, `blocked`, `incompatible` or `asleep`. No token is ever returned |
+| `POST /machines/add` | `{address, code?, name?, insecure?}` | `address` may be the whole line, `address/#code`. `409` `machine.insecure` for plain `http` to another computer without `insecure: true`; `409` `machine.badCode`, `machine.noCode`, `machine.blocked`; `502` `machine.unreachable` |
+| `POST /machines/update` | `{id, name}` | |
+| `POST /machines/remove` | `{id}` | `{ok, told}`: `told` is whether the other side heard |
+| `POST /machines/retry` | `{id}` | Tries now |
+| `POST /machines/allow` | | `{id, code, expires}`: lets one machine in, once, for 10 minutes. `409` `machine.desktop` in the desktop app |
+| `POST /machines/allow/cancel` | | Ends the code |
+| `POST /machines/revoke` | `{id}` | Ends the access of one of `allowed` and closes what it has open |
+| any `/machines/call?machine=ID&call=/PATH&...` | as for that route | One request to that machine's API. `501` `machine.unsupported` (not shared, or its version lacks it), `503` `machine.offline` or `machine.busy`, `504` `machine.timeout`, `502` `machine.refused` or `machine.badAnswer` |
+| `POST /machines/ticket` | `{machine}` | `{url, ticket}` for the websocket `/machines/tty?arg=SESSION&t=TICKET`; once, 30 seconds. `501` `machine.throughRelay` from a phone |
+
+Between servers, with the header `X-Ghostdev-Machine: TOKEN`, and `404` while nobody is let in: `POST /peer/pair` (`{code, uid, name}`), `GET /peer/hello`, `POST /peer/leave`, any `/peer/call?call=/PATH`, and the websocket `/peer/tty?s=SESSION`. Their answers carry `X-Ghostdev-Peer`.
+
 ## Timeline
 
 | Endpoint | Query |

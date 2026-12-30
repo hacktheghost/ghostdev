@@ -64,6 +64,16 @@ With Authentik, Authelia, oauth2-proxy or Cloudflare Access, protect the whole h
 
 Notifications and clipboard access in the browser only work over HTTPS (or on `localhost`).
 
+## Other machines
+
+Another ghostdev that uses this one ([machines.md](machines.md)) connects to `/api/peer/`. It cannot fill in a login page, so exempt that prefix, **and only that one**, from the proxy's login. ghostdev checks a token of its own on every request there, and answers `404` while nobody is let in. The proxy must forward websockets and must not buffer.
+
+- **Authentik:** in the proxy provider, "Unauthenticated Paths": `^/api/peer/`. With forward auth for a whole domain the expression is matched against the full address: `^https://term\.example\.com/api/peer/`.
+- **nginx** with `auth_basic` or `auth_request`: a `location ^~ /api/peer/` with `auth_basic off; auth_request off;` and everything else as in `location /`, headers included, since a location that sets one inherits none.
+- **Caddy:** `basic_auth` with a matcher, `@login not path /api/peer/*`.
+
+These follow each product's documentation and have not been run. ghostdev's own basic auth already leaves the prefix out.
+
 ## Live updates
 
 The app receives updates from `/api/events` (server-sent events). The server asks proxies not to buffer it (`X-Accel-Buffering: no`). If the app only updates every few seconds, check that your proxy does not buffer or time out that request.

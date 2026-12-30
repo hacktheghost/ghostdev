@@ -144,7 +144,7 @@ function decorate(node, row) {
 
 function addSidebar() {
   rowDecorators.push(decorate);
-  sidebar.menuExtensions.workspace.push((row) => {
+  sidebar.menuExtensions.workspace.push(Object.assign((row) => {
     if (store.isTemp(row.ws.id)) return [];
     const projectId = row.ws.projectId;
     return [
@@ -154,7 +154,7 @@ function addSidebar() {
       projectId ? { label: t('in_checksEllipsis'), icon: 'check', action: () => openChecks(projectId, row.ws.id) } : null,
       projectId && hasChecks(projectId) && row.ws.status === 'ready' ? { label: t('in_cmdRunChecks'), icon: 'refresh', action: () => runChecks(row.ws.id) } : null,
     ];
-  });
+  }, { remote: true }));
   sidebar.menuExtensions.project.push((row) => (row.id === 'folders' ? [] : [
     '-',
     { label: t('in_checks'), icon: 'check', action: () => openChecks(row.id, current()?.id) },

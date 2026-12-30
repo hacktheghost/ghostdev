@@ -1,4 +1,5 @@
 /* The terminal page: one xterm that fills the frame. */
 html, body { height: 100%; margin: 0; background: #0b0c0f; overflow: hidden; }
-#terminal { position: absolute; inset: 0; padding: 4px; box-sizing: border-box; }
-#terminal .xterm { height: 100%; }
+#terminal { position: absolute; inset: 0; }
+/* The padding is xterm's own: its fit takes that into account, and not the one of the box. */
+#terminal .xterm { height: 100%; padding: 4px; box-sizing: border-box; }

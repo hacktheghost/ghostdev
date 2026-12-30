@@ -37,6 +37,7 @@ const { loadModules, createFlags } = require('./modules');
 const { createAgentAuth } = require('./agent-access');
 const { isBlockedAddress } = require('./fetchurl');
 const { createAuth } = require('./auth');
+const { createUpgrades } = require('./upgrades');
 
 // options: isBlockedAddress (SSRF policy), modulesDir, hookBase, events (limits): for tests.
 // options.terminal(cfg): the terminal backend (terminal.js) to use instead of tmux.
@@ -49,6 +50,7 @@ function createApp(cfg, version, options = {}) {
   const events = createEvents(options.events);
   const auth = createAuth({ cfg, now: options.authNow });
   const router = createRouter({ gate: auth.gate });
+  const upgrades = createUpgrades();
   const resolvePath = pathResolver(cfg);
   const notices = createNotices({ log, events });
   // A turn that ends is not news when the session is on screen, or when a module says the
@@ -175,13 +177,14 @@ function createApp(cfg, version, options = {}) {
   auth.routes(router.route);
   const modules = loadModules(options.modulesDir || P.join(__dirname, '..', 'modules'),
     { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models, gitStats, notices, hooks, hookSettings, terminal: tmux, inspector,
-      quietFinish: quietTurns, succeeded, keepStopped, auth, front: () => front, agentAuth: createAgentAuth({ launches, workspaces }) });
+      quietFinish: quietTurns, succeeded, keepStopped, auth, upgrades, front: () => front, agentAuth: createAgentAuth({ launches, workspaces }) });
 
   let stopping = null;
   return {
     dispatch: router.dispatch,
     terminal: tmux,
     auth,
+    upgrades,
     routes: router.routes,
     modules,
     // Parts used by the tests.

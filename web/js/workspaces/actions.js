@@ -8,11 +8,13 @@ import { t } from '../i18n/index.js';
 import { askDialog } from '../ui/dialog.js';
 import { openMenu } from '../ui/menu.js';
 import { fail, toast } from '../ui/toast.js';
+import { agentsFor, machineOf } from '../machines/index.js';
 import * as wb from '../workbench/index.js';
 
 // `branchHint` names the optimistic row when the server is left to pick the branch.
 export async function createWorkspace(params, { branchHint } = {}) {
-  const id = 'tmp-' + Math.random().toString(36).slice(2, 8);
+  const machine = params.machine || machineOf(params.projectId);
+  const id = 'tmp-' + Math.random().toString(36).slice(2, 8) + (machine ? '@' + machine : '');
   const kind = params.kind || (params.projectId ? 'worktree' : 'dir');
   const previous = wb.currentKey();
   store.addTemp({
@@ -62,7 +64,7 @@ function explain(e, workspaceId) {
 // The workspace's own agent first, then the others, then a plain shell.
 export function terminalItems(workspaceId, groupId) {
   const ws = store.workspace(workspaceId);
-  const agents = store.data.agents.filter((a) => a.available);
+  const agents = agentsFor(workspaceId).filter((a) => a.available);
   const list = agents.length ? agents : [{ id: 'shell', name: 'Shell' }];
   const ordered = [...list].sort((a, b) => (a.id === ws?.agent ? -1 : b.id === ws?.agent ? 1 : a.id === 'shell' ? 1 : b.id === 'shell' ? -1 : 0));
   const items = ordered.map((a) => ({

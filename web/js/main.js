@@ -32,6 +32,7 @@ import { onShortcut } from './app/keys.js';
 import { remember } from './palette/index.js';
 import { registerServiceWorker } from './app/pwa.js';
 import * as auth from './app/auth.js';
+import * as machines from './machines/index.js';
 
 applyI18n();
 initBackground();
@@ -134,6 +135,7 @@ onLang(() => {
 
 store.on('agents', () => topbar.renderChrome());
 startLive();
+machines.init();
 registerServiceWorker();
 document.documentElement.dataset.ready = 'true';
 $('boot-error')?.remove();

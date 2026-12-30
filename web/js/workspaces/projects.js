@@ -8,6 +8,7 @@ import { t } from '../i18n/index.js';
 import { askDialog, createDialog, dialogHead, dialogShowing, openDialog } from '../ui/dialog.js';
 import { combobox } from '../ui/combobox.js';
 import { fail, toast } from '../ui/toast.js';
+import { byId, machineOf } from '../machines/index.js';
 import { coarsePointer } from '../terminal/keybar.js';
 
 const basename = (path) => path.replace(/\/+$/, '').split('/').pop() || path;
@@ -16,7 +17,8 @@ const field = (label, control, hint) => h('label', { class: 'field-block' }, h('
 // discover returns paths or {path, name} objects.
 const repoList = (data) => (Array.isArray(data) ? data : data?.repos || []).map((r) => (typeof r === 'string' ? { path: r, name: basename(r) } : { ...r, name: r.name || basename(r.path) }));
 
-export function openAddProject({ onAdded } = {}) {
+// machine: the id of another machine to add it on.
+export function openAddProject({ onAdded, machine } = {}) {
   if (dialogShowing('add-project')) return;
   let repos = null;
 
@@ -39,14 +41,14 @@ export function openAddProject({ onAdded } = {}) {
   const dialog = createDialog('modal form-dialog', form);
   dialog.id = 'add-project';
   dialog.dataset.sticky = '1';
-  dialog.prepend(dialogHead(t('addProject'), dialog, 'ap-title'));
+  dialog.prepend(dialogHead([t('addProject'), byId(machine)?.name].filter(Boolean).join(' · '), dialog, 'ap-title'));
   dialog.setAttribute('aria-labelledby', 'ap-title');
 
   async function add(repoPath, repoName, button) {
     alert.hidden = true;
     button.disabled = true;
     try {
-      const project = await post('projects/add', { path: repoPath, name: repoName || undefined }, { timeout: 30000 });
+      const project = await post('projects/add', { path: repoPath, name: repoName || undefined, machine }, { timeout: 30000 });
       store.upsertProject(project);
       refresh('projects');
       dialog.close();
@@ -61,7 +63,7 @@ export function openAddProject({ onAdded } = {}) {
 
   function render() {
     if (!repos) return;
-    const added = new Set(store.projects().map((p) => p.path));
+    const added = new Set(store.allProjects().filter((p) => machineOf(p.id) === (machine || null)).map((p) => p.path));
     const query = fold(filter.value.trim());
     const shown = repos.filter((r) => fold(r.path + ' ' + r.name).includes(query));
     empty.hidden = shown.length > 0;
@@ -91,7 +93,7 @@ export function openAddProject({ onAdded } = {}) {
 
   openDialog(dialog);
   if (!coarsePointer.matches) filter.focus();
-  get('projects/discover', null, { timeout: 30000 })
+  get('projects/discover', machine ? { machine } : null, { timeout: 30000 })
     .then((data) => { repos = repoList(data); render(); })
     .catch((e) => { repos = []; render(); setText(empty, e.message); empty.hidden = false; });
 }

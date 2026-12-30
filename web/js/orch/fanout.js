@@ -41,7 +41,7 @@ export function openFanout(preset = {}, onCreated = () => {}) {
   }
   const current = wb.currentWorkspace();
   const seed = preset.prompt ? preset : { ...draft, ...preset };
-  const projectId = [seed.projectId, current?.projectId, settings.lastProject, projects[0].id].find((id) => store.project(id));
+  const projectId = [seed.projectId, current?.projectId, settings.lastProject, projects[0].id].find((id) => projects.some((p) => p.id === id));
   let refs = null;
   let baseEdited = !!seed.base;
   let busy = false;

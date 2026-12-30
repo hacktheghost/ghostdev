@@ -19,6 +19,7 @@ import * as wb from '../workbench/index.js';
 import * as panels from '../panels/host.js';
 import { render as markdown } from '../chat/markdown.js';
 import { ability, agentById, agentMark, loadModels, modelName, modelPicker, onModels } from './index.js';
+import { machineOf } from '../machines/ids.js';
 import { can, noticeFor, quotaText, reviewState } from './model.js';
 
 let records = [];
@@ -38,7 +39,8 @@ function dismiss(id) {
 
 const called = (side) => store.agentName(side.agent) + (side.model ? ' (' + modelName(side.agent, side.model) + ')' : '');
 const button = (text, onclick, cls = '') => h('button', { type: 'button', class: ('btn ' + cls).trim(), text, onclick });
-const agentIn = (session) => { const info = store.session(session); return info?.workspaceId && info.agent && info.agent !== 'shell' ? info : null; };
+// Another machine hands work over by itself: its server, not this one, would have to be asked.
+const agentIn = (session) => { if (machineOf(session)) return null; const info = store.session(session); return info?.workspaceId && info.agent && info.agent !== 'shell' ? info : null; };
 
 // ---- the notice over a session ----
 

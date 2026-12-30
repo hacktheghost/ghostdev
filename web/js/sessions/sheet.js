@@ -5,6 +5,7 @@ import { refresh } from '../core/live.js';
 import { ago, shortPath } from '../core/format.js';
 import { t } from '../i18n/index.js';
 import { closeThen, createDialog, openDialog } from '../ui/dialog.js';
+import { machineName } from '../machines/index.js';
 import { coarsePointer } from '../terminal/keybar.js';
 import { backgroundText, contextPct, sessionLabel, stateText } from './labels.js';
 
@@ -56,7 +57,7 @@ export function openSessionsSheet(api) {
     setText(refs.name, label);
     refs.name.classList.toggle('is-session', !info.workspaceId);
     // The background count sits beside the name, where a narrow row will not cut it off.
-    setText(refs.tags, [api.isOpen(info.name) && t('openTag'), info.attached && t('attached'), backgroundText(info)].filter(Boolean).join(' · '));
+    setText(refs.tags, [machineName(info.name), api.isOpen(info.name) && t('openTag'), info.attached && t('attached'), backgroundText(info)].filter(Boolean).join(' · '));
     setText(refs.state, stateText(info, { background: false }) + (info.detail ? ' · ' + info.detail : ''));
     const pct = contextPct(info);
     setText(refs.meta, [info.cmd, info.cwd && shortPath(info.cwd), info.activity && t('activeAgo', { time: ago(info.activity * 1000) }), pct !== null && t('contextShort', { pct })].filter(Boolean).join(' · '));
@@ -90,7 +91,7 @@ export function openSessionsSheet(api) {
       if (!rows.has(name)) rows.set(name, createRow(name));
       const row = rows.get(name);
       updateRow(row, info);
-      const haystack = [name, sessionLabel(name, info), info.cwd, info.cmd, stateText(info, { since: false })].join(' ').toLowerCase();
+      const haystack = [name, machineName(name), sessionLabel(name, info), info.cwd, info.cmd, stateText(info, { since: false })].join(' ').toLowerCase();
       row.el.hidden = !!query && !haystack.includes(query);
       if (!row.el.hidden) shown += 1;
       if (list.children[i] !== row.el) list.insertBefore(row.el, list.children[i] || null);

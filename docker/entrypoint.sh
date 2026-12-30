@@ -78,7 +78,9 @@ start_telegram() {
   TG_PID=$!
 }
 
-env -u GHOSTDEV_TELEGRAM_TOKEN -u TELEGRAM_BOT_TOKEN -u GHOSTDEV_BASIC_AUTH \
+# It keeps the basic auth, which ttyd asks for when another machine opens a terminal here; no
+# session gets it (server/lib/exec.js).
+env -u GHOSTDEV_TELEGRAM_TOKEN -u TELEGRAM_BOT_TOKEN \
   node /opt/ghostdev-server/index.js &
 STATS_PID=$!
 ghostdev-ttyd &

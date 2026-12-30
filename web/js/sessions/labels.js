@@ -4,8 +4,9 @@ import { duration } from '../core/format.js';
 import { t } from '../i18n/index.js';
 import { readStore } from '../core/settings.js';
 import { modelName } from '../agents/index.js';
+import { localId } from '../machines/ids.js';
 
-export const displayName = (session) => session.replace(/^g-/, '') || session;
+export const displayName = (session) => localId(session).replace(/^g-/, '') || session;
 
 export function slug(name) {
   return name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9_]+/g, '-').replace(/^[-_]+|-+$/g, '').slice(0, 24);

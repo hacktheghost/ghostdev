@@ -7,11 +7,13 @@ import { combobox } from '../ui/combobox.js';
 import { resetText } from '../topbar/usage.js';
 import { toMs } from '../core/format.js';
 import strings from './i18n.js';
+import { localId } from '../machines/ids.js';
 import { can, contextText, featureLists, markOf, modelFacts, modelName as readable, quotaText } from './model.js';
 
 addStrings(strings);
 
-export const agentById = (id) => store.data.agents.find((a) => a.id === id) || null;
+// "claude@machine" asks for the models of another machine; what an agent can do is the same.
+export const agentById = (id) => store.data.agents.find((a) => a.id === localId(id)) || null;
 
 /** The mark of an agent, 16 px. Decorative: its name is always written next to it. */
 export function agentMark(id, extra = '') {

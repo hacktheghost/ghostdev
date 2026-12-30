@@ -5,6 +5,7 @@ import { contextTrigger } from '../ui/longpress.js';
 import { stepText } from '../workbench/states.js';
 import * as store from '../core/store.js';
 import { agentMark, setMark } from '../agents/index.js';
+import { initialOf } from '../machines/model.js';
 
 // Other modules add to a row after it is painted: decorate(node, row).
 export const rowDecorators = [];
@@ -44,7 +45,8 @@ export function createRow(row, api) {
     return b;
   };
   if (row.type === 'project') actions.append(button('plus', 'newWorkspaceHere', (r) => api.newWorkspace(r.id), 'item-add'));
-  if (row.type === 'workspace' || row.type === 'session' || row.type === 'project') actions.append(button('dots', 'options', (r, b) => api.menu(r, b), 'item-menu'));
+  if (row.type === 'machine') { node.badge = h('span', { class: 'mc-mark', 'aria-hidden': 'true' }); twisty.after(node.badge); }
+  if (['workspace', 'session', 'project', 'machine'].includes(row.type)) actions.append(button('dots', 'options', (r, b) => api.menu(r, b), 'item-menu'));
   return node;
 }
 
@@ -118,7 +120,7 @@ export function updateRow(node, row, api) {
   setAttr(el, 'aria-selected', row.type === 'workspace' || row.type === 'session' ? String(!!row.selected) : null);
   setAttr(el, 'aria-expanded', row.expanded === undefined ? null : String(row.expanded));
   node.twisty.classList.toggle('none', row.expanded === undefined);
-  node.dot.hidden = row.type === 'archived' || (row.type === 'project' && row.expanded);
+  node.dot.hidden = row.type === 'archived' || ((row.type === 'project' || row.type === 'machine') && row.expanded) || (row.type === 'machine' && !!row.note);
   setClass(node.dot, 'dot st-' + (row.state || store.sessionStatus(row.info)));
 
   const agent = row.type === 'workspace' ? store.agentAtWork(row.ws, row.sessions) : row.type === 'session' ? row.info?.agent : null;
@@ -131,8 +133,16 @@ export function updateRow(node, row, api) {
   } else if (row.type === 'project') {
     setText(node.name, row.name || t('folders'));
     setText(node.stats, row.expanded ? '' : String(row.count));
-    node.actions.querySelector('.item-add').hidden = row.id === 'folders';
-    node.actions.querySelector('.item-menu').hidden = row.id === 'folders';
+    node.actions.querySelector('.item-add').hidden = node.actions.querySelector('.item-menu').hidden = /^folders(@|$)/.test(row.id);
+  } else if (row.type === 'machine') {
+    setText(node.name, row.name);
+    setText(node.stats, row.expanded ? '' : String(row.count));
+    setText(node.badge, initialOf(row.name));
+    node.badge.style.setProperty('--mc-hue', row.hue);
+    const note = row.note ? t(row.note, { version: row.version || '?', name: row.name }) : '';
+    setText(node.sub, note);
+    setAttr(el, 'title', [row.name, note].filter(Boolean).join('\n'));
+    el.classList.toggle('is-off', !!row.note);
   } else if (row.type === 'group') {
     setText(node.name, row.label);
     setText(node.stats, '×' + row.count);

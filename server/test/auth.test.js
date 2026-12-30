@@ -122,7 +122,13 @@ test('the only routes let through are the ones that check a secret of their own,
     const routes = app.server.app.routes();
     // docs/SECURITY.md lists these. A new one must be added there and here.
     assert.deepStrictEqual(routes.filter((r) => r.kind === 'hook').map((r) => `${r.method} ${r.path}`).sort(),
-      ['POST /automations/webhook', 'POST /hooks/claude', 'POST /hooks/statusline']);
+      ['DELETE /peer/call', 'GET /peer/call', 'GET /peer/hello', 'PATCH /peer/call', 'POST /automations/webhook', 'POST /hooks/claude', 'POST /hooks/statusline',
+        'POST /peer/call', 'POST /peer/leave', 'POST /peer/pair', 'PUT /peer/call']);
+    // Other machines: as if they did not exist until one is let in (machines.test.js has the rest).
+    for (const { method, path } of routes.filter((r) => r.path.startsWith('/peer/'))) {
+      const res = await app.api(method, `${path}?call=/sessions`, { body: method === 'GET' ? undefined : {}, headers: { 'X-Ghostdev-Machine': 'nope' } });
+      assert.strictEqual(res.status, 404, `${method} ${path}: ${res.status} ${res.text}`);
+    }
     const agents = routes.filter((r) => r.kind === 'agent');
     assert.ok(agents.length > 10 && agents.every((r) => r.path.startsWith('/agent/')), 'agent routes live under /agent/');
     for (const { method, path } of agents) {

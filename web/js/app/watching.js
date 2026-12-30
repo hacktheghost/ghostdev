@@ -4,6 +4,7 @@
 import { apiUrl, post } from '../core/api.js';
 import { lookedAt } from '../core/status.js';
 import * as wb from '../workbench/index.js';
+import { machineOf, watching } from '../machines/index.js';
 
 const BEAT_MS = 20000;
 const CLIENT = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -21,7 +22,8 @@ async function report(names) {
   busy = true;
   const key = JSON.stringify(names);
   try {
-    await post('sessions/watching', { client: CLIENT, sessions: names }, { timeout: 8000 });
+    watching(CLIENT, names);
+    await post('sessions/watching', { client: CLIENT, sessions: names.filter((n) => !machineOf(n)) }, { timeout: 8000 });
     sent = key;
     sentAt = Date.now();
   } catch (e) {

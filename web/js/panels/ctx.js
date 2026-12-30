@@ -11,6 +11,7 @@ import { openMenu } from '../ui/menu.js';
 import { toast } from '../ui/toast.js';
 import { copyWithToast } from '../ui/clipboard.js';
 import * as wb from '../workbench/index.js';
+import { machineName, machineOf } from '../machines/index.js';
 import { sendToAgent } from '../sessions/send.js';
 import { IMAGE_EXT, ensureRoot, relative } from './files/fs.js';
 import { editFile, showImage } from './files/viewer.js';
@@ -95,7 +96,7 @@ export function createCtx(panelId, host) {
     openTab,
     sendToAgent: (text, options) => sendToAgent(id, text, options),
     settings: panelSettings(panelId),
-    openFile: (path, options) => openFileAt(path, { ...options, openTab, within: workspace?.path }),
+    openFile: (path, options) => (machineOf(id) ? toast(t('mc_noFiles', { name: machineName(id) }), 'error') : openFileAt(path, { ...options, openTab, within: workspace?.path })),
     showPanel: host.showPanel,
     close: host.close,
     showTerminal: host.showTerminal,
