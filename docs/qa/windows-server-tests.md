@@ -217,6 +217,20 @@ A drive other than the system's may be allowed whole (`D:\`), on purpose.
 
 Five tests of `roots.test.js` were skipped as tests of tmux and are not: they pass on the session host and run on Windows from now on. **52 skips are expected.** They are the project, worktree and file-drop paths outside the main root, so failures of their own are possible.
 
+## 2026-12-29: the run with 1038 tests
+
+983 passed, 3 failed, 52 skipped, as expected. The three failures of the run before are gone. The fixes below have not run on Windows yet.
+
+| Test | Cause | How sure | What was done |
+|---|---|---|---|
+| "requests expire… and so do requests of ended sessions" (`files-drop.test.js`) | Not Windows. The session list is announced when it changes, at most once a second. A session that begins and ends between two announcements is in neither, and the request it left was only looked at on an announcement: it stayed until it expired. The earlier fix (`gone.js`) needed one announcement too | Reproduced on Linux: the test run alone fails every time, on tmux and on the host; the trace shows the kill and no announcement after it | **Product**: the periodic sweep of `files-drop.js` looks at the sessions too (every minute). That also covers a list that could not be read |
+| "never into a draft, a dialog or a shell…" (`orch-messages.test.js`) | The stand-in agent took the next line while it was still reporting the end of the last turn. When that `Stop` arrived just after the dialog's `PermissionRequest`, the session was "input" again before the test looked, for good. A real agent reports one turn after the other | Same error at the same line on Linux, with the `Stop` held back about 0.1 s: 5 of 24 runs, 0 of 24 after. That it was this on Windows is inferred | Test: the stand-in handles its lines one at a time. 20 seconds were enough |
+| "the owner's case…" (`roots.test.js`) | Node knows no owner on Windows. The dialog left the row out without a word | In the code | **Product**: `lib/win-owner.js` asks Windows PowerShell for the owner, and the dialog says "not known" when there is no answer |
+
+The refusal of another user's home rested on the path alone (`C:\Users\…`). It now also uses the profiles Windows lists, so a profile on another drive is refused as well, and so is a folder that holds one. If PowerShell does not answer in 8 seconds, the path rule is what is left, and the log has a `[roots]` line.
+
+What to look at in the next run: the PowerShell script has never run. If it fails, "the owner's case" fails with `null` and the reason is in the `[roots]` line. A folder made by an administrator can belong to `BUILTIN\Administrators`; the test accepts that, and the dialog shows it as somebody else's. **52 skips are expected.**
+
 ## Installing agent CLIs
 
 `agent-setup-units.test.js` runs everywhere and checks the Windows plans, commands, launchers and messages as text; its test of `PATH` folders is POSIX only. `agent-setup-e2e.test.js` is skipped on Windows (its stand-in `npm` and `node` are POSIX scripts). So nothing of this has run on Windows. To try there by hand:

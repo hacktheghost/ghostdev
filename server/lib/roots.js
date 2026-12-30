@@ -14,7 +14,8 @@ const os = require('os');
 const P = require('path');
 const crypto = require('crypto');
 const { HttpError } = require('./http');
-const { renameRetrySync } = require('./util');
+const { logLimited, renameRetrySync } = require('./util');
+const { folderFacts } = require('./win-owner');
 const { cleanRel, inside, isPrivate, protect, realpathSoft, relIn, resolveDir, resolveEntry, resolveIn } = require('./paths');
 
 const fsp = fs.promises;
@@ -178,8 +179,9 @@ const WIN_SYSTEM = new Set(['windows', 'winnt', 'program files', 'program files 
 /**
  * Why a real path can never be an allowed folder: { code, message, params }, or null.
  * homes: the ones of the user ghostdev runs as. ownerOf(path): uid, or null when unknown.
+ * otherHomes: the profiles of other users, as Windows lists them; they can be on any drive.
  */
-function neverRoot(real, { platform = process.platform, stateDir, homes = [], uid = null, ownerOf = () => null, systemDrive = 'C:' }) {
+function neverRoot(real, { platform = process.platform, stateDir, homes = [], otherHomes = [], uid = null, ownerOf = () => null, systemDrive = 'C:' }) {
   const path = platform === 'win32' ? P.win32 : P.posix;
   const at = { platform };
   const no = (code, message) => ({ code, message, params: { path: real } });
@@ -207,7 +209,11 @@ function neverRoot(real, { platform = process.platform, stateDir, homes = [], ui
   for (const home of mine) if ([...SECRETS, ...(platform === 'win32' ? WIN_SECRETS : [])].some((name) => mineAt(path.join(home, name)))) return no('root.secrets', `${real} holds your keys`);
   if (mine.some(mineAt)) return null;
 
-  if (platform === 'win32') return onSystemDrive && segments[0] === 'users' ? otherHome() : null;
+  if (platform === 'win32') {
+    const theirs = otherHomes.some((home) => mineAt(home) || under(real, home));
+    // Whoever owns it: what is in Users and is not ours is a profile, or is shared by all of them.
+    return theirs || (onSystemDrive && segments[0] === 'users') ? otherHome() : null;
+  }
   if (under('/run') && !under('/run/media')) return system();
   if (SERVICES.some((dir) => under(dir))) return system();
   if (under('/root')) return otherHome();
@@ -241,8 +247,9 @@ function userName(uid) {
  * <state>/roots/roots.json (0600, a protected folder: the explorer cannot write itself a new
  * root) holds the user's; it repeats the configured ones for the Telegram bridge, which checks
  * every file it sends against the same list.
+ * facts(path) -> { owner, otherHomes }: for a system whose stat() knows no owner.
  */
-function createRoots({ env = {}, filesRoot, stateDir, log = (line) => console.error(line) }) {
+function createRoots({ env = {}, filesRoot, stateDir, log = (line) => console.error(line), facts = process.platform === 'win32' ? (path) => folderFacts(path, { env }) : null }) {
   const dir = P.join(stateDir, 'roots');
   const file = P.join(dir, 'roots.json');
   protect(dir);
@@ -307,14 +314,16 @@ function createRoots({ env = {}, filesRoot, stateDir, log = (line) => console.er
     const st = await fsp.stat(path);
     const can = (mode) => fsp.access(path, mode).then(() => true, () => false);
     const [readable, writable] = await Promise.all([can(fs.constants.R_OK | fs.constants.X_OK), can(fs.constants.W_OK)]);
-    const known = limits.uid !== null; // Windows has no uid
-    const never = neverRoot(path, limits);
+    // When Windows does not say, the owner is null and the interface says that it is not known.
+    const asked = facts && await facts(path).catch((e) => { logLimited('roots', e); return null; });
+    const owner = facts ? asked && asked.owner : limits.uid !== null ? { name: userName(st.uid), mine: st.uid === limits.uid } : null;
+    const never = neverRoot(path, asked ? { ...limits, otherHomes: asked.otherHomes.map(realpathSoft) } : limits);
     const holder = rootOf(cfg, path);
     const why = never || (holder ? { code: 'root.covered', message: `${path} is already allowed, inside ${holder.path}`, params: { path, root: holder.path } }
       : !readable ? { code: 'folder.denied', message: `no permission to open ${path}`, params: { path } }
         : list().length >= MAX_ROOTS ? { code: 'root.tooMany', message: `at most ${MAX_ROOTS} folders can be allowed`, params: { max: MAX_ROOTS } } : null);
     return {
-      path, owner: known ? { name: userName(st.uid), mine: st.uid === limits.uid } : null, writable, covered: !never && !!holder,
+      path, owner, writable, covered: !never && !!holder,
       refused: why && { code: why.code, params: why.params, error: why.message }
     };
   }

@@ -37,7 +37,7 @@ export function allowFolder(path) {
       const { owner } = seen;
       facts.replaceChildren(
         ...fact(t('root_realPath'), seen.path),
-        ...(owner ? fact(t('root_owner'), owner.mine ? t('root_ownerYou', { name: owner.name }) : owner.name, !owner.mine) : []),
+        ...fact(t('root_owner'), !owner ? t('root_ownerUnknown') : owner.mine ? t('root_ownerYou', { name: owner.name }) : owner.name, !owner || !owner.mine),
         ...fact(t('root_write'), t(seen.writable ? 'root_yes' : 'root_no'), !seen.writable));
       if (seen.refused) { problem({ ...seen.refused, message: seen.refused.error }); return; }
       grants.hidden = false;

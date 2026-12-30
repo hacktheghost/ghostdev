@@ -7,6 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const P = require('path');
 const roots = require('../lib/roots');
+const { folderFacts } = require('../lib/win-owner');
 const auth = require('../lib/auth');
 const { findRepos } = require('../lib/projects');
 const { createHarness } = require('./helpers/server-harness');
@@ -62,11 +63,40 @@ test('what can never be allowed, on Windows and macOS', () => {
   for (const path of ['.ssh', 'AppData\\Roaming\\gnupg', 'appdata\\local\\microsoft\\Credentials\\x', 'AppData\\Roaming\\Microsoft\\Protect']) assert.strictEqual(why(`C:\\Users\\Dev\\${path}`), 'root.secrets', path);
   for (const path of ['D:\\', 'D:\\code', 'd:/code/app', 'C:\\work', 'C:\\Users\\Dev\\code', '\\\\nas\\share\\code', '\\\\?\\D:\\code', 'D:\\Windows tools']) assert.strictEqual(why(path), null, path);
 
+  // A profile can be anywhere: Windows says where the others are.
+  const listed = (path) => { const n = roots.neverRoot(path, { ...win, otherHomes: ['D:\\Profiles\\Ana'] }); return n && n.code; };
+  for (const path of ['D:\\Profiles\\Ana', 'd:\\profiles\\ana\\code', 'D:\\Profiles', 'D:\\']) assert.strictEqual(listed(path), 'root.otherHome', path);
+  for (const path of ['D:\\Profiles\\Anabel', 'D:\\code', 'C:\\Users\\Dev\\code']) assert.strictEqual(listed(path), null, path);
+
   const mac = { platform: 'darwin', stateDir: '/Users/dev/.ghostdev', homes: ['/Users/dev'], uid: 501, ownerOf: () => 0 };
   const onMac = (path) => { const n = roots.neverRoot(path, mac); return n && n.code; };
   for (const path of ['/private/etc', '/private/var', '/private', '/system/Library', '/Volumes', '/Applications']) assert.strictEqual(onMac(path), 'root.system', path);
   assert.strictEqual(onMac('/Users/other/x'), 'root.otherHome');
   for (const path of ['/Volumes/Disk/code', '/Users/dev/code', '/opt/app', '/private/tmp/x']) assert.strictEqual(onMac(path), null, path);
+});
+
+test('the owner on Windows: asked of the system, and not known when it does not say', async (t) => {
+  const me = 'S-1-5-21-1-2-3-1001', b64 = (...lines) => Buffer.from(lines.map((l) => l.join('\t')).join('\n')).toString('base64');
+  const profiles = [['profile', 'S-1-5-18', 'C:\\Windows\\system32\\config\\systemprofile'], ['profile', me, 'C:\\Users\\Dev'], ['profile', 'S-1-5-21-1-2-3-1002', 'D:\\Año'], ['profile', 'S-1-5-21-1-2-3-1003', '']];
+  let call = null;
+  const ask = (...lines) => folderFacts('D:\\it\'s; $(x)', { env: { SYSTEMROOT: 'C:\\Windows' }, exec: async (...args) => { call = args; return { stdout: b64(...lines) }; } });
+  assert.deepStrictEqual(await ask(['me', me], ['owner', me, 'PC\\Dev'], ...profiles), { owner: { name: 'PC\\Dev', mine: true }, otherHomes: ['D:\\Año'] });
+  assert.strictEqual(call[0], 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
+  assert.deepStrictEqual(call[2].env, { GHOSTDEV_FOLDER: 'D:\\it\'s; $(x)' });
+  assert.ok(!call[1].join(' ').includes('it\'s'));
+  assert.deepStrictEqual((await ask(['me', me], ['owner', 'S-1-5-32-544', 'BUILTIN\\Administrators'])).owner, { name: 'BUILTIN\\Administrators', mine: false });
+  assert.strictEqual((await ask(['me', me])).owner, null);
+  await assert.rejects(ask());
+
+  const tmp = fs.realpathSync(fs.mkdtempSync(P.join(os.tmpdir(), 'gdowner-')));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  for (const d of ['main', 'state', 'x']) fs.mkdirSync(P.join(tmp, d));
+  const cfg = { filesRoot: P.join(tmp, 'main'), env: {} };
+  const check = (facts) => roots.createRoots({ filesRoot: cfg.filesRoot, stateDir: P.join(tmp, 'state'), facts }).describe(cfg, P.join(tmp, 'x'));
+  const silent = await check(async () => { throw new Error('no PowerShell'); });
+  assert.deepStrictEqual([silent.owner, silent.refused], [null, null]);
+  const other = { name: 'PC\\Ana', mine: false };
+  assert.deepStrictEqual((await check(async () => ({ owner: other, otherHomes: [] }))).owner, other);
 });
 
 test('typed paths: ~, quotes and drives', () => {
@@ -131,7 +161,9 @@ test('the owner\'s case: a folder outside, refused with help, allowed, opened as
   code(await app.post('/workspaces/create', { projectId: null, name: 'Colibri', path: box.outside }), 403, 'folder.outside');
 
   const seen = ok(await app.post('/roots/check', { path: `${box.outside}/` }));
-  assert.deepStrictEqual([seen.path, seen.owner.mine, seen.writable, seen.refused], [box.outside, true, true, null]);
+  assert.deepStrictEqual([seen.path, seen.writable, seen.refused], [box.outside, true, null]);
+  // What an administrator makes on Windows can belong to the group.
+  assert.ok(seen.owner && (seen.owner.mine || (WIN && /\\\S/.test(seen.owner.name))), JSON.stringify(seen.owner));
   const stream = app.subscribe();
   t.after(() => stream.close());
   const root = await allow(app, seen.path);
