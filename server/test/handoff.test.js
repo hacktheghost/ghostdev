@@ -33,7 +33,7 @@ test('a brief says what is known and nothing else', () => {
 });
 
 // The stand-ins are shell scripts.
-const skip = process.platform === 'win32';
+const skip = process.platform === 'win32' && 'the stand-ins of the agents are scripts for a POSIX shell';
 
 test('two agents in one workspace', { skip }, async (t) => {
   const ctx = await createProjectBox('gdhand-', fakeCliEnv(t));

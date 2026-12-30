@@ -99,7 +99,7 @@ Never reachable, in any mode: ghostdev's own ports and addresses, link-local and
 ## How it works
 
 - `server/lib/cdp.js` finds the browser and talks the DevTools protocol to it over a pipe; no debugging port is opened.
-- `server/modules/browser/session.js` is one Chromium process with a profile in `<state dir>/browser/<workspace>`, started with an environment that has none of ghostdev's variables.
+- `server/modules/browser/session.js` is one Chromium process with a profile in `<state dir>/browser/<workspace>`, started with an environment that has none of ghostdev's variables. Its home is that folder too, except on Windows, where Chrome does not answer without the home of the account.
 - `server/modules/browser/proxy.js` and `policy.js` are the only way out of that process. The proxy resolves the name, checks the address, and connects to exactly that address.
 - `server/modules/browser/live.js` streams the picture. `actions.js` and `snapshot.js` are the commands.
 - `server/modules/browser.js` has the routes, the limits and who drives. The interface is in `web/js/agent-browser/`.
@@ -108,7 +108,9 @@ Never reachable, in any mode: ghostdev's own ports and addresses, link-local and
 
 ## Not there, or not verified
 
-- Windows and macOS: finding Chrome and Edge there is covered by tests, running them is not. The memory limit works on Linux only.
+- Windows: the first run of the tests there found that Chrome started and did not answer. The fix has not been seen to work there yet ([details](qa/windows-server-tests.md)). Ports of the workspace's own processes cannot be opened there until ghostdev can list them.
+- macOS: finding Chrome and Edge is covered by tests, running them is not.
+- The memory limit works on Linux only.
 - Pages that ask for a file: the agent is told that choosing files is not supported.
 - Copying from the page to your clipboard. Pasting into it works.
 - Development servers with a self-signed certificate over `https` do not open.

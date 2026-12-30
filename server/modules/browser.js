@@ -556,7 +556,7 @@ exports.register = (app, options = {}) => {
     const body = await app.readJson(req);
     const slot = slotOf(workspace(body.ws).id);
     await end(slot, 'closed');
-    if (body.forget === true) await fsp.rm(P.join(root, slot.id), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    if (body.forget === true) await fsp.rm(P.join(root, slot.id), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     return { ok: true };
   }));
 
@@ -621,7 +621,7 @@ exports.register = (app, options = {}) => {
       clearTimeout(slot.telling);
       slots.delete(id);
     }
-    if (forget && WS_ID.test(id)) await fsp.rm(P.join(root, id), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    if (forget && WS_ID.test(id)) await fsp.rm(P.join(root, id), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
   const logged = (promise) => promise.catch((e) => console.error(`[browser] ${e.message}`));
   app.events.on('workspace', (ws) => { if (ws && ws.status === 'archived' && slots.has(ws.id)) logged(drop(ws.id, { forget: false })); });

@@ -3,13 +3,15 @@
 // the proxy that enforces it, a page as text, and what a panel may send as input.
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('fs');
+const P = require('path');
 const http = require('http');
 const net = require('net');
 const os = require('os');
-const { findBrowser, connectPipe, keyEvent } = require('../lib/cdp');
+const { findBrowser, connectPipe, launchArgs, keyEvent } = require('../lib/cdp');
 const { createPolicy, parseRule, classify, plain, DEFAULT_ALLOW } = require('../modules/browser/policy');
 const { createProxy } = require('../modules/browser/proxy');
-const { browserArgs, browserEnv } = require('../modules/browser/session');
+const { browserArgs, browserEnv, createSession } = require('../modules/browser/session');
 const { build, render } = require('../modules/browser/snapshot');
 const { redactUrl } = require('../modules/browser/actions');
 const { createLive, LEVELS } = require('../modules/browser/live');
@@ -53,6 +55,17 @@ test('the pipe takes messages in any pieces and gives up its waiters when it clo
   from.destroy();
   await assert.rejects(lost, /closed/);
   await assert.rejects(cdp.send('E'), /closed/);
+});
+
+test('a browser that starts and never answers is ended, and what it said is told', async (t) => {
+  const { PassThrough } = require('stream');
+  const dir = fs.mkdtempSync(P.join(os.tmpdir(), 'gdmute-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let killed = 0;
+  const launch = () => ({ pid: 1, cdp: connectPipe(new PassThrough().resume(), new PassThrough()), exited: new Promise(() => {}), failure: () => null, stderr: () => 'one\r\n\r\nremote debugging requires a non-default data directory\r\n', kill: () => { killed++; } });
+  await assert.rejects(createSession({ binary: 'x', dir, env: {}, launch, startMs: 50, limits: {}, changed() {}, ended() {}, userInControl: () => false }),
+    /did not answer in 0\.05 seconds: one \| remote debugging requires a non-default data directory$/);
+  assert.strictEqual(killed, 1);
 });
 
 test('keys are named as people write them', () => {
@@ -187,7 +200,14 @@ test('the browser is started with no way around the proxy and none of the server
   const env = browserEnv({ PATH: '/bin', LANG: 'C', GHOSTDEV_AUTH: 'x', TELEGRAM_BOT_TOKEN: 'x', ANTHROPIC_API_KEY: 'x', HOME: '/home/me', HTTP_PROXY: 'x', SSH_AUTH_SOCK: 'x' }, '/state/b', 'linux');
   assert.deepStrictEqual(Object.keys(env).sort(), ['HOME', 'LANG', 'PATH', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME']);
   assert.strictEqual(env.HOME, '/state/b');
-  assert.deepStrictEqual(browserEnv({ Path: 'C:\\', SystemRoot: 'C:\\Windows', USERPROFILE: 'C:\\Users\\me' }, 'D:\\b', 'win32'), { Path: 'C:\\', SystemRoot: 'C:\\Windows', USERPROFILE: 'D:\\b', LOCALAPPDATA: 'D:\\b', APPDATA: 'D:\\b' });
+  // Windows: the home of the account, whatever this server was told, or Chrome never answers.
+  const base = { Path: 'C:\\', SystemRoot: 'C:\\Windows' };
+  const local = 'C:\\Users\\me\\AppData\\Local', roaming = 'C:\\Users\\me\\AppData\\Roaming';
+  assert.deepStrictEqual(browserEnv({ ...base, USERPROFILE: 'D:\\tmp', GHOSTDEV_TOKEN: 'x' }, 'D:\\b', 'win32', 'C:\\Users\\me'), { ...base, USERPROFILE: 'C:\\Users\\me', LOCALAPPDATA: local, APPDATA: roaming });
+  assert.deepStrictEqual(browserEnv({ ...base, UserProfile: 'C:\\Users\\me', LocalAppData: 'E:\\l', APPDATA: 'E:\\r' }, 'D:\\b', 'win32', ''), { ...base, USERPROFILE: 'C:\\Users\\me', LOCALAPPDATA: 'E:\\l', APPDATA: 'E:\\r' });
+  const flags = (platform) => launchArgs({ profile: 'P', args: ['--x'], platform });
+  assert.ok(flags('win32').includes('--do-not-de-elevate') && !flags('linux').includes('--do-not-de-elevate'));
+  for (const platform of ['win32', 'linux']) assert.ok(flags(platform).includes('--remote-debugging-pipe') && !flags(platform).some((f) => /debugging-port|no-sandbox/.test(f)), platform);
 });
 
 // ---- the page as text ----

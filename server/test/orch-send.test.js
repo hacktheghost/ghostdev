@@ -5,13 +5,11 @@ const assert = require('node:assert');
 const fs = require('fs');
 const P = require('path');
 const { createHarness, waitFor } = require('./helpers/server-harness');
-const { HOST_BACKEND, openOnWindows } = require('./helpers/platform');
+const { HOST_BACKEND } = require('./helpers/platform');
 
 const box = createHarness('gdsnd-');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let app, ws, session;
-// Not seen to pass on Windows yet, see docs/qa/windows-server-tests.md: these run there and their result is printed.
-const todo = openOnWindows('several lines as one paste, fixed but not confirmed there');
 const file = (name) => P.join(ws.path, name);
 const send = async (body) => {
   const res = await app.post('/sessions/send', Object.assign({ s: session }, body));
@@ -42,7 +40,7 @@ test.after(async () => {
   await box.cleanup();
 });
 
-test('without enter nothing runs; with enter it is submitted once, as a whole', { todo }, async () => {
+test('without enter nothing runs; with enter it is submitted once, as a whole', async () => {
   await open('whole');
   await send({ text: 'touch one\ntouch two\r\ntouch three' });
   await waitFor(async () => (await screen()).includes('touch three'), { what: 'pasted text' });
@@ -57,7 +55,7 @@ test('without enter nothing runs; with enter it is submitted once, as a whole', 
   assert.ok(fs.existsSync(file('four')));
 });
 
-test('an escape sequence cannot close the paste early, and no buffer is left behind', { todo }, async () => {
+test('an escape sequence cannot close the paste early, and no buffer is left behind', async () => {
   await open('escape');
   await send({ text: 'true\u001b[201~\ntouch escaped\n' });
   await sleep(700);

@@ -5,6 +5,7 @@
  * What agents and users do in it is actions.js; who may is ../browser.js.
  */
 const fsp = require('fs').promises;
+const os = require('os');
 const P = require('path');
 const { launchBrowser } = require('../../lib/cdp');
 const { createProxy } = require('./proxy');
@@ -34,11 +35,25 @@ function browserArgs(proxyPort) {
   ];
 }
 
-// ghostdev's own environment (its secrets) stays here; the browser's home is its own folder.
-function browserEnv(env, dir, platform = process.platform) {
+const accountHome = () => { try { return os.userInfo().homedir; } catch (e) { return ''; } };
+
+/*
+ * ghostdev's own environment (its secrets) stays here; the browser's home is its own folder.
+ * Not on Windows: there the browser keeps the home of the account. Chrome asks the system for the
+ * user's AppData\Local, to compare the profile with its default one, and when there is no answer
+ * it takes the profile for the default: it then runs on but never answers on the pipe
+ * (IsRemoteDebuggingAllowed in chrome/browser/devtools/remote_debugging_server.cc). With
+ * USERPROFILE elsewhere there seems to be no answer (docs/qa/windows-server-tests.md). The profile is where --user-data-dir says all the same.
+ */
+function browserEnv(env, dir, platform = process.platform, home = accountHome()) {
   const out = {};
   for (const [name, value] of Object.entries(env)) if (KEEP_ENV.test(name)) out[name] = value;
-  if (platform === 'win32') return Object.assign(out, { USERPROFILE: dir, LOCALAPPDATA: dir, APPDATA: dir });
+  if (platform === 'win32') {
+    const given = (name) => { const key = Object.keys(env).find((k) => k.toUpperCase() === name); return key && env[key]; };
+    const user = home || given('USERPROFILE');
+    if (!user) return out;
+    return Object.assign(out, { USERPROFILE: user, LOCALAPPDATA: given('LOCALAPPDATA') || P.win32.join(user, 'AppData', 'Local'), APPDATA: given('APPDATA') || P.win32.join(user, 'AppData', 'Roaming') });
+  }
   return Object.assign(out, { HOME: dir, XDG_CONFIG_HOME: P.join(dir, 'config'), XDG_CACHE_HOME: P.join(dir, 'cache'), XDG_DATA_HOME: P.join(dir, 'data') });
 }
 
@@ -55,7 +70,7 @@ const cleanUrl = (url) => {
  *   userInControl()         is the user driving now
  *   changed(), frame(tab, params), ended(reason)
  */
-async function createSession({ binary, dir, env, noSandbox, check, limits, saveDownload, userInControl, changed, frame, ended, launch = launchBrowser }) {
+async function createSession({ binary, dir, env, noSandbox, check, limits, saveDownload, userInControl, changed, frame, ended, launch = launchBrowser, startMs = START_MS }) {
   const profile = P.join(dir, 'profile');
   const staging = P.join(dir, 'downloads');
   await fsp.mkdir(profile, { recursive: true, mode: 0o700 });
@@ -323,15 +338,17 @@ async function createSession({ binary, dir, env, noSandbox, check, limits, saveD
   }
 
   try {
+    const lastWords = () => browser.stderr().split('\n').map((l) => l.trim()).filter(Boolean).slice(-3).join(' | ');
     const failed = browser.exited.then(() => {
-      const said = browser.failure() ? browser.failure().message : browser.stderr().split('\n').filter(Boolean).slice(-3).join(' | ');
+      const said = browser.failure() ? browser.failure().message : lastWords();
       throw new Error(said || 'it ended at once');
     });
     failed.catch(() => {});
     let timer;
-    const late = new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error(`it did not start in ${START_MS / 1000} seconds`)), START_MS); });
+    const late = new Promise((resolve, reject) => { timer = setTimeout(() => { const said = lastWords(); reject(new Error(`it did not answer in ${startMs / 1000} seconds${said ? `: ${said}` : ''}`)); }, startMs); });
     const boot = async () => {
-      await send('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath: staging, eventsEnabled: true });
+      // The first answer comes when the browser has started, so it has the time a start has.
+      await cdp.send('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath: staging, eventsEnabled: true });
       await Promise.all(PERMISSIONS.map((name) => quiet(send('Browser.setPermission', { permission: { name }, setting: 'denied' }))));
       await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
       await ready;

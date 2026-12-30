@@ -64,6 +64,12 @@ test('a rollout becomes steps, without the context Codex adds in the user\'s nam
   assert.strictEqual(log.usage.outputTokens, 300);
 });
 
+test('a file is named relative to the folder of the session, on Windows too', () => {
+  assert.deepStrictEqual(['app.js', '/work/demo/src/a.js', '../other.js', '/etc/passwd', '/work/demo'].map((f) => codex.relInside('/work/demo', f, P.posix)), ['app.js', 'src/a.js', null, null, null]);
+  assert.deepStrictEqual(['src\\a.js', 'src/a.js', 'c:\\WORK\\demo\\b.js', '..\\other.js', 'D:\\work\\demo\\a.js'].map((f) => codex.relInside('C:\\work\\demo', f, P.win32)), ['src/a.js', 'src/a.js', 'b.js', null, null]);
+  assert.strictEqual(codex.relInside('\\work\\demo', 'app.js', P.win32), 'app.js', 'a folder without a drive');
+});
+
 test('details come from the lines of the file again', async () => {
   const { log } = parsed(FIXTURE);
   const at = async (ref) => Buffer.from(FIXTURE).subarray(ref.offset, ref.offset + ref.length);

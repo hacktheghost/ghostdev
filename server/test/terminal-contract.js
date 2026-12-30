@@ -19,7 +19,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const P = require('path');
-const { WIN, rmTree, openOnWindows } = require('./helpers/platform');
+const { WIN, rmTree } = require('./helpers/platform');
 const { solidText } = require('../lib/typing-guard');
 
 const PROBE = P.join(__dirname, 'paste-probe.js');
@@ -40,9 +40,6 @@ async function waitFor(check, what, timeout = WIN ? 15000 : 3000) {
 const alive = (pid) => {
   try { process.kill(Number(pid), 0); return true; } catch (e) { return e.code === 'EPERM'; }
 };
-
-// Why case 7 is still a { todo } on Windows. Once it has passed there, take the todo away.
-const PASTE_MARKS = 'the marks of a paste now go in as key events, not seen to work on Windows yet (docs/qa/windows-server-tests.md)';
 
 function runContract(label, { make, shell: sh, supports = {}, skip: skipAll = false }) {
   const shellArgv = sh.argv;
@@ -154,7 +151,7 @@ function runContract(label, { make, shell: sh, supports = {}, skip: skipAll = fa
     await backend.send({ s: 'probe', text: 'alone', paste: true });
     await shows(pane, 'paste "alone"');
     assert.ok(!(await backend.capture(pane)).includes('typed "one'), 'no line of the paste was typed');
-  }, { todo: openOnWindows(PASTE_MARKS) });
+  });
 
   contract('8 keys, and what send refuses', async ({ backend, shell, shows }) => {
     const pane = await shell('one');

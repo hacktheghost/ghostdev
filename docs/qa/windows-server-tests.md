@@ -114,6 +114,40 @@ Git Bash is another matter: the MSYS2 runtime does set the flag (`fhandler/conso
 
 The other 29 are not missing features: 17 cases of the contract on tmux, 2 more tests of tmux itself, 2 of `run-agent.sh`, 5 marked POSIX only, and 3 that need Chromium.
 
+## 2026-12-29: the run with 896 tests
+
+814 passed, 13 failed, 1 cancelled (a file cut off at 180 seconds), 65 skipped, 3 `todo`. The fixes below have not run on Windows yet.
+
+**Several lines as one paste: confirmed.** The three `todo` tests came out `ok` (case 7 of the contract and two of `orch-send.test.js`). The marks are off, and `pastes.test.js` asks for the bytes of the marks on Windows too. What "Open on Windows" and "Several lines as one paste" above say about this not having run there is history.
+
+| Entries | Cause | How sure | What was done |
+|---|---|---|---|
+| 11 tests of `browser-e2e.test.js`, and the file cut off | Chrome ran but never answered on its pipe: `Browser.setDownloadBehavior: no answer after 15000 ms` in ten; the picture test had no page to photograph. See below. Eleven waits of 15 seconds used up the time of the file | The silence is in the log. The reason is inferred from Chromium's source | Product: `browserEnv` keeps the home of the account on Windows |
+| "a rollout becomes steps…" | The test's folder `/work/demo` has no drive, and the file was resolved to `D:\work\demo\app.js` | From the log and the code | `relInside` in `modules/chat/codex.js` resolves the folder too. A real session has a drive and was not affected |
+| "workspaces, projects, sessions and exec" | The probe looked at the screen once, 300 ms after typing; the shell had printed nothing yet | From the test; the empty screen is in the log | Test: it looks until the text is there, 15 seconds at most |
+
+### Why Chrome did not answer
+
+The pipe itself is right: without `--remote-debugging-io-pipes`, Chromium on Windows takes descriptors 3 and 4 from the C runtime (`devtools_pipe_handler.cc`), and Playwright and Puppeteer start it from Node in the same way. No debugging port is needed.
+
+Google Chrome refuses remote debugging on its default profile, and also when it cannot tell which that is (`is_default_user_data_dir.value_or(true)` in `remote_debugging_server.cc`). It then prints one line and runs on. To tell, it asks Windows for the user's `AppData\Local`. ghostdev started it with `USERPROFILE` set to a folder of its own that has no `AppData\Local`, and the lookup most likely fails there. That last step was not seen: the line Chrome prints was not in our error message. It is now.
+
+The browser also gets `--do-not-de-elevate` and `--edge-skip-compat-layer-relaunch` on Windows, as Playwright passes: either relaunch would lose the pipe.
+
+If it still does not answer, read the end of "it did not answer in 30 seconds: …". The later steps of these tests (downloads, frames, permissions) have never been reached on Windows and may show failures of their own.
+
+### The 17 new skips
+
+| Skipped | Tests | Kind |
+|---|---|---|
+| `accounts.test.js` | 7 | The stand-ins are `sh` scripts. Nothing says the feature is missing; it is untested on Windows |
+| `agent-codex-e2e.test.js`, `handoff.test.js` | 3 | The same. They had no reason in the report; now they do |
+| `usage-codex.test.js`, the exchange | 1 | The same, a `#!` script |
+| Scrolling in tmux (4), `redraw` of the contract on tmux | 5 | tmux only |
+| A terminal of ttyd through the tunnel | 1 | tmux only |
+
+So 6 are tmux only and 11 are tests to port with `nodeProgram`. None is a feature known to be missing. "a port of the workspace's own processes…" of `browser-e2e.test.js` is skipped from now on with `needsPortScan`: without the scan the browser opens none of the workspace's own ports on Windows, which is part of the missing preview feature.
+
 ## Private files
 
 NTFS has no permission bits: `stat` answers 0666 whatever was asked for. What keeps the state directory private there is its access list, inherited from `%USERPROFILE%`: the user, SYSTEM and the administrators. A state directory moved elsewhere has the access list of that place, and the server does not check it.
