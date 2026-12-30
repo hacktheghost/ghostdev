@@ -50,6 +50,13 @@ function createConversations() {
   };
 }
 
+// Skills and MCP servers put into a project's configuration as one and taken out again: the
+// harness module does it, the plugins module asks. provide({ apply, place }), get() -> that or null.
+function createBundleSlot() {
+  let source = null;
+  return { provide: (s) => { source = s; }, get: () => source };
+}
+
 // Sessions that cannot go on without something of the user that no screen or hook shows:
 // add(fn(session) -> { kind, detail } | null), of(session) -> the first answer; changed() when
 // an answer may be another one now.
@@ -72,7 +79,7 @@ function createGuards() {
 
 function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models = null, gitStats, notices, hooks, agentAuth, auth = null, upgrades = null, reveal = null, front = () => null,
   hookSettings, terminal, inspector, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags(),
-  succeeded = createFlags(), needsUser = createNeeds(), conversations = createConversations() }) {
+  succeeded = createFlags(), needsUser = createNeeds(), conversations = createConversations(), bundles = createBundleSlot() }) {
   const key = (k) => `mod:${name}:${k}`;
   return {
     route: (method, path, handler) => router.route(method, path, handler),
@@ -208,7 +215,8 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     // Sessions that wait for the user in a way only a module knows (files asked for):
     // add(fn(session) -> { kind, detail } | null). They show as needing the user meanwhile.
     needsUser,
-    conversations
+    conversations,
+    bundles
   };
 }
 
@@ -219,7 +227,7 @@ function loadModules(dir, deps) {
   catch (e) { if (e.code !== 'ENOENT') console.error(`[modules] ${e.message}`); return []; }
 
   const shared = Object.assign({ beforeComplete: createGuards(), humanWaits: createHumanWaits(), quietFinish: createFlags(), keepStopped: createFlags(),
-    succeeded: createFlags(), needsUser: createNeeds(), conversations: createConversations() }, deps);
+    succeeded: createFlags(), needsUser: createNeeds(), conversations: createConversations(), bundles: createBundleSlot() }, deps);
   const loaded = [];
   for (const file of files) {
     const name = file.slice(0, -3);

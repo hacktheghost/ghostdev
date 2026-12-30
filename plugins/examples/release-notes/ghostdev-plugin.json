@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 1,
+  "id": "release-notes",
+  "name": "Release notes",
+  "version": "1.0.0",
+  "description": "A Claude Code skill that writes release notes from the commits since the last tag.",
+  "author": "ghostdev",
+  "license": "MIT",
+  "skills": ["skills/release-notes"]
+}
