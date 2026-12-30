@@ -2,7 +2,7 @@
 // Looks at every surface of the interface at phone sizes, as a touch screen, and fails on what
 // makes a phone hard to use. Run it inside a throwaway stack:
 //
-//   scripts/ui-stack.sh --open --demo --fake-clis --fake-usage --preview -- node scripts/ui-mobile-check.mjs [--out PREFIX] [--size 390x844,...] [--only NAME,...]
+//   scripts/ui-stack.sh --ttyd --open --demo --fake-clis --fake-usage --preview -- node scripts/ui-mobile-check.mjs [--out PREFIX] [--size 390x844,...] [--only NAME,...]
 //   scripts/ui-stack.sh --auth -- node scripts/ui-mobile-check.mjs      (the sign-in screen: the only surface there)
 //
 // Sizes (default): 360x740, 390x844, 430x932 upright, 844x390 on its side, 390x380, which is
@@ -18,6 +18,7 @@
 //     edge of the screen. ALLOW below lists the few exceptions, each with its reason;
 //   - a text field, text area or select whose text is under 16 px (iOS Safari zooms the page
 //     when such a field takes the focus);
+//   - a side panel sheet that does not cover the screen, or lets it show through;
 //   - text in a control with less contrast than WCAG AA asks (4.5:1, 3:1 for large text) against
 //     the colours behind it; a picture behind is not looked at, disabled controls are exempt;
 //   - an error on the console, an uncaught exception, a failed request.
@@ -83,6 +84,11 @@ const AUDIT = `window.__audit = (surface) => {
   };
   const wide = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth);
   if (wide > W + 1) result.overflow.push('the document is ' + wide + ' px wide on a ' + W + ' px screen');
+  const sheet = document.querySelector('.right');
+  if (sheet && getComputedStyle(sheet).position === 'fixed' && sheet.getBoundingClientRect().height) {
+    const at = sheet.getBoundingClientRect();
+    if (at.left > 1 || at.right < W - 1 || rgba(getComputedStyle(sheet).backgroundColor)[3] < 1) result.overflow.push('the side panel is a sheet that does not cover the screen: ' + Math.round(at.left) + '..' + Math.round(at.right));
+  }
   const name = (el) => {
     const text = (el.getAttribute('aria-label') || el.textContent || el.getAttribute('placeholder') || '').trim().replace(/\\s+/g, ' ').slice(0, 28);
     return el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\\s+/).slice(0, 2).join('.') : '') + (text ? ' "' + text + '"' : '');

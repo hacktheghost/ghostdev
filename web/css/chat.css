@@ -153,7 +153,8 @@
 
 /* Only on a short touch screen (cards.js): the request as a line, and opened over the thread. */
 .cv-card-fold, .cv-card-peek { display: none; }
-.is-folded .cv-card-fold, .is-unfolded .cv-card-fold { display: inline-flex; flex: none; }
+/* First in the line: Ghost rests at the other end. */
+.is-folded .cv-card-fold, .is-unfolded .cv-card-fold { display: inline-flex; flex: none; order: -1; }
 .is-folded .cv-card-head { border-bottom: 0; cursor: pointer; }
 .is-folded .cv-card-title { flex: none; }
 .is-folded .cv-card-peek { display: block; flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--mono); color: var(--text-2); }

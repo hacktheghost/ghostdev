@@ -1,7 +1,9 @@
 // The frame around the workbench: sidebar (a drawer on small screens), resizable columns and
 // the visual viewport, so the on-screen keyboard never covers the terminal.
 import { $ } from '../core/dom.js';
-import { settings, saveSetting } from '../core/settings.js';
+import { readStore, settings, saveSetting, writeStore } from '../core/settings.js';
+import * as store from '../core/store.js';
+import { anyDialogOpen } from '../ui/dialog.js';
 import { coarsePointer, narrow } from '../terminal/keybar.js';
 import { resizer } from '../ui/resizer.js';
 import * as sidebar from '../sidebar/index.js';
@@ -10,6 +12,7 @@ import * as wb from '../workbench/index.js';
 const SIDEBAR = [208, 440];
 const RIGHT_MIN = 280;
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+const FIRST_KEY = 'ghost.dev.firstSteps';
 let drawer = false;
 
 const setVar = (name, px) => document.documentElement.style.setProperty(name, Math.round(px) + 'px');
@@ -105,6 +108,17 @@ export function init() {
 
   narrow.addEventListener('change', () => { drawer = false; applySidebar(); });
   applySidebar();
+  // Nothing to work on yet: the first steps are in the drawer, and a phone would only show an
+  // empty shell. Once per browser; whoever wants just the shell closes it.
+  const offerFirst = () => {
+    const { loaded, workspaces, supported } = store.data;
+    if (!loaded.workspaces || !loaded.projects) return;
+    for (const stop of waiting) stop();
+    if (!supported || workspaces.size || !narrow.matches || readStore(FIRST_KEY)) return;
+    writeStore(FIRST_KEY, true);
+    if (!drawer && !anyDialogOpen()) toggleSidebar();
+  };
+  const waiting = [store.on('workspaces', offerFirst), store.on('projects', offerFirst)];
 
   fitViewport();
   window.visualViewport?.addEventListener('resize', fitSoon);

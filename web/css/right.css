@@ -50,6 +50,8 @@
     right: 0;
     height: var(--app-height, 100%);
     width: auto;
+    max-width: none;
+    background: var(--chrome); /* lies over a terminal: opaque */
     z-index: 9;
     border-left: 0;
     box-shadow: none;
