@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { activityView, buildFeed, buildTree, draftProblems, filterFeed, flattenTree, mergeEntries, messagePreview, portraitPath, searchRoles, stateView, toolView, withLead } from '../crews/model.js';
+import { activityView, buildFeed, buildTree, draftChanges, draftProblems, filterFeed, flattenTree, mergeEntries, messagePreview, portraitPath, rebaseDraft, searchRoles, stateView, takes, toolView, withLead } from '../crews/model.js';
 import { reasonWords, sentence, BRIEF_KEYS, REASON_KEYS } from '../crews/sentences.js';
 
 const js = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -142,4 +142,20 @@ test('a card quotes the first line of the latest message, cut to fit, and nothin
   assert.equal(messagePreview({ text: 'a'.repeat(200) }, 20), 'a'.repeat(19) + '…');
   assert.equal(messagePreview({ text: 'word '.repeat(10) }, 11), 'word word…');
   for (const entry of [null, {}, { text: '' }, { text: ' \n ' }]) assert.equal(messagePreview(entry), '');
+});
+
+test('a draft saves what was changed in it, and follows the crew in the rest', () => {
+  const base = { id: 'c', name: 'A', description: '', projects: ['p1'], members: [{ id: 'm', name: 'Lead' }], limits: { maxActive: 4 }, approveSpawns: false, autoAllowCrewCommands: true, paused: false, updatedAt: 1 };
+  const draft = structuredClone(base);
+  assert.deepEqual(draftChanges(draft, base), {});
+  draft.members[0].name = 'Boss';
+  const crew = { ...structuredClone(base), projects: ['p1', 'p2'], paused: true, updatedAt: 2 };
+  const next = rebaseDraft(draft, base, crew);
+  assert.deepEqual([next.members[0].name, next.projects, next.paused, next.updatedAt], ['Boss', ['p1', 'p2'], true, 2]);
+  assert.deepEqual(Object.keys(draftChanges(next, crew)), ['members'], 'the project added meanwhile is not taken back');
+  assert.deepEqual(Object.keys(draftChanges({ ...base }, {})).length, 8, 'a new crew saves everything');
+});
+
+test('a crew takes missions in its projects', () => {
+  assert.deepEqual([takes({ projects: 'all' }, 'p'), takes({ projects: ['p'] }, 'p'), takes({ projects: ['q'] }, 'p'), takes({ projects: ['q'] }, '')], [true, true, false, false]);
 });

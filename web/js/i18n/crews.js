@@ -100,6 +100,7 @@ export default {
   or_crOpenMission: ['Open its mission', 'Abrir su misión', 'Abrir a missão', 'Ouvrir sa mission'],
   or_crAssign: ['Start mission', 'Iniciar misión', 'Iniciar missão', 'Lancer la mission'],
   or_crAssigning: ['Starting the lead…', 'Iniciando al líder…', 'Iniciando o líder…', 'Démarrage du responsable…'],
+  or_crNoProjectsYet: ['There are no projects yet. Add one first.', 'Aún no hay proyectos. Añade uno primero.', 'Ainda não há projetos. Adicione um primeiro.', 'Aucun projet pour l’instant. Ajoutez-en un d’abord.'],
   or_crNoCrewsYet: ['There are no crews yet. Create one first.', 'Aún no hay equipos. Crea uno primero.', 'Ainda não há equipes. Crie uma primeiro.', 'Aucune équipe pour l’instant. Créez-en une d’abord.'],
   or_crCrew: ['Crew', 'Equipo', 'Equipe', 'Équipe'],
   or_crProject: ['Project', 'Proyecto', 'Projeto', 'Projet'],

@@ -10,12 +10,13 @@ import { toast } from '../../ui/toast.js';
 import { button, field, option, stateBlock } from '../ui.js';
 import { errorText } from '../text.js';
 import { modelPicker } from '../../agents/index.js';
-import { draftProblems, searchRoles, withLead } from './model.js';
+import { draftChanges, draftProblems, rebaseDraft, searchRoles, withLead } from './model.js';
 import * as data from './data.js';
 import { localized, portrait, roleName } from './ui.js';
 import { closeView, openCrewView } from './views.js';
 
 const drafts = new Map(); // view key -> draft
+const bases = new Map(); // view key -> the crew a draft was made from
 const PERMS = ['manual', 'auto', 'yolo'];
 const LIMITS = [['maxActive', 4, 1, 12], ['maxDepth', 1, 1, 2], ['maxSpawnsPerMission', 8, 0, 40]];
 const MAX_MEMBERS = 12;
@@ -134,7 +135,7 @@ export function openCrewEditor(id = null) {
 function editorView(root, key, id) {
   root.classList.add('cr-editor');
   let gone = false;
-  const close = () => { drafts.delete(key); closeView(key); };
+  const close = () => { drafts.delete(key); bases.delete(key); closeView(key); };
 
   async function start() {
     root.replaceChildren(stateBlock(t('loading'), { kind: 'loading' }));
@@ -145,10 +146,16 @@ function editorView(root, key, id) {
       return;
     }
     if (gone) return;
-    if (id && !drafts.has(key)) {
+    if (id) {
       const crew = data.crews.get(id);
-      if (!crew) { root.replaceChildren(stateBlock(t('or_c_crew_notFound'), { kind: 'error' })); return; }
-      drafts.set(key, fromCrew(crew));
+      if (!crew) {
+        root.replaceChildren(stateBlock(t('or_c_crew_notFound'), { kind: 'error', actions: [button(t('close'), close)] }));
+        return;
+      }
+      // A draft can be older than the crew: its tab was closed, and a project was added meanwhile.
+      const now = fromCrew(crew);
+      drafts.set(key, drafts.has(key) ? rebaseDraft(drafts.get(key), bases.get(key), now) : structuredClone(now));
+      bases.set(key, now);
     }
     if (drafts.has(key)) form(drafts.get(key));
     else chooser();
@@ -193,10 +200,13 @@ function editorView(root, key, id) {
 
     // ---- projects ----
     const projectBox = h('div', { class: 'cr-projects' });
+    // One that was removed has no box to untick, and the crew could not be saved with it.
+    if (Array.isArray(draft.projects) && store.data.loaded.projects) draft.projects = draft.projects.filter((p) => store.project(p));
+    let picked = Array.isArray(draft.projects) ? draft.projects : []; // kept while "all" is tried
     const scope = (value, label) => {
       const radio = h('input', { type: 'radio', name: 'cr-scope-' + key, value, 'data-field': 'projects' });
       radio.checked = (draft.projects === 'all') === (value === 'all');
-      radio.addEventListener('change', () => { draft.projects = value === 'all' ? 'all' : []; paintProjects(); });
+      radio.addEventListener('change', () => { draft.projects = value === 'all' ? 'all' : picked; paintProjects(); });
       return h('label', { class: 'check-row' }, radio, h('span', { text: label }));
     };
     function paintProjects() {
@@ -204,7 +214,7 @@ function editorView(root, key, id) {
         const box = h('input', { type: 'checkbox' });
         box.checked = draft.projects.includes(p.id);
         box.addEventListener('change', () => {
-          draft.projects = box.checked ? [...draft.projects, p.id] : draft.projects.filter((x) => x !== p.id);
+          draft.projects = picked = box.checked ? [...draft.projects, p.id] : draft.projects.filter((x) => x !== p.id);
         });
         return h('label', { class: 'check-row' }, box, h('span', { text: p.name }));
       })));
@@ -356,17 +366,16 @@ function editorView(root, key, id) {
       e.preventDefault();
       errorAt('');
       const problem = draftProblems(draft)[0];
+      if (problem?.code === 'field.required') problem.params.field = t('or_crName');
       if (problem) { errorAt(errorText(problem), problem.field); return; }
       const bad = LIMITS.find(([k, , min, max]) => !Number.isInteger(draft.limits[k]) || draft.limits[k] < min || draft.limits[k] > max);
       if (bad) { errorAt(errorText({ code: 'crew.range', params: { min: bad[2], max: bad[3] } }), 'limits.' + bad[0]); return; }
       save.disabled = true;
       try {
-        const body = {
-          name: draft.name.trim(), description: draft.description.trim(), projects: draft.projects, limits: draft.limits,
-          approveSpawns: draft.approveSpawns, autoAllowCrewCommands: draft.autoAllowCrewCommands, paused: draft.paused,
-          members: draft.members,
-        };
-        if (id) body.id = id;
+        draft.name = draft.name.trim();
+        draft.description = draft.description.trim();
+        // Only what was changed here: the crew may have been given a project or paused meanwhile.
+        const body = id ? { id, ...draftChanges(draft, bases.get(key)) } : draftChanges(draft, {});
         const crew = await data.saveCrew(body);
         toast(t(id ? 'or_crSaved' : 'or_crCreated', { name: crew.name }));
         close();

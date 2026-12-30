@@ -4,6 +4,7 @@ import { h, icon, setAttr, setClass, setText } from '../core/dom.js';
 import * as store from '../core/store.js';
 import { post } from '../core/api.js';
 import { settings } from '../core/settings.js';
+import { isShown } from '../diff/dom.js';
 import { addStrings, t } from '../i18n/index.js';
 import strings from '../i18n/insight.js';
 import coreCodes from '../i18n/core-codes.js';
@@ -21,7 +22,7 @@ import { configOf, loadStatus, onChecks, startChecks, statusOf } from './checkst
 import { rowSummary } from './model.js';
 import { count, failToast, openView, registerIcons } from './ui.js';
 
-const views = new Map(); // tab key -> mounted view, to point it somewhere else
+const views = new Set(); // { key, root, view } of what is mounted, to point it somewhere else
 
 export function openActivity(wsId) {
   openView({
@@ -35,21 +36,25 @@ export function openCheckpoints(wsId) {
 }
 
 // One tab per key whose view can be asked for something else while it is open.
-function openOne(key, { title, icon: name, make }, again) {
+function openOne(key, { title, icon: name, make, where, project }, again) {
   openView({
-    key, title, icon: name,
+    key, title, icon: name, where, project,
     build(root) {
       const view = make(root);
-      views.set(key, view);
-      return { destroy() { if (views.get(key) === view) views.delete(key); view.destroy(); } };
+      const entry = { key, root, view };
+      views.add(entry);
+      return { destroy() { views.delete(entry); view.destroy(); } };
     },
   });
-  again(views.get(key));
+  // The same tab may be open in another workspace too: the one on screen is meant.
+  again([...views].find((v) => v.key === key && isShown(v.root))?.view);
 }
 
 export function openChecks(projectId, wsId) {
-  openOne('checks:' + projectId, { title: () => t('in_checks'), icon: 'check', make: (root) => checksView(root, projectId, { preferred: wsId }) },
-    (view) => view?.select(wsId));
+  // Asked for the workspace of another project, it only says where the user is.
+  const own = wsId && store.workspace(wsId)?.projectId === projectId ? wsId : undefined;
+  openOne('checks:' + projectId, { where: own, project: projectId, title: () => t('in_checks'), icon: 'check', make: (root) => checksView(root, projectId, { preferred: own }) },
+    (view) => { if (own) view?.select(own); });
 }
 
 export function openOverview(projectId = 'all') {

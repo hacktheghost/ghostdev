@@ -1,6 +1,6 @@
 # Crews
 
-**Status: the server API, the agent command and the screens exist.** In the app ("Crews" in the sidebar), creating a crew from a template, editing it, assigning a mission and following it in the mission view were seen working in a browser with a stand-in agent. Approving requests, helpers, stopping a mission and the review gate have not been run from the interface; the [API](api.md#crews) covers them. Details: [qa/ui-smoke-v3.md](qa/ui-smoke-v3.md).
+**Status: the server API, the agent command and the screens exist.** In the app ("Crews" in the sidebar), creating a crew from a template, editing it, assigning a mission and following it in the mission view were seen working in a browser with a stand-in agent. Approving a request, stopping and removing a mission were run at phone size ([qa/phone-crews-tabs.md](qa/phone-crews-tabs.md)). Helpers and the review gate have not been run from the interface; the [API](api.md#crews) covers them. Details: [qa/ui-smoke-v3.md](qa/ui-smoke-v3.md).
 
 A **crew** is a team you define once: 1 to 12 members, exactly one of them the lead. Each member has a name, a role, an agent, optionally a model and permission mode, instructions, and whether it may spawn helpers. A crew can be limited to some projects.
 

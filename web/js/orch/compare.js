@@ -28,7 +28,8 @@ export function openCompare(groupId) {
   const group = groups.get(groupId);
   // Not in the view of a member: picking another one would archive the tab with it.
   const here = wb.currentKey();
-  const where = group?.members.some((m) => m.ws === here) ? wb.SESSIONS : undefined;
+  // Nor among the tabs of another project.
+  const where = group?.members.some((m) => m.ws === here) || wb.placeOf(group?.project, 'orch:compare:' + groupId) !== here ? wb.SESSIONS : undefined;
   return openView({
     key: 'compare:' + groupId,
     title: () => t('or_compareTitle', { name: groups.get(groupId)?.name || group?.name || '' }),

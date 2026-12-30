@@ -29,7 +29,7 @@ Claude Code gets hooks, the `ghostdev` skill and a status line wrapper through f
 
 ## Layouts
 
-Each workspace keeps its own layout in the browser. **Tiles** are panes split right or down, each with tabs; drag a tab to a pane edge to split, drag a divider to resize. **Windows** are floating windows with a taskbar, snapping, cascade and grid. `Alt`+`Shift`+`W` switches, and Settings has a default. Windows need a wide screen; narrow screens show one group of tabs.
+Each workspace keeps its own layout in the browser. **Tiles** are panes split right or down, each with tabs; drag a tab to a pane edge to split, drag a divider to resize. **Windows** are floating windows with a taskbar, snapping, cascade and grid. `Alt`+`Shift`+`W` switches, and Settings has a default. Windows need a wide screen; narrow screens show one group of tabs. A view about one project (its task board, messages, checks) opens in a workspace of that project, never among the tabs of another.
 
 ## Changes and diffs
 

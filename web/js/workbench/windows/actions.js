@@ -196,7 +196,7 @@ export function createWindowActions(host) {
       i > 0 && { label: t('moveLeft'), icon: 'left', action: () => reorder(tabId, i - 1) },
       i < win.tabs.length - 1 && { label: t('moveRight'), icon: 'right', action: () => reorder(tabId, i + 1) },
       '-',
-      { label: t('closeTab'), icon: 'x', hint: keyLabel('Alt+W'), action: () => host.closeTab(tabId) },
+      { label: t(tab.kill ? 'closeTab' : 'closeTabShort'), icon: 'x', hint: keyLabel('Alt+W'), action: () => host.closeTab(tabId) },
       { label: t('closeOtherTabs'), icon: 'blank', action: () => win.tabs.filter((x) => x !== tabId).forEach((x) => host.closeTab(x)) },
       tab.kill,
     ], ...at);

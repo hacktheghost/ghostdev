@@ -28,6 +28,7 @@ import { createWindowActions } from './windows/actions.js';
 import { isOwner } from '../core/role.js';
 import { SESSIONS, dropLayout, loadLayout, orderedTabs, pruneLayouts, saveLayout, succeed, tabId, terminalTab } from './persist.js';
 import { machineOf } from '../machines/ids.js';
+import { placeFor } from './place.js';
 
 export { SESSIONS };
 
@@ -44,6 +45,8 @@ const layouts = new Map();
 const justCreated = new Set(); // workspaces created here: show the agent when it starts
 const lastAgents = new Map(); // workspace id -> agent session last worked with
 const suspended = new Set();
+const leftArchived = new Set(); // of those, the ones that did get archived
+let recent = []; // workspaces looked at, last first
 let current = SESSIONS;
 let settledIn = false;
 let layer = null;
@@ -297,12 +300,22 @@ function mountVisible(layout) {
 }
 
 // ---- selection ----
+const noteVisit = (key) => { recent = [key, ...recent.filter((id) => id !== key)]; };
+
+// The view for a tab about one project, `uid` being its type:id (see openPanelTab): never among
+// the tabs of a workspace of another project.
+export function placeOf(projectId, uid) {
+  const holds = (id) => [...(layouts.get(id)?.tabs.values() || [])].some((x) => x.kind === 'panel' && x.key === uid);
+  return placeFor({ projectId, current, workspaces: store.workspaces(), recent, holds });
+}
+
 export function select(key, { focus = true } = {}) {
   let next = key;
   if (next !== SESSIONS && store.data.loaded.workspaces && !store.workspace(next)) next = SESSIONS;
   const changed = next !== current;
   if (changed) gestures?.cancel();
   current = next;
+  noteVisit(next);
   writeStore(VIEW, next);
   layoutOf(next);
   if (changed) renderNow();
@@ -376,6 +389,17 @@ export function openSession(name, { focus = true, groupId, title, activate: show
     render();
   }
   return tab.id;
+}
+
+// Go to a workspace and put one of its terminals in front, not a view that is open there.
+// Returns false when it has none.
+export function showTerminal(workspaceId) {
+  select(workspaceId, { focus: false });
+  const layout = layoutOf(current);
+  if (activeTab()?.kind === 'terminal') return true;
+  const id = orderedTabs(layout, windowed(layout)).find((x) => layout.tabs.get(x).kind === 'terminal');
+  if (id) activate(id);
+  return !!id;
 }
 
 // A terminal the server just created for a workspace: add its tab before the store
@@ -464,7 +488,7 @@ export function newTab(groupId, anchor) {
     toast(t('notReady'), 'error');
     return null;
   }
-  const at = anchor || (inWindows() ? taskbar.addButton : renderer.record(focusedGroup().id)?.add) || $('views');
+  const at = anchor || (inWindows() ? taskbar.addButton : renderer.groups().find((r) => r.node.id === focusedGroup().id || narrow.matches)?.add) || $('views');
   return actions.terminalMenu(ws.id, at, groupId);
 }
 
@@ -641,8 +665,8 @@ const VIEW_SIZES = { diff: { w: 880, h: 660, minW: 360, minH: 240 } };
 // A view from a panel (a diff, a preview) as a tab of its workspace, in a pane or a window.
 // `size` {w, h, minW, minH} is how large its floating window starts and how small it gets.
 export function openPanelTab({ type, id, title, icon, mount, split: side, size }, workspaceId) {
-  const key = workspaceId || current;
-  if (key !== current) select(key, { focus: false });
+  if (workspaceId && workspaceId !== current) select(workspaceId, { focus: false });
+  const key = current; // a workspace that is gone leaves the loose sessions on screen
   const layout = layoutOf(key);
   const uid = type + ':' + id;
   let tab = [...layout.tabs.values()].find((x) => x.kind === 'panel' && x.key === uid);
@@ -756,6 +780,8 @@ function tabMenu(id, ...at) {
   const stopped = terminal && !!store.lost(tab.session);
   const loose = terminal && !stopped && !WORKSPACE_NAME.test(tab.session);
   const wideEnough = !narrow.matches;
+  // A narrow screen shows the tabs of every pane as one strip.
+  const beside = (wideEnough ? group.tabs : order).filter((x) => x !== id);
   openMenu([
     loose && { needs: 'owner', label: t('rename'), icon: 'edit', action: () => renameTab(id) },
     terminal && !stopped && { label: t('peek'), icon: 'eye', action: () => actions.peek(tab.session) },
@@ -769,8 +795,8 @@ function tabMenu(id, ...at) {
     i > 0 && { label: t('moveLeft'), icon: 'left', action: () => moveTabBy(id, -1) },
     i < order.length - 1 && { label: t('moveRight'), icon: 'right', action: () => moveTabBy(id, 1) },
     '-',
-    { label: t('closeTab'), icon: 'x', hint: keyLabel('Alt+W'), action: () => closeTab(id) },
-    group.tabs.length > 1 && { label: t('closeOtherTabs'), icon: 'blank', action: () => group.tabs.filter((x) => x !== id).forEach((x) => closeTab(x)) },
+    { label: t(terminal ? 'closeTab' : 'closeTabShort'), icon: 'x', hint: keyLabel('Alt+W'), action: () => closeTab(id) },
+    beside.length > 0 && { label: t('closeOtherTabs'), icon: 'blank', action: () => beside.forEach((x) => closeTab(x)) },
     terminal && { needs: stopped ? 'owner' : 'editor', label: t(stopped ? 'stoppedForget' : 'killSession'), icon: 'trash', danger: true, action: () => actions.killSession(tab.session) },
   ], ...at);
 }
@@ -861,6 +887,12 @@ function onSessions() {
 }
 
 function onWorkspaces() {
+  // Archived here and since restored from somewhere else: its terminals may attach again.
+  for (const id of suspended) {
+    const status = store.workspace(id)?.status;
+    if (status === 'archived') leftArchived.add(id);
+    else if (leftArchived.delete(id)) suspended.delete(id);
+  }
   if (store.data.loaded.workspaces) {
     if (current !== SESSIONS && !store.workspace(current)) {
       select(SESSIONS, { focus: false });
@@ -892,6 +924,7 @@ function onAdopted({ from, to }) {
   if (justCreated.delete(from)) justCreated.add(to);
   if (current !== from) return;
   current = to;
+  noteVisit(to);
   writeStore(VIEW, to);
   renderNow();
   events.emit('select', to);
@@ -1039,6 +1072,7 @@ export function init({ actions: injected, terminalHooks }) {
   events.on('select', noteAgent);
   const saved = readStore(VIEW);
   current = typeof saved === 'string' ? saved : SESSIONS;
+  noteVisit(current);
   if (current !== SESSIONS && store.data.loaded.workspaces && !store.workspace(current)) current = SESSIONS;
   layoutOf(SESSIONS);
   store.on('sessions', onSessions);

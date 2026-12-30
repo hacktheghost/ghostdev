@@ -32,7 +32,7 @@ export function openHarness(projectId) {
       const offLang = onLang(() => handle?.setTitle(titleOf(projectId)));
       return { canClose: () => view.canClose(), destroy() { offLang(); view.destroy(); root.remove(); } };
     },
-  });
+  }, wb.placeOf(projectId, 'harness:' + projectId));
   return handle;
 }
 

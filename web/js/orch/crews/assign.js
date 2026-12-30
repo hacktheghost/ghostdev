@@ -5,10 +5,10 @@ import { t } from '../../i18n/index.js';
 import { createDialog, dialogHead, openDialog } from '../../ui/dialog.js';
 import { button, field, isSubmitKey, option } from '../ui.js';
 import { errorText } from '../text.js';
+import { openAddProject } from '../../workspaces/projects.js';
+import { takes } from './model.js';
 import * as data from './data.js';
 import { portrait, projectName, roleName } from './ui.js';
-
-const takes = (crew, projectId) => crew.projects === 'all' || crew.projects.includes(projectId);
 
 /** { projectId, crewId, task, onDone(mission), onNewCrew } */
 export async function openAssign({ projectId, crewId, task, onDone, onNewCrew } = {}) {
@@ -18,13 +18,17 @@ export async function openAssign({ projectId, crewId, task, onDone, onNewCrew } 
   const dialog = createDialog('modal cr-assign');
   dialog.setAttribute('aria-labelledby', 'cr-assign-title');
   const head = dialogHead(task ? t('or_crAssignTaskTitle', { title: task.title }) : t('or_crAssignTitle'), dialog, 'cr-assign-title');
-  if (!data.crews.size) {
-    dialog.append(head, h('div', { class: 'ask' }, h('p', { text: t('or_crNoCrewsYet') }),
+  // What is missing before anything can be assigned, and the way to it.
+  const instead = (text, label, action) => {
+    dialog.append(head, h('div', { class: 'ask' }, h('p', { text }),
       h('div', { class: 'ask-actions' }, button(t('cancel'), () => dialog.close()),
-        button(t('or_crNew'), () => { dialog.close(); onNewCrew?.(); }, { kind: 'primary' }))));
+        button(label, () => { dialog.close(); action(); }, { kind: 'primary' }))));
     openDialog(dialog);
-    return;
-  }
+  };
+  const again = () => openAssign({ projectId, crewId, task, onDone, onNewCrew });
+  if (data.status.crews === 'error') { instead(errorText(data.status.error), t('retry'), again); return; }
+  if (!store.projects().length) { instead(t('or_crNoProjectsYet'), t('addProject'), () => openAddProject({ onAdded: again })); return; }
+  if (!data.crews.size) { instead(t('or_crNoCrewsYet'), t('or_crNew'), () => onNewCrew?.()); return; }
 
   const crewSelect = h('select', { id: 'cr-as-crew' });
   // Opened from a crew: on a project that crew works on, not on whichever comes first.
@@ -65,19 +69,21 @@ export async function openAssign({ projectId, crewId, task, onDone, onNewCrew } 
       h('span', { class: 'muted', text: roleName(m.role) }))));
     const outside = !!crew && !takes(crew, project.value);
     note.hidden = !!crew && !crew.paused && !outside;
-    add.hidden = !outside;
-    setText(add, outside ? t('or_crAddProject', { project: projectName(project.value) }) : '');
+    add.hidden = !outside && !crew?.paused;
+    setText(add, outside ? t('or_crAddProject', { project: projectName(project.value) }) : crew?.paused ? t('or_crUnpause') : '');
     setText(noteText, !crew ? t('or_crNoneForProject', { name: projectName(project.value) })
       : outside ? t('or_crNotInProject', { crew: crew.name, project: projectName(project.value) }) : crew.paused ? t('or_c_crew_paused') : '');
     submit.disabled = !crew || crew.paused || outside;
   }
   add.addEventListener('click', async () => {
     const crew = data.crews.get(crewSelect.value);
-    if (!crew || takes(crew, project.value)) return;
+    if (!crew) return;
+    const change = takes(crew, project.value) ? { paused: false } : { projects: [...crew.projects, project.value] };
+    wanted = crew.id;
     add.disabled = true;
     error.hidden = true;
     try {
-      await data.saveCrew({ id: crew.id, projects: [...crew.projects, project.value] });
+      await data.saveCrew({ id: crew.id, ...change });
       paintCrews();
     } catch (err) {
       setText(error, errorText(err));

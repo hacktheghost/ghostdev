@@ -52,10 +52,12 @@ function uncover() {
 
 /*
  * Open (or show) a tab. `build(root, tab)` fills it and returns { destroy() }; it runs again
- * when the language changes. `where` is the workbench view to open it in.
+ * when the language changes. `where` is the workbench view to open it in; a view about one
+ * project names it as `project` instead, and stays out of the workspaces of the others.
  */
-export function openView({ key, title, icon: name, build, where }) {
+export function openView({ key, title, icon: name, build, where, project }) {
   uncover();
+  const place = where || (project ? wb.placeOf(project, 'insight:' + key) : undefined);
   let handle = null;
   handle = wb.openPanelTab({
     type: 'insight',
@@ -83,7 +85,7 @@ export function openView({ key, title, icon: name, build, where }) {
         },
       };
     },
-  }, where);
+  }, place);
   return handle;
 }
 
