@@ -21,14 +21,27 @@ The agent starts in the same folder with the same permission mode, model and acc
 | Codex | `codex resume <id>` | that conversation. `resume --last` when the id is not known |
 | Antigravity CLI | `agy --conversation <id>` | that conversation. `--continue` when the id is not known |
 | Gemini CLI | `gemini --resume latest` | the latest one of the folder |
-| opencode, GitHub Copilot CLI, Qwen Code, Pi | `--continue` | the latest one of the folder |
+| Qwen Code | `qwen --resume <id>` | that conversation. `--continue` when the id is not known. A session in which nothing was ever said starts empty |
+| GitHub Copilot CLI | `copilot --session-id <id>` | that conversation. `--continue` when the id is not known |
+| Pi | `pi --session-id <id>` | that conversation. `--continue` when the id is not known |
+| opencode | `--continue` | the latest one of the folder |
 | Kiro CLI | `kiro-cli chat --resume` | the latest one of the folder |
 | Your own agents | their `resumeArgs` | what that does. Without `resumeArgs` it starts empty, and the tab says so |
 | Shell | | nothing: a new shell in the folder the old one was last in. Commands are not run again |
 
 Where the ids come from: Claude Code reports its own through its hooks. For Codex and Antigravity ghostdev reads it from the session records those CLIs keep, the same files that tell it what the agent is doing: they offer no option that prints the id of a running session.
 
-Sources: `--help` of Claude Code 2.1.358, Antigravity CLI 1.6.6 and Qwen Code 0.34.0; for the others the documentation cited in [research/agent-clis.md](research/agent-clis.md). The tests start stand-ins and compare the command lines (`server/test/resume.test.js`); resuming with the real CLIs has not been tried.
+Qwen Code, Copilot and Pi let whoever starts them choose the id, so ghostdev makes one up (a UUID) and starts them with `--session-id <id>`. Three things follow:
+
+- It takes a version that has the option: Qwen Code 0.12.0, Copilot CLI 1.0.51, Pi 0.76.0. An older one, or one whose `--version` does not answer, is started without, and continues the latest of the folder.
+- The id is that of the conversation the session began with. After `/clear`, or after opening another conversation from inside, a restart comes back to the first one; the other is in the CLI's own list (`/resume`).
+- Sessions started before this version of ghostdev, or with **Resume** from the menu of a workspace, have no known id until they are started again.
+
+For Qwen Code ghostdev looks for `projects/*/chats/<id>.jsonl` in its folder (only whether it is there), because `--resume` with an id that was not kept ends in an error. With `advanced.runtimeOutputDir` set those files are elsewhere, and it continues the latest.
+
+The other CLIs of the table have no such option: Codex, Antigravity, Kiro (`--resume-id` is for one that exists), opencode (`--session` too) and Gemini CLI (its reference documents `--resume` only). Claude Code has `--session-id`, but reports its id anyway, also after `/clear`.
+
+Sources: `--help` of Claude Code 2.1.358, Antigravity CLI 1.6.6 and Qwen Code 0.34.0; Copilot's [command reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference) and changelog; `docs/cli.md` and the changelog of [Pi](https://github.com/earendil-works/pi/tree/main/packages/coding-agent) (read on 2026-12-30); for the others the documentation cited in [research/agent-clis.md](research/agent-clis.md). The tests start stand-ins and compare the command lines (`server/test/resume.test.js`); resuming with the real CLIs has not been tried.
 
 ## What is not offered
 

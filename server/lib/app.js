@@ -86,7 +86,7 @@ function createApp(cfg, version, options = {}) {
     accountFor: (agent, account) => accounts.forSession(agent, account),
     started: () => { sessions.refresh(); poke(); }
   });
-  const agents = createAgents({ cfg, store, resolvePath });
+  const agents = createAgents({ cfg, store, resolvePath, versionOf: (def) => agentVersions.installed(def) });
   const projects = createProjects({ cfg, store, git, events });
   const workspaces = createWorkspaces({ cfg, store, events, git, projects, agents, launcher, launches, tmux, notices });
   const gitStats = createGitStats({ git, lookup: workspaces.gitTarget, onChange: workspaces.gitRefreshed, clients: events.clientCount });
@@ -198,7 +198,8 @@ function createApp(cfg, version, options = {}) {
     onLimit: (record, text) => { const def = agents.get(record.agent); const base = def && agents.traits.family(def); if (base && base.id === 'qwen') qwenUsage.hit(text, record.model); } });
   events.on('git', ({ ws } = {}) => { if (ws) gitStats.invalidate(ws); });
 
-  const restore = createRestore({ cfg, store, events, launches, tmux, workspaces, agents, notices, keepStopped: keepStopped.of });
+  const restore = createRestore({ cfg, store, events, launches, tmux, workspaces, agents, notices, keepStopped: keepStopped.of,
+    accountEnv: (agent, account) => accounts.forSession(agent, account).env });
   const hibernation = createHibernation({ restore, sessions, launches, workspaces, agents, tmux, screenOf: (id) => trait(id, 'screen'),
     watched: watching.has, keepAwake: keepAwake.of, minuteMs: options.minuteMs });
   monitor = createMonitor({ sessions, events, observers: [workspaces.observe, hibernation.observe] });

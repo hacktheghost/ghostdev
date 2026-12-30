@@ -108,7 +108,7 @@ test('routes get the same guards and error handling as the core', async () => {
 
 test('every agent can be read by a module, whatever its definition holds', async () => {
   const ids = await app.get('/probe/agents');
-  for (const id of ['claude', 'codex', 'gemini', 'antigravity', 'shell']) assert.ok(ids.includes(id), id);
+  for (const id of ['claude', 'codex', 'gemini', 'antigravity', 'qwen', 'shell']) assert.ok(ids.includes(id), id);
 });
 
 test('store is namespaced per module, events reach SSE clients', async () => {

@@ -145,7 +145,7 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     // it is true may coordinate (delegate, report, ...) without a permission prompt.
     agents: {
       // Without what cannot be copied: how it is trusted (functions) and its screen patterns.
-      get: (id) => { const { trust, screen, ...def } = agents.get(id) || {}; return def.id ? copy(def) : null; },
+      get: (id) => { const { trust, screen, kept, ...def } = agents.get(id) || {}; return def.id ? copy(def) : null; },
       check: async (id, options) => { await agents.prepare(id, Object.assign({}, options)); },
       allowCrewCommands: (fn) => hookSettings.allowCrewCommandsWhen(fn),
       // allowCommands(fn(workspaceId) -> [`ghostdev` commands]): also run without a prompt there.

@@ -180,6 +180,8 @@ function createAgentVersions({ cfg, agents, resolvePath, terminal, events = null
   return {
     enabled,
 
+    // The installed version of a built-in, or null: what it takes to know which options it has.
+    installed: async (def) => (def.setup ? (await installedOf(def)).version : null),
     // { updates, agents: [...] }. `refresh` reads the installed versions again; the registry
     // keeps its own pace whatever the caller asks.
     async view({ refresh = false } = {}) {

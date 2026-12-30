@@ -51,7 +51,7 @@ What an agent can do is declared once, with the agent (`BUILTINS` in `server/lib
 | Choose a model at launch | yes, list | yes, list | yes, list | no: its interface takes no `--model` | yes, typed name | with `modelArg` |
 | Where the list comes from | the CLI, else table | `codex debug models`, else table | `agy models`, else table | `opencode models` | Qwen: the CLI, else table; the others none | as the CLI it runs |
 | Change model in a session | yes, `/model NAME`; also becomes its default | yes, opens its picker | yes, opens its picker; also becomes its default | yes, opens its picker | Qwen: yes, also becomes its default (not tried); the others no | as the CLI it runs |
-| Resume after a restart | the conversation | the conversation | the conversation | latest | latest | if defined |
+| Resume after a restart | the conversation | the conversation | the conversation | latest | Qwen, Copilot, Pi: the conversation, from the versions in [resume.md](../resume.md); Gemini, Kiro: latest | if defined |
 | State: working, finished | yes, hooks | yes, session log | yes, session log | partial: screen | partial: "the screen moved" | hooks, or as the CLI it runs |
 | State: waits for approval | yes, hooks | yes, screen pattern | partial: general patterns | yes, screen pattern | partial: general patterns | same |
 | State: stopped by a limit | yes | yes, session log | partial: usage only | no | no | same |

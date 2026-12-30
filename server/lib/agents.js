@@ -1,9 +1,13 @@
 'use strict';
 // Agent registry: built-in CLIs, user-defined ones, and how each is started.
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
 const P = require('path');
 const { HttpError } = require('./http');
 const { which } = require('./exec');
 const { cached, newId } = require('./util');
+const { compareVersions } = require('./agent-versions');
 const { trustArgs } = require('./agent-trust');
 const { createTraits } = require('./agent-traits');
 const { ownPath } = require('./agent-setup/own-tools');
@@ -23,10 +27,24 @@ const CONVERSATION_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 // comes from the vendor's documentation, see docs/agent-updates.md. version: the arguments that
 // print the installed version; latest: where the newest release is published; install and
 // update: the command line shown to the user, one for every platform or { posix, win32 }.
+// conversationArgs: { args, since } for a CLI that lets whoever starts it choose the id of the new
+// conversation, and the first version that does: it is then known from the start which one to
+// resume. An older version, or one that does not tell, is started without.
 // A value that could not be verified is null or absent: nothing is offered for it.
 // The other fields (provider, chat, log, screen, trust, modelSwitch, ...) say what the agent can
 // do; they are described in agent-traits.js and nothing outside asks for an agent by name.
 // superseded: { by: <agent id>, since: <date> } when the vendor replaced the CLI with another one.
+// Qwen Code writes chats/<id>.jsonl in the folder of the project once something is said, and only
+// <id>.runtime.json before that (seen with 0.34.0). true, false, or null when it has neither:
+// its files are somewhere else (advanced.runtimeOutputDir), or gone.
+function qwenKept(env, id) {
+  const projects = P.join(env.QWEN_RUNTIME_DIR || env.QWEN_HOME || P.join(env.HOME || env.USERPROFILE || os.homedir(), '.qwen'), 'projects');
+  let dirs = [];
+  try { dirs = fs.readdirSync(projects); } catch (e) { return null; }
+  const has = (suffix) => dirs.some((dir) => fs.existsSync(P.join(projects, dir, 'chats', id + suffix)));
+  return has('.jsonl') ? true : has('.runtime.json') ? false : null;
+}
+
 const BUILTINS = [
   {
     id: 'claude', name: 'Claude Code', command: 'claude', args: [], promptArg: 'positional', resumeArgs: ['--continue'],
@@ -125,6 +143,9 @@ const BUILTINS = [
   // none was run here. An agent only shows up when its command is installed.
   {
     id: 'copilot', provider: 'github', name: 'GitHub Copilot CLI', command: 'copilot', args: [], promptArg: 'flag:-i', resumeArgs: ['--continue'],
+    // docs.github.com, copilot-cli-reference: --session-id resumes that session, or starts it when
+    // there is none and it is a UUID. Since 1.0.51 (its changelog).
+    conversationArgs: { args: ['--session-id', '{id}'], since: '1.0.51' }, resumeSessionArgs: ['--session-id', '{id}'],
     permissionModes: { manual: [], auto: [], yolo: ['--allow-all'] }, modelArg: 'flag:--model', detect: 'activity',
     readOnly: ['--mode', 'plan'],
     setup: {
@@ -135,6 +156,9 @@ const BUILTINS = [
   },
   {
     id: 'qwen', provider: 'qwen', name: 'Qwen Code', command: 'qwen', args: [], promptArg: 'flag:--prompt-interactive', resumeArgs: ['--continue'],
+    // Both in `qwen --help` (0.34.0). --session-id is for a new one only, and must be a UUID; it is
+    // in the published 0.12.0 and not in 0.10.0. --resume with an id that was not kept ends in an error.
+    conversationArgs: { args: ['--session-id', '{id}'], since: '0.12.0' }, resumeSessionArgs: ['--resume', '{id}'], kept: qwenKept,
     permissionModes: { manual: ['--approval-mode', 'default'], auto: ['--approval-mode', 'auto-edit'], yolo: ['--approval-mode', 'yolo'] },
     readOnly: ['--approval-mode', 'plan'],
     modelArg: 'flag:--model', detect: 'activity',
@@ -167,6 +191,8 @@ const BUILTINS = [
   },
   {
     id: 'pi', provider: 'pi', name: 'Pi', command: 'pi', args: [], promptArg: 'positional', resumeArgs: ['--continue'], permissionModes: null,
+    // docs/cli.md of its repository: opens that session of the folder, or creates it. Since 0.76.0.
+    conversationArgs: { args: ['--session-id', '{id}'], since: '0.76.0' }, resumeSessionArgs: ['--session-id', '{id}'],
     // docs/cli.md of its repository: an allowlist, without bash, edit and write.
     readOnly: ['--tools', 'read,grep,find,ls'],
     modelArg: 'flag:--model', detect: 'activity',
@@ -278,10 +304,11 @@ function resumeKind(def, conversation) {
 }
 
 // The argv (and stdin) that starts `def`. `options` come from checkOptions().
-function buildCommand(def, options, settingsFile, { pluginDir, trustedDir } = {}, traits = createTraits(BUILTINS)) {
+// newConversation: the id for a new conversation, for an agent that takes one.
+function buildCommand(def, options, settingsFile, { pluginDir, trustedDir, newConversation = null } = {}, traits = createTraits(BUILTINS)) {
   if (def.id === 'shell') return { argv: [], stdin: null };
   const { prompt, permission, model, resume, conversation } = options;
-  const resumeArgs = !resume ? [] : conversation ? def.resumeSessionArgs.map((a) => a.replace('{id}', conversation)) : def.resumeArgs;
+  const resumeArgs = !resume ? (newConversation ? def.conversationArgs.args.map((a) => a.replace('{id}', newConversation)) : []) : conversation ? def.resumeSessionArgs.map((a) => a.replace('{id}', conversation)) : def.resumeArgs;
   // def.args may name a script or package ("npx x"), so everything else follows them.
   const argv = [def.path, ...def.args, ...resumeArgs];
   if (permission) argv.push(...(permission === READ_ONLY ? traits.trait(def, 'readOnly') : def.permissionModes[permission]));
@@ -301,7 +328,8 @@ function buildCommand(def, options, settingsFile, { pluginDir, trustedDir } = {}
   return { argv, stdin };
 }
 
-function createAgents({ cfg, store, resolvePath }) {
+// versionOf(def): the installed version of a built-in, or null (agent-versions.js).
+function createAgents({ cfg, store, resolvePath, versionOf = async () => null }) {
   const builtins = (cfg.fakeAgent ? BUILTINS.concat(FAKE) : BUILTINS).map((d) => Object.assign({ builtin: true }, d));
   const custom = () => store.get('agents') || {};
   const found = new Map(); // command -> cached lookup
@@ -322,7 +350,7 @@ function createAgents({ cfg, store, resolvePath }) {
 
   // `trust` and `screen` hold functions and patterns, which mean nothing to a client.
   async function describe(def) {
-    const { trust, screen, ...plain } = def;
+    const { trust, screen, kept, conversationArgs, ...plain } = def;
     return Object.assign(plain, {
       provider: traits.trait(def, 'provider'), capabilities: traits.capabilities(def),
       available: def.id === 'shell' || !!(await lookup(def.command))
@@ -357,7 +385,16 @@ function createAgents({ cfg, store, resolvePath }) {
         }
       }
       const resolved = Object.assign({ path }, def);
-      return { agent: resolved, prompted: !!checked.prompt, command: (settingsFile, extra) => buildCommand(resolved, checked, settingsFile, extra, traits) };
+      const names = !checked.resume && def.conversationArgs ? await versionOf(def).catch(() => null) : null;
+      const chooses = !!names && compareVersions(names, def.conversationArgs.since) >= 0;
+      return {
+        agent: resolved, prompted: !!checked.prompt,
+        // -> { argv, stdin, conversation }: the id of the conversation this starts, when it was chosen.
+        command(settingsFile, extra) {
+          const newConversation = chooses ? crypto.randomUUID() : null;
+          return Object.assign(buildCommand(resolved, checked, settingsFile, Object.assign({}, extra, { newConversation }), traits), { conversation: newConversation });
+        }
+      };
     },
 
     save(input) {
