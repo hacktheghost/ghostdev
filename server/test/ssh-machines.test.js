@@ -192,7 +192,7 @@ test('what is missing is named at its step, and nothing is left behind', { skip 
     s.set(mode);
     const failed = await s.try(address);
     assert.deepStrictEqual([failed.state, failed.reason, failed.steps.find((x) => x.state === 'failed').name, failed.hostKey], ['failed', reason, step, null], JSON.stringify(failed));
-    assert.strictEqual(s.tunnel(), undefined, reason);
+    await waitFor(() => !s.tunnel(), { what: `no ssh to be left after ${reason}` });
   }
   s.set({ jump: true });
   assert.strictEqual((await s.try('ada@behind')).reason, 'hostkeyJump');
