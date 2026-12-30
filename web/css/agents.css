@@ -21,6 +21,12 @@
 
 .agent-can { white-space: normal; }
 
+.ag-changed { display: flex; gap: 8px; margin: 0 0 12px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: var(--radius); font-size: 12px; line-height: 1.45; }
+.ag-changed > .icon { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--warn); }
+.ag-changed > div { flex: 1; min-width: 0; }
+.ag-changed p { margin: 0; }
+.ag-changed .ag-files { margin: 4px 0; }
+
 /* ---- over a session ---- */
 .ag-strip { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 6px 4px 10px; border-bottom: 1px solid var(--line-strong); background: var(--surface); font-size: 12.5px; }
 .ag-strip[hidden] { display: none; }

@@ -160,6 +160,7 @@ export async function openHandoff(session, kind) {
   const modelField = h('label', { class: 'field-block' }, h('span', { class: 'field-label', text: t('model') }), model);
   const permission = h('select', { id: 'ag-permission' });
   const permissionBox = permissionField(permission);
+  const rule = h('p', { class: 'field-hint', id: 'ag-rule' });
   const text = h('textarea', { id: 'ag-text', rows: '14', spellcheck: 'false' });
   text.value = draft.text;
   const alert = h('p', { class: 'form-error', role: 'alert', hidden: true });
@@ -171,8 +172,10 @@ export async function openHandoff(session, kind) {
     limitNote,
     h('label', { class: 'field-block' }, h('span', { class: 'field-label', text: t('ag_brief') }), text),
     h('p', { class: 'field-hint', text: notes.join(' ') }),
-    h('p', { class: 'field-hint', text: review ? t('ag_reviewOnly') : t('ag_sameFolder', { agent: from }) }),
+    rule,
     alert);
+  const sayRule = () => setText(rule, !review ? t('ag_sameFolder', { agent: from }) : t(permission.value === 'readonly' ? 'ag_reviewLocked' : 'ag_reviewOnly'));
+  permission.addEventListener('change', sayRule);
   const syncLimit = () => showLimitWarning(limitNote, {
     agent: chosen, model: modelField.hidden ? '' : model.value, pick: (name) => { model.value = name; syncLimit(); model.focus(); },
   });
@@ -182,10 +185,12 @@ export async function openHandoff(session, kind) {
   function sync() {
     const def = agentById(chosen);
     const modes = def?.permissionModes ? ['manual', 'auto', 'yolo'].filter((m) => m in def.permissionModes) : [];
-    permission.replaceChildren(...modes.map((m) => h('option', { value: m, text: t('perm_' + m) })));
+    if (review && def?.capabilities?.readOnly) modes.unshift('readonly');
+    permission.replaceChildren(...modes.map((m) => h('option', { value: m, text: m === 'readonly' ? t('ag_permReadonly') : t('perm_' + m) })));
     // Never more freedom than usual for somebody new to the work.
     permission.value = !review && modes.includes(settings.lastPermission) && settings.lastPermission !== 'yolo' ? settings.lastPermission : modes[0] || '';
     permissionBox.hidden = !modes.length;
+    sayRule();
     modelField.hidden = !can(def, 'model').ok;
     picker.sync();
     syncLimit();
@@ -223,6 +228,21 @@ export async function openHandoff(session, kind) {
 }
 
 // ---- the review, next to the work ----
+
+// What changed in the folder while the reviewer worked, which should be nothing; null if so.
+function changedNode(changed, agent) {
+  if (!changed) return null;
+  if (changed.unknown) return h('p', { class: 'field-hint', text: t('ag_changedUnknown') });
+  const { files, head, staged } = changed;
+  if (!files.length && !head && !staged) return null;
+  const kinds = { added: 'ag_kindAdded', modified: 'ag_kindModified', deleted: 'ag_kindDeleted' };
+  return h('div', { class: 'ag-changed', role: 'alert' }, icon('blocked'), h('div', {},
+    h('p', {}, h('strong', { text: files.length ? t('ag_changedFiles', { n: files.length }) : t(head ? 'ag_changedHead' : 'ag_changedStaged') })),
+    files.length ? h('ul', { class: 'ag-files' }, files.slice(0, 30).map((f) => h('li', {}, h('code', { text: f.path }), h('span', { class: 'muted', text: t(kinds[f.kind]) }))),
+      files.length > 30 ? h('li', { class: 'muted', text: t('ag_moreFiles', { n: files.length - 30 }) }) : null) : null,
+    files.length && head ? h('p', { text: t('ag_changedHead') }) : null,
+    h('p', { text: t('ag_changedWho', { agent }) })));
+}
 
 function answerNode(said, agent) {
   if (!said) return h('p', { class: 'muted', text: t('ag_nothingSaid') });
@@ -262,16 +282,16 @@ export async function openReview(id) {
   }
   const statusOf = (who) => { const info = store.session(who.s); return info ? store.sessionStatus(info) : who.state; };
   function side(el, title, who, ...content) {
-    el.replaceChildren(h('header', { class: 'ag-side-head' }, agentMark(who.agent), h('h3', { text: t(title, { agent: called(who) }) }), h('span', { class: 'dot st-' + (who.state === 'ended' ? 'shell' : statusOf(who)) })), ...content);
+    el.replaceChildren(h('header', { class: 'ag-side-head' }, agentMark(who.agent), h('h3', { text: t(title, { agent: called(who) }) }), h('span', { class: 'dot st-' + (who.state === 'ended' ? 'shell' : statusOf(who)) })), ...content.filter(Boolean));
   }
   function paint() {
     if (!data) return;
     const of = store.agentName(data.from.agent);
-    const next = JSON.stringify([data.from.said, data.result, data.files, statusOf(data.from), statusOf(data.to), document.documentElement.lang]);
+    const next = JSON.stringify([data.from.said, data.result, data.files, data.changed, statusOf(data.from), statusOf(data.to), document.documentElement.lang]);
     if (next !== sig) {
       sig = next;
       const at = [work.scrollTop, review.scrollTop];
-      side(review, 'ag_sideReview', data.to, answerNode(data.result, store.agentName(data.to.agent)));
+      side(review, 'ag_sideReview', data.to, changedNode(data.changed, store.agentName(data.to.agent)), answerNode(data.result, store.agentName(data.to.agent)));
       const files = data.files || [];
       side(work, 'ag_sideWork', data.from, answerNode(data.from.said, of),
         h('h4', { text: files.length ? t('ag_files', { n: files.length }) : t('ag_noFiles') }),

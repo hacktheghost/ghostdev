@@ -19,6 +19,7 @@ const P = require('path');
 const { resolveIn } = require('../lib/paths');
 const { newId, createValidators, refuser, oneLine } = require('./orchestration/common');
 const brief = require('./handoff/brief');
+const watch = require('./handoff/watch');
 
 const fsp = fs.promises;
 const FOLDER = '.ghostdev/handoff';
@@ -28,6 +29,7 @@ const MAX_KEPT = 200;
 const RETRY_MS = 2000;
 const FEED_MAX = 16000;
 const FILES_MAX = 2000;
+const STARTING_MS = 10000; // a session not listed yet; a pause within a turn
 
 exports.register = (app) => {
   const { HttpError } = app;
@@ -37,7 +39,7 @@ exports.register = (app) => {
   let timer = null, feeding = false, stopped = false;
 
   const persist = () => app.store.set('records', records);
-  const view = ({ text, ...r }) => structuredClone(r);
+  const view = ({ text, before, ...r }) => structuredClone(r);
   function save(record, changes = {}) {
     Object.assign(record, changes);
     persist();
@@ -62,12 +64,14 @@ exports.register = (app) => {
   // "Claude Code (Opus 5.5)"
   const called = (agent, model) => (model ? `${agent.name} (${app.models.describe(agent.id, model).name})` : agent.name);
 
+  const gitIn = (ws) => async (args, { cwd = ws.path, input } = {}) => {
+    const r = await app.exec('git', ['-c', 'core.quotepath=off', '-c', 'core.fsmonitor=', ...args], { cwd, input, timeout: 15000, env: { GIT_OPTIONAL_LOCKS: '0' } }).catch(() => ({ code: 1, stdout: '' }));
+    return r.code === 0 ? r.stdout : null;
+  };
+
   // Changed since the base of the workspace, committed or not. null: not a repository.
   async function changes(ws) {
-    const git = async (...args) => {
-      const r = await app.exec('git', ['-c', 'core.quotepath=off', '-c', 'core.fsmonitor=', ...args], { cwd: ws.path, timeout: 15000, env: { GIT_OPTIONAL_LOCKS: '0' } }).catch(() => ({ code: 1, stdout: '' }));
-      return r.code === 0 ? r.stdout : null;
-    };
+    const git = (...args) => gitIn(ws)(args);
     const status = await git('status', '--porcelain', '-z', '--untracked-files=all');
     if (status === null) return { files: null, base: null };
     const fork = ws.base ? await git('merge-base', '--end-of-options', ws.base, 'HEAD') : null;
@@ -152,6 +156,55 @@ exports.register = (app) => {
     return `${FOLDER}/${name}`;
   }
 
+  // ---- what changes while somebody reviews ------------------------------------------------
+
+  // `before` is the state when the reviewer began a turn, until that turn has ended; `changed`
+  // what was different then, over all its turns: { files, head, staged }, or { unknown: true }.
+  // It says that files changed, not who did it: the user and the first agent share the folder.
+  const seen = new Map();   // review id -> { listed, worked, ended: { at, state } }
+  const taking = new Map(); // review id -> the last step under way, one at a time
+  const of = (r) => { if (!seen.has(r.id)) seen.set(r.id, { listed: false, worked: false, ended: null }); return seen.get(r.id); };
+  const stateNow = (r) => { const ws = app.workspaces.get(r.ws); return ws ? watch.snapshot(gitIn(ws)).catch(() => null) : null; };
+  function step(r, fn) {
+    const next = (taking.get(r.id) || Promise.resolve()).then(fn).catch((e) => console.error(`[handoff] ${e.message}`));
+    taking.set(r.id, next);
+    return next.finally(() => { if (taking.get(r.id) === next) taking.delete(r.id); });
+  }
+  const settle = (r) => step(r, async () => {
+    const ws = app.workspaces.get(r.ws);
+    if (!r.before || !ws) return;
+    const after = await stateNow(r);
+    const found = after && await watch.compare(gitIn(ws), r.before, after);
+    const old = r.changed && !r.changed.unknown ? r.changed : { files: [], head: false, staged: false };
+    const files = found && new Map([...old.files, ...found.files].map((f) => [f.path, f]));
+    Object.assign(of(r), { worked: false, ended: { at: Date.now(), state: after } });
+    save(r, { before: null, changed: found ? { files: [...files.values()].slice(0, FILES_MAX), head: old.head || found.head, staged: old.staged || found.staged } : { unknown: true } });
+  });
+  // Another turn. One that follows at once was only a pause: nothing in between is missed.
+  const reopen = (r) => step(r, async () => {
+    if (r.before || r.feed || !r.changed || r.changed.unknown) return;
+    const { ended } = of(r);
+    r.before = ended && ended.state && Date.now() - ended.at < STARTING_MS ? ended.state : await stateNow(r);
+    if (!r.before) r.changed = { unknown: true };
+    persist();
+  });
+  function hasEnded(r, session) {
+    const now = of(r);
+    if (!session) return now.listed || Date.now() - r.createdAt > STARTING_MS;
+    now.listed = true;
+    if (session.state === 'busy' || session.state === 'perms') { now.worked = true; return false; }
+    return session.state !== 'input' || session.attention === 'finished' || now.worked;
+  }
+  app.events.on('sessions', (list) => {
+    if (stopped || !Array.isArray(list)) return;
+    for (const r of records) {
+      if (r.kind !== 'review' || (!r.before && !r.changed)) continue;
+      const session = list.find((s) => s.name === r.to.s);
+      if (r.before) { if (hasEnded(r, session)) settle(r); }
+      else if (session && session.state === 'busy') { of(r).worked = true; reopen(r); }
+    }
+  });
+
   // ---- starting -------------------------------------------------------------------
 
   async function start(body) {
@@ -161,7 +214,10 @@ exports.register = (app) => {
     const all = await app.agents.list();
     const to = all.find((a) => a.id === body.agent);
     if (!to || to.id === 'shell') throw refuse(400, 'agent.notFound', 'no such agent');
-    const model = body.model || null, permission = body.permission || null;
+    const model = body.model || null;
+    // A reviewer that nobody gave a mode gets the one that cannot edit, or the one that asks.
+    const careful = to.capabilities.readOnly ? 'readonly' : to.capabilities.permissionModes.includes('manual') ? 'manual' : null;
+    const permission = body.permission || (kind === 'review' ? careful : null);
     const takesPrompt = !!to.capabilities.prompt;
     await app.agents.check(to.id, { model, permission, prompt: takesPrompt ? 'x' : undefined });
 
@@ -170,6 +226,7 @@ exports.register = (app) => {
     const prompt = kind === 'review'
       ? `Review the work of another agent as described in ${file}: read that file first, and change nothing.`
       : `Continue the work of another agent as described in ${file}: read that file first.`;
+    const before = kind === 'review' ? await watch.snapshot(gitIn(ws)).catch(() => null) : null;
     let started;
     try {
       started = await app.workspaces.terminal(ws.id, { agent: to.id, model, permission, prompt: takesPrompt ? prompt : undefined });
@@ -180,7 +237,8 @@ exports.register = (app) => {
     const record = {
       id, ws: ws.id, kind, createdAt: Date.now(), file,
       from: { s: session.name, agent: session.agent, model: modelOf(session) }, to: { s: started.session, agent: to.id, model },
-      limited: !!session.limit, prompt: takesPrompt ? null : prompt, result: null, feed: null
+      limited: !!session.limit, prompt: takesPrompt ? null : prompt, result: null, feed: null,
+      ...(kind === 'review' ? { permission, before, changed: before ? null : { unknown: true } } : {})
     };
     records.push(record);
     while (records.length > MAX_KEPT) records.shift();
@@ -213,6 +271,7 @@ exports.register = (app) => {
     const a = live(record.from.s), b = live(record.to.s);
     const [work, answer, changed] = await Promise.all([answerOf(record.from.s, a), answerOf(record.to.s, b), ws ? changes(ws) : { files: null, base: null }]);
     const state = b ? b.state : 'ended';
+    if (record.before && hasEnded(record, b)) await settle(record);
     // Kept, so that the answer outlives the session it was given in.
     if (answer && state !== 'busy' && (!record.result || record.result.text !== answer.text)) { record.result = answer; persist(); }
     return Object.assign(view(record), {
@@ -231,6 +290,7 @@ exports.register = (app) => {
     if (record.feed && !record.feed.deliveredAt) throw refuse(409, 'handoff.feeding', 'the review is already on its way');
     const text = valid.text(body.text, 'text', { max: FEED_MAX, required: true });
     await sessionOf(record.from.s); // still there
+    if (record.before) await settle(record); // what the first agent does next is not the reviewer's
     const file = await write(record.ws, `${record.id}-review-${newId()}.md`, text);
     save(record, { feed: { file, at: Date.now(), deliveredAt: null, readAt: null, waiting: null } });
     await pump();
@@ -272,6 +332,7 @@ exports.register = (app) => {
     timer = !stopped && pending() ? setTimeout(pump, RETRY_MS).unref() : null;
   }
   app.sessions.onPrompt((session) => {
+    for (const r of records) if (r.kind === 'review' && r.to.s === session && r.changed) reopen(r);
     for (const r of records) if (r.from.s === session && r.feed && r.feed.deliveredAt && !r.feed.readAt) save(r, { feed: Object.assign({}, r.feed, { readAt: Date.now() }) });
   });
 

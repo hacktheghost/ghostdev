@@ -8,6 +8,8 @@
 //   chat         the chat adapter that reads its conversation (modules/chat/adapters.js)
 //   log          true when that record also tells the state of the session (agent-logs.js)
 //   endOptions   true when a positional prompt needs "--" before it
+//   readOnly     the arguments that start it unable to edit files, or as near as it has: a
+//                command it runs may still write, once the user allows it
 //   trust        { args(dir), unless: [options] }: trust a folder for this session only
 //   modelSwitch  { command, savesDefault, menu }: what to type to change the model in a session;
 //                "{model}" is replaced, `menu` means the agent asks for the model itself
@@ -65,6 +67,7 @@ function createTraits(builtins) {
       modelSwitch: !change ? null : change.menu ? 'menu' : 'command',
       modelSaved: !!(change && change.savesDefault),
       permissionModes: def.permissionModes ? Object.keys(def.permissionModes) : [],
+      readOnly: !shell && !!trait(def, 'readOnly'),
       prompt: !def.promptArg || def.promptArg === 'none' ? null : def.promptArg === 'stdin' ? 'stdin' : 'argument',
       context: hooks || log && trait(def, 'context') === true,
       files: hooks ? 'events' : 'output'

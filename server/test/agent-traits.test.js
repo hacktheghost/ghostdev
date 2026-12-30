@@ -2,7 +2,7 @@
 // What each agent can do, and how the screen of one without hooks reads.
 const test = require('node:test');
 const assert = require('node:assert');
-const { BUILTINS } = require('../lib/agents');
+const { BUILTINS, buildCommand, checkOptions } = require('../lib/agents');
 const { createTraits, readScreen } = require('../lib/agent-traits');
 const { typingHazard } = require('../lib/typing-guard');
 const { plainState } = require('../lib/sessions');
@@ -25,6 +25,16 @@ test('capabilities say what an agent has, and what it has not', () => {
   assert.deepStrictEqual([opencode.state, opencode.chat, opencode.model, opencode.modelSwitch], ['screen', null, false, 'menu']);
   const shell = traits.capabilities(def('shell'));
   assert.deepStrictEqual([shell.state, shell.chat, shell.prompt, shell.family], [null, null, null, 'shell'].slice(0, 3).concat(null));
+});
+
+test('read-only: the CLI enforces it, where it can', () => {
+  const argv = (agent, prompt = 'look') => buildCommand(Object.assign({ path: 'x' }, agent), checkOptions(agent, { permission: 'readonly', prompt }), null).argv.slice(1);
+  assert.deepStrictEqual(argv(def('claude')), ['--permission-mode', 'manual', '--disallowedTools', 'Edit,Write,NotebookEdit', '--', 'look']);
+  assert.deepStrictEqual(argv(def('codex')), ['--sandbox', 'read-only', '--ask-for-approval', 'on-request', '--', 'look']);
+  assert.deepStrictEqual(argv(def('antigravity')).slice(0, 2), ['--mode', 'plan']);
+  assert.deepStrictEqual(argv({ id: 'mine', name: 'Mine', command: '/opt/codex', args: ['-x'], promptArg: 'none', detect: 'activity' }, null), ['-x', '--sandbox', 'read-only', '--ask-for-approval', 'on-request']);
+  assert.deepStrictEqual(BUILTINS.filter((d) => !traits.capabilities(d).readOnly).map((d) => d.id), ['opencode', 'kiro', 'shell']);
+  assert.throws(() => argv(def('kiro')), (e) => e.extra.code === 'agent.noPermissionMode');
 });
 
 test('a custom agent is the CLI its command runs', () => {
