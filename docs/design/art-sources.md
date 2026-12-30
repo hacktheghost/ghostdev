@@ -19,6 +19,9 @@ Tool: built-in `image-generator` subagent (Nano Banana). No API key, no paid API
 | `ambient-bg` | 1280×720 (3.5 KB / 1.4 KB) | 2560×1440 (11.9 KB / 2.9 KB) | Ultra-minimal dark obsidian-charcoal sky (`#0B0C0F`–`#12151E`) with faint diffuse butter-cream and dusty indigo nebula wisps and sparse pinpoint stars; no characters/text. |
 | `ghost-expressions` | 800×450 (16.1 KB / 8.7 KB) | 1600×900 (35.4 KB / 15.4 KB) | 4×2 grid of 8 consistent butter-yellow clay ghost avatars on `#0F1117` with zero text/borders: idle, celebrating, thinking, working, needs-you, confused, sleeping, waving. Also sliced to `web/img/art/avatars/ghost-<name>-{1x,2x}.webp`. |
 | `celebration-glow` | 640×360 (2.7 KB / 1.3 KB) | 1280×720 (7.1 KB / 2.8 KB) | Centered soft luminous butter-yellow to mint-emerald halo with out-of-focus bokeh specks fading seamlessly to `#0B0C0F`; no confetti, text, or characters. |
+| `chat-empty` | 440×248 (2.7 KB / 2.3 KB) | 880×495 (6.1 KB / 4.2 KB) | Matte 3D-clay butter-yellow ghost listening with a hopeful smile below a matte charcoal empty speech bubble with dashed placeholder bars, mint and butter four-point sparkles on `#0F1117`; zero text/logos. (2026-12-29, built-in `image-generator` / Nano Banana.) |
+| `changes-empty` | 440×248 (3.1 KB / 2.6 KB) | 880×495 (6.8 KB / 4.9 KB) | Matte 3D-clay butter-yellow ghost resting beside two identical matte charcoal file cards with a glowing mint checkmark spark between them on `#0F1117`; zero text/logos. (2026-12-29, built-in `image-generator` / Nano Banana.) |
+| `agents-empty` | 440×248 (2.6 KB / 2.1 KB) | 880×495 (5.7 KB / 3.8 KB) | Matte 3D-clay butter-yellow ghost beside an empty matte charcoal terminal frame with prompt chevron, glowing butter cursor bar, and a mint sparkle on `#0F1117`; zero text/logos. (2026-12-29, built-in `image-generator` / Nano Banana.) |
 
 ## Vector SVG Fallbacks (`web/img/art/*.svg`)
 
@@ -35,6 +38,11 @@ Tool: built-in `image-generator` subagent (Nano Banana). No API key, no paid API
 | `no-terminals.svg` | Workbench "no terminals in this workspace" (waving ghost + terminal card) | Hand-written inline SVG matching `web/brand/ghost.svg` |
 | `chat-empty.svg` | Chat empty / waiting card (ghost + empty speech bubble) | Hand-written inline SVG matching `web/brand/ghost.svg` |
 | `browser-empty.svg` | Agent Browser empty/closed (ghost peeking over a browser frame) | Hand-written inline SVG matching `web/brand/ghost.svg` |
+| `agents-empty.svg` | Empty agents list (ghost beside empty terminal prompt) | Hand-written inline SVG matching `web/brand/ghost.svg` |
+| `changes-empty.svg` | Empty diffs/changes/compare (ghost beside two identical files + mint check) | Hand-written inline SVG matching `web/brand/ghost.svg` |
+| `first-run.svg` | Sidebar first run / welcome (ghost waving beside two folders) | Hand-written inline SVG matching `web/brand/ghost.svg` |
+| `search-empty.svg` | Empty search results (ghost with slate magnifying glass over dashed box) | Hand-written inline SVG matching `web/brand/ghost.svg` |
+| `crews-empty.svg` | Empty crews / missions (ghost beside three role pedestals) | Hand-written inline SVG matching `web/brand/ghost.svg` |
 
 ## Mascot, Mini Ghost & Moments
 

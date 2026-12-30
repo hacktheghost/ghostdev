@@ -10,6 +10,7 @@ import * as wb from '../workbench/index.js';
 import { sessionLabel, terminalLabel } from '../sessions/labels.js';
 import { withMachine } from '../machines/index.js';
 import { agentMark, setMark } from '../agents/index.js';
+import { createArt } from '../fx/art.js';
 
 const SEEN = 'ghost.dev.inboxSeen';
 let seen = Number(readStore(SEEN, 0)) || 0;
@@ -99,7 +100,13 @@ export function renderInbox() {
   const empty = $('inbox-empty');
   const emptyArt = $('inbox-empty-art');
   empty.hidden = list.length > 0;
-  if (emptyArt) emptyArt.hidden = list.length > 0;
+  if (emptyArt) {
+    emptyArt.hidden = list.length > 0;
+    if (!list.length && !emptyArt.childElementCount) {
+      const art = createArt('inbox-zero', 'fx-art is-compact is-alive');
+      if (art) emptyArt.append(art);
+    }
+  }
   setText(empty, t(filter === 'needs' && store.data.notices.length ? 'nothingWaiting' : 'inboxEmpty'));
 }
 

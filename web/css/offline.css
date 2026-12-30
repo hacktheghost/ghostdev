@@ -7,6 +7,7 @@ body {
 }
 main { max-width: 360px; }
 img { display: block; margin-bottom: 16px; }
+picture img { width: 220px; height: auto; border-radius: 8px; }
 h1 { font-size: 16px; margin: 0 0 8px; }
 p { margin: 0 0 12px; color: #b4b7be; }
 a {
