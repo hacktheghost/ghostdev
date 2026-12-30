@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createLimiter, localId, machineOf, mapAnswer, mapEvent, route } from '../ids.js';
-import { hueOf, initialOf, machineRows, stateKey, unknownSession } from '../model.js';
+import { hueOf, initialOf, machineRows, sshText, stateKey, unknownSession } from '../model.js';
 import strings from '../../i18n/machines.js';
 
 const M = 'mk3v9x2pq', N = 'mzzzzzzz1';
@@ -95,10 +95,23 @@ test('every text in four languages with the same values; every state, code and k
     for (const reason of reasons) assert.ok(strings[stateKey({ state, reason })], `${state} ${reason}`);
   }
   const root = new URL('../../../../', import.meta.url);
-  const server = ['server/modules/machines.js', 'server/modules/machines/link.js'].map((f) => fs.readFileSync(new URL(f, root), 'utf8')).join('');
+  const server = ['server/modules/machines.js', 'server/modules/machines/link.js', 'server/modules/machines/ssh-jobs.js'].map((f) => fs.readFileSync(new URL(f, root), 'utf8')).join('');
   // The insecure address is asked about, not told; a bad ticket is the terminal's business.
   for (const [, code] of server.matchAll(/'machine\.(\w+)'/g)) assert.ok(['insecure', 'badTicket'].includes(code) || strings['mc_e_' + code], code);
-  for (const f of ['machines/index.js', 'machines/dialog.js', 'workspaces/new-dialog.js', 'app/commands.js', 'panels/ctx.js', 'panels/info.js']) {
+  for (const f of ['machines/index.js', 'machines/dialog.js', 'machines/ssh.js', 'workspaces/new-dialog.js', 'app/commands.js', 'panels/ctx.js', 'panels/info.js']) {
     for (const [, key] of fs.readFileSync(new URL('web/js/' + f, root), 'utf8').matchAll(/t\('(mc_\w+)'/g)) assert.ok(strings[key], `${f}: ${key}`);
   }
+});
+
+test('every reason and step of a machine added by SSH has its words', () => {
+  const read = (f) => fs.readFileSync(new URL('../../../../server/modules/machines/' + f, import.meta.url), 'utf8');
+  const code = ['ssh.js', 'ssh-tunnel.js', 'ssh-jobs.js'].map(read).join('\n');
+  const reasons = new Set([...code.matchAll(/(?:'(?:attention|offline)', |reason: )'(\w+)'/g)].map((m) => m[1]).filter((r) => !['attention', 'offline', 'refused'].includes(r)));
+  for (const more of ['nodeOld', 'tmux', 'script', 'newer', 'older', 'tooMany']) reasons.add(more);
+  assert.ok(reasons.size > 18, [...reasons].join());
+  for (const r of reasons) assert.ok(!/^mc_/.test(sshText(r)) && !/\{(?!version|max|name)/.test(sshText(r)), r);
+  assert.equal(stateKey({ state: 'attention', reason: 'auth' }), 'mc_attention');
+  const steps = /const STEPS = \[(.*?)\]/.exec(code)[1].match(/\w+/g);
+  for (const s of steps) assert.ok(strings['mc_step_' + s], s);
+  for (const s of ['waiting', 'running', 'done', 'failed', 'asking']) assert.ok(strings['mc_is_' + s], s);
 });

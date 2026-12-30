@@ -79,6 +79,7 @@ function createGateway({ cfg, dispatch, terminal = {}, webRoot, enterKey = '', p
   const termRoot = P.join(root, 'term');
   const secret = crypto.randomBytes(32).toString('base64url');
   let keyLeft = enterKey; // spent by the first good request
+  const sshKeys = !!(cfg && cfg.env && cfg.env.GHOSTDEV_SSH_KEYS);
 
   const hosts = () => { const p = port(); return [`127.0.0.1:${p}`, `localhost:${p}`, `[::1]:${p}`]; };
   const preview = cfg && cfg.env ? previewConfig(cfg) : null;
@@ -193,6 +194,9 @@ function createGateway({ cfg, dispatch, terminal = {}, webRoot, enterKey = '', p
       res.end(body);
       return undefined;
     }
+    // The copy on a machine added by SSH: home comes with a key of its own, which these check
+    // (modules/machines/peer.js). Nothing else here opens for it.
+    if (sshKeys && path.startsWith('/api/peer/')) return api(req, res, req.url.slice(4));
     // 5. Everything below is the user's.
     if (enterKey && !same(cookieOf(req, COOKIE), secret)) throw refuse(401, 'open ghostdev from its own window', 'gateway.auth');
 

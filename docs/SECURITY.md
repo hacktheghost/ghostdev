@@ -135,6 +135,14 @@ Off until the user adds a machine or lets one in. Guide: [machines.md](machines.
 - With `GHOSTDEV_AUTH=password`, "sign everybody out" and a new password end the access of every machine. Without a sign-in, whoever can open ghostdev, local processes included, can let a machine in.
 - Over plain `http` the token travels readable. ghostdev asks before it does that.
 
+Machines added [by SSH](machines.md#by-ssh):
+
+- The system's `ssh` does it, with `BatchMode=yes` and `StrictHostKeyChecking=yes`. ghostdev never handles private keys, passwords or passphrases, and does not forward the agent.
+- An unknown host key is shown with its fingerprint and written to the user's `known_hosts` only after an explicit yes that names that fingerprint. A changed one is refused and never replaced. Accepting without comparing is trust on first use, with its risk.
+- The address is checked by shape, passed as arguments after `--`, and never through a shell. A leading `-` is refused. Remote commands are constant texts.
+- A copy of this server is written to `~/.ghostdev/remote` (0700) and runs there as that user, on loopback, reached through `ssh -L` between two loopback ports. Other users of that machine can connect to the port, and get `401`: the gateway's key is random and discarded, and `/api/peer/` wants the token of the pair, of which only the SHA-256 is there.
+- **Weak points.** The token is sent to whatever listens on the port: a local user of the other machine who takes it while its server is down can collect the token and use it from there once the server is back. The same holds for the forwarded port here, in the instant between ssh ending and ghostdev noticing. And this ghostdev can do whatever the SSH keys and the agent of its user can.
+
 ## Built-in sign-in
 
 Off by default (`GHOSTDEV_AUTH=off`): nothing below exists then, no route asks for anything new and no file is written. `GHOSTDEV_AUTH=password` turns it on; any other value stops the server at start instead of leaving it open. Setting it up: [configuration.md](configuration.md#built-in-sign-in).
