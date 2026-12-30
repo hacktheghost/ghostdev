@@ -135,6 +135,7 @@ On Linux (this machine has no WebKitGTK, no pkg-config and no display):
 
 ## Not verified
 
+- **Files dropped on the window.** `disable_drag_drop_handler` should leave them to the page on Windows ([files-drop.md](../docs/files-drop.md)); no window has been tried.
 - **The application has never been linked or run**, on any system. `cargo check -p ghostdev-desktop` on Linux stops at `libdbus-sys` (no pkg-config), as expected. Type-checking for `windows-gnu` says the calls exist with those types; it says nothing about behaviour, and CI builds for `windows-msvc`.
 - `.github/workflows/desktop.yml`: the steps up to the host's tests and the installer build have run (see "State on Windows"). The stack test step, the `server-tests` job and the `core.autocrlf` step are new and have not run; their PowerShell was not executed or parsed by PowerShell.
 - **The Node server on Windows, all of it**: the launchers of `bin/win` (that the host's `CreateProcessW` starts a `.cmd` given as the program at all; that cmd.exe, PowerShell and Git Bash each find the right one in `PATH`), the hook commands as Claude Code runs them, `realpath` and worktree paths, the default shell and its PowerShell start-up text, the refusals for batch files, restoring sessions. The Windows branches have unit tests that run on Linux with the platform given, which check the logic and not the system.

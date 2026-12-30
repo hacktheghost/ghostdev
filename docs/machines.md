@@ -62,7 +62,7 @@ What was done before stays done. If a machine that had access was stolen or brok
 
 - Workspaces do not move between machines. Crews, missions, fan-out and hand-offs stay on one.
 - Ghost only sees the machine it runs on.
-- The file explorer, previews, the Browser panel and messages show this machine only.
+- The file explorer, previews, the Browser panel and messages show this machine only. Files can be [given](files-drop.md) to sessions on other machines.
 - Machines do not connect through the [relay](remote-access.md). From a phone paired through it you see other machines and their chats, but not their terminals.
 - The desktop app can add machines but cannot be added.
 - Push notifications come from each machine, for the devices subscribed there.

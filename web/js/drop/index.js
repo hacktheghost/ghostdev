@@ -226,12 +226,15 @@ function zoneAt(target) {
 let claim = () => null;
 export const setClaim = (fn) => { claim = fn; };
 
+// A path of this machine means nothing, or another file, on the machine of that session.
+const elsewhere = (zone, kind) => kind === 'path' && !!zone?.session?.includes('@');
 const usable = (zone, kind) => {
   if (!zone) return false;
   if (kind === 'files') return limits.enabled;
-  return !!zone.session && (kind === 'link' ? !zone.insert : !zone.session.includes('@'));
+  return !!zone.session && (kind === 'link' ? !zone.insert : !elsewhere(zone, kind));
 };
 const sheetText = (zone, kind) => {
+  if (elsewhere(zone, kind)) return [t('drop_elsewhere'), t('drop_elsewhereNote')];
   if (zone.text) return [zone.text(), zone.note?.() || ''];
   if (kind !== 'files') return [t(kind === 'path' ? 'drop_overPath' : 'drop_overLink', { to: zone.to() }), ''];
   const asked = zone.session && claim(zone.session);
@@ -285,7 +288,8 @@ function listen(doc, find, onDrop = () => {}) {
     const zone = find(e.target);
     if (!usable(zone, kind)) {
       // Never what a browser does with a file dropped on a page: leave for it.
-      if (kind === 'files') { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; }
+      if (kind === 'files' || elsewhere(zone, kind)) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; }
+      if (elsewhere(zone, kind)) showSheet(zone, kind);
       return;
     }
     e.preventDefault();

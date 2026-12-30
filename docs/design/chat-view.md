@@ -305,7 +305,7 @@ Expanded (button `aria-expanded`, region below the row):
 - **↑** in an empty composer recalls the previous prompt of this session; **↓** goes forward.
 - **Mode menu** (`.btn` with caret, opens a `.menu`): the session's permission modes from the agent definition (`permissionModes` of `GET /agents`), labelled with the existing strings for `manual`, `auto`, `yolo`. The current one comes from `meta.permissionMode`. A mode the agent cannot switch to while running is shown disabled with the reason in `aria-describedby`.
 - **Plan first** (`.btn.toggle`, `aria-pressed`): the next message starts a read-only planning turn that ends in a plan card. It turns itself off after that message. When pressed, the placeholder reads "Describe the change. The agent will plan it and wait for your approval."
-- Pasting an image or files reuses `web/js/terminal/paste-image.js` and `paste-files.js`: the upload lands in the workspace and its path is inserted, exactly as in the terminal. Attachments appear as chips above the textarea, each with a remove button.
+- Pasting an image or files reuses `web/js/drop/`: the upload lands in the workspace's inbox and its path is inserted, as in the terminal. Attachments appear as chips above the textarea, each with a remove button.
 - Draft text is kept per session in memory and in `sessionStorage`, so switching tabs or faces never loses it.
 - The textarea's label is "Message to *agent name*" (visually hidden `label`); the placeholder is not the label.
 

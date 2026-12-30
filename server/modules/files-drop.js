@@ -336,8 +336,8 @@ exports.register = (app) => {
     return { id: offer.id, files: files.map(({ name, size }) => ({ name, size })) };
   });
 
-  // Asking the user needs no permission of the user, and neither does showing them a file.
-  app.agents.allowCommands(() => ['files request', 'files wait', 'files list', 'files cancel', 'files offer']);
+  // Only what reads, as for the board: asking and offering follow the session's permission mode.
+  app.agents.allowCommands(() => ['files wait', 'files list']);
   app.needsUser.add(requests.needs);
 
   // ---- what goes away ----------------------------------------------------------------

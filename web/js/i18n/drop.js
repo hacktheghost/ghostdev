@@ -75,6 +75,8 @@ export default {
   drop_offers: ['{agent} has files for you', '{agent} tiene archivos para ti', '{agent} tem arquivos para você', '{agent} a des fichiers pour vous'],
   drop_downloadName: ['Download {name}', 'Descargar {name}', 'Baixar {name}', 'Télécharger {name}'],
   // what can go wrong
+  drop_elsewhere: ['This session runs on another machine', 'Esta sesión está en otra máquina', 'Esta sessão está em outra máquina', 'Cette session est sur une autre machine'],
+  drop_elsewhereNote: ['It cannot see this file. Download it and drop it here to send it there.', 'No puede ver este archivo. Descárgalo y suéltalo aquí para enviarlo allí.', 'Ela não vê este arquivo. Baixe-o e solte-o aqui para enviá-lo para lá.', 'Elle ne voit pas ce fichier. Téléchargez-le et déposez-le ici pour l’y envoyer.'],
   drop_e_empty: ['There are no files in it', 'No contiene ningún archivo', 'Não contém nenhum arquivo', 'Aucun fichier à l’intérieur'],
   drop_e_tooMany: ['Too many files at once (limit {max})', 'Demasiados archivos a la vez (límite {max})', 'Arquivos demais de uma vez (limite {max})', 'Trop de fichiers à la fois (limite {max})'],
   drop_e_tooLarge: ['“{name}” is too large (limit {max} per file)', '«{name}» es demasiado grande (límite {max} por archivo)', '“{name}” é grande demais (limite de {max} por arquivo)', '« {name} » est trop volumineux (limite {max} par fichier)'],
