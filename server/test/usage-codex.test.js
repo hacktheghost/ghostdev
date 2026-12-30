@@ -7,9 +7,10 @@ const os = require('os');
 const P = require('path');
 const { askAppServer, parseAccount, parseRateLimits, createCodexUsage } = require('../lib/usage-codex');
 const { nodeProgram } = require('./helpers/programs');
+const { rmTree } = require('./helpers/platform');
 
 const tmp = fs.mkdtempSync(P.join(os.tmpdir(), 'gdcodex-'));
-test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+test.after(() => rmTree(tmp)); // a stand-in that was just ended may still be leaving
 
 // The answer of the documentation, "Rate limits (ChatGPT)".
 const RATES = {

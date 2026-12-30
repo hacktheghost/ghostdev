@@ -3,11 +3,12 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { createProjectBox, waitFor } = require('./helpers/orch-harness');
-const { fakeCliEnv } = require('./helpers/fake-clis');
+const { fakeClis } = require('./helpers/fake-clis');
 
 test('Codex reports its state, conversation, dialogs and limits without hooks', async (t) => {
-  const ctx = await createProjectBox('gdcodexe2e-', fakeCliEnv(t));
-  t.after(() => ctx.cleanup());
+  const fakes = fakeClis();
+  const ctx = await createProjectBox('gdcodexe2e-', fakes.env);
+  t.after(async () => { await ctx.cleanup(); await fakes.remove(); });
   const app = ctx.app();
   const ws = await ctx.make('one', { agent: 'codex', prompt: 'hello busy:4' });
   const at = (match, what) => app.session(ws.session, match, { what, timeout: 15000 });

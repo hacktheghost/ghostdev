@@ -8,8 +8,8 @@ const fs = require('fs');
 const os = require('os');
 const P = require('path');
 const { createHarness, waitFor } = require('./helpers/server-harness');
-const { WIN, assertMode, posixOnly } = require('./helpers/platform');
-const { nodeProgram } = require('./helpers/programs');
+const { WIN, assertMode, posixOnly, rmTree } = require('./helpers/platform');
+const { nodeProgram, onPath } = require('./helpers/programs');
 const { CATALOG, signInUrl, readScreen } = require('../lib/account-catalog');
 const { addSettings } = require('../lib/launch');
 const { typedLine } = require('../lib/accounts');
@@ -126,9 +126,10 @@ const calls = P.join(h.tmp, 'calls.log');
 const state = P.join(h.tmp, 'state');
 fs.mkdirSync(bin);
 // Node programs (helpers/programs.js), so they start on Windows too. Each logs the call the way
-// the shell wrapper's `echo "${name} $*" >> calls` did, then answers as the CLI would.
+// the shell wrapper's `echo "${name} $*" >> calls` did, then answers as the CLI would. Asked for its
+// version it says one and ends: on the way of the others it would write the environment file.
 const fake = (name, body) => nodeProgram(bin, name,
-  `require('fs').appendFileSync(${JSON.stringify(calls)}, ${JSON.stringify(name)} + ' ' + process.argv.slice(2).join(' ') + '\\n');\n${body}`);
+  `require('fs').appendFileSync(${JSON.stringify(calls)}, ${JSON.stringify(name)} + ' ' + process.argv.slice(2).join(' ') + '\\n');\nif (process.argv[2] === '--version') { console.log('1.0.0'); process.exit(0); }\n${body}`);
 const readLine = `
 const readLine = () => new Promise((res) => {
   const rl = require('readline').createInterface({ input: process.stdin });
@@ -196,10 +197,12 @@ setTimeout(() => {}, 60000);
 fake('pi', 'setTimeout(() => {}, 60000);');
 
 let app, project;
-// On Windows the harness's own PATH and default shell (Git Bash) stand; a POSIX PATH and /bin/sh
-// would leave the server without git or a shell it can use.
-const bootEnv = Object.assign({ GHOSTDEV_AGENT_PATH: bin, GHOSTDEV_FILES_ROOT: h.tmp },
-  WIN ? {} : { PATH: ['/usr/bin', '/bin'].join(P.delimiter), SHELL: '/bin/sh' });
+// A PATH with git and the system on it and nothing else, so that a CLI of this machine is not
+// found. On Windows the harness's default shell (Git Bash) stands.
+const cleanPath = WIN
+  ? { PATH: [P.dirname(onPath('git')), P.join(process.env.SystemRoot || 'C:\\Windows', 'System32')].join(P.delimiter) }
+  : { PATH: ['/usr/bin', '/bin'].join(P.delimiter), SHELL: '/bin/sh' };
+const bootEnv = Object.assign({ GHOSTDEV_AGENT_PATH: bin, GHOSTDEV_FILES_ROOT: h.tmp }, cleanPath);
 const byId = async (id, refresh) => (await app.get('/accounts' + (refresh ? '?refresh=1' : ''))).agents.find((a) => a.id === id);
 const flowOf = (session) => app.get('/accounts/flow?session=' + session);
 const opts = {};
@@ -230,12 +233,12 @@ test('sign in: the CLI runs in a terminal, its address is offered, and the end i
   assert.strictEqual(res.json.command, 'claude auth login');
   const { session } = res.json;
   assert.ok((await app.get('/sessions')).some((s) => s.name === session), 'an ordinary session the user sees');
-  const flow = await waitFor(async () => { const f = await flowOf(session); return f.url && f; }, { what: 'the address' });
+  const flow = await waitFor(async () => { const f = await flowOf(session); return f.url && f; }, { what: 'the address', timeout: 30000 });
   assert.strictEqual(flow.url, 'https://claude.ai/oauth/authorize?code=true&state=abc');
   assert.strictEqual(flow.kind, 'paste');
   assert.strictEqual((await app.post('/accounts/signin', { id: 'claude' })).json.session, session, 'asked twice: the same terminal');
   await h.terminal.type(session, 'ana@example.com');
-  const done = await waitFor(async () => { const f = await flowOf(session); return f.state !== 'running' && f; }, { what: 'the end' });
+  const done = await waitFor(async () => { const f = await flowOf(session); return f.state !== 'running' && f; }, { what: 'the end', timeout: 30000 });
   assert.deepStrictEqual([done.state, done.url, done.code], ['done', null, null]);
   await stream.wait('accounts', (d) => d.state === 'done');
   const [account] = (await byId('claude')).accounts;
@@ -247,10 +250,10 @@ test('sign in: the CLI runs in a terminal, its address is offered, and the end i
 
 test('sign out, and a sign-in that is closed or fails', opts, async () => {
   const out = (await app.post('/accounts/signout', { id: 'claude' })).json;
-  assert.strictEqual((await waitFor(async () => { const f = await flowOf(out.session); return f.state !== 'running' && f; })).state, 'done');
+  assert.strictEqual((await waitFor(async () => { const f = await flowOf(out.session); return f.state !== 'running' && f; }, { what: 'the sign-out', timeout: 30000 })).state, 'done');
   assert.strictEqual((await byId('claude')).accounts[0].state, 'out');
   const codex = (await app.post('/accounts/signin', { id: 'codex' })).json;
-  const flow = await waitFor(async () => { const f = await flowOf(codex.session); return f.code && f; }, { what: 'the code' });
+  const flow = await waitFor(async () => { const f = await flowOf(codex.session); return f.code && f; }, { what: 'the code', timeout: 30000 });
   assert.deepStrictEqual([flow.url, flow.code, flow.kind], ['https://auth.openai.com/codex/device', 'WXYZ-12345', 'code']);
   await h.terminal.kill(codex.session);
   assert.strictEqual((await waitFor(async () => { const f = await flowOf(codex.session); return f.state !== 'running' && f; })).state, 'ended');
@@ -330,7 +333,7 @@ test('an API key is stored for its owner only, reaches the sessions, and is neve
 
     for (const path of ['/accounts', '/accounts?refresh=1', '/sessions', '/workspaces', '/usage', '/agents', '/config', '/notices']) answers.push((await app.api('GET', path)).text);
     // Not through the file explorer either: the folder, its parent's renaming, or a running session's environment.
-    const rel = (p) => encodeURIComponent(P.relative(h.tmp, p));
+    const rel = (p) => encodeURIComponent(P.relative(h.tmp, p).split(P.sep).join('/')); // with a "\\" it would be refused as no path at all
     for (const p of [file, P.join(state, 'accounts'), P.join(state, 'run')]) {
       for (const route of ['/fs/read', '/fs/list']) {
         const r = await app.api('GET', `${route}?path=${rel(p)}`);
@@ -365,10 +368,9 @@ test('the only commands that ran are the documented ones', opts, () => {
 const qh = createHarness('gdqwen-');
 const qbin = P.join(qh.tmp, 'bin');
 fs.mkdirSync(qbin);
-nodeProgram(qbin, 'qwen', 'setTimeout(() => {}, 60000);');
+nodeProgram(qbin, 'qwen', "if (process.argv[2] === '--version') { console.log('1.0.0'); process.exit(0); }\nsetTimeout(() => {}, 60000);");
 let qapp;
-const qBootEnv = Object.assign({ GHOSTDEV_AGENT_PATH: qbin, GHOSTDEV_FILES_ROOT: qh.tmp },
-  WIN ? {} : { PATH: ['/usr/bin', '/bin'].join(P.delimiter), SHELL: '/bin/sh' });
+const qBootEnv = Object.assign({ GHOSTDEV_AGENT_PATH: qbin, GHOSTDEV_FILES_ROOT: qh.tmp }, cleanPath);
 const qById = async (refresh) => (await qapp.get('/accounts' + (refresh ? '?refresh=1&id=qwen' : ''))).agents.find((a) => a.id === 'qwen');
 test.before(async () => { qapp = await qh.boot(qBootEnv); });
 test.after(() => qh.cleanup());
@@ -419,7 +421,7 @@ test('qwen: an unreadable home answers unknown, not an error', { skip: posixOnly
 
 test('qwen: with the CLI missing nothing is told and nothing runs', opts, async () => {
   // Whatever nodeProgram wrote here: the script, or the launcher and its files on Windows.
-  for (const f of fs.readdirSync(qbin)) if (f.startsWith('qwen')) fs.rmSync(P.join(qbin, f), { force: true });
+  for (const f of fs.readdirSync(qbin)) if (f.startsWith('qwen')) await rmTree(P.join(qbin, f));
   const a = await qById(true);
   assert.strictEqual(a.installed, false);
   assert.deepStrictEqual([a.accounts[0].state, a.accounts[0].by], ['unknown', 'none']);

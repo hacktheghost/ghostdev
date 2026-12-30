@@ -169,6 +169,38 @@ One bug found while porting: a stand-in that read one line with `readline` resol
   - The environment dump (`claude-env`, `agy-env`) is compared with a `path.join` of the state directory: on Windows both sides have backslashes. If `CLAUDE_CONFIG_DIR` is munged by the shell, that line is the one to read.
   - The `usage-codex` exchange starts the stand-in with `app-server`; the launcher passes the command line through, and the stand-in ignores it and reads stdin.
 
+## 2026-12-29: the run with 1017 tests
+
+944 passed, 6 failed, 67 skipped. The run before it had 946 tests: 881 passed, none failed, 65 skipped. The fixes below have not run on Windows yet. The ported tests of the section above were not in this run.
+
+| Test | Cause | How sure | What was done |
+|---|---|---|---|
+| `api.test.js`, the file | Its `after` hook removed the folder while a server was still writing `state.json` into `state-6` (`ENOTEMPTY`, and `[store] cannot write` right after it). Every test in it passed | In the log | Test: it waits for `app.stop()`, then `rmTree` |
+| "tabs, slow pages and downloads…" | Chrome asked `www.google.com` for something of its own while `big.bin` was opened. The proxy refused that, and the refusal was reported as the answer for `big.bin`: any refusal since the navigation began was taken for its reason. It had passed in the run before | The address is in the log, the mechanism in the code; reproduced on Linux with a page that keeps asking for a blocked address. What Chrome wanted there is not known | **Product**, every system: only a refusal of the address the tab asked for, redirects included, counts (`tab.asked`) |
+| "the paths go in front of the cursor…" | The test sent `docs\a.txt` to a route that takes `/`, as the interface sends | In the log and the code | Test. The steps after it have not run on Windows |
+| "requests expire…" | The request of a session that ended goes only at a second `sessions` event at least `GONE_MS` after the first. That event is sent only when the list changes. On Linux a second one happened to follow a second later | Code, and the events counted on Linux; that none followed on Windows is inferred | **Product**, every system: `files-drop/gone.js` looks again by itself. A list that cannot be read no longer counts as an empty one |
+| "the poller reads both records…", "a quota stop is reached…" | The stand-in files were named with `/`, the product asks for them with `path.join` | Code | Test |
+
+### Found while reading, with no test failing for it
+
+- **The Qwen usage reading in Git Bash.** The line typed is `qwen … -i /usage`, and Git Bash turns an argument like `/usage` into `C:/Program Files/Git/usage` for a Windows program. Qwen would have taken that for a prompt, which calls the model. The terminal now has `MSYS_NO_PATHCONV` and `MSYS2_ARG_CONV_EXCL`. PowerShell, the default, was not affected.
+- **A file dropped on a Git Bash terminal.** Its path went in bare (`C:\w\x.txt`), and bash drops the backslashes. At a shell of Windows a path is always quoted now; agents get it as before.
+
+### The two new skips
+
+- "opened in a terminal of its own, read and closed" (`usage-qwen-screen.test.js`), skipped off tmux. So the way Windows takes, a line typed into a shell on the session host, had no test at all. It has one now, and it runs on Windows with Git Bash and on Linux where `GHOSTDEV_HOST_BIN` is set.
+- "a terminal of the other machine (ttyd)…" (machines). It is about ttyd and tmux, which Windows does not have.
+
+### The ported tests, before their first run there
+
+- `handoff`, `agent-codex-e2e`: the folder of the stand-ins was removed before the sessions that ran them had ended, which Windows refuses. `fakeClis()` gives a `remove()` to call after the cleanup. `usage-codex` removes its folder with `rmTree`.
+- `accounts`: the `PATH` on Windows is git and System32 only, so a CLI of the runner is not found; the stand-ins answer `--version`, which otherwise wrote the environment file the test reads; the file explorer is asked with `/`, for a refusal of the folder and not of the spelling; the terminal steps have 30 seconds.
+
+### What to look at in the next run
+
+- Skips: 52 expected. Of the 67, 14 were tests with the POSIX stand-ins (`accounts` 10, `handoff` 2, `agent-codex-e2e` 1, `usage-codex` 1) and one is the Qwen test. "qwen: an unreadable home…" stays skipped.
+- The Qwen test: "did not open (none)" means the typed line did not start the stand-in, or Git Bash took more than 25 seconds.
+
 ## Installing agent CLIs
 
 `agent-setup-units.test.js` runs everywhere and checks the Windows plans, commands, launchers and messages as text; its test of `PATH` folders is POSIX only. `agent-setup-e2e.test.js` is skipped on Windows (its stand-in `npm` and `node` are POSIX scripts). So nothing of this has run on Windows. To try there by hand:

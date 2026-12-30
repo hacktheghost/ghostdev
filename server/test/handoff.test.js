@@ -7,7 +7,7 @@ const fs = require('fs');
 const P = require('path');
 const brief = require('../modules/handoff/brief');
 const { createProjectBox, waitFor } = require('./helpers/orch-harness');
-const { fakeCliEnv } = require('./helpers/fake-clis');
+const { fakeClis } = require('./helpers/fake-clis');
 
 const step = (fields) => Object.assign({ type: 'assistant', turn: 1, sidechain: false }, fields);
 
@@ -33,8 +33,9 @@ test('a brief says what is known and nothing else', () => {
 });
 
 test('two agents in one workspace', async (t) => {
-  const ctx = await createProjectBox('gdhand-', fakeCliEnv(t));
-  t.after(() => ctx.cleanup());
+  const fakes = fakeClis();
+  const ctx = await createProjectBox('gdhand-', fakes.env);
+  t.after(async () => { await ctx.cleanup(); await fakes.remove(); });
   const app = ctx.app();
   const session = (s, match, what) => app.session(s, match, { what, timeout: 20000 });
   const refused = async (path, body, status, code) => {
@@ -120,8 +121,9 @@ test('two agents in one workspace', async (t) => {
 });
 
 test('a message reads the same, waits the same and is acknowledged the same in each agent', async (t) => {
-  const ctx = await createProjectBox('gdmsgs-', fakeCliEnv(t));
-  t.after(() => ctx.cleanup());
+  const fakes = fakeClis();
+  const ctx = await createProjectBox('gdmsgs-', fakes.env);
+  t.after(async () => { await ctx.cleanup(); await fakes.remove(); });
   const app = ctx.app();
   for (const agent of ['boxed', 'codex']) {
     const ws = await ctx.make(`to ${agent}`, { agent });

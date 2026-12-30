@@ -3,6 +3,7 @@
 // stop a session prints, and the poller that reads the files (docs/research/qwen-usage.md).
 const test = require('node:test');
 const assert = require('node:assert');
+const P = require('path');
 const { createQwenUsage, parseQuotaWindows, countLedger, parseQwenLimitHit, localDate, FREE_DAILY } = require('../lib/usage-qwen');
 const { qwenLimits } = require('../lib/usage-limits');
 const { createUsage } = require('../lib/usage');
@@ -119,7 +120,7 @@ function setup({ files = {}, saved = {} } = {}) {
   const reads = [];
   const changes = [];
   const home = '/home/test';
-  const dir = `${home}/.qwen/usage`;
+  const dir = P.join(home, '.qwen', 'usage');
   const qwen = createQwenUsage({
     cfg: { env: {} }, home: () => home, now: () => clock, changes,
     store: { get: (k) => state[k], set: (k, v) => { state[k] = v; } },
@@ -132,8 +133,8 @@ function setup({ files = {}, saved = {} } = {}) {
 
 test('the poller reads both records once per interval while somebody looks', async () => {
   const t = setup({ files: {} });
-  t.files[`${t.dir}/quota-windows.json`] = JSON.stringify({ schemaVersion: 1, windows: [window()] });
-  t.files[`${t.dir}/token-usage-2026-12.jsonl`] = [ledgerLine(1), ledgerLine(2)].join('\n');
+  t.files[P.join(t.dir, 'quota-windows.json')] = JSON.stringify({ schemaVersion: 1, windows: [window()] });
+  t.files[P.join(t.dir, 'token-usage-2026-12.jsonl')] = [ledgerLine(1), ledgerLine(2)].join('\n');
   assert.deepStrictEqual(t.qwen.get(), { plan: null, windows: [], counted: null, hits: [] });
   t.qwen.touch();
   await t.qwen.poll();
@@ -165,7 +166,7 @@ test('a quota stop is reached until its reset, and a later request lifts it', as
   assert.strictEqual(t.qwen.get().hits.length, 1);
   assert.deepStrictEqual(t.state.usageQwenHits.map((h) => h.window), ['weekly'], 'the mark survives a restart');
   // A request recorded after the stop: the quota answered again.
-  t.files[`${t.dir}/token-usage-2026-12.jsonl`] = ledgerLine(1, { timestamp: iso(NOW + 60000) });
+  t.files[P.join(t.dir, 'token-usage-2026-12.jsonl')] = ledgerLine(1, { timestamp: iso(NOW + 60000) });
   t.wait(60000);
   await t.qwen.poll();
   assert.strictEqual(t.qwen.get().hits.length, 0);

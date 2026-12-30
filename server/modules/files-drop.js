@@ -31,6 +31,7 @@ const { clip, oneLine, coded } = require('./orchestration/common');
 const { accepts } = require('./files-drop/accept');
 const { createUploads } = require('./files-drop/uploads');
 const { createRequests } = require('./files-drop/requests');
+const { createGone } = require('./files-drop/gone');
 
 const fsp = fs.promises;
 const FOLDER = '.ghostdev/inbox';
@@ -168,11 +169,12 @@ exports.register = (app) => {
 
   async function named(session, body) {
     const form = formOf(session);
+    const shell = !session.agent || session.agent === 'shell';
     if (body.id !== undefined) {
       const record = records().find((r) => r.id === body.id);
       // Files go only into the sessions of where they were stored.
       if (!record || (record.ws ? record.ws !== session.workspaceId : record.s !== session.name)) throw refuse(404, 'drops.notFound', 'no such files');
-      return record.entries.map((e) => promptPath(form, { path: e.path, image: isImage(e.type) }));
+      return record.entries.map((e) => promptPath(form, { path: e.path, image: isImage(e.type), shell }));
     }
     if (Array.isArray(body.paths) && body.paths.length && body.paths.length <= 100) {
       const out = [];
@@ -180,7 +182,7 @@ exports.register = (app) => {
         const path = await resolveIn(cfg.filesRoot, rel);
         await fsp.access(path);
         if (/[\x00-\x1f\x7f]/.test(path)) throw refuse(400, 'fs.badName', 'invalid name'); // would press Enter
-        out.push(promptPath(form, { path, image: /\.(png|jpe?g|gif|webp)$/i.test(path) }));
+        out.push(promptPath(form, { path, image: /\.(png|jpe?g|gif|webp)$/i.test(path), shell }));
       }
       return out;
     }
@@ -348,19 +350,15 @@ exports.register = (app) => {
     changed(id);
     uploads.cancelWhere((about) => about.ws === id).then(() => drop((r) => r.ws === id)).catch((e) => console.error(`[files-drop] ${e.message}`));
   });
-  // A session missing for a moment may be one that is being started again.
-  const missing = new Map();
-  app.events.on('sessions', async () => {
-    const live = new Set((await app.sessions.list().catch(() => [])).map((s) => s.name));
-    const at = Date.now();
-    for (const r of requests.pending()) if (live.has(r.session)) missing.delete(r.session); else if (!missing.has(r.session)) missing.set(r.session, at);
-    requests.ended((r) => missing.has(r.session) && at - missing.get(r.session) >= settings.goneMs);
+  const gone = createGone({ sessions: async () => (await app.sessions.list()).map((s) => s.name), pending: requests.pending, ended: requests.ended, goneMs: settings.goneMs });
+  app.events.on('sessions', () => {
+    gone.look().catch((e) => console.error(`[files-drop] ${e.message}`));
     requests.tell().catch(() => {});
   });
 
   const timer = setInterval(() => { sweep().then(() => requests.tell()).catch((e) => console.error(`[files-drop] ${e.message}`)); }, Math.min(60 * 1000, settings.staleMs));
   timer.unref();
-  app.events.on('shutdown', () => { clearInterval(timer); requests.stop(); });
+  app.events.on('shutdown', () => { clearInterval(timer); gone.stop(); requests.stop(); });
   uploads.clean().then(sweep).catch((e) => console.error(`[files-drop] ${e.message}`));
 };
 
