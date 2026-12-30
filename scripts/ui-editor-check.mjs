@@ -13,6 +13,10 @@
 //   PREFIX-search-done-W.png       after replacing (last width only: it changes the files)
 //   PREFIX-image-side-W.png        a changed image, side by side
 //   PREFIX-image-slider-W.png      the same with the before/after slider
+//   PREFIX-image-added-W.png, -deleted-W.png   the one side there is
+//   PREFIX-image-large-W.png       a picture over the limit
+//   PREFIX-image-svg-W.png, -svg-text-W.png    a drawing as a picture, and as text
+//   PREFIX-binary-W.png            a binary file that is no picture
 //   PREFIX-conflict-W.png          base, ours and theirs of a conflicted file
 //   PREFIX-conflict-chosen-W.png   with a choice made in every block
 //   PREFIX-conflict-markers-W.png  the same file with its markers, and the way back
@@ -20,7 +24,7 @@
 // It also checks on disk what the replacement and the resolution wrote. Exit status: ui-shot's,
 // or 1 when one of those checks fails.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
@@ -77,6 +81,15 @@ write('docs/guide.md', '# Guide\n\nA session starts when the user signs in.\nEve
 write('dist/bundle.js', 'var session = "ignored by git";\n');
 write('settings.ini', settings());
 write('assets/logo.png', logo([252, 237, 177], [111, 215, 157], 110));
+// The pictures of the other cases: gone, a drawing, one that is no picture, one over the limit of
+// the server (5 MB), and a file that is binary and no picture at all.
+const drawing = (fill, size = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80"${size}>\n  <script>document.title = 'ran'; parent.document.title = 'ran';</script>\n  <circle cx="60" cy="40" r="30" fill="${fill}" onload="parent.document.title = 'ran'"/>\n</svg>\n`;
+const noise = (seed) => { let x = seed; return png(1500, 1300, () => [0, 0, 0].map(() => (x = Math.imul(x, 1103515245) + 12345 | 0) >>> 16 & 255)); };
+write('assets/old.png', logo([111, 215, 157], [252, 237, 177], 160));
+write('assets/mark.svg', drawing('#6fd79d', ' width="120" height="80"'));
+write('assets/broken.png', Buffer.from([137, 80, 78, 71, 0, 1, 2, 3]));
+write('assets/huge.png', noise(1));
+write('data.bin', Buffer.from([0, 1, 2, 3]));
 git('add', '-A');
 git('commit', '-q', '-m', 'Files to search');
 git('checkout', '-q', '-b', 'feature');
@@ -87,6 +100,12 @@ write('settings.ini', settings({ 3: 'port = 3000', 5: 'retries = 5', 12: 'level 
 git('commit', '-q', '-am', 'Main settings');
 write('assets/logo.png', logo([255, 122, 132], [245, 181, 68], 210));
 try { git('merge', 'feature'); } catch (e) { /* stops on the conflicts, as wanted */ }
+rmSync(join(demo, 'assets/old.png'));
+write('assets/new.png', png(64, 300, (x, y) => (y % 20 < 10 ? [252, 237, 177] : [111, 215, 157])));
+write('assets/mark.svg', drawing('#ff7a84'));
+write('assets/broken.png', Buffer.from([137, 80, 78, 71, 0, 9, 9, 9, 9]));
+write('assets/huge.png', noise(2));
+write('data.bin', Buffer.from([0, 1, 2, 3, 4, 5]));
 
 // ---- the workspace ----
 const api = async (method, path, body) => {
@@ -141,7 +160,7 @@ const editorLine = `(() => { const area = document.querySelector('textarea.edito
 let status = 0;
 const failures = [];
 function shot(width, steps) {
-  const run = spawnSync(process.execPath, [join(here, 'ui-shot.mjs'), entry, '--width', width, '--timeout', '90000', '--allow', 'tty/ticket 501',
+  const run = spawnSync(process.execPath, [join(here, 'ui-shot.mjs'), entry, '--width', width, '--timeout', '90000', '--allow', 'tty/ticket 501', '--allow', 'status of 413', '--allow', 'huge.png',
     '--eval', select, ...steps], { encoding: 'utf8' });
   process.stdout.write(run.stdout);
   process.stderr.write(run.stderr);
@@ -162,6 +181,22 @@ const search = (width) => ['--eval', panel('search'), '--click', '.sr-query', '-
 const image = () => ['--eval', panel('changes'), '--eval', openChange('logo.png'), '--click', '.df-image-mode [data-mode="side"]', '--eval', loaded('.df-images img'), '--shot', `${out}-image-side`,
   '--click', '.df-image-mode [data-mode="slider"]', '--eval', loaded('.df-slide-stage img'), '--eval', slideTo(35), '--shot', `${out}-image-slider`];
 
+// What stands under the pictures on screen, as "Before · 320 × 200 · 1.2 KB | After · …".
+const captions = (test, what) => eventually(`(() => { const said = [...document.querySelectorAll('.df-images figcaption')].map((f) => f.textContent).join(' | '); return (${test})(said, document.querySelectorAll('.df-images img').length) && said; })()`, what);
+const fits = eventually(`(() => { const s = document.querySelector('.df-scroll'); return s.scrollWidth <= s.clientWidth && 'nothing is wider than the panel'; })()`, 'pictures inside the panel');
+const kinds = () => [
+  '--eval', openChange('logo.png'), '--click', '.df-image-mode [data-mode="side"]', '--eval', captions(`(said, n) => n === 2 && said.split('320 × 200').length === 3 && /B$/.test(said)`, 'both sides with their dimensions and sizes'), '--eval', fits,
+  '--eval', openChange('new.png'), '--eval', captions(`(said, n) => n === 1 && /^After · 64 × 300 · /.test(said)`, 'the added picture alone'), '--eval', eventually(`!document.querySelector('.df-image-mode') && 'no comparison to choose'`, 'no comparison'), '--eval', fits, '--shot', `${out}-image-added`,
+  '--eval', openChange('old.png'), '--eval', captions(`(said, n) => n === 1 && /^Before · 320 × 200 · /.test(said)`, 'the deleted picture alone'), '--shot', `${out}-image-deleted`,
+  '--eval', openChange('broken.png'), '--eval', captions(`(said, n) => n === 0 && said.split('cannot be shown').length === 3`, 'a damaged picture to say so'),
+  '--eval', openChange('huge.png'), '--eval', captions(`(said, n) => n === 0 && said.split('too large to show here').length === 3`, 'a picture over the limit to say so'), '--shot', `${out}-image-large`,
+  '--eval', openChange('data.bin'), '--eval', eventually(`document.querySelector('.df-state p')?.textContent === 'Binary file.' && document.querySelector('.df-sizes').textContent === '4 B → 6 B' && !document.querySelector('.df-images') && 'binary, 4 B → 6 B'`, 'the binary file to say so'), '--shot', `${out}-binary`,
+  // A drawing: as a picture first, its text a button away. Its script never runs and it is never part of the page.
+  '--eval', openChange('mark.svg'), '--eval', captions(`(said, n) => n === 2 && /^Before · 120 × 80 · /.test(said) && /After · [\\d.]+ B$/.test(said)`, 'the drawing on both sides'), '--shot', `${out}-image-svg`,
+  '--eval', eventually(`!document.querySelector('.df-scroll svg, .df-scroll object, .df-scroll embed, .df-scroll iframe') && document.title !== 'ran' && 'only as <img>'`, 'the drawing to stay an image'),
+  '--click', '.df-picturebtn', '--eval', eventually(`!document.querySelector('.df-images') && document.querySelector('.df-scroll').textContent.includes('#ff7a84') && 'its text'`, 'the text of the drawing'), '--eval', fits, '--shot', `${out}-image-svg-text`,
+  '--click', '.df-picturebtn', '--eval', loaded('.df-images img')];
+
 const pick = (n, side) => ['--click', `.mg-block:nth-of-type(${n}) .mg-pick[data-pick="${side}"]`];
 const conflict = (width) => ['--eval', openChange('settings.ini'), '--wait', '.mg-block', '--eval', text('.mg-progress'), '--shot', `${out}-conflict`,
   ...pick(1, 'theirs'), ...pick(2, 'both'), '--eval', text('.mg-progress'), '--shot', `${out}-conflict-chosen`,
@@ -169,7 +204,7 @@ const conflict = (width) => ['--eval', openChange('settings.ini'), '--wait', '.m
   '--eval', text('.mg-progress'),
   ...(width === widths[widths.length - 1] ? ['--click', '.mg-save', '--eval', eventually(`!document.querySelector('.mg')`, 'the conflict view to close'), '--sleep', '600', '--shot', `${out}-conflict-saved`] : [])];
 
-for (const width of widths) shot(width, [...search(width), ...image(), ...conflict(width)]);
+for (const width of widths) shot(width, [...search(width), ...image(), ...kinds(), ...conflict(width)]);
 // Whole words with the same case; one file and one match were left out.
 expect('docs/guide.md was left out of the replacement', read('docs/guide.md').includes('A session starts'));
 expect('src/router.js was rewritten except for the match left out', read('src/router.js') === "import { openSession } from './visit.js';\n\nexport function route(request) {\n  const session = openSession(request.user);\n  return { visit, path: request.path };\n}\n");

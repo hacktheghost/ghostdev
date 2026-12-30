@@ -133,7 +133,7 @@ Status: **yes**, **partial**, **no**, **unknown** (no source found; not the same
 | Send failing CI checks or review comments to the agent | no | yes [O-README] | unknown |
 | Merge the pull request from the app | no | unknown | yes ("Merge when ready") [D-SC] |
 | Merge-conflict resolution UI | partial (conflicts are listed; `web/js/diff/commit.js`) | yes (three-way view) [O-DIFF] | unknown |
-| Image diffs | no | yes [O-DIFF] | partial (compare two versions of a picture) [D-THREADS] |
+| Image diffs | yes (side by side and a slider, with dimensions and sizes; SVG as a picture or as text; `docs/search.md`) | yes [O-DIFF] | partial (compare two versions of a picture) [D-THREADS] |
 | Issue trackers (browse, create, start a workspace from an issue) | no | yes: GitHub, Linear, Jira, GitLab [O-README], [O-WT] | yes: GitHub, GitLab, Linear, Jira [D-ISSUES] |
 
 ### Orchestration

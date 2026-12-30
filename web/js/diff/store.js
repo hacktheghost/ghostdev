@@ -24,7 +24,7 @@ export function existingStore(id) {
 }
 
 // `wrap: null` = not chosen: phones wrap, wider screens scroll.
-const PREFS = { mode: 'tree', layout: 'unified', wrap: null, hideWs: false, syntax: true, palette: 'default', hintSeen: false, notesOpen: false, imageMode: 'side' };
+const PREFS = { mode: 'tree', layout: 'unified', wrap: null, hideWs: false, syntax: true, palette: 'default', hintSeen: false, notesOpen: false, imageMode: 'side', svgPicture: true };
 
 function createStore(firstCtx) {
   let ctx = firstCtx;

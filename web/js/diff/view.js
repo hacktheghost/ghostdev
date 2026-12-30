@@ -17,7 +17,7 @@ import { baseName, dirName, renameLabel, statusLetter } from './tree.js';
 
 const IMAGE = /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i;
 const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp', ico: 'image/x-icon', avif: 'image/avif' };
-const RENDER_PREFS = new Set(['layout', 'wrap', 'syntax']);
+const RENDER_PREFS = new Set(['layout', 'wrap', 'syntax', 'svgPicture']);
 const WHOLE_FILE = 100_000;
 const COLOUR_LINES = 6000;
 const BIG_EVERY_MS = 5000; // how often a huge diff is re-read while the file keeps changing
@@ -48,6 +48,7 @@ export function createDiffView(container, store, options = {}) {
   let narrow = false; // the container, whatever the device
   let tiny = false;
   let urls = [];
+  let linesOf = null; // the path of an SVG shown as text because of a note, whatever the choice is
   let drawing = 0; // goes up whenever what is drawn is taken down, and its object URLs with it
   let dead = false;
   let merge = null; // the conflicted file on screen: { path, info, sig, picks, markers }
@@ -74,10 +75,11 @@ export function createDiffView(container, store, options = {}) {
   const splitBtn = h('button', { type: 'button', class: 'ch-seg-btn', text: tr('df_split'), title: tr('df_split') + ' (s)', onclick: () => store.prefs.set('layout', 'split') });
   const layoutBox = h('span', { class: 'ch-seg df-layout', role: 'group', 'aria-label': tr('df_viewMode') }, unifiedBtn, splitBtn);
   const wrapBtn = h('button', { type: 'button', class: 'btn toggle df-wrapbtn', text: tr('df_wrapShort'), title: tr('df_wrap') + ' (w)', onclick: () => toggleWrap() });
+  const pictureBtn = h('button', { type: 'button', class: 'btn toggle df-picturebtn', hidden: true, text: tr('df_picture'), title: tr('df_pictureHint'), onclick: () => showPicture(!shown?.picture) });
   const more = iconButton('dots', tr('df_options'), () => openOptions(), 'df-more-btn');
   const head = h('header', { class: 'df-head' },
     h('div', { class: 'df-file' }, back, badge, pathEl, copy, chips, stats),
-    h('div', { class: 'df-tools' }, navBox, stageBtn, layoutBox, wrapBtn, more));
+    h('div', { class: 'df-tools' }, navBox, stageBtn, pictureBtn, layoutBox, wrapBtn, more));
 
   const banner = h('div', { class: 'df-banner', role: 'status', hidden: true });
   const forcedNote = h('p', { class: 'df-note', hidden: true, text: tr('df_forcedNote') });
@@ -305,11 +307,19 @@ export function createDiffView(container, store, options = {}) {
     updateHeader(tgt, data);
     scroll.classList.remove('df-scroll-state');
     root.classList.toggle('ch-palette-blue', store.prefs.get('palette') === 'blue');
+    const svg = isDrawing(tgt, data);
+    // A review note is about lines: showing one shows them, for that file.
+    if (svg && store.state.reveal) linesOf = tgt.path;
+    const picture = svg && store.prefs.get('svgPicture') && linesOf !== tgt.path;
+    pictureBtn.hidden = !svg;
+    pictureBtn.setAttribute('aria-pressed', String(picture));
+    shown.picture = picture;
     if (data.unmerged) renderUnmerged(tgt);
     else if (data.conflict) renderConflict(tgt, data, anchor);
     else if (data.plain) renderPlain(tgt, data, anchor);
     else if (data.binary) renderBinary(tgt, data);
     else if (data.tooLarge) renderTooLarge(tgt, data);
+    else if (picture) renderPicture(tgt, data);
     else if (!data.hunks?.length) renderNothing(tgt, data);
     else renderHunks(tgt, data, anchor, opened);
     forcedNote.hidden = !(forced && data.hunks?.length && PARTS.includes(tgt.scope));
@@ -329,6 +339,7 @@ export function createDiffView(container, store, options = {}) {
   // A note chosen in the panel's list is shown once its file is on screen.
   function revealPending() {
     const id = store.state.reveal;
+    if (id && shown?.picture) redraw();
     if (!id || !body) return;
     if (annotator.reveal(id)) store.state.reveal = null;
   }
@@ -593,8 +604,32 @@ export function createDiffView(container, store, options = {}) {
     delEl.textContent = '';
     updateLayoutButtons(null);
     updateChips(tgt, data, null);
-    showState(tr('df_binary'), [editorButton(tgt)].filter(Boolean), { detail: sizeSummary(data) });
-    if (!IMAGE.test(tgt.path)) return;
+    const image = IMAGE.test(tgt.path);
+    showState(tr(image ? 'df_isImage' : 'df_binary'), [editorButton(tgt)].filter(Boolean), { detail: sizeSummary(data) });
+    if (image) renderImages(tgt, data);
+  }
+
+  // An SVG is text to git and a picture to everybody else: it can be looked at as either.
+  const isDrawing = (tgt, data) => /\.svg$/i.test(tgt.path) && !unmerged(tgt, data) && !data.plain && !data.binary && !data.tooLarge && !!data.hunks?.length;
+
+  function showPicture(on) {
+    linesOf = null;
+    if (store.prefs.get('svgPicture') === on) redraw(); else store.prefs.set('svgPicture', on);
+  }
+
+  function renderPicture(tgt, data) {
+    const counts = countChanges(data.hunks);
+    addEl.textContent = '+' + counts.add;
+    delEl.textContent = '−' + counts.del;
+    updateLayoutButtons(null);
+    updateChips(tgt, data, null);
+    showState(tr('df_isImage'), [h('button', { type: 'button', class: 'btn', text: tr('df_asText'), onclick: () => showPicture(false) }), editorButton(tgt)].filter(Boolean));
+    renderImages(tgt, data);
+  }
+
+  // Before and after, always through <img>: there the script of an SVG does not run, and what it
+  // links to is not loaded.
+  function renderImages(tgt, data) {
     const { before, after } = refs(tgt);
     const oldPath = data.oldPath || tgt.path;
     const old = ['added', 'untracked'].includes(tgt.kind) ? null : imageSource(oldPath, before, before === 'index' ? 'HEAD' : null);
@@ -631,7 +666,9 @@ export function createDiffView(container, store, options = {}) {
       if (token !== drawing || dead) throw new Error('stale');
       const url = URL.createObjectURL(new Blob([bytes], { type: MIME[path.slice(path.lastIndexOf('.') + 1).toLowerCase()] || 'application/octet-stream' }));
       urls.push(url);
-      return { url, size: bytes.byteLength };
+      // An SVG without a size of its own gets one from the browser, which says nothing.
+      const sized = !/\.svg$/i.test(path) || /<svg\b[^>]*\swidth\s*=\s*["'][\d.]+(px)?["']/i.test(new TextDecoder().decode(bytes));
+      return { url, sized, size: bytes.byteLength };
     };
     const source = read(ref).catch((e) => (fallback ? read(fallback) : Promise.reject(e)));
     source.catch(() => {}); // each consumer says so itself
@@ -642,15 +679,21 @@ export function createDiffView(container, store, options = {}) {
     const img = h('img', { alt: label + ': ' + path });
     const caption = h('figcaption', { text: label });
     const box = h('figure', { class: 'df-image' }, h('div', { class: 'df-image-frame' }, img), caption);
-    source.then(({ url, size }) => {
-      img.addEventListener('load', () => { caption.textContent = `${label} · ${img.naturalWidth} × ${img.naturalHeight} · ${formatBytes(size)}`; }, { once: true });
+    source.then(({ url, sized, size }) => {
+      img.addEventListener('load', () => { caption.textContent = [label, sized && `${img.naturalWidth} × ${img.naturalHeight}`, formatBytes(size)].filter(Boolean).join(' · '); }, { once: true });
+      img.addEventListener('error', () => {
+        img.remove();
+        caption.textContent = [label, tr('df_imageBroken'), formatBytes(size)].join(' · ');
+      }, { once: true });
       img.src = url;
-    }, () => {
+    }, (e) => {
       img.remove();
-      caption.textContent = label + ' · ' + tr('df_imageMissing');
+      caption.textContent = label + ' · ' + tr(whyMissing(e));
     });
     return box;
   }
+
+  const whyMissing = (e) => (e?.status === 413 ? 'df_imageLarge' : 'df_imageMissing');
 
   // Before over after in one frame: the divider shows the old image on its left and the new one
   // on its right. The range input covers the frame, so a click, a drag and the arrow keys move it.
@@ -662,16 +705,15 @@ export function createDiffView(container, store, options = {}) {
     const place = () => stage.style.setProperty('--at', range.value + '%');
     range.addEventListener('input', place);
     place();
+    const gone = (key) => { stage.replaceChildren(); box.lastChild.replaceChildren(h('span', { text: tr(key) })); };
     const box = h('div', { class: 'df-slide', hidden: true },
       h('div', { class: 'df-image-frame' }, stage),
       h('div', { class: 'df-slide-labels' }, h('span', { text: tr('df_before') }), h('span', { text: tr('df_after') })));
     Promise.all([old, now]).then(([a, b]) => {
+      for (const img of [beforeImg, afterImg]) img.addEventListener('error', () => gone('df_imageBroken'), { once: true });
       beforeImg.src = a.url;
       afterImg.src = b.url;
-    }, () => {
-      stage.replaceChildren();
-      box.lastChild.replaceChildren(h('span', { text: tr('df_imageMissing') }));
-    });
+    }, (e) => gone(whyMissing(e)));
     return box;
   }
 
@@ -681,6 +723,7 @@ export function createDiffView(container, store, options = {}) {
     badge.hidden = !tgt;
     copy.hidden = !tgt;
     stats.hidden = !tgt;
+    if (!data) pictureBtn.hidden = true;
     stageBtn.hidden = !tgt || tgt.scope === 'base' || tgt.scope.startsWith('commit:');
     if (!tgt) {
       dirEl.textContent = '';
@@ -1130,6 +1173,8 @@ export function createDiffView(container, store, options = {}) {
     layoutBox.setAttribute('aria-label', tr('df_viewMode'));
     wrapBtn.textContent = tr('df_wrapShort');
     wrapBtn.title = tr('df_wrap') + ' (w)';
+    pictureBtn.textContent = tr('df_picture');
+    pictureBtn.title = tr('df_pictureHint');
     setLabel(more, tr('df_options'));
     forcedNote.textContent = tr('df_forcedNote');
     refusal = null; // worded in the old language
