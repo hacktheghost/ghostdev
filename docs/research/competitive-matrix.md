@@ -170,7 +170,7 @@ Status: **yes**, **partial**, **no**, **unknown** (no source found; not the same
 | Agents drive a browser or desktop apps | partial (a browser, with `ghostdev browser`: open, snapshot, click, type, wait, screenshot, console, network; no sign-in import, no desktop apps; seen with a stand-in agent only) | yes (browser automation, computer use in beta, mobile emulator) [O-CLI], [O-CU], [O-README] | yes (browser panel with imported sign-ins) [D-BROWSER] |
 | Preview of a dev server | yes (proxy, off by default; framed in the preview browser or in a new tab) | yes (embedded browser) [O-BROWSER] | yes (browser panel; a tunnel from the phone) [D-TERM], [D-MOBILE] |
 | Voice dictation | yes (the browser's Web Speech API, not metered; `docs/dictation.md`) | yes [O-README] | yes (metered: 10 or 500 minutes a month) [D-PRICING] |
-| Plugins or marketplace | no | yes (1,728 plugins listed) [O-PLUG] | yes (skills, MCP servers, community panels, themes) [D-STORE] |
+| Plugins or marketplace | partial (themes, panels in a sandboxed frame, Claude Code skills and MCP servers, from a folder, a git address or a catalog of three examples; no marketplace, no community plugins; tried with example and test plugins in desktop Chromium, not with a real agent session or a remote git host; `docs/plugins.md`) | yes (1,728 plugins listed) [O-PLUG] | yes (skills, MCP servers, community panels, themes) [D-STORE] |
 | Database panel | no | unknown | yes (PostgreSQL, MySQL, SQLite) [D-CANVAS] |
 | Shared pages made by agents (artifacts) | no | partial (the CLI can "share HTML/Markdown artifacts") [O-CLI] | yes (versions, comments, publish by link) [D-LLMS] |
 | Host statistics (CPU, memory, disk) | yes (also Proxmox) | unknown | unknown |
@@ -221,7 +221,7 @@ What a competitor has and ghostdev does not. Effort: S (days), M (one to three w
 | 11 | **Connectors and triggers**: Slack, Discord, GitHub and Linear mentions; automations started by a webhook, a pull request or a failed check | [O-CONN], [O-README] | Agents are reached from the team's chat; automations react to the repository | M | backend |
 | 12 | **Code editor and merge tools**: Monaco, project search and replace, three-way conflict view, image diff | [O-DIFF], [O-README], [D-EDITOR] | Small fixes and conflicts are handled without another editor | M | frontend |
 | 13 | **Voice dictation** | [O-README], [D-PRICING] | Faster prompts, mostly on a phone | S to M | frontend |
-| 14 | **Plugins or a marketplace** (themes, panels, skills, MCP servers) | [O-PLUG], [D-STORE] | Community extensions; installing skills and MCP servers in a click fits the harness manager | L | frontend, backend |
+| 14 | **Plugins or a marketplace** (themes, panels, skills, MCP servers) | [O-PLUG], [D-STORE] | Community extensions; installing skills and MCP servers in a click fits the harness manager. The plugin format, installation and confirmation are now built ([plugins.md](../plugins.md)); a marketplace, plugins by others and support for agents other than Claude Code are still missing | L | frontend, backend |
 | 15 | **Updates for the agent CLIs** and installing an agent during onboarding | [O-INSTALL], [D-UPD], [D-START] | Less setup; state rules stay in step with the agent version | S to M | backend |
 | 16 | **Artifacts**: pages and documents made by agents, with versions and a share link | [D-LLMS], [O-CLI] | Results for people who do not read diffs | M | backend, frontend |
 

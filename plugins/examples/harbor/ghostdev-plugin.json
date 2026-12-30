@@ -1,0 +1,48 @@
+{
+  "manifestVersion": 1,
+  "id": "harbor",
+  "name": "Harbor",
+  "version": "1.0.0",
+  "description": "A dark blue theme with sea green accents, for the interface and the terminals.",
+  "author": "ghostdev",
+  "license": "MIT",
+  "theme": {
+    "colors": {
+      "bg": "#0b1622",
+      "chrome": "#08111b",
+      "surface": "#11202f",
+      "surface-2": "#182b3d",
+      "line": "#22384d",
+      "line-strong": "#3c566e",
+      "text": "#e2edf5",
+      "text-2": "#b0c4d4",
+      "text-3": "#8aa1b4",
+      "accent": "#8fe3cf",
+      "accent-hover": "#b4f0e2",
+      "accent-ink": "#06251e",
+      "accent-text": "#8fe3cf"
+    },
+    "terminal": {
+      "background": "#0b1622",
+      "foreground": "#dbe8f1",
+      "cursor": "#8fe3cf",
+      "selectionBackground": "#25425c",
+      "black": "#11202f",
+      "red": "#ff7a84",
+      "green": "#6fd79d",
+      "yellow": "#f2c572",
+      "blue": "#6cb8f0",
+      "magenta": "#b9a3f5",
+      "cyan": "#7fdccb",
+      "white": "#c5d5e1",
+      "brightBlack": "#5d7a92",
+      "brightRed": "#ff9aa2",
+      "brightGreen": "#93e6b7",
+      "brightYellow": "#f8d998",
+      "brightBlue": "#97cef7",
+      "brightMagenta": "#cfc0fa",
+      "brightCyan": "#a6ebde",
+      "brightWhite": "#f2f8fc"
+    }
+  }
+}

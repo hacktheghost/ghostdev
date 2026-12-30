@@ -78,6 +78,10 @@ These follow each product's documentation and have not been run. ghostdev's own 
 
 The app receives updates from `/api/events` (server-sent events). The server asks proxies not to buffer it (`X-Accel-Buffering: no`). If the app only updates every few seconds, check that your proxy does not buffer or time out that request.
 
+## Panels of plugins
+
+The page of a [plugin's panel](plugins.md) is `/api/plugins/page`. ghostdev sends it with a policy that lets it run its own script in a sandbox and reach nothing. A `Content-Security-Policy` that your proxy adds applies as well: one that forbids inline scripts, or has `sandbox` without `allow-scripts`, leaves the panel empty. Leave that path out of it, or send `frame-ancestors 'self'; sandbox allow-scripts` there. An nginx site made by an earlier ghostdev has the stricter rule for all of `/api`: run the installer again.
+
 ## Previews
 
 The optional [preview proxy](workspaces.md#preview) listens on its own port and **must be published as a separate origin**, preferably its own host name. Never mount it under a path of the app's host name: the programs it serves could then control your terminals. It needs the same login as the app.

@@ -650,6 +650,24 @@ See [harness.md](harness.md). `POST` requests with an `X-Ghostdev-Agent` header 
 
 `scope: "user"` is required to write under `~/.claude`, which also needs `GHOSTDEV_HARNESS_USER_WRITE=true`.
 
+## Plugins
+
+See [plugins.md](plugins.md). Every `POST` is refused for agents (403 `plugin.fromAgent`), phones through the relay (`plugin.fromPhone`) and, with the sign-in on, without a session (`plugin.needsSession`).
+
+| Endpoint | Query or body |
+|---|---|
+| `GET /plugins` | `{ plugins, catalog, canChange, reason, panels }`. A plugin has `id`, `name`, `version`, `digest`, `source`, `enabled`, `targets` and what it asks for: `kinds`, `theme`, `panel`, `skills`, `servers`; or `damaged` |
+| `GET /plugins/places` | the projects a skill or MCP server can go to |
+| `GET /plugins/file` | `id`, `path`, `next=1` for the version an update found |
+| `GET /plugins/page` | `id`: the page of an enabled panel, with a policy of its own |
+| `POST /plugins/install` | `{ type, location }`; `type`: `catalog`, `folder`, `git` |
+| `POST /plugins/enable` | `{ id, digest, project?, scope?, secrets? }`; 409 `plugin.moved` when `digest` is not that of the installed files. `secrets`: `{ server: { NAME: value } }` |
+| `POST /plugins/disable` | `{ id, project?, scope? }`; without `project`, everywhere |
+| `POST /plugins/update` | `{ id }` answers `{ changed, next }` and changes nothing; `{ id, digest }` puts that version in place |
+| `POST /plugins/remove` | `{ id }` |
+
+`disable`, `update` and `remove` answer `kept`: what was left because the user had changed it. The `plugins` event says that the list changed.
+
 ## Agent routes
 
 Used by the [`ghostdev` command](agent-cli.md). They need `X-Ghostdev-Agent: <token>`, work only from the same machine without forwarding headers, and are limited to the token's workspace and project.
@@ -662,6 +680,7 @@ Used by the [`ghostdev` command](agent-cli.md). They need `X-Ghostdev-Agent: <to
 | `/agent/notify` (`id=`) | `/agent/notify` (`{ text?, files? }`) |
 | `/agent/files`, `/agent/files/request` (`id=`, `wait=` up to 25 s) | `/agent/files/request` (`{ what, accept?, max?, optional? }`), `/agent/files/cancel` (`{ id }`), `/agent/files/offer` (`{ paths, note? }`) |
 | `/agent/crew` | `/agent/crew/delegate`, `/spawn`, `/report`, `/say` |
+| `/agent/plugins` | |
 | `/agent/checks`, `/agent/checks/run` | `/agent/checks/run` |
 | `/agent/browser/status` | `/agent/browser/open`, `/snapshot`, `/click`, `/type`, `/press`, `/select`, `/hover`, `/scroll`, `/wait`, `/back`, `/forward`, `/reload`, `/resize`, `/tabs`, `/tab`, `/close`, `/console`, `/network`, `/screenshot`, `/eval` |
 

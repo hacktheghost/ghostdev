@@ -13,6 +13,7 @@ const starters = require('./harness/starters');
 const trash = require('./harness/trash');
 const { inventory } = require('./harness/inventory');
 const { createOrigin } = require('./harness/origin');
+const { createBundles } = require('./harness/bundle');
 const { realpathSoft, lstatOrNull } = require('../lib/paths');
 const { allows, rootOf, shownPath } = require('../lib/roots');
 
@@ -133,6 +134,9 @@ function register(app) {
       problems: validate.check(info.kind, text, { name: nameOf(info), scope: info.scope })
     };
   }
+
+  // For modules/plugins.js: skills and MCP servers put in and taken out under these same rules.
+  app.bundles.provide(createBundles({ context, target, person, mayWrite, serialize, current, write, record, fail }));
 
   app.route('GET', '/harness', async (req, res, query) => {
     const ctx = await context(query.get('project'));

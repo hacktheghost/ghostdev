@@ -71,6 +71,8 @@ COPY config/bashrc.snippet /etc/ghostdev/bashrc.sh
 COPY config/ghostdev-ttyd  /usr/local/bin/ghostdev-ttyd
 # Command line helpers (status line wrapper, agent CLI).
 COPY bin/                  /usr/local/bin/
+# The plugins that come with ghostdev (docs/plugins.md).
+COPY plugins/              /usr/local/share/ghostdev/plugins/
 # The Claude Code skill for agents, when the tree has one (needs BuildKit, as Compose uses).
 RUN --mount=type=bind,target=/ctx \
     if [ -d /ctx/agent-skill/ghostdev ]; then \
@@ -83,7 +85,7 @@ COPY docker/nginx-preview.conf.tmpl /etc/nginx/templates/ghostdev-preview.conf.t
 COPY docker/entrypoint.sh  /usr/local/bin/ghostdev-entrypoint
 
 # App files stay root-owned: sessions can read them but not modify them.
-RUN chmod -R a+rX /var/www/ghostdev /opt/ghostdev-server /opt/ghostdev-telegram /etc/ghostdev /etc/tmux.conf \
+RUN chmod -R a+rX /var/www/ghostdev /opt/ghostdev-server /opt/ghostdev-telegram /etc/ghostdev /etc/tmux.conf /usr/local/share/ghostdev \
     && chmod 0755 /usr/local/bin/ghostdev* \
     && echo '. /etc/ghostdev/bashrc.sh' >> /home/ghost/.bashrc \
     && install -d -m 0700 -o ghost -g ghost /home/ghost/.ghostdev

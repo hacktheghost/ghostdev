@@ -120,6 +120,22 @@ const HELP = `usage: ghostdev <command> [options]
   auth revoke NAME                remove NAME and end their sessions
   auth audit                      who changed what, the newest last
 
+  plugins                         the plugins installed here, and the ones in the catalog
+  plugins show <id>               what a plugin brings and asks for
+  plugins install <ID|FOLDER|GIT ADDRESS>
+                                  from the catalog, a folder or a repository; it stays off
+  plugins enable <id> [--project P] [--user] [--confirm DIGEST]
+                                  shows what it asks for and waits for a yes on the terminal;
+                                  without one, --confirm takes the digest it printed. P: the
+                                  project (name or id) its skills and MCP servers go to;
+                                  --user: skills go to your own configuration
+  plugins disable <id> [--project P] [--user]
+  plugins update <id> [--confirm DIGEST]
+                                  look for another version, show it, and use it after a yes
+  plugins remove <id>
+                                  (--url, --state-dir: another server than this machine's
+                                  usual one. Inside a workspace only the list works)
+
   --json    machine-readable output (every command)
   --help    this text
 
@@ -203,6 +219,11 @@ function connect(env) {
   }
   let base;
   try { base = new URL(env.GHOSTDEV_URL); } catch (e) { throw new Failure(EXIT.UNREACHABLE, 'GHOSTDEV_URL is not a URL'); }
+  return client(base, { 'X-Ghostdev-Agent': env.GHOSTDEV_TOKEN });
+}
+
+// Requests to the server at `base`, each with the headers that say who asks.
+function client(base, who) {
   // The server is always on this machine. Anything else (a project's env file can set the variable)
   // would be handed the session token.
   const host = base.hostname.replace(/^\[|\]$/g, '');
@@ -212,7 +233,7 @@ function connect(env) {
 
   const request = (method, path, body, timeout = 15000) => new Promise((resolve, reject) => {
     const payload = body === undefined ? null : JSON.stringify(body);
-    const headers = { 'X-Ghostdev-Agent': env.GHOSTDEV_TOKEN };
+    const headers = Object.assign({}, who);
     if (payload !== null) Object.assign(headers, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) });
     const req = http.request(new URL(path, base), { method, headers, timeout }, (res) => {
       const chunks = [];
@@ -867,10 +888,144 @@ async function auth(argv) {
   }
 }
 
+// `ghostdev plugins ...` is for the user too, and talks to the server: in a workspace with the
+// session's token, which may only look, elsewhere as a program of the server's user.
+function connectAsUser(env, flags) {
+  let base;
+  try { base = new URL(flags.url || env.GHOSTDEV_URL || `http://127.0.0.1:${env.GHOSTDEV_STATS_PORT || 9090}`); } catch (e) { throw usage('--url is not an address'); }
+  const headers = { 'X-Ghostdev': '1' };
+  const state = flags['state-dir'] || env.GHOSTDEV_STATE_DIR || P.join(env.HOME || require('os').homedir(), '.ghostdev');
+  // Only there while the server asks for a sign-in, and only for who can read that folder.
+  try { headers['X-Ghostdev-Local'] = fs.readFileSync(P.join(state, 'auth-local.token'), 'utf8').trim(); } catch (e) { /* no sign-in, or not ours */ }
+  return client(base, headers);
+}
+
+const KINDS = { theme: 'theme', panel: 'panel', skill: 'skill', mcp: 'MCP server' };
+const PANEL_MAY = { workspace: 'know the name, project, branch and state of the workspace on screen', storage: 'keep up to 64 KB in the browser', notify: 'show short messages' };
+function printPlugin(p) {
+  out(`${line(p.name)} ${line(p.version)}  (${p.id})${p.author ? `  by ${line(p.author)}` : ''}`);
+  out(`  ${line(p.description)}`);
+  if (p.source) out(`  from: ${p.source.type} ${line(p.source.location)}${p.source.commit ? ` @ ${p.source.commit.slice(0, 12)}` : ''}`);
+  if (p.theme) out(`  theme: ${Object.keys(p.theme.colors).length} colours of the interface, ${Object.keys(p.theme.terminal).length} of the terminals`);
+  if (p.panel) {
+    out(`  panel "${line(p.panel.title)}": runs its own script in the browser, in a sandboxed frame`);
+    for (const may of p.panel.permissions) out(`    may ${PANEL_MAY[may] || may}`);
+  }
+  for (const s of p.skills) {
+    out(`  skill "${line(s.name)}": writes .claude/skills/${s.name}/ (${s.files.map((f) => line(f.name) + (f.script ? ' [script]' : '')).join(', ')})`);
+    if (s.allowedTools.length) out(`    lets the agent use without asking: ${s.allowedTools.map(line).join(', ')}`);
+    if (s.hooks) out('    has hooks: commands run by themselves while it is in use');
+    if (s.commands) out('    runs commands when it is loaded');
+  }
+  for (const s of p.servers) {
+    out(`  MCP server "${line(s.name)}": adds it to .mcp.json; the agent ${s.command ? `runs: ${[s.command, ...s.args].map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : JSON.stringify(safe(a)))).join(' ')}` : `connects to: ${line(s.url)}`}`);
+    for (const v of s.values) out(`    ${line(v.name)}: ${line(v.value)}`);
+    for (const v of s.secrets) out(`    needs ${v.name}: ${line(v.label)}`);
+    if (s.reads.length) out(`    reads from the agent's environment: ${s.reads.join(', ')}`);
+  }
+}
+
+// yes: on the terminal, or with the digest that was printed before.
+async function confirmed(question, digest, flags, command) {
+  if (flags.confirm !== undefined) return flags.confirm;
+  if (!process.stdin.isTTY) throw new Failure(EXIT.USAGE, `there is no terminal to ask on; if this is what you want: ghostdev plugins ${command} --confirm ${digest}`, { digest });
+  const rl = require('readline').createInterface({ input: process.stdin, output: process.stderr });
+  const answer = await new Promise((resolve) => { rl.on('close', () => resolve('')); rl.question(`${question} [y/N] `, resolve); });
+  rl.close();
+  if (!/^y(es)?$/i.test(answer.trim())) throw new Failure(EXIT.DECLINED, 'nothing was changed');
+  return digest;
+}
+
+async function plugins(argv, env) {
+  const flags = {}, words = [];
+  for (let i = 0; i < argv.length; i++) {
+    const m = /^--(project|confirm|url|state-dir|user|json|help)(?:=([\s\S]*))?$/.exec(argv[i]);
+    if (!m) {
+      if (/^-/.test(argv[i])) throw usage(`unknown option ${argv[i]}`);
+      words.push(argv[i]);
+    } else if (['user', 'json', 'help'].includes(m[1])) flags[m[1]] = true;
+    else {
+      flags[m[1]] = m[2] !== undefined ? m[2] : argv[++i];
+      if (flags[m[1]] === undefined) throw usage(`--${m[1]} needs a value`);
+    }
+  }
+  if (flags.help) return [null, () => process.stdout.write(HELP)];
+  const [action = 'list', id, ...rest] = words;
+  if (rest.length) throw usage(`too many arguments: ${rest.join(' ')}`);
+  const listLine = (p) => out(`  ${p.id.padEnd(20)} ${line(p.version).padEnd(9)} ${p.enabled === undefined ? '' : p.enabled ? 'on   ' : 'off  '}${(p.kinds || []).map((k) => KINDS[k]).join(', ')}${p.damaged ? 'its files were changed: update or remove it' : ''}  ${line(p.description)}`);
+
+  if (env.GHOSTDEV_TOKEN) {
+    if (action !== 'list') throw new Failure(EXIT.AUTH, 'plugins are changed by the user, not from a workspace: in Settings > Plugins, or in a terminal outside ghostdev');
+    const view = await connect(env).get('/agent/plugins');
+    return [view, () => { if (view.plugins.length) view.plugins.forEach(listLine); else out('no plugins'); }];
+  }
+  const api = connectAsUser(env, flags);
+  if (action === 'list') {
+    const view = await api.get('/plugins');
+    return [view, () => {
+      if (view.plugins.length) { out('installed:'); view.plugins.forEach(listLine); } else out('no plugins installed');
+      const more = view.catalog.filter((c) => !c.installed);
+      if (more.length) { out('catalog:'); more.forEach(listLine); }
+    }];
+  }
+  if (!['show', 'install', 'enable', 'disable', 'update', 'remove'].includes(action)) throw usage(`unknown plugins command "${action}"`);
+  need(id, action === 'install' ? 'what to install' : 'the id of the plugin');
+
+  if (action === 'install') {
+    const type = /^[a-z0-9-]+$/.test(id) ? 'catalog' : /^[\w+.-]+:\/\//.test(id) || /^[\w.-]+@[\w.-]+:/.test(id) || /^ext::/.test(id) ? 'git' : 'folder';
+    const made = await api.post('/plugins/install', { type, location: type === 'folder' && !id.startsWith('~') ? P.resolve(id) : id }, SLOW_MS);
+    return [made, () => { out(`installed ${made.id} ${made.version}; it is not enabled yet (ghostdev plugins enable ${made.id})`); printPlugin(made); }];
+  }
+  const found = (await api.get('/plugins')).plugins.find((p) => p.id === id);
+  if (!found) throw new Failure(EXIT.MISSING, `there is no plugin "${id}" installed`);
+  const where = {};
+  if (flags.project !== undefined) {
+    const projects = (await api.get('/projects')).filter((p) => p.id === flags.project || p.name === flags.project);
+    if (projects.length !== 1) throw new Failure(EXIT.MISSING, projects.length ? `several projects are called "${flags.project}": use the id` : `there is no project "${flags.project}"`);
+    where.project = projects[0].id;
+    if (flags.user) where.scope = 'user';
+  } else if (flags.user) throw usage('--user goes with --project, one of the projects it is for');
+
+  if (action === 'show') {
+    return [found, () => {
+      if (found.damaged) return out('its files were changed since it was installed: update or remove it');
+      printPlugin(found);
+      const places = found.targets.map((t) => (t.scope === 'user' ? 'your own configuration' : line(t.projectName || t.project)));
+      return out(`  ${found.enabled ? `enabled${places.length ? ` in: ${places.join(', ')}` : ''}` : 'not enabled'}`);
+    }];
+  }
+  const kept = (r) => { if (r.kept && r.kept.length) out(`left as they are, because they were changed: ${r.kept.map(line).join(', ')}`); };
+  if (action === 'enable') {
+    if (found.damaged) throw new Failure(EXIT.CONFLICT, 'its files were changed since it was installed: update or remove it');
+    if (found.needsProject && !where.project) throw usage('say in which project: --project NAME');
+    if (!flags.json) printPlugin(found);
+    const digest = await confirmed('Enable it?', found.digest, flags, `enable ${id}${flags.project !== undefined ? ` --project ${JSON.stringify(flags.project)}` : ''}${flags.user ? ' --user' : ''}`);
+    const done = await api.post('/plugins/enable', { id, digest, ...where });
+    return [done, () => out(`enabled ${id}${done.servers.some((s) => s.secrets.length) ? '; its secrets are read from the environment of the agent (Settings > Plugins can store them)' : ''}`)];
+  }
+  if (action === 'update') {
+    // With --confirm the version that was shown is already waiting.
+    const look = flags.confirm === undefined ? await api.post('/plugins/update', { id }, SLOW_MS) : null;
+    if (look && !look.changed) return [look, () => out(`${id} is up to date`)];
+    if (look && !flags.json) printPlugin(look.next);
+    const digest = await confirmed('Use this version?', look && look.next.digest, flags, `update ${id}`);
+    const done = await api.post('/plugins/update', { id, digest }, SLOW_MS);
+    return [done, () => { out(`${id} is now ${done.version}${done.enabled || !found.enabled ? '' : '; it is off: enable it again, for a project'}`); kept(done); }];
+  }
+  const done = await api.post(`/plugins/${action}`, Object.assign({ id }, action === 'disable' ? where : {}));
+  return [done, () => { out(`${action}d ${id}`); kept(done); }];
+}
+
 async function main(argv) {
   let json = argv.includes('--json');
   try {
     if (argv[0] === 'auth') return await auth(argv.slice(1));
+    if (argv[0] === 'plugins') {
+      const [data, print] = await plugins(argv.slice(1), process.env);
+      if (json) out(JSON.stringify(data));
+      else print();
+      return 0;
+    }
     const { flags, words } = parse(argv);
     json = !!flags.json;
     if (flags.help || !words.length) {

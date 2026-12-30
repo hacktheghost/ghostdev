@@ -23,7 +23,8 @@
       "../../../server/": "server/",
       "../../../web/": "web/",
       "../../../bin/": "bin/",
-      "../../../agent-skill/": "agent-skill/"
+      "../../../agent-skill/": "agent-skill/",
+      "../../../plugins/": "plugins/"
     },
     "createUpdaterArtifacts": false,
     "windows": {
