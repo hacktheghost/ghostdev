@@ -86,13 +86,19 @@ exports.register = (app) => {
 
   // ---- who can take over -------------------------------------------------------
 
+  // What the session itself was told weighs more than the last percentage read.
+  function ownQuota(session) {
+    const quota = app.models.quota(session.agent, modelOf(session));
+    return session.limit ? { pct: 100, resetsAt: session.limit.resetsAt || (quota && quota.resetsAt) || null, exhausted: true } : quota;
+  }
+
   async function options(query) {
     const { session, ws } = await sessionOf(query.get('s'));
     const all = await app.agents.list();
     const own = agentNamed(all, session.agent);
     const agents = all.filter((a) => a.id !== 'shell' && a.available).map((a) => ({
       id: a.id, name: a.name, provider: a.provider, superseded: !!a.superseded, same: a.id === own.id || (!!a.capabilities.family && a.capabilities.family === own.capabilities.family), readable: !!a.capabilities.chat, builtin: !!a.builtin,
-      quota: app.models.quota(a.id, a.id === own.id ? modelOf(session) : null)
+      quota: a.id === own.id ? ownQuota(session) : app.models.quota(a.id, null)
     }));
     // The most room first; an account nothing is known about after those known to have some.
     const rank = (a) => (a.quota ? (a.quota.exhausted ? 1000 : a.quota.pct) : 90) + (a.superseded ? 500 : 0) + (a.same ? 300 : 0) + (session.limit && a.provider && a.provider === own.provider ? 400 : 0)

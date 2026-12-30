@@ -95,18 +95,19 @@ function paintStrips() {
     el.classList.add('over');
     // In the chat it is part of the view.
     if (!frame.classList.contains('on') || frame.classList.contains('cv-behind')) el.hidden = true;
-    if (el.hidden) { el.remove(); continue; }
+    if (el.hidden) { el.remove(); delete frame.dataset.strip; continue; }
     for (const prop of ['left', 'width', 'zIndex']) el.style[prop] = frame.style[prop];
-    // Below the "Chat" button, which sits in the corner of the terminal.
     el.style.top = frame.style.top;
     if (el.parentNode !== $('layer')) $('layer').append(el);
+    // The "Chat" button in the corner of the terminal moves below it.
+    if (frame.dataset.strip !== String(el.offsetHeight)) frame.dataset.strip = String(el.offsetHeight);
   }
 }
 
 // ---- continue, review ----
 
 function permissionField(select) {
-  return h('label', { class: 'field' }, h('span', { text: t('permissions') }), select);
+  return h('label', { class: 'field-block' }, h('span', { class: 'field-label', text: t('permissions') }), select);
 }
 
 export async function openHandoff(session, kind) {
@@ -154,7 +155,7 @@ export async function openHandoff(session, kind) {
         h('span', { class: 'ag-choice-sub' + (quota ? ' lv-' + quota.level : ''), text: [a.same && t('ag_sameAgent'), quota ? t(quota.key, quota.vars) : t('ag_quotaUnknown')].filter(Boolean).join(' · ') }))));
   }
   const model = h('input', { type: 'text', class: 'mono', id: 'ag-model', placeholder: t('modelDefault'), spellcheck: 'false', autocapitalize: 'off' });
-  const modelField = h('label', { class: 'field' }, h('span', { text: t('model') }), model);
+  const modelField = h('label', { class: 'field-block' }, h('span', { class: 'field-label', text: t('model') }), model);
   const permission = h('select', { id: 'ag-permission' });
   const permissionBox = permissionField(permission);
   const text = h('textarea', { id: 'ag-text', rows: '14', spellcheck: 'false' });
@@ -162,9 +163,9 @@ export async function openHandoff(session, kind) {
   const alert = h('p', { class: 'form-error', role: 'alert', hidden: true });
   const notes = [t(draft.source === 'conversation' ? 'ag_briefConversation' : 'ag_briefTerminal', { agent: from }), t('ag_shares')];
   body.replaceChildren(
-    h('div', { class: 'field' }, h('span', { class: 'field-label', text: t('ag_who') }), choices),
+    h('div', { class: 'field-block' }, h('span', { class: 'field-label', text: t('ag_who') }), choices),
     h('div', { class: 'field-row' }, modelField, permissionBox),
-    h('label', { class: 'field' }, h('span', { text: t('ag_brief') }), text),
+    h('label', { class: 'field-block' }, h('span', { class: 'field-label', text: t('ag_brief') }), text),
     h('p', { class: 'field-hint', text: notes.join(' ') }),
     h('p', { class: 'field-hint', text: review ? t('ag_reviewOnly') : t('ag_sameFolder', { agent: from }) }),
     alert);
@@ -201,7 +202,6 @@ export async function openHandoff(session, kind) {
         // The reviewed session stays in front: the strip over it says how the review goes.
         wb.adoptSession(record.ws, record.to.s, record.to.agent);
         wb.openSession(session);
-        toast(t('ag_reviewStarted', { agent: called(record.to) }), 'info', { action: t('ag_openTerminal'), onAction: () => wb.openSession(record.to.s) });
       } else {
         wb.adoptSession(record.ws, record.to.s, record.to.agent);
         wb.openSession(record.to.s);
@@ -252,19 +252,20 @@ export async function openReview(id) {
     back.disabled = false;
     paint();
   }
-  function side(el, title, who, state, ...content) {
-    el.replaceChildren(h('header', { class: 'ag-side-head' }, agentMark(who.agent), h('h3', { text: t(title, { agent: called(who) }) }), h('span', { class: 'dot st-' + (state === 'ended' ? 'shell' : state) })), ...content);
+  const statusOf = (who) => { const info = store.session(who.s); return info ? store.sessionStatus(info) : who.state; };
+  function side(el, title, who, ...content) {
+    el.replaceChildren(h('header', { class: 'ag-side-head' }, agentMark(who.agent), h('h3', { text: t(title, { agent: called(who) }) }), h('span', { class: 'dot st-' + (who.state === 'ended' ? 'shell' : statusOf(who)) })), ...content);
   }
   function paint() {
     if (!data) return;
     const of = store.agentName(data.from.agent);
-    const next = JSON.stringify([data.from.said, data.result, data.files, data.from.state, data.to.state, document.documentElement.lang]);
+    const next = JSON.stringify([data.from.said, data.result, data.files, statusOf(data.from), statusOf(data.to), document.documentElement.lang]);
     if (next !== sig) {
       sig = next;
       const at = [work.scrollTop, review.scrollTop];
-      side(review, 'ag_sideReview', data.to, data.to.state, answerNode(data.result, store.agentName(data.to.agent)));
+      side(review, 'ag_sideReview', data.to, answerNode(data.result, store.agentName(data.to.agent)));
       const files = data.files || [];
-      side(work, 'ag_sideWork', data.from, data.from.state, answerNode(data.from.said, of),
+      side(work, 'ag_sideWork', data.from, answerNode(data.from.said, of),
         h('h4', { text: files.length ? t('ag_files', { n: files.length }) : t('ag_noFiles') }),
         files.length ? h('ul', { class: 'ag-files' }, files.slice(0, 30).map((f) => h('li', {}, h('code', { text: f.path }), f.untracked ? h('span', { class: 'muted', text: t('ag_newFile') }) : f.added === null ? null
           : h('span', {}, h('span', { class: 'add', text: '+' + f.added }), ' ', h('span', { class: 'del', text: '−' + f.removed })))),
@@ -308,14 +309,14 @@ export function openModel(session) {
   const change = (model, done) => post('handoff/model', { s: session, model }).then((r) => {
     done?.();
     wb.openSession(session);
-    toast(t(r.menu ? 'ag_modelMenu' : 'ag_modelSent', { agent }));
+    toast(t(r.menu ? 'ag_modelMenu' : 'ag_modelSent', { agent }) + (r.menu && r.saved ? ' ' + t('ag_changeModelSaved', { agent }) : ''));
   });
   // Its own picker is the only documented way: it opens in the terminal.
   if (def?.capabilities?.modelSwitch === 'menu') { change().catch(fail); return; }
   const input = h('input', { type: 'text', class: 'mono', spellcheck: 'false', autocapitalize: 'off', 'aria-label': t('model') });
   input.value = info.usage?.model && !/\s/.test(info.usage.model) ? info.usage.model : info.model || '';
   const ok = h('button', { type: 'submit', class: 'btn primary', text: t('ag_changeModelOk') });
-  const fieldBox = h('label', { class: 'field' }, h('span', { text: t('model') }), input);
+  const fieldBox = h('label', { class: 'field-block' }, h('span', { class: 'field-label', text: t('model') }), input);
   const form = h('form', { class: 'ask', method: 'dialog' }, h('h2', { text: t('ag_changeModelTitle', { agent }) }), fieldBox,
     def?.capabilities?.modelSaved ? h('p', { class: 'field-hint', text: t('ag_changeModelSaved', { agent }) }) : null,
     h('div', { class: 'ask-actions' }, button(t('cancel'), () => dialog.close()), ok));

@@ -59,7 +59,7 @@ function exitState(record) {
 
 // `inspector` (inspector.js) finds Claude in the panes of sessions that were not started here.
 // `changed()` is called after an action that alters the list, so that clients hear soon.
-function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed, quietFinish = () => false,
+function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed, quietFinish = () => false, handedOver = () => false,
   agentLogs = null, screenOf = () => null, onPrompt = () => {}, limitOf = () => null }) {
   const screens = createScreens(tmux.captureMany);
   const activity = createActivity();
@@ -148,6 +148,7 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
       // The turn ended because the account or model ran out: { resetsAt, pct?, exhausted? } or null.
       limit: verdict.limit || (hook && hook.limit && verdict.source === 'hooks') ? Object.assign({ resetsAt: null }, limitOf(record)) : null,
       quietFinish: quietFinish(session.name, workspaceId),
+      handedOver: handedOver(session.name),
       background: (hook && hook.background) || 0,
       usage: (record && record.usage) || logUsage(session.name)
     });

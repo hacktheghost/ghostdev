@@ -34,6 +34,7 @@ exports.register = (app) => {
     sessions: await app.sessions.list(), path: (() => { try { return app.workspaces.path('nope'); } catch (e) { return e.status; } })(),
     seen, PATH: await app.resolvePath()
   }));
+  app.route('GET', '/probe/agents', async () => (await app.agents.list()).map((a) => app.agents.get(a.id).id));
   app.route('POST', '/probe/session', async (req) => {
     const { s } = await app.readJson(req);
     await app.sessions.send({ s, text: 'echo from-module', enter: true });
@@ -95,6 +96,11 @@ test('routes get the same guards and error handling as the core', async () => {
   const raw = await app.api('GET', '/probe/raw');
   assert.strictEqual(raw.status, 202);
   assert.strictEqual(raw.text, 'raw');
+});
+
+test('every agent can be read by a module, whatever its definition holds', async () => {
+  const ids = await app.get('/probe/agents');
+  for (const id of ['claude', 'codex', 'gemini', 'antigravity', 'shell']) assert.ok(ids.includes(id), id);
 });
 
 test('store is namespaced per module, events reach SSE clients', async () => {

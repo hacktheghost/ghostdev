@@ -71,7 +71,7 @@ function continuation(ctx) {
   const { d, where, changed, said, base } = parts(ctx);
   const out = [
     `# Continue the work of ${ctx.from}`, '',
-    `You take over a task that another coding agent (${ctx.from}) worked on in this folder.${ctx.limited ? ' It stopped because its usage limit was reached.' : ''} You do not see its conversation: this is a summary.`,
+    `You take over a task that another coding agent, ${ctx.from}, worked on in this folder.${ctx.limited ? ' It stopped because its usage limit was reached.' : ''} You do not see its conversation: this is a summary.`,
     where, '',
     '## The task, in the words of the user', '', taskOf(d)
   ];
@@ -87,7 +87,7 @@ function review(ctx) {
   const { d, where, changed, said, base } = parts(ctx);
   return clip([
     `# Review the work of ${ctx.from}`, '',
-    `Another coding agent (${ctx.from}) worked on the task below in this folder. Review what it did.`,
+    `Another coding agent, ${ctx.from}, worked on the task below in this folder. Review what it did.`,
     'Only read and run checks: do not change, stage or commit files. Its session is still open in the same folder.',
     where, '',
     '## The task, in the words of the user', '', taskOf(d), ...(d && d.later.length ? ['', 'Said later:', '', ...d.later.map((t) => quote(clean(t, 1200)) + '\n')] : []),

@@ -177,7 +177,7 @@ function sync() {
   for (const tab of tabs.values()) {
     const frame = frameOf(tab.id);
     if (!frame) continue;
-    if (!watched.has(frame)) { watched.add(frame); frameWatch.observe(frame, { attributes: true, attributeFilter: ['style', 'class'] }); }
+    if (!watched.has(frame)) { watched.add(frame); frameWatch.observe(frame, { attributes: true, attributeFilter: ['style', 'class', 'data-strip'] }); }
     const on = frame.classList.contains('on');
     const chat = faceOf(tab.session) === 'chat';
     frame.classList.toggle('cv-behind', chat);
@@ -207,7 +207,8 @@ function sync() {
       if (offer) {
         const left = parseFloat(frame.style.left) + parseFloat(frame.style.width);
         button.style.left = left + 'px';
-        button.style.top = frame.style.top;
+        // Under a notice laid over the terminal (agents/handoff.js).
+        button.style.top = `calc(${frame.style.top} + ${frame.dataset.strip || 0}px)`;
         button.style.zIndex = frame.style.zIndex;
       }
     }

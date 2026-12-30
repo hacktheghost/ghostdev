@@ -62,6 +62,7 @@ test('two agents in one workspace', { skip }, async (t) => {
   await waitFor(() => (ctx.typed(taken.to.s)[0] || '').includes(taken.file), { what: 'the brief at the second agent' });
   await session(taken.to.s, (s) => s.state === 'input' && s.source === 'log', 'the second agent');
 
+  assert.strictEqual((await session(a.session, (s) => s.state === 'input', 'the first agent')).handedOver, true);
   // The one that took over answers for the workspace now.
   await ctx.ok(app.post('/messages/send', { to: a.id, body: 'line one\nline "two"' }));
   await waitFor(() => ctx.typed(taken.to.s).some((l) => l.includes('line one line "two"')), { what: 'the message' });
@@ -77,6 +78,12 @@ test('two agents in one workspace', { skip }, async (t) => {
   assert.ok((await app.get('/handoff/list')).every((r) => !('text' in r)));
 
   // Limits: the session says so, and the suggestion is somebody else.
+  await waitFor(async () => (await app.get('/handoff/list')).find((r) => r.id === review.id).feed.readAt, { what: 'the review read', timeout: 20000 });
+  await session(a.session, (s) => s.state === 'input', 'the first agent, idle again');
+  // A limit it reported counts, whatever percentage was read last.
+  await ctx.box.terminal.type(a.session, 'fail:limit');
+  await session(a.session, (s) => s.limit, 'the limit of the first agent');
+  assert.deepStrictEqual((({ exhausted, pct }) => ({ exhausted, pct }))((await app.get(`/handoff/options?s=${a.session}`)).agents.find((x) => x.id === 'claude').quota), { exhausted: true, pct: 100 });
   await ctx.box.terminal.type(taken.to.s, 'limit');
   const out = await session(taken.to.s, (s) => s.limit, 'the limit');
   assert.strictEqual(out.state, 'error');

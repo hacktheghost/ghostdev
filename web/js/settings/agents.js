@@ -87,9 +87,8 @@ export function openAgents() {
     none.hidden = !noAgentInstalled(store.data.agents);
     updatesNote.textContent = t(updatesOn ? 'agentUpdatesOn' : 'agentUpdatesOff');
     list.replaceChildren(...store.data.agents.map((a) => h('li', { class: 'agent' },
-      agentMark(a.id),
       h('span', { class: 'repo-text' },
-        h('span', { class: 'repo-name', text: a.name }),
+        h('span', { class: 'repo-name' }, agentMark(a.id), ' ' + a.name),
         h('span', { class: 'repo-path', text: a.id === 'shell' ? t('shellHint') : [a.command, ...(a.args || [])].join(' ') }),
         a.id === 'shell' || !a.available ? null : h('span', { class: 'field-hint agent-can', text: abilities(a) })),
       a.available ? null : h('span', { class: 'chip warn', text: t('notInstalled') }),

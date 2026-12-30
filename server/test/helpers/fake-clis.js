@@ -20,7 +20,7 @@ while [ $# -gt 0 ]; do
   case "$1" in --settings) settings="$2"; shift;; --model) model="$2"; shift;; --resume|--continue) resume=1;; --) prompt="$2"; break;; esac
   shift
 done
-export GHOSTDEV_FAKE_TRANSCRIPT=1 GHOSTDEV_FAKE_REPLY=${quote(claudeReply)}
+export GHOSTDEV_FAKE_BOX=1 GHOSTDEV_FAKE_TRANSCRIPT=1 GHOSTDEV_FAKE_REPLY=${quote(claudeReply)}
 exec ${quote(process.execPath)} ${quote(here('fake-agent.js'))} --agent \${settings:+--settings "$settings"} \${model:+--model "$model"} \${resume:+--resume} \${prompt:+-- "$prompt"}
 `);
   script('codex', `#!/bin/sh

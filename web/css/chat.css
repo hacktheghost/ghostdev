@@ -48,6 +48,8 @@
 .cv-text > :last-child { margin-bottom: 0; }
 .cv-text p, .cv-text ul, .cv-text ol, .cv-text blockquote, .cv-text hr, .cv-text .cv-codewrap, .cv-text .cv-table { margin: 0 0 10px; }
 .cv-text ul, .cv-text ol { padding-left: 22px; }
+.cv-text ul { list-style: disc; }
+.cv-text ol { list-style: decimal; }
 .cv-text li > ul, .cv-text li > ol { margin: 2px 0; }
 .cv-text .cv-h { font-weight: 600; font-size: 14px; margin-top: 14px; }
 .cv-text code { font: 12px var(--mono); padding: 1px 4px; border-radius: 4px; background: var(--surface-2); }

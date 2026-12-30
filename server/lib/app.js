@@ -52,6 +52,7 @@ function createApp(cfg, version, options = {}) {
   // report goes to another agent.
   const watching = createWatching();
   const quietTurns = createFlags();
+  const succeeded = createFlags(); // sessions whose work another agent took over (modules/handoff.js)
   const keepStopped = createFlags();
   const quietFinish = (name, workspaceId) => watching.has(name) || quietTurns.of(workspaceId);
   const git = createGit(cfg);
@@ -129,7 +130,7 @@ function createApp(cfg, version, options = {}) {
     onPrompt: hooks.turnStarted
   });
   const models = createModels({ cfg, agents, resolvePath, usage, agentLogs });
-  const sessions = createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish,
+  const sessions = createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish, handedOver: succeeded.of,
     agentLogs, screenOf: (id) => trait(id, 'screen'), onPrompt: hooks.turnStarted, limitOf: (record) => (record ? models.quota(record.agent, record.model) : null) });
   monitor = createMonitor({ sessions, events, observers: [workspaces.observe] });
   events.on('git', ({ ws } = {}) => { if (ws) gitStats.invalidate(ws); });
@@ -145,7 +146,7 @@ function createApp(cfg, version, options = {}) {
   auth.routes(router.route);
   const modules = loadModules(options.modulesDir || P.join(__dirname, '..', 'modules'),
     { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models, gitStats, notices, hooks, hookSettings, terminal: tmux, inspector,
-      quietFinish: quietTurns, keepStopped, auth, agentAuth: createAgentAuth({ launches, workspaces }) });
+      quietFinish: quietTurns, succeeded, keepStopped, auth, agentAuth: createAgentAuth({ launches, workspaces }) });
 
   let stopping = null;
   return {

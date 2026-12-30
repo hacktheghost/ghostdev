@@ -44,7 +44,6 @@ export default {
   ag_starting: ['Starting…', 'Iniciando…', 'Iniciando…', 'Démarrage…'],
   ag_noOther: ['No agent CLI is installed that could take over.', 'No hay ningún agente instalado que pueda continuar.', 'Nenhum agente instalado pode assumir.', 'Aucun agent installé ne peut prendre le relais.'],
   ag_needText: ['Say what the agent has to do.', 'Di qué tiene que hacer el agente.', 'Diga o que o agente deve fazer.', 'Dites ce que l’agent doit faire.'],
-  ag_reviewStarted: ['{agent} is reviewing.', '{agent} está revisando.', '{agent} está revisando.', '{agent} relit.'],
   // over a session
   ag_limit: ['{agent} reached its usage limit.', '{agent} llegó a su límite de uso.', 'O {agent} atingiu o limite de uso.', '{agent} a atteint sa limite d’utilisation.'],
   ag_limitResets: ['{agent} reached its usage limit. Resets: {time}.', '{agent} llegó a su límite de uso. Se restablece: {time}.', 'O {agent} atingiu o limite de uso. Renova: {time}.', '{agent} a atteint sa limite d’utilisation. Réinitialisation : {time}.'],

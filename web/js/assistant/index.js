@@ -26,7 +26,7 @@ import { createComposer, sendAll } from '../chat/composer.js';
 import { messageSend } from '../chat/keys.js';
 import { hasChat } from '../chat/model.js';
 import { modelPicker } from '../agents/index.js';
-import { can } from '../agents/model.js';
+import { can as agentCan } from '../agents/model.js';
 import chatStrings from '../chat/i18n.js';
 import strings from './i18n.js';
 import { createMascot } from './mascot.js';
@@ -780,7 +780,7 @@ function buildSettings() {
     if (document.activeElement !== model) model.value = s.model || '';
     model.placeholder = t('modelDefault');
     model.disabled = !s.enabled;
-    fields.model.hidden = !can(store.data.agents.find((a) => a.id === modelAgent()), 'model').ok;
+    fields.model.hidden = !agentCan(store.data.agents.find((a) => a.id === modelAgent()), 'model').ok;
     if (modelsOf !== modelAgent()) { modelsOf = modelAgent(); models.sync(); }
     mode.options[0].textContent = t('ghost_setVoiceSend');
     mode.options[1].textContent = t('ghost_setVoiceReview');

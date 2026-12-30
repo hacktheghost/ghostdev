@@ -4,7 +4,7 @@ import { nameOf } from '../agents/model.js';
 import { createEmitter } from './emitter.js';
 import { readStore, writeStore } from './settings.js';
 import { toMs } from './format.js';
-import { aggregate, sessionStatus } from './status.js';
+import { statusOfSessions } from './status.js';
 
 const events = createEmitter();
 export const on = events.on;
@@ -113,10 +113,10 @@ export function sessionsByWorkspace() {
 export const looseSessions = () => allSessions().filter((s) => !s.workspaceId);
 
 // ---- state helpers ----
-export { aggregate, needsYou, rank, sessionStatus } from './status.js';
+export { aggregate, agentAtWork, needsYou, rank, sessionStatus } from './status.js';
 export function workspaceState(ws, sessions = sessionsOf(ws.id)) {
   if (ws.status === 'creating' || ws.status === 'error' || ws.status === 'archived') return ws.status;
-  return aggregate(sessions.map(sessionStatus)) || 'idle';
+  return statusOfSessions(sessions);
 }
 
 // ---- workspaces ----

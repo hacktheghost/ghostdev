@@ -121,7 +121,7 @@ export function updateRow(node, row, api) {
   node.dot.hidden = row.type === 'archived' || (row.type === 'project' && row.expanded);
   setClass(node.dot, 'dot st-' + (row.state || store.sessionStatus(row.info)));
 
-  const agent = row.type === 'workspace' ? row.ws.agent : row.type === 'session' ? row.info?.agent : null;
+  const agent = row.type === 'workspace' ? store.agentAtWork(row.ws, row.sessions) : row.type === 'session' ? row.info?.agent : null;
   node.mark.hidden = !agent || agent === 'shell';
   if (!node.mark.hidden) setMark(node.mark, agent);
   if (row.type === 'workspace') {

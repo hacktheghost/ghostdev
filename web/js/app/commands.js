@@ -78,7 +78,7 @@ function workspaceItems(current) {
       const project = store.project(ws.projectId);
       return {
         id: 'ws:' + ws.id, group: archived ? 'archived' : 'workspace', title: ws.name,
-        agent: ws.agent && ws.agent !== 'shell' ? ws.agent : null,
+        agent: ws.agent && ws.agent !== 'shell' ? store.agentAtWork(ws, store.sessionsOf(ws.id)) : null,
         subtitle: [archived ? t('archived') : null, project?.name, ws.branch].filter(Boolean).join(' · '),
         keywords: ws.path, dot: archived ? 'shell' : state,
         urgent: !archived && state === 'perms', failed: !archived && state === 'error', current: current === ws.id,
