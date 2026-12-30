@@ -10,8 +10,9 @@ const MARKS = {
   antigravity: { file: 'antigravity', bar: [14, 14], card: [24, 24] },
   codex: { file: 'openai', bar: [24, 24], card: [40, 40] },
   opencode: { file: 'opencode', bar: [16, 20], card: [20, 25] },
+  qwen: { file: 'qwen', bar: [14, 14], card: [24, 24] },
 };
-const LETTERS = { gemini: 'Ge', copilot: 'Co', qwen: 'Qw', kiro: 'Ki', pi: 'Pi' };
+const LETTERS = { gemini: 'Ge', copilot: 'Co', kiro: 'Ki', pi: 'Pi' };
 
 export function serviceMark(id, name, where = 'card') {
   const mark = MARKS[id];
