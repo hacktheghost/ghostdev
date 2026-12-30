@@ -6,6 +6,7 @@ const assert = require('node:assert');
 const { typeOf, parseAccept, accepts, cleanSegment, cleanPath } = require('../modules/files-drop/accept');
 const { promptPath, quotePath } = require('../lib/agent-traits');
 const { settingsOf } = require('../modules/files-drop');
+const { createGone } = require('../modules/files-drop/gone');
 
 test('a name keeps what the user called it, and loses what could do something', () => {
   const linux = (name) => cleanSegment(name, { platform: 'linux' }), win = (name) => cleanSegment(name, { platform: 'win32' });
@@ -58,6 +59,12 @@ test('a path in a prompt: as the agent takes it', () => {
   assert.strictEqual(quotePath("/w/it's $(id).txt", 'linux'), `'/w/it'\\''s $(id).txt'`);
   assert.strictEqual(quotePath('C:\\Users\\a b\\x.txt', 'win32'), '"C:\\Users\\a b\\x.txt"');
   assert.strictEqual(promptPath('mention', { path: 'C:\\w\\x.txt' }, 'win32'), '@C:\\w\\x.txt');
+  // At a shell of Windows: Git Bash reads a bare backslash as an escape.
+  const shell = (path, platform = 'win32') => promptPath(null, { path, shell: true }, platform);
+  assert.strictEqual(shell('C:\\w\\x.txt'), '"C:\\w\\x.txt"');
+  assert.strictEqual(shell("C:\\w\\it's.txt"), '"C:\\w\\it\'s.txt"');
+  for (const path of ['C:\\w\\$HOME.txt', 'C:\\w\\a`b.txt', 'C:\\w\\a!b.txt', '\\\\nas\\w\\x.txt']) assert.strictEqual(shell(path), `'${path}'`);
+  assert.strictEqual(shell('/w/x.txt', 'linux'), '/w/x.txt');
 });
 
 test('limits: from the environment, never above the largest upload', () => {
@@ -65,4 +72,27 @@ test('limits: from the environment, never above the largest upload', () => {
   assert.deepStrictEqual([base.file, base.total, base.files, base.pending], [1024 * 1048576, 4096 * 1048576, 1000, 5]);
   const own = settingsOf({ maxUpload: 10 << 20, env: { GHOSTDEV_DROP_MAX_MB: '50', GHOSTDEV_DROP_MAX_FILES: '3', GHOSTDEV_DROP_KEEP_DAYS: '0', GHOSTDEV_DROP_TOTAL_MB: 'x' } });
   assert.deepStrictEqual([own.file, own.total, own.files, own.keepMs], [10 << 20, 4096 * 1048576, 3, 0]);
+});
+
+test('a session that ended takes its requests along, though nothing is announced after it left', async () => {
+  let live = ['a', 'b'], waiting = [{ session: 'a' }, { session: 'b' }], failing = false;
+  const gone = createGone({
+    sessions: async () => { if (failing) throw new Error('no host'); return live; },
+    pending: () => waiting, ended: (match) => { waiting = waiting.filter((r) => !match(r)); }, goneMs: 40
+  });
+  const left = () => waiting.map((r) => r.session);
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  await gone.look();
+  live = ['b'];
+  await gone.look(); // the only announcement
+  assert.deepStrictEqual(left(), ['a', 'b'], 'it may be starting again');
+  for (let i = 0; i < 100 && waiting.length > 1; i++) await pause(20);
+  assert.deepStrictEqual(left(), ['b']);
+  // A list that cannot be read is not an empty one.
+  failing = true;
+  await gone.look();
+  await pause(120);
+  await gone.look();
+  assert.deepStrictEqual(left(), ['b']);
+  gone.stop();
 });

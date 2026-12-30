@@ -6,12 +6,15 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const P = require('path');
+const { execFileSync } = require('child_process');
 const { createQwenScreen, readUsageScreen, parseResetDate, probeTmux, SESSION } = require('../lib/usage-qwen-screen');
 const { createQwenUsage } = require('../lib/usage-qwen');
 const { qwenLimits } = require('../lib/usage-limits');
 const { createUsage } = require('../lib/usage');
 const { createModels } = require('../lib/models');
 const { HOST_BACKEND, WIN } = require('./helpers/platform');
+const { createHarness } = require('./helpers/server-harness');
+const { nodeProgram } = require('./helpers/programs');
 
 const NOW = Date.UTC(2026, 11, 30, 3, 4);
 const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -52,41 +55,75 @@ test('the reset date, in the orders a system may write it; one that is no weekly
 
 // ---- the terminal, with a stand-in program ------------------------------------------------
 
-test('opened in a terminal of its own, read and closed', { skip: (WIN || HOST_BACKEND) && 'on tmux; the session host has the same contract (terminal-contract.js)' }, async (t) => {
-  const tmp = fs.realpathSync(fs.mkdtempSync(P.join(os.tmpdir(), 'gdqs-')));
-  const home = P.join(tmp, 'home');
-  fs.mkdirSync(P.join(home, '.qwen'), { recursive: true });
-  fs.mkdirSync(P.join(tmp, 't'));
-  const make = (extra = {}, located = P.join(__dirname, 'helpers', 'fake-qwen.js')) => {
-    const cfg = { env: Object.assign({}, process.env, { HOME: home, TMUX_TMPDIR: P.join(tmp, 't') }), stateDir: P.join(tmp, 'state'), canLaunch: true, tmuxSocket: 'gd-test' };
-    delete cfg.env.QWEN_HOME;
-    delete cfg.env.TMUX;
-    const terminal = probeTmux(cfg);
-    let started = 0;
-    const counting = Object.assign({}, terminal, { newSession: (...a) => { started++; return terminal.newSession(...a); } });
-    return { terminal, started: () => started, read: createQwenScreen(Object.assign({ cfg, terminal: counting, agents: { locate: async () => located }, resolvePath: async () => process.env.PATH, homeEnv: () => extra, stepMs: 60 })).read };
-  };
-  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+// Started directly: on a tmux of its own, or on the session host where the run uses that. Typed
+// into the user's shell, the way of Windows: on the session host, on every system that has it built.
+for (const platform of WIN ? ['win32'] : ['linux', 'win32']) {
+  const typed = platform === 'win32';
+  const skip = typed && !process.env.GHOSTDEV_HOST_BIN && 'the way of Windows needs the session host (GHOSTDEV_HOST_BIN)';
+  test(`opened in a terminal of its own, read and closed (${typed ? 'typed into a shell' : 'started directly'})`, { skip }, async (t) => {
+    const box = createHarness('gdqs-');
+    const driver = typed || HOST_BACKEND ? await box.hostDriver() : null;
+    const probes = [];
+    t.after(async () => {
+      if (driver) driver.close();
+      for (const args of probes) { try { execFileSync('tmux', [...args, 'kill-server'], { env: box.env, stdio: 'ignore' }); } catch (e) { /* gone with its last session */ } }
+      await box.cleanup();
+    });
+    const { home } = box;
+    const bin = P.join(box.tmp, 'my bin'); // quoted on the way through the shell
+    const fake = nodeProgram(bin, 'qwen', `require(${JSON.stringify(P.join(__dirname, 'helpers', 'fake-qwen.js'))});`);
+    const broken = nodeProgram(bin, 'broken', 'process.exit(1);');
+    fs.mkdirSync(P.join(home, '.qwen'), { recursive: true });
+    const make = (extra = {}, located = fake, more = {}) => {
+      const cfg = { env: Object.assign({}, box.env), stateDir: P.join(box.tmp, 'state'), canLaunch: true, tmuxSocket: 'gd-test' };
+      delete cfg.env.QWEN_HOME;
+      const terminal = driver || probeTmux(cfg);
+      if (!driver) probes.push(['-L', `${cfg.tmuxSocket}-probe`]);
+      let started = 0;
+      const counting = Object.assign({}, terminal, { newSession: (...a) => { started++; return terminal.newSession(...a); } });
+      const shells = WIN ? {} : { shells: async () => ({ default: { id: 'gitbash', file: '/bin/bash' } }) };
+      return { terminal, started: () => started, read: createQwenScreen(Object.assign({ cfg, terminal: counting, agents: { locate: async () => located }, resolvePath: async () => box.env.PATH, homeEnv: () => extra, stepMs: 60, platform }, shells, more)).read };
+    };
 
-  // Not signed in to a plan, or not installed: the CLI is not even started.
-  const out = make();
-  assert.strictEqual(await out.read(), null);
-  fs.writeFileSync(P.join(home, '.qwen', 'settings.json'), JSON.stringify({ security: { auth: { selectedType: 'openai' } } }));
-  assert.strictEqual(await out.read(), null);
-  assert.strictEqual(await make({}, null).read(), null);
-  assert.strictEqual(out.started(), 0);
+    // Not signed in to a plan, or not installed: the CLI is not even started.
+    const out = make();
+    assert.strictEqual(await out.read(), null);
+    fs.writeFileSync(P.join(home, '.qwen', 'settings.json'), JSON.stringify({ security: { auth: { selectedType: 'openai' } } }));
+    assert.strictEqual(await out.read(), null);
+    assert.strictEqual(await make({}, null).read(), null);
+    assert.strictEqual(out.started(), 0);
 
-  fs.writeFileSync(P.join(home, '.qwen', 'settings.json'), JSON.stringify({ security: { auth: { selectedType: 'qwen-subscription' } } }));
-  fs.writeFileSync(P.join(home, '.qwen', 'subscription_credentials.json'), 'never opened');
-  const real = make();
-  const got = await real.read();
-  assert.deepStrictEqual([got.pct, got.plan, got.estimated], [75, 'Qwen Plus', false]);
-  assert.ok(Math.abs(got.resetsAt * 1000 - (Date.now() + 6 * DAY + 23 * HOUR)) < MIN);
-  assert.strictEqual(await real.terminal.has(SESSION), false, 'nothing is left open');
-  await assert.rejects(make({ FAKE_QWEN_LEFT: '-' }).read(), /could not get the plan usage/);
-  await assert.rejects(make({}, '/bin/false').read(), /ended before its usage screen/);
-  assert.strictEqual(await make({ FAKE_QWEN_TABS: 'none' }).read(), null);
-  assert.strictEqual(await real.terminal.has(SESSION), false);
+    fs.writeFileSync(P.join(home, '.qwen', 'settings.json'), JSON.stringify({ security: { auth: { selectedType: 'qwen-subscription' } } }));
+    fs.writeFileSync(P.join(home, '.qwen', 'subscription_credentials.json'), 'never opened');
+    const real = make();
+    const got = await real.read();
+    assert.deepStrictEqual([got.pct, got.plan, got.estimated], [75, 'Qwen Plus', false]);
+    assert.ok(Math.abs(got.resetsAt * 1000 - (Date.now() + 6 * DAY + 23 * HOUR)) < MIN);
+    assert.strictEqual(await real.terminal.has(SESSION), false, 'nothing is left open');
+    await assert.rejects(make({ FAKE_QWEN_LEFT: '-' }).read(), /could not get the plan usage/);
+    // The shell stays when the program has ended: there it is the time that runs out.
+    await assert.rejects(make({}, broken, typed ? { timeoutMs: 2500 } : {}).read(), typed ? /did not open/ : /ended before its usage screen/);
+    assert.strictEqual(await make({ FAKE_QWEN_TABS: 'none' }).read(), null);
+    assert.strictEqual(await real.terminal.has(SESSION), false);
+  });
+}
+
+test('Git Bash is told to leave "/usage" alone, which it would turn into a path', async () => {
+  const tmp = fs.mkdtempSync(P.join(os.tmpdir(), 'gdqs-'));
+  try {
+    fs.mkdirSync(P.join(tmp, '.qwen'));
+    fs.writeFileSync(P.join(tmp, '.qwen', 'settings.json'), JSON.stringify({ security: { auth: { selectedType: 'qwen-subscription' } } }));
+    fs.writeFileSync(P.join(tmp, '.qwen', 'subscription_credentials.json'), 'x');
+    const seen = {};
+    const terminal = {
+      kill: async () => {}, newSession: async (name, argv, options) => { seen.env = options.env; }, send: async ({ text }) => { seen.typed = text; },
+      peek: async () => ({ text: screen(USAGE) })
+    };
+    await createQwenScreen({ cfg: { env: { HOME: tmp }, stateDir: P.join(tmp, 'state') }, terminal, agents: { locate: async () => 'C:\\npm\\qwen.cmd' }, resolvePath: async () => '', platform: 'win32', stepMs: 1,
+      shells: async () => ({ default: { id: 'gitbash', file: 'C:\\Git\\bin\\bash.exe' } }) }).read();
+    assert.strictEqual(seen.typed, "'C:/npm/qwen.cmd' --safe-mode --chat-recording=false -i /usage");
+    assert.deepStrictEqual([seen.env.MSYS_NO_PATHCONV, seen.env.MSYS2_ARG_CONV_EXCL], ['1', '*']);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
 // ---- what becomes of a reading -------------------------------------------------------------

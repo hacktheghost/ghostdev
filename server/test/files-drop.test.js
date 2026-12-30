@@ -182,8 +182,7 @@ test('the paths go in front of the cursor, in the form of the agent, without Ent
   const draft = await ctx.ok(app.post('/drops/insert', { s: boxed, id: files.id, draft: true }));
   assert.strictEqual(draft.text, WIN ? `"${files.files[0].path}" @${files.files[1].path} ` : `'${files.files[0].path}' @${files.files[1].path} `);
   // From the file explorer: a path, no copy. From another page: its address.
-  const rel = P.relative(ctx.box.root, P.join(ctx.box.root, 'docs', 'a.txt'));
-  assert.match((await ctx.ok(app.post('/drops/insert', { s: boxed, paths: [rel], draft: true }))).text, /^@.*a\.txt $/);
+  assert.match((await ctx.ok(app.post('/drops/insert', { s: boxed, paths: ['docs/a.txt'], draft: true }))).text, /^@.*a\.txt $/);
   assert.strictEqual((await ctx.ok(app.post('/drops/insert', { s: boxed, urls: ['https://example.com/a?b=1'], draft: true }))).text, 'https://example.com/a?b=1 ');
   for (const url of ['javascript:alert(1)', 'file:///etc/passwd', 'x']) refused(await app.post('/drops/insert', { s: boxed, urls: [url], draft: true }), 400, 'drops.badLink');
   refused(await app.post('/drops/insert', { s: two.session, id: files.id }), 404, 'drops.notFound');

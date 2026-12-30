@@ -10,7 +10,7 @@ const http = require('http');
 const { execFileSync } = require('child_process');
 const { createServer, classifyPane, isClaudeArgv, isBlockedAddress, VERSION } = require('../index.js');
 const { tmuxSocketArgs } = require('../lib/config');
-const { WIN, assertMode, needsSymlinks } = require('./helpers/platform');
+const { WIN, assertMode, needsSymlinks, rmTree } = require('./helpers/platform');
 
 const tmp = fs.mkdtempSync(P.join(os.tmpdir(), 'gdtest-'));
 const root = P.join(tmp, 'root');
@@ -73,17 +73,18 @@ const q = encodeURIComponent;
 const parts = () => fs.readdirSync(root).filter((n) => n.includes('ghostdev-part'));
 
 test.before(async () => { port = await boot(); });
-test.after(() => {
+test.after(async () => {
   browser.destroy();
   for (const s of servers) {
     s.close();
     s.closeAllConnections();
+    if (s.app) await s.app.stop(); // its last writes, before the folder they go to is removed
     if (s.config && s.config.tmuxSocket) {
       try { execFileSync('tmux', [...tmuxSocketArgs(s.config.tmuxSocket), 'kill-server'], { env, stdio: 'ignore' }); } catch (e) { /* none */ }
     }
   }
   try { execFileSync('tmux', ['kill-server'], { env, stdio: 'ignore' }); } catch (e) { /* none */ }
-  fs.rmSync(tmp, { recursive: true, force: true });
+  await rmTree(tmp);
 });
 
 test('healthz and stats', async () => {

@@ -23,6 +23,9 @@ const ARGS = ['--safe-mode', '--chat-recording=false', '-i', '/usage'];
 // English labels, and dates in one format and zone. The update check would install a new version
 // in the background, which must not be cut off when the terminal closes seconds later.
 const ENV = { QWEN_CODE_LANG: 'en', LC_ALL: 'en_US.UTF-8', TZ: 'UTC', QWEN_CODE_SKIP_UPDATE_CHECK_ONCE: 'true' };
+// Git Bash turns an argument that looks like a POSIX path into a Windows one for a Windows program:
+// "/usage" would reach the CLI as "C:/Program Files/Git/usage", a prompt for the model.
+const NO_PATH_CONVERSION = { MSYS_NO_PATHCONV: '1', MSYS2_ARG_CONV_EXCL: '*' };
 
 // "1/6/2027, 1:34:17 AM" (UTC) -> epoch seconds or null. Windows writes dates the way the system
 // is set, whatever the environment says: the order of day and month is the one that puts a
@@ -79,7 +82,7 @@ function createQwenScreen({ cfg, agents, resolvePath, terminal, homeEnv = () => 
   async function start(file, extra) {
     if (platform === 'win32') {
       const shell = (await shells()).default;
-      await terminal.newSession(SESSION, interactiveArgv(shell), { cwd, env: Object.assign(shellEnv(shell), ENV, extra) });
+      await terminal.newSession(SESSION, interactiveArgv(shell), { cwd, env: Object.assign(shellEnv(shell), NO_PATH_CONVERSION, ENV, extra) });
       await sleep(400); // let the shell draw its prompt
       await terminal.send({ s: SESSION, text: typedLine(shell, file, ARGS), enter: true });
       return;

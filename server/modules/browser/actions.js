@@ -154,6 +154,7 @@ function createActions({ session, policy, fail, navigationMs }) {
   async function navigate(tab, url) {
     const loads = tab.loads, began = Date.now();
     tab.document = null;
+    tab.asked = null;
     let answer;
     try { answer = await send('Page.navigate', { url }, tab.sessionId); } catch (e) {
       if (!e.timeout) throw fail(502, 'failed', `the page could not be opened: ${e.message}`);
@@ -161,8 +162,11 @@ function createActions({ session, policy, fail, navigationMs }) {
     }
     const done = answer.errorText || !answer.loaderId ? true : await loaded(tab, loads, navigationMs);
     if (tab.document && (tab.document.refused || tab.document.silent) || answer.errorText) {
-      const at = (tab.document && tab.document.url) || url;
-      const why = (tab.document && tab.document.refused) || session.refusalFor(at, began) || lastRefusal(began);
+      // A redirect that was refused as a tunnel leaves no document, only the address it asked for.
+      // Refusals of other addresses say nothing about this one: Chrome asks Google things of its
+      // own around a download, and other tabs go on.
+      const at = (tab.document && tab.document.url) || tab.asked || url;
+      const why = (tab.document && tab.document.refused) || session.refusalFor(at, began);
       if (why) throw refused(why);
       // Not a page but a file: the browser took it as a download.
       if (answer.errorText === 'net::ERR_ABORTED') { await sleep(300); return outcome(tab, { note: 'the address did not lead to a page (a download, or nothing)' }); }
@@ -172,8 +176,6 @@ function createActions({ session, policy, fail, navigationMs }) {
     await sleep(60); // the first scripts of the page
     return outcome(tab);
   }
-  // A redirect that was refused as a tunnel leaves no document to read it from.
-  const lastRefusal = (since) => session.lastBlocked(since);
 
   async function open(text, { fresh = false, tabId } = {}) {
     const url = address(text);

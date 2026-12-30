@@ -41,6 +41,7 @@ test.before(async () => {
     '/away-https': (req, res) => { res.writeHead(302, { Location: 'https://192.168.77.7/' }); res.end(); },
     '/file.csv': (req, res) => { res.writeHead(200, { 'Content-Type': 'text/csv', 'Content-Disposition': 'attachment; filename="../../.evil/na:me.csv"' }); res.end('a,b\n'); },
     '/big.bin': (req, res) => { res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="big.bin"' }); const more = () => { while (!res.destroyed && res.write(Buffer.alloc(65536))); res.once('drain', more); }; more(); },
+    '/noise': html('Noise', '<script>setInterval(() => fetch("https://not-on-the-list.example/").catch(() => {}), 20)</script>'),
     '/tabs': html('Tabs', '<button onclick="for (let i = 0; i < 6; i++) window.open(\'/welcome\')">Many</button>'),
     '/slow': (req, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.write(html('Slow', '<h1>Half</h1>')); },
     '/typing': html('Typing', '<input id="user" aria-label="User" autofocus><input id="kept" aria-label="Kept" value="was here"><div style="height: 2000px"></div><script>user.oninput = () => console.error("typed " + user.value)</script>')
@@ -266,6 +267,15 @@ test('tabs, slow pages and downloads have their limits', { skip }, async () => {
   await waitFor(async () => { said.push(await one.ok('tabs')); return /stopped: larger than 1\.0 MB/.test(said.join('')); }, { what: 'the large download to be stopped' });
   assert.deepStrictEqual(fs.readdirSync(P.join(one.dir, '.ghostdev', 'browser', 'downloads')).length, 1);
   assert.strictEqual(stack.box.git(one.dir, 'status', '--porcelain'), '');
+});
+
+test('what something else was refused is not said of the address that was opened', { skip }, async () => {
+  await one.ok('open', site.url('/noise')); // as Chrome's own requests around a download
+  await waitFor(async () => /not-on-the-list/.test(await one.ok('network')), { what: 'its refused requests' });
+  const { tab, note } = await one.json('open', site.url('/file.csv'), '--new');
+  assert.match(note || '', /did not lead to a page/);
+  await one.ok('close', tab);
+  await one.ok('open', site.url('/welcome'));
 });
 
 // ---- the user's panel ----

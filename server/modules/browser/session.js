@@ -104,7 +104,7 @@ async function createSession({ binary, dir, env, noSandbox, check, limits, saveD
     const tab = {
       id: `t${nextTab++}`, targetId: info.targetId, sessionId, frameId: info.targetId, url: cleanUrl(info.url), title: info.title || '', loading: false, loads: 0,
       refs: new Map(), byRef: new Map(), console: { entries: [], seq: 0, read: 0 }, network: { entries: [], seq: 0, read: 0 }, requests: new Map(), sockets: new Map(),
-      dialog: null, answerNext: null, document: null
+      dialog: null, answerNext: null, document: null, asked: null
     };
     tabs.set(tab.id, tab);
     bySession.set(sessionId, { tab, parent: null, frameId: info.targetId });
@@ -199,7 +199,8 @@ async function createSession({ binary, dir, env, noSandbox, check, limits, saveD
       if (entry.source === 'network' || entry.level === 'verbose') return; // those are the network's, below
       push(tab.console, { level: entry.level, text: entry.text, where: entry.url ? cleanUrl(entry.url) : '' });
     },
-    'Network.requestWillBeSent': (tab, p) => {
+    'Network.requestWillBeSent': (tab, p, entry) => {
+      if (p.type === 'Document' && p.frameId === tab.frameId && !entry.parent) tab.asked = cleanUrl(p.request.url); // again for each redirect
       tab.requests.set(p.requestId, { method: p.request.method, url: cleanUrl(p.request.url), type: p.type, quiet: p.type === 'EventSource' });
       if (tab.requests.size > 2000) tab.requests.delete(tab.requests.keys().next().value);
     },
@@ -372,7 +373,6 @@ async function createSession({ binary, dir, env, noSandbox, check, limits, saveD
     readTitle,
     glance,
     refusalFor,
-    lastBlocked: (since) => [...blocked].reverse().find((b) => b.at >= since) || null,
     hidden: new Set(),              // digests of what the user typed while driving (actions.js)
     resetConnections: () => proxy.reset(),
     stop,
