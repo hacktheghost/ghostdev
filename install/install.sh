@@ -699,6 +699,7 @@ for f in "$REPO"/bin/*; do
 done
 # The Claude Code skill that teaches agents the ghostdev command, when the tree has one.
 [ ! -d "$REPO/agent-skill/ghostdev" ] || copy_tree "$REPO/agent-skill/ghostdev" "$ROOT/usr/local/share/ghostdev/skill"
+[ ! -d "$REPO/plugins" ] || copy_tree "$REPO/plugins" "$ROOT/usr/local/share/ghostdev/plugins"
 if [ "$dry" -eq 0 ] && [ -z "$ROOT" ]; then
   # 1.x gave these to the terminal user.
   chown -R root:root /var/www/ghostdev /opt/ghostdev-server
@@ -823,6 +824,7 @@ if [ -d "$ROOT/opt/ghostdev-stats" ]; then
 fi
 prune_stale "$REPO/server" "$ROOT/opt/ghostdev-server"
 prune_stale "$REPO/agent-skill/ghostdev" "$ROOT/usr/local/share/ghostdev/skill"
+prune_stale "$REPO/plugins" "$ROOT/usr/local/share/ghostdev/plugins"
 [ "$telegram" -eq 0 ] || prune_stale "$REPO/telegram" "$ROOT/opt/ghostdev-telegram"
 
 # ── nginx ────────────────────────────────────────────────────────────────────

@@ -11,6 +11,8 @@ map $uri $ghostdev_csp {
     default          "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'${GHOSTDEV_FRAME_SRC}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
     ~^/tty(/|$)      "frame-ancestors 'self'";
     ~^/term(/|$)     "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'";
+    # A plugin's page brings its script inside: the server sends the whole policy, which this only repeats in part.
+    ~^/api/plugins/page$  "frame-ancestors 'self'; sandbox allow-scripts";
     ~^/api(/|$)      "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox";
 }
 # Terminals of other machines are websockets among plain requests to the same place.

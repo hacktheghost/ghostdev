@@ -373,6 +373,10 @@ Hardening of `ghostdev-stats.service` is **weaker than in 2.0**, because termina
 
 `ttyd.service` had no hardening in 2.0 and has none now; it gained `OOMPolicy=continue`. If the user ghostdev runs as has `sudo` rights without a password, every agent has them too. To restore `NoNewPrivileges` use `systemctl edit ghostdev-stats`, accepting that `sudo` stops working in terminals this service starts.
 
+## Plugins
+
+A [plugin](plugins.md) is third-party code or instructions. Installing one runs nothing; enabling it is a separate confirmation of exactly the files that will be used. Panels run in a sandboxed frame without an origin, network or API. An enabled skill or MCP server has the power of the agent that uses it. The threat model, with what is left, is in [plugins.md](plugins.md#threat-model).
+
 ## Other limits
 
 - `GHOSTDEV_FILES_ROOT`, the other allowed folders and `GHOSTDEV_FILES_READONLY` restrict the file panel and the harness manager, not terminals, agents or git operations. They are not a sandbox.

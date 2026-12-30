@@ -97,6 +97,14 @@ A blocked address, a stale reference, a wait that ran out and a browser the user
 
 `ghostdev auth set-password`, `ghostdev auth logout-all` and `ghostdev auth status` are for whoever runs the server. They work on the state directory with the server's own code and need neither a workspace nor a running server; see [configuration.md](configuration.md#built-in-sign-in). They are not among the commands agents may run without asking.
 
+## Not for agents: plugins
+
+`ghostdev plugins` lists, installs, enables, disables, updates and removes [plugins](plugins.md). It is for the user, in a terminal outside ghostdev: inside a workspace only the list works. It talks to the server on this machine (`http://127.0.0.1:9090`, `GHOSTDEV_STATS_PORT` or `--url`).
+
+- `enable` and `update` print what the plugin asks for and wait for a `y`. Without a terminal to answer on they stop and print the digest to pass with `--confirm`.
+- `--project NAME` says where skills and MCP servers go; `--user` puts skills in `~/.claude`. Secrets cannot be typed here: they are read from the agent's environment, or typed in Settings.
+- With the [sign-in](configuration.md#built-in-sign-in) on, it works for whoever can read the state directory (`--state-dir`). It does not work with the Windows application, whose server asks for a key of its own.
+
 ## Options and exit status
 
 `--json` gives machine-readable output, `--help` (or `-h`) the help text.

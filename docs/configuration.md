@@ -83,6 +83,7 @@ Using other ghostdev servers from this one has no variables: it is off until a m
 | `GHOSTDEV_RESTORE_SESSIONS` | `ask` | Agent sessions that died in a reboot: `ask` (the web UI offers to restore them), `auto` (started again when the server starts) or `off`. See below |
 | `GHOSTDEV_CLI_BIN` | the installed `ghostdev` | The command given to agents |
 | `GHOSTDEV_SKILL_DIR` | the installed skill | Claude Code skill given to agents; `off` leaves it out |
+| `GHOSTDEV_PLUGIN_CATALOG` | the installed catalog | Folder with the `catalog.json` of the [plugins](plugins.md) offered in Settings |
 | `GHOSTDEV_HOOK_BIN` | the installed `ghostdev-hook` | Command hook that reports the start of a Claude Code session |
 | `GHOSTDEV_STATUSLINE_BIN` | the installed `ghostdev-statusline` | Status line wrapper that reports context and usage |
 | `GHOSTDEV_ANTIGRAVITY_USAGE` | on | `off` disables polling `agy usage` for the Antigravity quota meter |
