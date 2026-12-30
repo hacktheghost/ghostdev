@@ -3,6 +3,7 @@
 import { h, setText } from '../../core/dom.js';
 import { get } from '../../core/api.js';
 import * as store from '../../core/store.js';
+import { refresh } from '../../core/live.js';
 import { t } from '../../i18n/index.js';
 import { askDialog } from '../../ui/dialog.js';
 import * as wb from '../../workbench/index.js';
@@ -19,10 +20,22 @@ import { closeView, openCrewView, retitle } from './views.js';
 import { createTeam } from './cards.js';
 import { createFeed } from './feed.js';
 
-export function openOffice(id) {
+// A mission's office belongs with the mission: it opens in the workspace of its lead, which is
+// in the mission's project, and the app goes there. Opened from somewhere else it would sit
+// among the tabs of another project. Only a mission without a lead opens where the user is.
+const places = new Map(); // view key -> the workspace it was opened in
+export async function openOffice(id) {
   const key = 'office:' + id;
+  const lead = () => data.missions.get(id)?.lead;
+  // A mission just assigned: its lead's workspace is a moment ahead of the list of workspaces.
+  for (let i = 0; i < 2 && lead() && !store.workspace(lead()); i++) await refresh('workspaces').catch(() => {});
+  const where = lead() && store.workspace(lead()) ? lead() : undefined;
+  const at = where || wb.currentKey();
+  if (places.has(key) && places.get(key) !== at) closeView(key);
+  places.set(key, at);
   openCrewView({
     key,
+    where,
     title: () => data.missions.get(id)?.title || t('or_crOffice'),
     icon: 'or-crew',
     build: (root) => officeView(root, id, key),
