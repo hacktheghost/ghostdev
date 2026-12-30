@@ -119,6 +119,8 @@ GET /preview/ports POST /preview/ticket POST /preview/options
 GET /push/key POST /push/subscribe POST /push/unsubscribe POST /push/test
 GET /relay POST /relay/pair POST /relay/pair/cancel POST /relay/revoke POST /relay/rotate
 GET /roots POST /roots/check POST /roots/add POST /roots/remove
+GET /sessions/restore/settings POST /sessions/restore/settings
+GET /db GET /db/files POST /db/save POST /db/test POST /db/remove POST /db/tables POST /db/table POST /db/rows POST /db/query POST /db/export
 GET /plugins GET /plugins/places GET /plugins/file GET /plugins/page POST /plugins/install POST /plugins/enable POST /plugins/disable POST /plugins/update POST /plugins/remove
 `.trim().split(/\s+(?=[A-Z]+ \/)/);
 
