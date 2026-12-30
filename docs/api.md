@@ -282,7 +282,7 @@ Permission is `manual`, `auto` or `yolo`. Prompts are at most 64 KB.
 | `POST /projects/init` | `{ path, name? }` | `git init` in a folder that is in no repository, then `add`. 403 in read-only mode |
 | `GET /projects/folders` | `path` | Suggestions for what is being typed: `{ folders: [{ path, repo }] }`, only inside allowed folders |
 | `GET /roots` | | `{ main, roots: [{ id, path, source, added?, missing }], canChange, reason }`; `source` is `config` or `user`. See [SECURITY.md](SECURITY.md#allowed-folders) |
-| `POST /roots/check` | `{ path }` | What allowing it means: `{ path, owner, writable, covered, refused }`, `path` being the real one |
+| `POST /roots/check` | `{ path }` | What allowing it means: `{ path, owner, writable, covered, refused }`, `path` being the real one. `owner` is `{ name, mine }`, or null when the system did not say |
 | `POST /roots/add` | `{ path }` | The real path `check` answered; otherwise 409 `root.moved`. Refused through the relay, from other machines, with an agent token and, with the sign-in on, without a session |
 | `POST /roots/remove` | `{ id }` | 409 `root.inUse` (`params.names`) while something needs it |
 | `POST /projects/update` | `{ id, name?, defaultBase?, setup? }` | `setup` is a shell command, at most 4096 characters |

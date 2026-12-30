@@ -26,7 +26,7 @@ const log = process.env.GHOSTDEV_FAKE_LOG_DIR + '/' + process.env.GHOSTDEV_SESSI
 const rule = '─'.repeat(40);
 const draw = () => process.stdout.write('\\x1b[2J\\x1b[H● ready\\n\\n' + rule + '\\n❯ \\n' + rule + '\\n  ? for shortcuts\\x1b[2A\\r\\x1b[2C');
 draw();
-readline.createInterface({ input: process.stdin, terminal: false }).on('line', async (line) => {
+async function turn(line) {
   fs.appendFileSync(log, line + '\\n');
   if (line === 'dialog') {
     process.stdout.write('\\x1b[2J\\x1b[H Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n');
@@ -36,7 +36,10 @@ readline.createInterface({ input: process.stdin, terminal: false }).on('line', a
   if (line.includes('noturn')) return;
   await hook('UserPromptSubmit', { prompt: line });
   await hook('Stop', {});
-});
+}
+// One turn after the other: the end of the last one is never reported over the next one's dialog.
+let last = Promise.resolve();
+readline.createInterface({ input: process.stdin, terminal: false }).on('line', (line) => { last = last.then(() => turn(line)); });
 `;
 
 async function createProjectBox(prefix, env = {}) {

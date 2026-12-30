@@ -357,7 +357,7 @@ exports.register = (app) => {
     requests.tell().catch(() => {});
   });
 
-  const timer = setInterval(() => { sweep().then(() => requests.tell()).catch((e) => console.error(`[files-drop] ${e.message}`)); }, Math.min(60 * 1000, settings.staleMs));
+  const timer = setInterval(() => { sweep().then(gone.look).then(() => requests.tell()).catch((e) => console.error(`[files-drop] ${e.message}`)); }, Math.min(60 * 1000, settings.staleMs));
   timer.unref();
   app.events.on('shutdown', () => { clearInterval(timer); gone.stop(); requests.stop(); });
   uploads.clean().then(sweep).catch((e) => console.error(`[files-drop] ${e.message}`));

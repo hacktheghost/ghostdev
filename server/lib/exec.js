@@ -272,4 +272,4 @@ function pathResolver(cfg, { platform = process.platform, isDir = isDirectory } 
   });
 }
 
-module.exports = { run, which, whichSync, whichAll, killTree, spawnPlan, pathResolver, windowsPath, cleanEnv, SECRET_ENV };
+module.exports = { run, which, whichSync, whichAll, killTree, spawnPlan, pathResolver, windowsPath, cleanEnv, envGet, SECRET_ENV };

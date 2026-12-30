@@ -1,8 +1,10 @@
 'use strict';
 // Sessions that ended take their requests along. One missing for a moment may be one that is
 // being started again, so it has to stay away for `goneMs`. The list of sessions is announced
-// only when it changes: after the one announcement that a session is missing nothing may follow
-// for hours, so the second look is this timer's.
+// only when it changes, and at most once a second: after the one announcement that a session is
+// missing nothing may follow for hours, so the second look is this timer's; and a session that
+// began and ended between two announcements was in neither. So look() is also to be called now
+// and then without one, which covers a list that could not be read as well.
 //   sessions()  -> the names of the live ones; when it fails nothing is concluded
 //   pending()   -> the requests that wait: [{ session }]
 //   ended(gone) withdraws those for which gone(request) is true

@@ -29,6 +29,7 @@ export default {
   root_realPath: ['Real path', 'Ruta real', 'Caminho real', 'Chemin réel'],
   root_owner: ['Owner', 'Propietario', 'Proprietário', 'Propriétaire'],
   root_ownerYou: ['{name} (the user ghostdev runs as)', '{name} (el usuario de ghostdev)', '{name} (o usuário do ghostdev)', '{name} (l’utilisateur de ghostdev)'],
+  root_ownerUnknown: ['Not known: the system did not say', 'Se desconoce: el sistema no lo dijo', 'Desconhecido: o sistema não informou', 'Inconnu : le système ne l’a pas dit'],
   root_write: ['ghostdev can write here', 'ghostdev puede escribir aquí', 'O ghostdev pode escrever aqui', 'ghostdev peut y écrire'],
   root_yes: ['Yes', 'Sí', 'Sim', 'Oui'],
   root_no: ['No, only read', 'No, solo leer', 'Não, só ler', 'Non, lecture seule'],
