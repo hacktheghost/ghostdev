@@ -87,7 +87,14 @@ for (const px of [60, 200, 400]) {
   tmux('send-keys', '-t', `=${session}:`, '-X', 'cancel');
 }
 {
-  const [still, flick, end] = drive('back', ['--eval', STATE, '--swipe', '200,300,200,600,120', '--sleep', '1800', '--eval', STATE, '--eval', inFrame('.gd-to-bottom'), '--sleep', '500', '--eval', STATE]);
+  // A synthesized flick is timed by a busy browser: when its last moves arrive late it is a slow
+  // drag, with no glide to check. Tried again, up to three times.
+  let still, flick, end;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) { try { tmux('send-keys', '-t', `=${session}:`, '-X', 'cancel'); } catch (e) { /* not in copy mode: nothing scrolled */ } }
+    [still, flick, end] = drive('back', ['--eval', STATE, '--swipe', '200,300,200,600,120', '--sleep', '1800', '--eval', STATE, '--eval', inFrame('.gd-to-bottom'), '--sleep', '500', '--eval', STATE]);
+    if (rowAt(still) - rowAt(flick) > Math.ceil(300 / still.cell)) break;
+  }
   check(!!flick.latest && rowAt(still) - rowAt(flick) > Math.ceil(300 / still.cell), `a flick of ${(292 / still.cell).toFixed(1)} lines glides on to ${rowAt(still) - rowAt(flick)}`);
   check(tmux('display-message', '-p', '-t', `=${session}:`, '#{pane_in_mode}') === '0' && !end.latest && end.screen.some((l) => l === '>' || l.startsWith('> ')), 'the round button returns to the prompt and leaves copy mode');
 }

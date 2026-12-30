@@ -115,7 +115,7 @@ for (const width of widths) {
     // ---- starting the model that is out ----
     '--eval', `import('/js/workspaces/new-dialog.js').then((m) => { m.openNewWorkspace(); return 'new workspace'; })`,
     '--wait', '#nw-model',
-    '--eval', `(() => { const a = document.querySelector('#nw-agent') || [...document.querySelectorAll('dialog[open] select')].find((s) => [...s.options].some((o) => o.value === 'claude')); a.value = 'claude'; a.dispatchEvent(new Event('change')); const m = document.querySelector('#nw-model'); m.value = 'fable'; m.dispatchEvent(new Event('input')); m.scrollIntoView({ block: 'center' }); return 'model fable'; })()`,
+    '--eval', `(() => { const a = document.querySelector('#nw-agent') || [...document.querySelectorAll('dialog[open] select')].find((s) => [...s.options].some((o) => o.value === 'claude')); a.value = 'claude'; a.dispatchEvent(new Event('change')); const m = document.querySelector('#nw-model'); m.value = 'fable'; m.dispatchEvent(new Event('input')); m.dispatchEvent(new Event('blur')); /* the list of models closes, as when the field is left */ m.scrollIntoView({ block: 'center' }); return 'model fable'; })()`,
     '--wait', '#nw-limit', '--sleep', '200',
     '--eval', `'warning ' + ${text('#nw-limit')}`,
     '--shot', `${out}-launch`,
