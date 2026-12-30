@@ -14,7 +14,7 @@ Read on 2026-12-29. What ghostdev uses of this is in `server/lib/account-catalog
 | Gemini CLI (replaced by Antigravity CLI) | none | `/auth` inside the program | the same | none | `GEMINI_API_KEY` | not offered | docs |
 | opencode | none | `/connect` inside | the same | none | not offered, see below | none | docs |
 | GitHub Copilot CLI | none | `copilot login --device-code` | `copilot login --web-flow` | `/logout` inside | none (it takes GitHub tokens, not keys) | not offered, see below | docs |
-| Qwen Code | none | `/auth` inside | the same | none | not offered | none | docs |
+| Qwen Code 0.34.0 | none; settings + sign-in file | `/auth` inside | the same | `/logout` inside | `OPENAI_API_KEY`, see below | `QWEN_HOME` | run here, source |
 | Kiro CLI | `kiro-cli whoami` | `kiro-cli login --use-device-flow` | `kiro-cli login` | `kiro-cli logout` | not offered, see below | none documented | docs |
 | Pi | none; `auth.json` exists | `/login` inside | the same | `/logout` inside | not offered | `PI_CODING_AGENT_DIR` | docs |
 
@@ -36,7 +36,7 @@ Read on 2026-12-29. What ghostdev uses of this is in `server/lib/account-catalog
 
 **Pi.** With no status command, ghostdev checks whether the documented `auth.json` exists. It says "sign-in saved", not "signed in": the file is not opened, and may hold an expired sign-in.
 
-**Qwen Code.** The former `qwen auth` command was removed; `/auth` remains.
+**Qwen Code.** Run here (0.34.0). The former `qwen auth` command was removed: it now only prints where to go (`/auth` inside the program, or provider environment variables) and points at `/doctor` for status. But `/doctor` runs inside a session, and its Authentication check only names the *configured* type — it does not say whether an OAuth sign-in is live — so there is no status command ghostdev can run. Instead ghostdev reads `security.auth.selectedType` from `~/.qwen/settings.json` (settings, not a credential; only that one field is taken from it, nothing else it holds is kept or passed on) and checks that the sign-in file of that type exists, never opening it: `oauth_creds.json` for `qwen-oauth`, `subscription_credentials.json` for `qwen-subscription`. The CLI refreshes that file on its own, so a saved one is reported as signed in; a revoked or expired one cannot be told apart without opening the file, which is never done. With no chosen type, a saved file of either kind still shows; an API-key type leaves the state unknown, its key being in the environment. Sign-in is `/auth` and sign-out `/logout`, both inside the program (the subscription sign-in is a device code on `chat.qwen.ai`). An API key needs `OPENAI_API_KEY` together with `OPENAI_BASE_URL` and `OPENAI_MODEL` (or `QWEN_MODEL`); Bailian Coding Plan and Token Plan keys use `BAILIAN_CODING_PLAN_API_KEY` / `BAILIAN_TOKEN_PLAN_API_KEY` with their own regional base URLs. Because one stored key alone does not configure Qwen, ghostdev offers no key form for it. `QWEN_HOME` moves the whole configuration, sign-in included, so several accounts are possible. Sources: `qwen --help`, `qwen auth`, and the installed bundle of `@qwen-code/qwen-code` 0.34.0 (`Storage.getGlobalQwenDir`, `getAuthTypeFromEnv`, `QwenSubscriptionSession`, the removed-`auth` notice), [QwenLM/qwen-code](https://github.com/QwenLM/qwen-code).
 
 ## Limits
 

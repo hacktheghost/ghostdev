@@ -12,11 +12,11 @@ ghostdev has no sign-in of its own with Anthropic, OpenAI, Google or anybody els
 
 From a phone or another computer choose "On this device or any other". "On the computer ghostdev runs on" lets the CLI open a browser there, which only helps if you sit at it. If a page ends at `localhost` and does not load, it tried to reach the CLI on your device instead of the server: use the code, or sign in again with the first option.
 
-Agents without a sign-in command (Gemini CLI, opencode, Qwen Code, Pi) open their program; the card says what to type. Some cannot tell whether you are signed in, and the page then says so.
+Agents without a sign-in command (Gemini CLI, opencode, Qwen Code, Pi) open their program; the card says what to type. Qwen Code reports whether a sign-in of its chosen kind is saved (from its settings and sign-in file, never their contents); Pi says whether one is saved at all. Gemini CLI and opencode cannot tell whether you are signed in, and the page then says so.
 
 ## Several accounts
 
-Claude Code, Codex and Pi document a variable that moves their whole configuration. **Add another account** makes a folder for it under `~/.ghostdev/accounts/` and signs in there. That account has its own settings, MCP servers and conversation history as well. New sessions use the selected account; running ones, and those restored after a reboot, keep theirs. Removing an account deletes its folder.
+Claude Code, Codex, Qwen Code (`QWEN_HOME`) and Pi document a variable that moves their whole configuration. **Add another account** makes a folder for it under `~/.ghostdev/accounts/` and signs in there. That account has its own settings, MCP servers and conversation history as well. New sessions use the selected account; running ones, and those restored after a reboot, keep theirs. Removing an account deletes its folder.
 
 ## API keys
 
@@ -28,6 +28,8 @@ For Claude Code, Antigravity CLI and Gemini CLI a key can be used instead of a s
 - does not serve those folders through the file explorer.
 
 Programs in your sessions run as your user and can read what you can, including that file. Deleting a key removes the files; a session that is already running keeps it in memory until it ends.
+
+Qwen Code also takes a key, but only together with a base URL and a model (`OPENAI_API_KEY` + `OPENAI_BASE_URL` + `OPENAI_MODEL`), which one stored key does not capture; no key form is offered for it. Set those in the environment, or use `/auth` inside the program.
 
 ## Limits
 

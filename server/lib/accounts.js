@@ -101,6 +101,7 @@ function createAccounts({ cfg, store, events, agents, launches, terminal, resolv
   async function ask(def, entry, account) {
     const env = Object.assign({}, cfg.env, { PATH: await resolvePath() }, homeEnv(def.id, account));
     if (!entry.status) {
+      if (entry.check) return Object.assign({ state: 'unknown', label: null, plan: null, method: null, by: 'file' }, await entry.check(env, home));
       const saved = entry.file ? await exists(entry.file(env, home)) : false;
       return { state: saved ? 'saved' : 'unknown', label: null, plan: null, method: null, by: entry.file ? 'file' : 'none' };
     }

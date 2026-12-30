@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
+const os = require('os');
 const P = require('path');
 const { createHarness, waitFor } = require('./helpers/server-harness');
 const { WIN } = require('./helpers/platform');
@@ -60,6 +61,42 @@ test('what each CLI answers about its account', () => {
   assert.deepStrictEqual(said('antigravity', { stdout: 'Signed in as a@example.com (Google OAuth).' }), { state: 'in', label: 'a@example.com', plan: null, method: 'Google OAuth' });
   assert.strictEqual(said('antigravity', { code: 1, stdout: 'Not signed in.' }).state, 'out');
   assert.strictEqual(said('kiro', { code: 1, stderr: 'Not logged in' }).state, 'out');
+});
+
+test('qwen: the chosen auth type and its saved sign-in tell the state, no credential opened', async () => {
+  const dir = fs.mkdtempSync(P.join(os.tmpdir(), 'gdqwen-unit-'));
+  const home = P.join(dir, 'home');
+  const qdir = P.join(home, '.qwen');
+  fs.mkdirSync(qdir, { recursive: true });
+  const check = (env = {}) => CATALOG.qwen.check(env, home);
+  // A marker in the credential file, and one in a settings field that is not the auth type:
+  // neither may come back, because only the existence of the first and one field of the second
+  // are ever looked at.
+  const settings = (type) => fs.writeFileSync(P.join(qdir, 'settings.json'), JSON.stringify({
+    security: { auth: { selectedType: type } }, mcpServers: { x: { env: { TOKEN: 'QWEN-SETTINGS-MARKER' } } },
+  }));
+  const creds = (name) => fs.writeFileSync(P.join(qdir, name), 'QWEN-CREDS-MARKER', { mode: 0 });
+  const seen = [];
+  const told = async (env) => { const v = await check(env); seen.push(JSON.stringify(v)); return v; };
+  try {
+    assert.deepStrictEqual(await told(), { state: 'unknown' }, 'nothing saved yet');
+    settings('qwen-subscription'); creds('subscription_credentials.json');
+    assert.deepStrictEqual(await told(), { state: 'in', method: 'qwen-subscription' });
+    fs.rmSync(P.join(qdir, 'subscription_credentials.json'));
+    assert.deepStrictEqual(await told(), { state: 'out', method: 'qwen-subscription' }, 'type chosen, nothing saved');
+    settings('qwen-oauth'); creds('oauth_creds.json');
+    assert.deepStrictEqual(await told(), { state: 'in', method: 'qwen-oauth' });
+    fs.rmSync(P.join(qdir, 'settings.json'));
+    assert.deepStrictEqual(await told(), { state: 'in', method: 'qwen-oauth' }, 'no settings: the saved file still shows');
+    // QWEN_HOME moves the whole configuration, sign-in included.
+    const other = P.join(dir, 'other');
+    fs.mkdirSync(other);
+    fs.writeFileSync(P.join(other, 'settings.json'), JSON.stringify({ security: { auth: { selectedType: 'qwen-subscription' } } }));
+    assert.deepStrictEqual(await told({ QWEN_HOME: other }), { state: 'out', method: 'qwen-subscription' });
+    fs.writeFileSync(P.join(other, 'subscription_credentials.json'), 'x', { mode: 0 });
+    assert.deepStrictEqual(await told({ QWEN_HOME: other }), { state: 'in', method: 'qwen-subscription' });
+    for (const text of seen) assert.ok(!text.includes('QWEN-CREDS-MARKER') && !text.includes('QWEN-SETTINGS-MARKER'), text);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('one --settings, whatever else is in it', () => {
@@ -125,7 +162,7 @@ test('GET /accounts: installed, signed in, and how that is known', opts, async (
   fs.mkdirSync(P.join(h.home, '.pi', 'agent'), { recursive: true });
   fs.writeFileSync(P.join(h.home, '.pi', 'agent', 'auth.json'), 'not even json: it is never read', { mode: 0 });
   assert.strictEqual((await byId('pi', true)).accounts[0].state, 'saved');
-  assert.deepStrictEqual(agents.filter((a) => a.multiple).map((a) => a.id).sort(), ['claude', 'codex', 'pi']);
+  assert.deepStrictEqual(agents.filter((a) => a.multiple).map((a) => a.id).sort(), ['claude', 'codex', 'pi', 'qwen']);
   assert.deepStrictEqual(agents.filter((a) => a.apiKey).map((a) => a.id).sort(), ['antigravity', 'claude', 'gemini']);
   assert.ok(!agents.some((a) => a.id === 'shell'));
 });
@@ -263,4 +300,69 @@ test('an API key is stored for its owner only, reaches the sessions, and is neve
 test('the only commands that ran are the documented ones', opts, () => {
   const auth = fs.readFileSync(calls, 'utf8').trim().split('\n').filter((l) => /auth|log/.test(l.split(' -')[0]));
   for (const line of new Set(auth)) assert.match(line, /^(claude auth (status --json|login|logout)|codex login (status|--device-auth)|agy login --status)$/);
+});
+
+// ---- Qwen Code: no status command; the settings' auth type and the saved sign-in file --------
+// Its own harness, so the presence of the CLI and the contents of the home are controlled here
+// without touching the stand-ins above. The fake qwen is never run: detection only looks at files.
+
+const qh = createHarness('gdqwen-');
+const qbin = P.join(qh.tmp, 'bin');
+fs.mkdirSync(qbin);
+fs.writeFileSync(P.join(qbin, 'qwen'), '#!/bin/sh\nsleep 60\n', { mode: 0o755 });
+let qapp;
+const qBootEnv = { PATH: ['/usr/bin', '/bin'].join(P.delimiter), GHOSTDEV_AGENT_PATH: qbin, SHELL: '/bin/sh', GHOSTDEV_FILES_ROOT: qh.tmp };
+const qById = async (refresh) => (await qapp.get('/accounts' + (refresh ? '?refresh=1&id=qwen' : ''))).agents.find((a) => a.id === 'qwen');
+test.before(async () => { if (WIN) return; qapp = await qh.boot(qBootEnv); });
+test.after(() => qh.cleanup());
+
+test('qwen: signed in through the API; the credential is never read nor told', opts, async () => {
+  const qdir = P.join(qh.home, '.qwen');
+  fs.mkdirSync(qdir, { recursive: true });
+  fs.writeFileSync(P.join(qdir, 'settings.json'), JSON.stringify({
+    security: { auth: { selectedType: 'qwen-subscription' } }, mcpServers: { x: { env: { TOKEN: 'QWEN-SETTINGS-MARKER' } } },
+  }));
+  // mode 0: not readable even by its owner here, so a detection that still says "in" proves the
+  // contents were never opened — only the file's existence is looked at.
+  fs.writeFileSync(P.join(qdir, 'subscription_credentials.json'), 'QWEN-CREDS-MARKER-never-leak', { mode: 0 });
+  const logged = [];
+  const original = { error: console.error, log: console.log, warn: console.warn };
+  for (const k of Object.keys(original)) console[k] = (...a) => logged.push(a.join(' '));
+  const stream = qapp.subscribe();
+  const answers = [];
+  try {
+    const a = await qById(true);
+    answers.push(JSON.stringify(a));
+    assert.strictEqual(a.installed, true);
+    assert.deepStrictEqual([a.accounts[0].state, a.accounts[0].method, a.accounts[0].by], ['in', 'qwen-subscription', 'file']);
+    assert.strictEqual(a.multiple, true);
+    assert.strictEqual(a.signin.inside, '/auth');
+    assert.strictEqual(a.signout, null);
+    for (const path of ['/accounts', '/accounts?refresh=1', '/sessions', '/agents', '/config', '/notices']) answers.push((await qapp.api('GET', path)).text);
+  } finally { Object.assign(console, original); }
+  answers.push(stream.raw(), logged.join('\n'));
+  stream.close();
+  for (const text of answers) assert.ok(!text.includes('QWEN-CREDS-MARKER') && !text.includes('QWEN-SETTINGS-MARKER') && !text.includes('never-leak'), text.slice(0, 200));
+});
+
+test('qwen: signed out when the chosen type has no saved sign-in', opts, async () => {
+  fs.rmSync(P.join(qh.home, '.qwen', 'subscription_credentials.json'));
+  const a = await qById(true);
+  assert.deepStrictEqual([a.accounts[0].state, a.accounts[0].method], ['out', 'qwen-subscription']);
+});
+
+test('qwen: an unreadable home answers unknown, not an error', opts, async () => {
+  const qdir = P.join(qh.home, '.qwen');
+  fs.chmodSync(qdir, 0o000);
+  try {
+    const a = await qById(true);
+    assert.strictEqual(a.accounts[0].state, 'unknown');
+  } finally { fs.chmodSync(qdir, 0o700); }
+});
+
+test('qwen: with the CLI missing nothing is told and nothing runs', opts, async () => {
+  fs.rmSync(P.join(qbin, 'qwen'));
+  const a = await qById(true);
+  assert.strictEqual(a.installed, false);
+  assert.deepStrictEqual([a.accounts[0].state, a.accounts[0].by], ['unknown', 'none']);
 });
