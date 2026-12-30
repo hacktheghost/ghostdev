@@ -41,8 +41,8 @@ const alive = (pid) => {
   try { process.kill(Number(pid), 0); return true; } catch (e) { return e.code === 'EPERM'; }
 };
 
-// Why the marks of a bracketed paste are an open point on Windows, for { todo }.
-const PASTE_MARKS = 'the marks of a bracketed paste do not reach a Node program through the Windows console (docs/qa/windows-server-tests.md)';
+// Why case 7 is still a { todo } on Windows. Once it has passed there, take the todo away.
+const PASTE_MARKS = 'the marks of a paste now go in as key events, not seen to work on Windows yet (docs/qa/windows-server-tests.md)';
 
 function runContract(label, { make, shell: sh, supports = {}, skip: skipAll = false }) {
   const shellArgv = sh.argv;

@@ -300,9 +300,10 @@ test('after a reboot it is not started by itself, and opening it resumes', { ski
 });
 
 test('an agent that cannot continue its conversation is started plain', async () => {
-  const script = P.join(t.box.tmp, 'forgetful.sh');
-  fs.writeFileSync(script, 'case "$1" in --resume) echo "No conversation found"; exit 1;; esac\necho ready\nsleep 600\n');
-  await ok(app().post('/agents/save', { id: 'forgetful', name: 'Forgetful', command: '/bin/sh', args: [script], promptArg: 'none', resumeArgs: ['--resume'] }));
+  const script = P.join(t.box.tmp, 'forgetful.js');
+  fs.writeFileSync(script, `if (process.argv[2] === '--resume') { console.log('No conversation found'); process.exitCode = 1; }
+else { console.log('ready'); setTimeout(() => {}, 600000); }\n`);
+  await ok(app().post('/agents/save', { id: 'forgetful', name: 'Forgetful', command: process.execPath, args: [script], promptArg: 'none', resumeArgs: ['--resume'] }));
   const set = await ok(app().post('/assistant/settings', { agent: 'forgetful' }));
   assert.strictEqual(set.restartNeeded, true);
   const first = await ok(app().post('/assistant/restart', {}));

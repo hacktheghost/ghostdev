@@ -158,7 +158,9 @@ test('end-to-end: fake agy and gemini get session trust only in ghostdev worktre
 
   const app = await box.boot({ PATH: testPath });
   box.repo('demo', { 'README.md': '# demo\n' });
-  const project = (await app.post('/projects/add', { path: 'demo' })).json;
+  const added = await app.post('/projects/add', { path: 'demo' });
+  assert.strictEqual(added.status, 200, added.text);
+  const project = added.json;
   const plainDir = P.join(box.root, 'plain-dir');
   fs.mkdirSync(plainDir);
 

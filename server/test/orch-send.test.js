@@ -10,8 +10,8 @@ const { HOST_BACKEND, openOnWindows } = require('./helpers/platform');
 const box = createHarness('gdsnd-');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let app, ws, session;
-// Open on Windows, see docs/qa/windows-server-tests.md: these run there and their result is printed.
-const todo = openOnWindows('several lines are not kept together as one paste');
+// Not seen to pass on Windows yet, see docs/qa/windows-server-tests.md: these run there and their result is printed.
+const todo = openOnWindows('several lines as one paste, fixed but not confirmed there');
 const file = (name) => P.join(ws.path, name);
 const send = async (body) => {
   const res = await app.post('/sessions/send', Object.assign({ s: session }, body));
@@ -33,7 +33,9 @@ async function open(name) {
   ws = await app.status(res.json.id, 'ready');
   session = ws.sessions[0];
   await send({ text: 'echo ready-$((40+2))', enter: true });
-  await waitFor(async () => (await screen()).includes('ready-42'), { what: 'shell prompt' });
+  // The prompt after it, too: bash turns bracketed paste off while a command runs and on again
+  // with the next prompt, which takes Git Bash a moment.
+  await waitFor(async () => /ready-42\s[^]*[$#]\s*$/.test(await screen()), { what: 'shell prompt' });
 }
 test.after(async () => {
   await app.close();

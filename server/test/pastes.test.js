@@ -151,8 +151,8 @@ test('the terminal gets the paths as one bracketed paste and no Enter', async ()
   const two = await uploaded(`s=${ws.session}`);
   const answer = await ctx.ok(app.post('/pastes/insert', { s: ws.session, ids: [one.id, two.id] }));
   assert.strictEqual(answer.inserted, true);
-  // Windows: the console between the session host and the program keeps the two marks of a paste
-  // to itself (docs/qa/windows-server-tests.md, open points); the text and the missing Enter count.
+  // Windows: whether the two marks of a paste get through the console is not confirmed yet
+  // (docs/qa/windows-server-tests.md, open points); the text and the missing Enter count.
   const paths = [one, two].map((image) => escapePath(image.path)).join(' ') + ' ';
   const want = WIN ? paths : `\x1b[200~${paths}\x1b[201~`;
   await waitFor(() => bytes(ws.session).length >= want.length, { what: 'pasted bytes' });
