@@ -6,6 +6,7 @@ import { settings } from '../core/settings.js';
 import { glassState, onBackground } from '../core/background.js';
 import { openExternal } from '../core/external.js';
 import { patchTerm } from './patches.js';
+import { syncSize } from './size-sync.js';
 import { watchImagePaste } from './paste-image.js';
 
 export const MAX_LIVE_TERMINALS = 12;
@@ -70,6 +71,8 @@ export function createContentLayer(root, hooks) {
     win.document.addEventListener('keydown', hooks.stickyKey, true);
     win.document.addEventListener('beforeinput', hooks.stickyInput, true);
     win.document.addEventListener('pointerdown', () => hooks.pointerDown(item.tabId), true);
+    item.size?.stop();
+    item.size = syncSize({ win, isVisible: () => item.visible, getSession: () => item.getSession(), getSocket: () => item.socket });
     watchImagePaste({ win, frame: item.el, getSession: () => item.getSession() });
     // Only the user or the workbench hands a terminal the keyboard. ttyd also focuses its
     // terminal whenever it (re)connects, in view or not: that one is taken back.
@@ -91,6 +94,7 @@ export function createContentLayer(root, hooks) {
         const next = new URL(url, win.location.href);
         if (next.searchParams.has('arg')) next.searchParams.set('arg', item.getSession());
         super(next.href, protocols);
+        item.socket = this;
         // ttyd sets its options, the theme among them, when the server sends them (message
         // type '2') after every connect: see-through is applied again after that.
         const prefs = (e) => {
@@ -113,6 +117,7 @@ export function createContentLayer(root, hooks) {
       if (!item.el.isConnected || items.get(item.tabId) !== item) return;
       const term = item.el.contentWindow?.term;
       if (term) {
+        item.size.attach(term);
         patchTerm({ term, win, isWatched: () => hooks.isWatched(item.tabId) });
         hooks.ready(item.tabId);
       } else if (tries-- > 0) setTimeout(whenTerm, 100);
@@ -158,13 +163,16 @@ export function createContentLayer(root, hooks) {
     if (!item || item.visible === on) return;
     item.visible = on;
     item.el.classList.toggle('on', on);
-    if (on) item.shownAt = ++clock;
+    if (!on) return;
+    item.shownAt = ++clock;
+    item.size?.shown();
   }
 
   function remove(tabId) {
     const item = items.get(tabId);
     if (!item) return;
     items.delete(tabId);
+    item.size?.stop();
     try { item.instance?.destroy?.(); } catch (e) { console.error(e); }
     item.el.remove();
   }
@@ -216,7 +224,7 @@ export function createContentLayer(root, hooks) {
       const term = termOf(item.tabId);
       if (term && term.options && term.fit) {
         term.options.fontSize = settings.fontSize;
-        term.fit();
+        item.size.request();
       } else {
         // Replace the element rather than setting src, which would add a history entry.
         const fresh = item.el.cloneNode();

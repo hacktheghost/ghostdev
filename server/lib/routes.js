@@ -32,6 +32,8 @@ function registerCore(route, { version, tmuxSocket = null, stats, sessions, even
   route('POST', '/sessions/kill', async (req) => sessions.kill((await readJson(req)).s));
   route('POST', '/sessions/rename', async (req) => { const j = await readJson(req); return sessions.rename(j.s, j.to); });
   route('POST', '/sessions/send', async (req) => sessions.send(await readJson(req)));
+  // A clean repaint for the pages that show a session, and the sizes tmux has for them.
+  route('POST', '/sessions/redraw', async (req) => sessions.redraw((await readJson(req)).s));
   // Agent sessions that died with the machine: list them, start them again, or forget them.
   route('GET', '/sessions/restore', () => restore.view());
   route('POST', '/sessions/restore', async (req) => restore.run(await readJson(req)));
