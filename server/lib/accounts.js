@@ -151,8 +151,9 @@ function createAccounts({ cfg, store, events, agents, launches, terminal, resolv
     };
   }
 
-  async function view({ refresh = false } = {}) {
-    return { agents: await Promise.all(agents.builtins().filter((d) => entryOf(d.id)).map((d) => describe(d, refresh))) };
+  // refresh: ask the CLIs again; with `only`, just that one.
+  async function view({ refresh = false, only = null } = {}) {
+    return { agents: await Promise.all(agents.builtins().filter((d) => entryOf(d.id)).map((d) => describe(d, refresh && (!only || only === d.id)))) };
   }
 
   // ---- the terminal of a sign-in or sign-out ----------------------------------
@@ -350,7 +351,7 @@ function createAccounts({ cfg, store, events, agents, launches, terminal, resolv
     routes(route) {
       const post = (path, fn) => route('POST', path, async (req) => fn(await readJson(req)));
       const body = (j) => (j && typeof j === 'object' ? j : {});
-      route('GET', '/accounts', (req, res, query) => view({ refresh: query.get('refresh') === '1' }));
+      route('GET', '/accounts', (req, res, query) => view({ refresh: query.get('refresh') === '1', only: query.get('id') }));
       route('GET', '/accounts/flow', (req, res, query) => this.flow(query.get('session')));
       post('/accounts/signin', (j) => {
         const { id, account = DEFAULT, mode = 'remote' } = body(j);

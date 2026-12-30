@@ -3,10 +3,11 @@
 // Claude Code prints when a limit stops it. Pure.
 //
 //   { id, label, scope: 'window'|'weekly'|'model', model?, bucket?, pct?, windowMins?, resetsAt?,
-//     resetsDay?, state: 'ok'|'near'|'reached', source }
+//     resetsDay?, seenAt?, state: 'ok'|'near'|'reached', source }
 //
 // pct is what the service reported (0-100); null means nobody told: the limit is only known to
 // be reached. resetsAt is in epoch seconds; resetsDay marks one of which only the day is known.
+// seenAt (ms): when a session was stopped by it.
 const NEAR = 85;
 const WEEK = 7 * 24 * 60;
 
@@ -72,12 +73,12 @@ function claudeLimits(windows, hits) {
   const add = (key, kind, id, label, scope, windowMins) => {
     const w = windows[key], h = hit(kind);
     if (!w && !h) return;
-    out.push(limit({ id, label, scope, windowMins, pct: w ? w.pct : null, resetsAt: (w && w.resetsAt) || (h && h.resetsAt) || null, reached: !!h, source: w ? STATUS : ERROR }));
+    out.push(limit({ id, label, scope, windowMins, pct: w ? w.pct : null, resetsAt: (w && w.resetsAt) || (h && h.resetsAt) || null, reached: !!h, source: w ? STATUS : ERROR, ...(h && h.at ? { seenAt: h.at } : {}) }));
   };
   add('fiveHour', 'session', 'five_hour', '5-hour limit', 'window', 300);
   add('sevenDay', 'weekly', 'seven_day', 'Weekly limit', 'weekly', WEEK);
   for (const h of hits) {
-    if (h.kind === 'model') out.push(limit({ id: `model:${h.model.toLowerCase()}`, label: `${h.model} limit`, scope: 'model', model: h.model, resetsAt: h.resetsAt, resetsDay: h.resetsDay, reached: true, source: ERROR }));
+    if (h.kind === 'model') out.push(limit({ id: `model:${h.model.toLowerCase()}`, label: `${h.model} limit`, scope: 'model', model: h.model, resetsAt: h.resetsAt, resetsDay: h.resetsDay, reached: true, source: ERROR, ...(h.at ? { seenAt: h.at } : {}) }));
   }
   if (windows.spend) out.push(limit(Object.assign({ id: 'spend_limit', label: 'Spend limit', scope: 'window', source: STATUS }, windows.spend)));
   return out;

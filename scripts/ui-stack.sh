@@ -8,10 +8,12 @@
 #   scripts/ui-stack.sh [options] -- CMD...    run CMD with UI_STACK_URL set, then stop
 #
 # Options:
-#   --fake-usage   usage limits for both meters: a Claude record in the state and a
-#                  stand-in `agy` on PATH (also answers `agy --version`)
+#   --fake-usage   usage limits for every meter: a Claude record in the state, with the limit
+#                  of one model reached, a stand-in `agy` on PATH, and with --fake-clis a
+#                  stand-in `codex app-server`
 #   --fake-agent   GHOSTDEV_FAKE_AGENT=1: the test suite's stand-in agent is offered
-#   --fake-clis    stand-in `claude`, `codex` and `agy` that only print a version, and a
+#   --fake-clis    stand-in `claude`, `codex` and `agy` that print a version and play their
+#                  sign-in (claude and codex signed out, agy signed in; nothing real), and a
 #                  registry on loopback that knows a newer `claude`; no agent CLI of this
 #                  machine is looked for and the public registry is never asked
 #   --no-clis      no agent CLI is found at all (the first-run offer to install one)
@@ -41,7 +43,7 @@ while [[ $# -gt 0 ]]; do
     --auth) AUTH=1 ;;
     --keep) KEEP=1 ;;
     --) shift; break ;;
-    -h|--help) sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "ui-stack: unknown option $1" >&2; exit 2 ;;
   esac
   shift
@@ -106,6 +108,12 @@ case "${1:-}" in
     printf 'Claude and GPT models\tFive hour limit remaining\t100%%\t%s\n' "$reset5"
     printf 'Claude and GPT models\tWeekly limit remaining\t64%%\t%s\n' "$reset7"
     ;;
+  login)
+    case "${2:-}" in
+      --status) [ -e "$HOME/.agy-out" ] && { echo "Not signed in."; exit 1; }; echo "Signed in as ada@example.com (Google OAuth)." ;;
+      *) echo "Open this URL in a browser:"; echo "https://accounts.google.com/o/oauth2/auth?client_id=stand-in&scope=openid"; printf "Paste the code: "; read -r _; rm -f "$HOME/.agy-out"; echo "Signed in." ;;
+    esac ;;
+  logout) touch "$HOME/.agy-out"; echo "Signed out." ;;
   *) exit 2 ;;
 esac
 AGY
@@ -113,7 +121,8 @@ AGY
   # What the status line of Claude Code would have left in the state.
   node -e '
     const now = Math.floor(Date.now() / 1000);
-    const usage = { fiveHour: { pct: 88, resetsAt: now + 3 * 3600 }, sevenDay: { pct: 41, resetsAt: now + 4 * 86400 } };
+    const usage = { fiveHour: { pct: 88, resetsAt: now + 3 * 3600 }, sevenDay: { pct: 41, resetsAt: now + 4 * 86400 }, at: Date.now(),
+      hits: [{ kind: "model", model: "Fable", resetsAt: now + 6 * 86400, resetsDay: true, at: Date.now() - 2 * 3600 * 1000 }] };
     require("fs").writeFileSync(process.argv[1], JSON.stringify({ version: 1, data: { usage } }));
   ' "$STATE_DIR/state.json"
 fi
@@ -130,9 +139,54 @@ if [[ "$FAKE_CLIS" -eq 1 || "$NO_CLIS" -eq 1 ]]; then
   AGENT_UPDATES=off
 fi
 if [[ "$FAKE_CLIS" -eq 1 ]]; then
-  printf '#!/bin/sh\necho "2.1.0 (Claude Code)"\n' > "$BIN_DIR/claude"
-  printf '#!/bin/sh\necho "codex-cli 0.9.0"\n' > "$BIN_DIR/codex"
-  [[ -e "$BIN_DIR/agy" ]] || printf '#!/bin/sh\necho "agy 1.4.2"\n' > "$BIN_DIR/agy"
+  # Stand-ins: "signed in" is a file in the configuration folder, and any code is right.
+  cat > "$BIN_DIR/claude" <<'CLAUDE'
+#!/bin/sh
+D="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+case "$*" in
+  "auth status --json")
+    [ -f "$D/in" ] || { echo '{"loggedIn":false,"authMethod":"none"}'; exit 1; }
+    printf '{"loggedIn":true,"authMethod":"claude.ai","email":"%s","subscriptionType":"max"}\n' "$(cat "$D/in")" ;;
+  "auth login")
+    echo "Opening browser to sign in..."
+    echo "Browser didn't open? Use the url below to sign in:"
+    echo
+    echo "https://claude.ai/oauth/authorize?code=true&client_id=stand-in&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&scope=user%3Aprofile+user%3Ainference&state=stand-in-state"
+    echo
+    printf 'Paste code here if prompted > '; read -r _
+    mkdir -p "$D"; [ -n "$CLAUDE_CONFIG_DIR" ] && echo grace@example.com > "$D/in" || echo ada@example.com > "$D/in"
+    echo "Login successful." ;;
+  "auth logout") rm -f "$D/in"; echo "Successfully logged out." ;;
+  *) echo "2.1.0 (Claude Code)" ;;
+esac
+CLAUDE
+  cat > "$BIN_DIR/codex" <<'CODEX'
+#!/usr/bin/env node
+const fs = require('fs'), path = require('path');
+const file = path.join(process.env.CODEX_HOME || path.join(process.env.HOME, '.codex'), 'in');
+const args = process.argv.slice(2).join(' ');
+if (args === 'login status') {
+  const signed = fs.existsSync(file);
+  console.error(signed ? 'Logged in using ChatGPT' : 'Not logged in');
+  process.exit(signed ? 0 : 1);
+} else if (args.startsWith('login')) {
+  console.log('Follow these steps to sign in with ChatGPT using device code authorization:\n\n1. Open this link in your browser and sign in to your account\n   https://auth.openai.com/codex/device\n\n2. Enter this one-time code (expires in 15 minutes)\n   GH0S-TDEV1\n');
+  process.stdin.once('data', () => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, ''); console.log('Successfully logged in'); process.exit(0); });
+} else if (args === 'logout') {
+  fs.rmSync(file, { force: true }); console.log('Successfully logged out');
+} else if (args === 'app-server') {
+  const now = Math.floor(Date.now() / 1000);
+  const answers = {
+    initialize: {}, 'account/read': { account: { type: 'chatgpt', email: 'ada@example.com', planType: 'plus' } },
+    'account/rateLimits/read': { rateLimits: { limitId: 'codex', primary: { usedPercent: 72, windowDurationMins: 300, resetsAt: now + 3 * 3600 }, secondary: { usedPercent: 30, windowDurationMins: 10080, resetsAt: now + 4 * 86400 } } },
+  };
+  require('readline').createInterface({ input: process.stdin }).on('line', (line) => {
+    const m = JSON.parse(line);
+    if (m.id !== undefined) console.log(JSON.stringify({ id: m.id, result: answers[m.method] }));
+  });
+} else console.log('codex-cli 0.9.0');
+CODEX
+  [[ -e "$BIN_DIR/agy" ]] || printf '#!/bin/sh\n[ "$1" != login ] || exit 1\necho "agy 1.4.2"\n' > "$BIN_DIR/agy"
   chmod +x "$BIN_DIR/claude" "$BIN_DIR/codex" "$BIN_DIR/agy"
   # The only registry this stack asks: claude has a newer release, codex is current.
   node -e '
