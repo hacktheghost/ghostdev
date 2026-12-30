@@ -30,6 +30,11 @@ Tool: built-in `image-generator` subagent (Nano Banana). No API key, no paid API
 | `nothing-preview.svg` | Empty state when no dev server port is running | Hand-written inline SVG matching `web/brand/ghost.svg` |
 | `offline.svg` | Offline / unreachable server illustration | Hand-written inline SVG matching `web/brand/ghost.svg` |
 | `signin-backdrop.svg` | Calm orbital & starfield backdrop for the sign-in screen | Hand-written inline SVG |
+| `create-failed.svg` | Workbench create-failed state (puzzled ghost + amber warning spark) | Hand-written inline SVG matching `web/brand/ghost.svg` |
+| `archived.svg` | Workbench archived state (ghost asleep on an archive box) | Hand-written inline SVG matching `web/brand/ghost.svg` |
+| `no-terminals.svg` | Workbench "no terminals in this workspace" (waving ghost + terminal card) | Hand-written inline SVG matching `web/brand/ghost.svg` |
+| `chat-empty.svg` | Chat empty / waiting card (ghost + empty speech bubble) | Hand-written inline SVG matching `web/brand/ghost.svg` |
+| `browser-empty.svg` | Agent Browser empty/closed (ghost peeking over a browser frame) | Hand-written inline SVG matching `web/brand/ghost.svg` |
 
 ## Mascot, Mini Ghost & Moments
 

@@ -9,6 +9,11 @@ export const ART_ITEMS = [
   { id: 'nothing-preview', src: 'img/art/nothing-preview.svg', width: 220, height: 140, raster: { width: 440, height: 293 } },
   { id: 'offline', src: 'img/art/offline.svg', width: 220, height: 140, raster: { width: 440, height: 248 } },
   { id: 'signin-backdrop', src: 'img/art/signin-backdrop.svg', width: 1440, height: 900, raster: null },
+  { id: 'create-failed', src: 'img/art/create-failed.svg', width: 220, height: 140, raster: null },
+  { id: 'archived', src: 'img/art/archived.svg', width: 220, height: 140, raster: null },
+  { id: 'no-terminals', src: 'img/art/no-terminals.svg', width: 220, height: 140, raster: null },
+  { id: 'chat-empty', src: 'img/art/chat-empty.svg', width: 220, height: 140, raster: null },
+  { id: 'browser-empty', src: 'img/art/browser-empty.svg', width: 220, height: 140, raster: null },
 ];
 
 export const RASTER_ART = [

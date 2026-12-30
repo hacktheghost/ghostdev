@@ -437,7 +437,7 @@ export function createView(container, { ctx, large = false, openLarge = null }) 
     const sig = show.join('|');
     if (fill.dataset.sig === sig) return;
     fill.dataset.sig = sig;
-    fill.replaceChildren(stateBlock(show[0], { kind: show[1], detail: show[2] || '' }));
+    fill.replaceChildren(stateBlock(show[0], { kind: show[1], detail: show[2] || '', art: show[1] === 'empty' ? 'browser-empty' : null }));
   }
 
   let dialogSig = '';

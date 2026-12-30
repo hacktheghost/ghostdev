@@ -9,6 +9,7 @@ import { openExternal } from '../core/external.js';
 import { render as markdown } from './markdown.js';
 import { RUN_WINDOW, groupTurns, runWindow, seconds, tokens, turnBlocks, turnMarkdown } from './model.js';
 import { codeBlock, createStepRow, tickRows } from './steps.js';
+import { createArt } from '../fx/art.js';
 
 const NEAR_END = 48;
 const NEAR_TOP = 400;
@@ -306,14 +307,15 @@ export function createThread(ctx) {
     const agent = ctx.agent();
     const card = (title, text, ...actions) => h('div', { class: 'state-card' }, h('h2', { text: title }), text ? h('p', { class: 'muted', text }) : null,
       actions.length ? h('div', { class: 'cv-state-actions' }, actions) : null);
+    const emptyArt = (node) => { const a = createArt('chat-empty', 'fx-art is-compact is-alive'); if (a) node.prepend(a); return node; };
     const terminal = h('button', { type: 'button', class: 'btn primary', text: t('chat_showTerminal'), onclick: ctx.onTerminal });
     let content = null;
     if (s.status === 'loading') content = h('p', { class: 'state-loading cv-delayed', text: t('loading') });
-    else if (s.status === 'waiting') content = card(t('chat_emptyTitle'), t('chat_emptyText', { agent }), h('p', { class: 'muted', role: 'status', text: t('chat_waitingStart', { agent }) }));
+    else if (s.status === 'waiting') content = emptyArt(card(t('chat_emptyTitle'), t('chat_emptyText', { agent }), h('p', { class: 'muted', role: 'status', text: t('chat_waitingStart', { agent }) })));
     else if (s.status === 'none') content = card(t('chat_noRecordTitle'), t('chat_noRecordText'), terminal);
     else if (s.status === 'gone') content = card(t('chat_goneTitle'), t('chat_goneText', { agent }), terminal);
     else if (s.status === 'error') content = card(t('chat_loadFailed'), s.error?.message || '', h('button', { type: 'button', class: 'btn primary', text: t('retry'), onclick: () => store.retry() }));
-    else if (!s.steps.length) content = card(t('chat_emptyTitle'), t('chat_emptyText', { agent }));
+    else if (!s.steps.length) content = emptyArt(card(t('chat_emptyTitle'), t('chat_emptyText', { agent })));
     stateBox.hidden = !content;
     list.hidden = s.status !== 'ready';
     // The same state is not rebuilt on every update: its buttons keep the focus.

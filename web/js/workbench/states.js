@@ -63,20 +63,20 @@ function content(model, api) {
     ], [
       button(t('retry'), () => api.retry(ws.id), 'primary', 'refresh'),
       button(t('deleteWorkspaceShort'), () => api.remove(ws.id), '', 'trash'),
-    ]);
+    ], 'create-failed');
   }
   if (ws.status === 'archived') {
     return block(t('archivedTitle', { name: ws.name }), [branchLine(ws), line(t(ws.kind === 'worktree' ? 'archivedHint' : 'archivedHintDir'))], [
       button(t('restore'), () => api.restore(ws.id), 'primary', 'restore'),
       button(t('deleteWorkspaceShort'), () => api.remove(ws.id), '', 'trash'),
-    ]);
+    ], 'archived');
   }
   const newButton = button(t('newTerminal'), () => api.newTab(undefined, newButton), 'primary', 'plus');
   newButton.setAttribute('aria-haspopup', 'menu');
   return block(t('noTerminals'), [branchLine(ws), line(t(closed ? 'noTerminalsClosed' : 'noTerminalsHint'))], [
     newButton,
     closed ? button(t(closed === 1 ? 'reopenOne' : 'reopenAll', { n: closed }), () => api.reopenAll(ws.id)) : null,
-  ].filter(Boolean));
+  ].filter(Boolean), 'no-terminals');
 }
 
 function banner(ws) {
