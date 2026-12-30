@@ -14,8 +14,8 @@ Neither needs anything installed beyond Node, tmux, git and Chromium (`chromium`
 A server with a temporary `HOME`, state directory and files root, acting as its own gateway ([`GHOSTDEV_WEB_ROOT` and `GHOSTDEV_ENTER_KEY`](../configuration.md#app-and-ports)) on a free loopback port. tmux runs on a socket inside the temporary folder (`TMUX_TMPDIR`), so the sessions of a real ghostdev on the same machine are neither seen nor touched. On exit the server and that tmux server are stopped and the folder is removed.
 
 ```
-scripts/ui-stack.sh [--fake-usage] [--fake-agent] [--fake-clis] [--no-clis] [--demo] [--preview] [--open] [--keep]             # stays up until Ctrl-C
-scripts/ui-stack.sh [--fake-usage] [--fake-agent] [--fake-clis] [--no-clis] [--demo] [--preview] [--open] [--keep] -- CMD...   # runs CMD, then stops
+scripts/ui-stack.sh [--fake-usage] [--fake-agent] [--fake-clis] [--fake-npm] [--no-clis] [--demo] [--preview] [--open] [--keep]             # stays up until Ctrl-C
+scripts/ui-stack.sh [--fake-usage] [--fake-agent] [--fake-clis] [--fake-npm] [--no-clis] [--demo] [--preview] [--open] [--keep] -- CMD...   # runs CMD, then stops
 ```
 
 | Option | Effect |
@@ -23,6 +23,7 @@ scripts/ui-stack.sh [--fake-usage] [--fake-agent] [--fake-clis] [--no-clis] [--d
 | `--fake-usage` | Both usage meters have values: a Claude record in the state (five hours 88%, week 41%) and a stand-in `agy` on `PATH` that prints the lines `server/lib/usage-antigravity.js` reads (Gemini: five hours 72% used, week 9% used) and answers `agy --version` with 1.4.2 |
 | `--fake-agent` | `GHOSTDEV_FAKE_AGENT=1`: the stand-in agent of the test suite can be chosen for a workspace |
 | `--fake-clis` | Stand-in `claude` (2.1.0), `codex` (0.9.0) and `agy` that only print a version, and a registry on loopback that answers 2.2.0 for Claude Code: the agents dialog shows a version, an update notice and the buttons. Agents are looked for among the stand-ins only (`GHOSTDEV_AGENT_PATH`), so no agent CLI of the machine is found or run, and the public registry is never asked |
+| `--fake-npm` | A machine where `npm install -g` fails as reported: stand-in Node 20.19.2 and npm 9.2.0 whose global folder is root's, first on the `PATH` of the server and its terminals, with a registry and a nodejs.org on loopback. For `scripts/ui-agent-install-check.mjs`, which stops before pressing Enter if the terminals find another `npm` |
 | `--no-clis` | No agent CLI is found (`GHOSTDEV_AGENT_PATH` names an empty folder) and there is no update check: the first-run offer to install an agent |
 | `--demo` | A git repository `demo/` in the files root, with one modified and one untracked file |
 | `--preview` | The preview proxy on a second free loopback port, so the preview browser can show a workspace's ports. `CMD` gets its address as `UI_STACK_PREVIEW_ORIGIN` |
@@ -135,6 +136,12 @@ Ghost, the assistant: every pose of the mascot, the panel, a typed message answe
 
 ```sh
 scripts/ui-stack.sh --fake-clis --fake-agent --open --demo -- node scripts/ui-assistant-check.mjs --out /tmp/ghostdev-assistant
+```
+
+Installing an agent CLI where the plain command fails (stand-ins only): the check before, the failure card, ghostdev's own Node, success, a CLI that cannot start:
+
+```sh
+scripts/ui-stack.sh --fake-npm --open --demo -- node scripts/ui-agent-install-check.mjs --out /tmp/ghostdev-agent-install
 ```
 
 Against a ghostdev that is already running, give its address instead: `node scripts/ui-shot.mjs http://127.0.0.1:7680/ --width 390 --out /tmp/shot`.

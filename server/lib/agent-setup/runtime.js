@@ -183,6 +183,10 @@ function createRuntime({ dirs, env = process.env, machine, resolvePath = async (
       await fsp.rm(old, { recursive: true, force: true });
       await renameRetry(dirs.node, old).catch((e) => { if (e.code !== 'ENOENT') throw e; });
       await renameRetry(inner, dirs.node);
+    } catch (e) {
+      // A checked archive that cannot be used here is not worth continuing from.
+      if (e.setup) await fsp.rm(part, { force: true });
+      throw e;
     } finally { await fsp.rm(fresh, { recursive: true, force: true }); }
     await fsp.rm(dirs.tmp, { recursive: true, force: true }).catch((e) => logLimited('runtime-tmp', e));
     return version;
