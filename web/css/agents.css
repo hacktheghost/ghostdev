@@ -1,10 +1,18 @@
 /* Agents and models on every surface, handing work over, reviews (web/js/agents/). */
 
 .ag-mark { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; overflow: hidden; font: 700 8.5px/1 var(--ui); letter-spacing: 0; color: color-mix(in srgb, var(--mark) 70%, #fff); background: color-mix(in srgb, var(--mark) 24%, transparent); vertical-align: middle; }
-.ag-mark:has(img) { background: none; }
+.ag-mark:has(img) { border-radius: 0; background: none; }
 .ag-mark img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .ag-mark.small { width: 14px; height: 14px; font-size: 7.5px; }
 .ag-mark.large { width: 24px; height: 24px; border-radius: 6px; font-size: 11px; }
+/* As in css/accounts.css: clear space inside the file, OpenCode's smallest size, Qwen's plate. */
+.ag-mark:has(img[src$="/openai.svg"]) img { width: 160%; height: 160%; margin: -30%; }
+.ag-mark:has(img[src$="/antigravity.svg"]) img, .ag-mark:has(img[src$="/gemini.svg"]) img { width: 114%; height: 114%; margin: -7%; }
+.ag-mark:has(img[src$="/opencode.svg"]) { width: 16px; height: 20px; border-radius: 0; }
+.ag-mark.large:has(img[src$="/opencode.svg"]) { width: 20px; height: 25px; }
+.ag-mark:has(img[src$="/pi.svg"]) img { padding: 1px; box-sizing: border-box; }
+.ag-mark:has(img[src$="/qwen.svg"]) { border-radius: 4px; background: #eceef2; }
+.ag-mark:has(img[src$="/qwen.svg"]) img { padding: 12%; box-sizing: border-box; }
 .ag-mark[hidden] { display: none; }
 .menu .ag-mark { margin-inline: 0; }
 .notice-where { display: flex; align-items: center; gap: 5px; }

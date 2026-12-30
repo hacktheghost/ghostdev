@@ -34,9 +34,4 @@ To export again: open the SVG in a browser at the wanted size and take a screens
 
 Used only to say which service a usage meter or an account belongs to. Sources and guidelines: [brand-assets.md](../brand-assets.md). They are trademarks of their owners, not part of ghostdev's brand, and are not to be recoloured or redrawn.
 
-| File | Source |
-|---|---|
-| `claude.svg` | The Claude mark as published by Simple Icons (`cdn.simpleicons.org/claude`), unchanged |
-| `antigravity.svg` | The mark from `antigravity.google/favicon.svg`, without the favicon's round plate and cropped to the mark so that it reads at 14 px |
-| `openai.svg` | OpenAI's Blossom in white, from its logo package, unchanged |
-| `opencode.svg` | opencode's mark for dark backgrounds, unchanged |
+The files, one per service, are listed there.

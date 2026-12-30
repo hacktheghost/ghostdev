@@ -1,9 +1,14 @@
 /* The accounts of the AI services, the card of a running sign-in, and the limits view. */
 
 /* ---- marks ---- */
-/* OpenAI's file includes its clear space: the same drawing needs a larger box. */
+/* The files of OpenAI and Google include their clear space: the same drawing needs a larger box. */
+.usage-mark.mark-antigravity, .usage-mark.mark-gemini, .usage-mark.mark-kiro { width: 16px; height: 16px; }
+.usage-mark.mark-pi { width: 12px; height: 12px; }
 .usage-mark.mark-openai { width: 24px; height: 24px; }
 .usage-mark.mark-opencode { width: 16px; height: 20px; }
+/* Qwen's blue has too little contrast on charcoal and its mark alone comes in no light version. */
+.mark-qwen { box-sizing: border-box; padding: 4px; border-radius: 6px; background: #eceef2; }
+.usage-mark.mark-qwen { width: 16px; height: 16px; padding: 2px; border-radius: 4px; }
 .service-letters { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--text-2); font: 600 12px var(--mono); }
 
 /* ---- limits: the bar ---- */
@@ -51,7 +56,6 @@
 .acc-head .chip { flex: none; }
 .chip.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
 .acc-card.is-absent { padding-block: 8px; }
-.acc-card.is-absent .acc-mark { opacity: .55; }
 .acc-accounts { display: flex; flex-direction: column; gap: 8px; padding-left: 50px; }
 .acc-account { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 30px; }
 .acc-pick { display: flex; align-items: center; gap: 8px; flex: 1 1 180px; min-width: 0; cursor: pointer; }
