@@ -15,6 +15,9 @@ pub struct Modes {
     pub application_cursor: bool,
     pub alternate_screen: bool,
     pub mouse: bool,
+    /// `?9001h`. Not from the program: a Windows pseudo-console that understands key events as
+    /// `ESC [ Vk;Sc;Uc;Kd;Cs;Rc _` asks for them when it starts. See `keys::for_console`.
+    pub win32_input: bool,
 }
 
 pub trait Screen: Send {
@@ -43,9 +46,16 @@ pub trait Screen: Send {
 struct Osc {
     title: Option<String>,
     cwd: Option<PathBuf>,
+    win32_input: bool,
 }
 
 impl vt100::Callbacks for Osc {
+    fn unhandled_csi(&mut self, _: &mut vt100::Screen, i1: Option<u8>, _: Option<u8>, params: &[&[u16]], c: char) {
+        if i1 == Some(b'?') && matches!(c, 'h' | 'l') && params.contains(&&[9001][..]) {
+            self.win32_input = c == 'h';
+        }
+    }
+
     fn set_window_title(&mut self, _: &mut vt100::Screen, title: &[u8]) {
         self.title = Some(String::from_utf8_lossy(title).into_owned());
     }
@@ -234,6 +244,7 @@ impl Screen for Vt100Screen {
             application_cursor: screen.application_cursor(),
             alternate_screen: screen.alternate_screen(),
             mouse: screen.mouse_protocol_mode() != vt100::MouseProtocolMode::None,
+            win32_input: self.parser.callbacks().win32_input,
         }
     }
 
@@ -325,9 +336,25 @@ mod tests {
         let mut s = Vt100Screen::new(20, 4);
         assert_eq!(s.modes(), Modes::default());
         s.feed(b"\x1b[?2004h\x1b[?1h\x1b[?1049h\x1b[?1000h");
-        assert_eq!(s.modes(), Modes { bracketed_paste: true, application_cursor: true, alternate_screen: true, mouse: true });
+        assert_eq!(
+            s.modes(),
+            Modes { bracketed_paste: true, application_cursor: true, alternate_screen: true, mouse: true, win32_input: false }
+        );
         s.feed(b"\x1b[?2004l\x1b[?1l\x1b[?1049l\x1b[?1000l");
         assert_eq!(s.modes(), Modes::default());
+    }
+
+    #[test]
+    fn a_console_that_takes_key_events_says_so() {
+        // The two ways Windows consoles have written it: in one sequence, and on its own.
+        for ask in ["\x1b[?9001;1004h", "\x1b[?9001h\x1b[?1004h"] {
+            let mut s = screen(20, 4, ask);
+            assert_eq!(s.modes(), Modes { win32_input: true, ..Modes::default() }, "{ask:?}");
+            s.feed(b"\x1b[?2004h\x1b[?1004l");
+            assert!(s.modes().win32_input && s.modes().bracketed_paste);
+            s.feed(b"\x1b[?9001l");
+            assert!(!s.modes().win32_input);
+        }
     }
 
     #[test]

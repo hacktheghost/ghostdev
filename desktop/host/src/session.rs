@@ -14,6 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::{watch, Notify};
 
+use crate::keys;
 use crate::pty::{self, Command, CursorRequests, Piece, Pty};
 use crate::ring::{self, Ring};
 use crate::screen::{Modes, Screen, Vt100Screen};
@@ -274,6 +275,7 @@ impl Session {
 
     /// Queues input for the terminal. False when the session has ended.
     pub fn write(&self, bytes: Vec<u8>) -> bool {
+        let bytes = if cfg!(windows) { keys::for_console(bytes, self.modes().win32_input) } else { bytes };
         lock(&self.input).as_ref().is_some_and(|tx| tx.send(bytes).is_ok())
     }
 

@@ -44,6 +44,42 @@ pub fn paste(text: &str, modes: Modes) -> Vec<u8> {
     }
 }
 
+const PASTE_MARKS: [&[u8]; 2] = [b"\x1b[200~", b"\x1b[201~"];
+
+/// Input for a Windows pseudo-console: the two marks of a paste, whoever wrote them (`paste`, or
+/// a terminal in the browser), as key events.
+///
+/// The console reads its input as a terminal would send it and turns it into key events. A
+/// sequence it does not know, and the marks are such, reaches the program only when that has
+/// asked for `ENABLE_VIRTUAL_TERMINAL_INPUT`; for any other program it is dropped. Node before
+/// libuv's `UV_TTY_MODE_RAW_VT` is one of those: it asks for bracketed paste, gets the lines
+/// without marks, and submits each. A key event is always delivered, so every character of a
+/// mark goes in as one (`win32-input-mode`): no virtual key (0), only the character, as the
+/// console itself writes a sequence it passes on.
+///
+/// `win32_input` is false for a console too old to have that mode; there the marks stay as they
+/// are, which is right for the programs that asked for terminal input.
+pub fn for_console(bytes: Vec<u8>, win32_input: bool) -> Vec<u8> {
+    let mark_at = |rest: &[u8]| PASTE_MARKS.into_iter().find(|mark| rest.starts_with(mark));
+    if !win32_input || !(0..bytes.len()).any(|i| mark_at(&bytes[i..]).is_some()) {
+        return bytes;
+    }
+    let mut out = Vec::with_capacity(bytes.len() + 256);
+    let mut rest = bytes.as_slice();
+    while let Some(&first) = rest.first() {
+        if let Some(mark) = mark_at(rest) {
+            for char in mark {
+                out.extend_from_slice(format!("\x1b[0;0;{char};1;0;1_").as_bytes());
+            }
+            rest = &rest[mark.len()..];
+        } else {
+            out.push(first);
+            rest = &rest[1..];
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,6 +128,46 @@ mod tests {
         let on = Modes { bracketed_paste: true, ..Modes::default() };
         assert_eq!(paste("a\nb", on), b"\x1b[200~a\rb\x1b[201~");
         assert_eq!(paste("a\r\nb\rc", Modes::default()), b"a\rb\rc");
+    }
+
+    /// What a pseudo-console makes of its input for a program that did not ask for terminal
+    /// input: key events become their character, an unknown sequence is dropped.
+    fn as_read_without_vt_input(bytes: &[u8]) -> String {
+        let text = std::str::from_utf8(bytes).unwrap();
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some(at) = rest.find("\x1b[") {
+            out.push_str(&rest[..at]);
+            let sequence = &rest[at + 2..];
+            let end = sequence.find(|c: char| ('@'..='~').contains(&c)).unwrap();
+            if sequence[end..].starts_with('_') {
+                let fields: Vec<u32> = sequence[..end].split(';').map(|f| f.parse().unwrap()).collect();
+                let [0, 0, char, 1, 0, 1] = fields[..] else { panic!("{fields:?}") };
+                out.push(char::from_u32(char).unwrap());
+            }
+            rest = &sequence[end + 1..];
+        }
+        out + rest
+    }
+
+    #[test]
+    fn a_console_gets_the_marks_as_key_events() {
+        let on = Modes { bracketed_paste: true, ..Modes::default() };
+        let pasted = paste("uno\ndós 😀", on);
+        // As they are, the marks are lost and the line break is an Enter: the bug.
+        assert_eq!(as_read_without_vt_input(&pasted), "uno\rdós 😀");
+        let sent = for_console(pasted.clone(), true);
+        assert_eq!(as_read_without_vt_input(&sent).as_bytes(), pasted);
+        assert!(sent.starts_with(b"\x1b[0;0;27;1;0;1_\x1b[0;0;91;1;0;1_\x1b[0;0;50;1;0;1_"));
+    }
+
+    #[test]
+    fn only_the_marks_change_and_only_for_a_console_that_takes_key_events() {
+        let on = Modes { bracketed_paste: true, ..Modes::default() };
+        assert_eq!(for_console(paste("a\nb", on), false), paste("a\nb", on));
+        for same in [&b"ls\r"[..], b"\x1b[A", b"\x1b[3~", b"\x1b[20", b"\x1b", b"[200~", b"", b"\xff\xfe"] {
+            assert_eq!(for_console(same.to_vec(), true), same);
+        }
     }
 
     #[test]
