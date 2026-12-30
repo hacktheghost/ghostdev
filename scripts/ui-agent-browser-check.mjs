@@ -11,14 +11,14 @@
 // the page's tab. Chromium runs twice: ui-shot's, and the one the server starts.
 //
 // Screenshots per width: PREFIX-empty, -agent, -idle, -you, -typed, -dialog, -blocked, -large
-// (wide only), -settings. Every expectation that fails stops the run (exit 2).
+// (wide only), -settings; with ui-stack.sh --preview also -pick (the element picker on that page). Every expectation that fails stops the run (exit 2).
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const { UI_STACK_ORIGIN: origin, UI_STACK_URL: entry, UI_STACK_FILES: files } = process.env;
+const { UI_STACK_ORIGIN: origin, UI_STACK_URL: entry, UI_STACK_FILES: files, UI_STACK_PREVIEW_ORIGIN: previewOrigin } = process.env;
 if (!origin || !files) {
   console.error('ui-agent-browser-check: run it through scripts/ui-stack.sh --fake-agent --demo --open -- ...');
   process.exit(2);
@@ -110,6 +110,8 @@ for (const width of widths) {
     '--click', '.ab-address', '--type', '192.168.77.7', '--key', 'Enter', '--wait', '.ab-problem', '--shot', `${out}-blocked`,
     '--click', '.ab-hand-back', '--eval', mode('idle'), '--eval', does('snapshot', `after-${width}.txt`), '--sleep', '1200',
     ...(phone ? [] : ['--click', '.ab-bar > .iconbtn', '--wait', '.menu', '--shot', `${out}-menu`, '--click', '.menu button', '--wait', '.ab-view.is-large ' + picture, '--sleep', '700', '--shot', `${out}-large`]),
+    ...(!phone && previewOrigin ? ['--click', '.ab-view.is-large .ab-bar > .iconbtn', '--wait', '.menu', '--click', '.menu button', '--wait', '.or-browser-frame', '--sleep', '1500',
+      '--eval', `document.querySelector('.or-browser-port').value + ' ' + document.querySelector('.or-browser-pick').disabled`, '--shot', `${out}-pick`] : []),
     ...(phone ? ['--click', '#right-close'] : []),
     '--eval', `(document.querySelector('#settings-pop').showPopover(), 'settings')`, '--wait', '#ab-settings', '--eval', `(document.querySelector('#ab-settings').scrollIntoView(), 'shown')`, '--sleep', '300', '--shot', `${out}-settings`,
   ], { stdio: 'inherit' });

@@ -188,8 +188,9 @@ export function createOutbox(post, failed = () => {}) {
 
 // ---- addresses ----
 
-// What the address bar shows of a page: nothing for the empty one.
-export const shownUrl = (url) => (!url || url === 'about:blank' ? '' : url);
+// What the address bar shows of a page: nothing for the empty one, and a dev server as its
+// terminal prints it. The server reads either form the same way.
+export const shownUrl = (url) => (!url || url === 'about:blank' ? '' : url.replace(/^http:\/\/(?=(localhost|127\.0\.0\.1):\d)/, ''));
 
 // A page of this machine, as the preview browser (and its element picker) opens it; else null.
 export function localPage(url) {

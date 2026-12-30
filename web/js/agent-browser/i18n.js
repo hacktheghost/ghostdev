@@ -109,8 +109,8 @@ export default {
   // settings
   ab_setTitle: ['Agent browser', 'Navegador de agentes', 'Navegador de agentes', 'Navigateur des agents'],
   ab_setMode: ['Pages may reach', 'Las páginas pueden llegar a', 'As páginas podem acessar', 'Les pages peuvent atteindre'],
-  ab_mode_workspace: ['Workspace ports only', 'Solo puertos del espacio', 'Só portas do espaço', 'Ports de l’espace seulement'],
-  ab_mode_allowlist: ['Those and allowed sites', 'Esos y sitios permitidos', 'Essas e sites permitidos', 'Ceux-ci et les sites autorisés'],
+  ab_mode_workspace: ['Workspace ports', 'Puertos del espacio', 'Portas do espaço', 'Ports de l’espace'],
+  ab_mode_allowlist: ['Ports, allowed sites', 'Puertos, sitios permitidos', 'Portas, sites permitidos', 'Ports, sites autorisés'],
   ab_mode_anywhere: ['Anywhere', 'Cualquier sitio', 'Qualquer lugar', 'N’importe où'],
   ab_anywhereWarn: ['A page an agent reads can then send what it sees anywhere. Private networks still need a line below.', 'Una página que lea un agente podrá enviar lo que ve a cualquier sitio. Las redes privadas siguen necesitando una línea abajo.', 'Uma página lida por um agente poderá enviar o que vê para qualquer lugar. Redes privadas ainda precisam de uma linha abaixo.', 'Une page lue par un agent pourra envoyer ce qu’elle voit n’importe où. Les réseaux privés exigent toujours une ligne ci-dessous.'],
   ab_setAllow: ['Allowed sites', 'Sitios permitidos', 'Sites permitidos', 'Sites autorisés'],

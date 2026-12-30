@@ -142,6 +142,8 @@ test('one request at a time; a failure drops what waited', async () => {
 
 test('addresses', () => {
   assert.equal(shownUrl('about:blank'), '');
+  assert.equal(shownUrl('http://localhost:3000/a'), 'localhost:3000/a');
+  for (const kept of ['http://localhost/', 'https://localhost:3000/', 'http://localhost.example:80/']) assert.equal(shownUrl(kept), kept);
   assert.deepEqual(localPage('http://localhost:5173/a?b=1#c'), { port: 5173, path: '/a?b=1', hash: '#c' });
   for (const other of ['https://localhost:5173/', 'http://example.com:5173/', 'http://localhost/', 'about:blank', '', undefined]) assert.equal(localPage(other), null, String(other));
 });
