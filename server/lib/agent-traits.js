@@ -109,22 +109,48 @@ function readScreen(screen, text) {
   };
 }
 
-// A path as a shell reads one word: as it is when nothing in it is special, else quoted. On
-// Windows in double quotes, which no path can contain. Typed at a shell there it is always quoted:
-// Git Bash would drop the backslashes of a bare path. In single quotes where double ones still let
-// something through ("$", "`", "!", and the "\\" a network path starts with), except in the hands
-// of cmd.exe, which knows only double ones: such a path is rare, and which shell it is is not known.
-function quotePath(path, platform = process.platform, { shell = false } = {}) {
-  if (platform === 'win32' && shell) return /^\\\\|[$`!]/.test(path) && !path.includes("'") ? `'${path}'` : `"${path}"`;
-  if (platform === 'win32') return /^[\w.:\\/+-]+$/.test(path) ? path : `"${path}"`;
-  return /^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replace(/'/g, "'\\''")}'`;
+// Which rules the program in front of a terminal reads a word by: 'powershell', 'cmd', 'gitbash',
+// 'posix', or null on Windows for one that is not a known shell. `command` is the `cmd` of the
+// session (sessions.js), which follows a shell started inside another one.
+function quotingOf(command, platform = process.platform) {
+  const name = commandName(command);
+  if (name === 'pwsh' || name === 'powershell') return 'powershell';
+  if (platform !== 'win32') return 'posix';
+  if (name === 'cmd') return 'cmd';
+  return ['bash', 'sh', 'zsh', 'fish'].includes(name) ? 'gitbash' : null;
+}
+
+// A path as its reader takes one word: as it is when nothing in it is special, else quoted.
+// `shell` is a quotingOf() where a shell reads it, and undefined where an agent does.
+//
+// On Windows no path can contain a double quote. At a shell there the path is always quoted: Git
+// Bash would drop the backslashes of a bare one. Double quotes do for most paths in every shell.
+//   PowerShell   reads "$" and "`" in double quotes, and takes curly quotes for quotes: single
+//                ones then, where each single quote, curly or not, is written twice
+//   cmd.exe      knows double quotes only, and "$", "`", "!" and "\\" are plain text in them. A
+//                "%NAME%" of a variable that is set is replaced even there: its prompt has no escape
+//   Git Bash     reads "$", "`", "!" and "\\" in double quotes: single ones then
+//   not known    single quotes where double ones let something through in PowerShell or Git Bash
+function quotePath(path, platform = process.platform, { shell } = {}) {
+  const posix = () => `'${path.replace(/'/g, "'\\''")}'`;
+  const powershell = () => `'${path.replace(/['\u2018-\u201b]/g, '$&$&')}'`;
+  if (platform !== 'win32') {
+    if (shell === 'powershell') return /^[\w%+=:./-]+$/.test(path) ? path : powershell(); // "," makes a list there
+    return /^[\w@%+=:,./-]+$/.test(path) ? path : posix();
+  }
+  const double = `"${path}"`;
+  if (shell === undefined) return /^[\w.:\\/+-]+$/.test(path) ? path : double;
+  if (shell === 'powershell') return /[$`\u201c-\u201e]/.test(path) ? powershell() : double;
+  if (shell === 'cmd') return double;
+  if (!/^\\\\|[$`!]/.test(path)) return double;
+  return shell === 'gitbash' ? posix() : path.includes("'") ? double : `'${path}'`;
 }
 // How a file is put into the prompt of an agent with this `filePath` trait. file: { path, image },
-// and shell: true where no agent but a shell reads it.
+// and shell: a quotingOf() where no agent but a shell reads it.
 // A path that would need quotes is not mentioned but written: how "@" takes one is not documented.
-function promptPath(form, { path, image = false, shell = false }, platform = process.platform) {
+function promptPath(form, { path, image = false, shell }, platform = process.platform) {
   const plain = quotePath(path, platform, { shell });
   return form === 'mention' && !image && plain === path ? `@${path}` : plain;
 }
 
-module.exports = { quotePath, promptPath, createTraits, commandName, readScreen };
+module.exports = { quotingOf, quotePath, promptPath, createTraits, commandName, readScreen };

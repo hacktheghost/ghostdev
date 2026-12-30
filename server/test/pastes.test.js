@@ -8,7 +8,8 @@ const http = require('http');
 const P = require('path');
 const zlib = require('zlib');
 const { createProjectBox, waitFor } = require('./helpers/orch-harness');
-const { sniff, escapePath } = require('../modules/pastes');
+const { sniff } = require('../modules/pastes');
+const { quotePath } = require('../lib/agent-traits');
 
 // Asks for bracketed paste, as agent TUIs do, and logs every byte it is given.
 const RAW = `
@@ -101,15 +102,6 @@ test('images are told by their first bytes', () => {
   }
 });
 
-test('paths are escaped as a terminal does for a dropped file', () => {
-  assert.strictEqual(escapePath('/a/b-c_d.png', 'linux'), '/a/b-c_d.png');
-  assert.strictEqual(escapePath("/my files/it's (1) $x.png", 'linux'), "/my\\ files/it\\'s\\ \\(1\\)\\ \\$x.png");
-  assert.strictEqual(escapePath('/año/é.png', 'linux'), '/año/é.png');
-  // Windows: "\\" is the separator there, and quotes are what keeps a path in one piece.
-  assert.strictEqual(escapePath('C:\\work\\b-c_d.png', 'win32'), 'C:\\work\\b-c_d.png');
-  assert.strictEqual(escapePath("C:\\my files\\it's (1).png", 'win32'), '"C:\\my files\\it\'s (1).png"');
-});
-
 test('stored in the work tree, excluded from git, seen by no checkpoint, and refused otherwise', async () => {
   const ws = await raw('store');
   const first = await uploaded(`s=${ws.session}`);
@@ -151,7 +143,7 @@ test('the terminal gets the paths as one bracketed paste and no Enter', async ()
   const two = await uploaded(`s=${ws.session}`);
   const answer = await ctx.ok(app.post('/pastes/insert', { s: ws.session, ids: [one.id, two.id] }));
   assert.strictEqual(answer.inserted, true);
-  const paths = [one, two].map((image) => escapePath(image.path)).join(' ') + ' ';
+  const paths = [one, two].map((image) => quotePath(image.path)).join(' ') + ' ';
   const want = `\x1b[200~${paths}\x1b[201~`;
   await waitFor(() => bytes(ws.session).length >= want.length, { what: 'pasted bytes' });
   await new Promise((r) => setTimeout(r, 300));
@@ -177,7 +169,7 @@ test('a space sets the path apart from what is already typed', async () => {
   assert.strictEqual((await ctx.ok(app.post('/pastes/insert', { s: ws.session, ids: [image.id] }))).inserted, true);
   await ctx.ok(app.post('/sessions/send', { s: ws.session, keys: ['Enter'] }));
   await waitFor(() => ctx.typed(ws.session).length > 1, { what: 'typed line' });
-  assert.deepStrictEqual(ctx.typed(ws.session), ['hello', `look: ${escapePath(image.path)} `]);
+  assert.deepStrictEqual(ctx.typed(ws.session), ['hello', `look: ${quotePath(image.path)} `]);
 });
 
 test('nothing is pasted into an approval dialog', async () => {

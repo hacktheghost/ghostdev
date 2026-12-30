@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { typeOf, parseAccept, accepts, cleanSegment, cleanPath } = require('../modules/files-drop/accept');
-const { promptPath, quotePath } = require('../lib/agent-traits');
+const { promptPath, quotePath, quotingOf } = require('../lib/agent-traits');
 const { settingsOf } = require('../modules/files-drop');
 const { createGone } = require('../modules/files-drop/gone');
 
@@ -59,12 +59,43 @@ test('a path in a prompt: as the agent takes it', () => {
   assert.strictEqual(quotePath("/w/it's $(id).txt", 'linux'), `'/w/it'\\''s $(id).txt'`);
   assert.strictEqual(quotePath('C:\\Users\\a b\\x.txt', 'win32'), '"C:\\Users\\a b\\x.txt"');
   assert.strictEqual(promptPath('mention', { path: 'C:\\w\\x.txt' }, 'win32'), '@C:\\w\\x.txt');
-  // At a shell of Windows: Git Bash reads a bare backslash as an escape.
-  const shell = (path, platform = 'win32') => promptPath(null, { path, shell: true }, platform);
-  assert.strictEqual(shell('C:\\w\\x.txt'), '"C:\\w\\x.txt"');
-  assert.strictEqual(shell("C:\\w\\it's.txt"), '"C:\\w\\it\'s.txt"');
-  for (const path of ['C:\\w\\$HOME.txt', 'C:\\w\\a`b.txt', 'C:\\w\\a!b.txt', '\\\\nas\\w\\x.txt']) assert.strictEqual(shell(path), `'${path}'`);
-  assert.strictEqual(shell('/w/x.txt', 'linux'), '/w/x.txt');
+});
+
+test('a path typed at a shell: in the quotes that shell knows', () => {
+  const at = (shell, path, platform = 'win32') => promptPath(null, { path, shell }, platform);
+  const plain = 'C:\\w\\x.txt', apostrophe = "C:\\w\\it's.txt";
+  // Never bare on Windows: Git Bash reads a bare backslash as an escape.
+  for (const shell of ['powershell', 'cmd', 'gitbash', null]) {
+    assert.strictEqual(at(shell, plain), '"C:\\w\\x.txt"');
+    assert.strictEqual(at(shell, apostrophe), '"C:\\w\\it\'s.txt"');
+  }
+  const special = ['C:\\w\\$HOME.txt', 'C:\\w\\a`b.txt', 'C:\\w\\a!b.txt', '\\\\nas\\w\\x.txt'];
+  for (const path of special) {
+    assert.strictEqual(at('cmd', path), `"${path}"`, 'cmd.exe takes a single quote for a letter');
+    assert.strictEqual(at('gitbash', path), `'${path}'`);
+    assert.strictEqual(at(null, path), `'${path}'`);
+  }
+  assert.strictEqual(at('powershell', special[0]), `'${special[0]}'`);
+  assert.strictEqual(at('powershell', special[1]), `'${special[1]}'`);
+  assert.strictEqual(at('powershell', special[2]), `"${special[2]}"`);
+  assert.strictEqual(at('powershell', special[3]), `"${special[3]}"`);
+  // Both at once: a single quote inside single quotes.
+  assert.strictEqual(at('powershell', "C:\\it's $x.txt"), "'C:\\it''s $x.txt'");
+  assert.strictEqual(at('powershell', 'C:\\it\u2019s $x.txt'), "'C:\\it\u2019\u2019s $x.txt'", 'a curly quote is a quote there');
+  assert.strictEqual(at('powershell', 'C:\\a\u201d;calc.txt'), "'C:\\a\u201d;calc.txt'");
+  assert.strictEqual(at('gitbash', "C:\\it's $x.txt"), "'C:\\it'\\''s $x.txt'");
+  assert.strictEqual(at('cmd', "C:\\it's $x.txt"), '"C:\\it\'s $x.txt"');
+  assert.strictEqual(at('posix', '/w/x.txt', 'linux'), '/w/x.txt');
+  assert.strictEqual(at('posix', "/w/it's $x.txt", 'linux'), "'/w/it'\\''s $x.txt'");
+  assert.strictEqual(at('powershell', "/w/it's.txt", 'linux'), "'/w/it''s.txt'");
+  assert.strictEqual(at('powershell', '/w/a,b.txt', 'linux'), "'/w/a,b.txt'");
+});
+
+test('which shell reads it is told from the program in front of the terminal', () => {
+  const kinds = (platform, ...names) => names.map((name) => quotingOf(name, platform));
+  assert.deepStrictEqual(kinds('win32', 'cmd.exe', 'C:\\Windows\\System32\\CMD.EXE', 'pwsh.exe', 'powershell.exe', 'bash.exe', 'sh.exe', 'node.exe', '', undefined),
+    ['cmd', 'cmd', 'powershell', 'powershell', 'gitbash', 'gitbash', null, null, null]);
+  assert.deepStrictEqual(kinds('linux', 'bash', 'zsh', 'pwsh', 'vim', undefined), ['posix', 'posix', 'powershell', 'posix', 'posix']);
 });
 
 test('limits: from the environment, never above the largest upload', () => {

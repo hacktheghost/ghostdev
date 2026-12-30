@@ -184,7 +184,7 @@ One bug found while porting: a stand-in that read one line with `readline` resol
 ### Found while reading, with no test failing for it
 
 - **The Qwen usage reading in Git Bash.** The line typed is `qwen … -i /usage`, and Git Bash turns an argument like `/usage` into `C:/Program Files/Git/usage` for a Windows program. Qwen would have taken that for a prompt, which calls the model. The terminal now has `MSYS_NO_PATHCONV` and `MSYS2_ARG_CONV_EXCL`. PowerShell, the default, was not affected.
-- **A file dropped on a Git Bash terminal.** Its path went in bare (`C:\w\x.txt`), and bash drops the backslashes. At a shell of Windows a path is always quoted now; agents get it as before.
+- **A file dropped on a Git Bash terminal.** Its path went in bare (`C:\w\x.txt`), and bash drops the backslashes. At a shell of Windows a path is always quoted now; agents get it as before. (2026-12-30: and in the quotes of the shell that is in front, so `cmd.exe` no longer gets single quotes; see [files-drop.md](../files-drop.md#how-a-path-is-written). Unit tests only: not run on Windows.)
 
 ### The two new skips
 

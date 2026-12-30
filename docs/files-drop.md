@@ -88,4 +88,15 @@ What is in a file is data, not instructions. The `type` is told from the file's 
 
 Set per agent with `filePath` in `server/lib/agent-traits.js`. Claude Code gets `@/path/to/file`, and a plain path for images and for paths that need quotes. The others get the plain path, quoted when it has a space.
 
+At a shell it is quoted the way that shell reads it. Which one it is, is told from the program in front of the terminal, so a `cmd` started inside PowerShell counts.
+
+| Shell | A path that is not plain |
+|---|---|
+| bash, zsh and other POSIX shells | `'…'`, with `'\''` for a quote |
+| PowerShell | `"…"`; `'…'` when it has a `$` or a backtick |
+| `cmd.exe` | `"…"` always, the only quotes it knows |
+| Git Bash | `"…"`; `'…'` when it has `$`, a backtick or `!`, or is a network path (`\\nas\…`) |
+
+On Windows even a plain path is quoted at a shell. One case is left: a path that contains `%NAME%` of a variable that is set is changed by `cmd.exe` even in quotes, because its prompt has no escape for `%`.
+
 Safety: [SECURITY.md](SECURITY.md#files-given-to-agents). API: [api.md](api.md#files-given-to-agents).

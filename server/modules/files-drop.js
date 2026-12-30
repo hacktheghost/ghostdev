@@ -26,7 +26,7 @@ const crypto = require('crypto');
 const fsapi = require('../lib/fsapi');
 const { resolveIn, relBelow } = require('../lib/paths');
 const { resolveShown, resolveShownDir } = require('../lib/roots');
-const { promptPath } = require('../lib/agent-traits');
+const { promptPath, quotingOf } = require('../lib/agent-traits');
 const { createTyper } = require('./shared/type-paths');
 const { clip, oneLine, coded } = require('./orchestration/common');
 const { accepts } = require('./files-drop/accept');
@@ -168,9 +168,12 @@ exports.register = (app) => {
 
   const formOf = (session) => (session.agent && session.agent !== 'shell' ? app.agents.trait(session.agent, 'filePath') : null);
 
+  // The shell that will read what is typed, or undefined where an agent does.
+  const readerOf = (session) => (session.agent && session.agent !== 'shell' ? undefined : quotingOf(session.cmd));
+
   async function named(session, body) {
     const form = formOf(session);
-    const shell = !session.agent || session.agent === 'shell';
+    const shell = readerOf(session);
     if (body.id !== undefined) {
       const record = records().find((r) => r.id === body.id);
       // Files go only into the sessions of where they were stored.
@@ -193,7 +196,8 @@ exports.register = (app) => {
         try { url = new URL(String(text)); } catch (e) { /* refused below */ }
         if (!url || !/^https?:$/.test(url.protocol) || url.href.length > 4096) throw refuse(400, 'drops.badLink', 'only web addresses');
         const { href } = url;
-        return formOf(session) || (session.agent && session.agent !== 'shell') ? href : `'${href.replace(/'/g, '%27')}'`;
+        if (shell === undefined) return href;
+        return shell === 'cmd' ? `"${href}"` : `'${href.replace(/'/g, '%27')}'`; // an address has no double quote
       });
     }
     throw refuse(400, 'drops.noFiles', 'no files');

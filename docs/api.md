@@ -234,7 +234,7 @@ The interface no longer uses these; they stay for other clients. Refused for age
 
 - Only PNG, JPEG, GIF and WebP, told by their first bytes (415 `pastes.notImage`), up to 32 MB and `GHOSTDEV_MAX_UPLOAD_MB` (413 `pastes.tooLarge`).
 - Stored in `<workspace>/.ghostdev/pastes/`, which is added to the repository's `.git/info/exclude`; sessions without a workspace use `<state dir>/pastes/<session>/`. Deleted after 7 days, or with their workspace.
-- `insert` pastes the escaped paths into the session as one bracketed paste, without Enter. It does not paste into a permission or approval dialog (`reason` is `approval`, `perms` or `dialog`).
+- `insert` pastes the paths, quoted as the shell or agent there reads them, into the session as one bracketed paste, without Enter. It does not paste into a permission or approval dialog (`reason` is `approval`, `perms` or `dialog`).
 
 ## Events and notices
 

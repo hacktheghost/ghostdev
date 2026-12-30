@@ -14,6 +14,7 @@ const fs = require('fs');
 const P = require('path');
 const crypto = require('crypto');
 const { resolveIn } = require('../lib/paths');
+const { promptPath, quotingOf } = require('../lib/agent-traits');
 const { createTyper } = require('./shared/type-paths');
 
 const fsp = fs.promises;
@@ -56,13 +57,6 @@ function sniff(b) {
   }
   return null;
 }
-
-// As a terminal does for a dropped file: backslashes before what a shell would read. On Windows
-// "\\" is the separator, not an escape: there the path goes in as it is, in double quotes (which no
-// path can contain) when a shell would read something in it.
-const escapePath = (path, platform = process.platform) => (platform === 'win32'
-  ? (/[\s'$`!&;()^%=,@[\]{}#~]/.test(path) ? `"${path}"` : path)
-  : path.replace(/[\s'"\\$`!&;()<>|*?[\]{}#~]/g, '\\$&'));
 
 exports.register = (app) => {
   const { cfg, HttpError } = app;
@@ -186,7 +180,8 @@ exports.register = (app) => {
     // An image goes only into the sessions of where it was stored.
     if (chosen.some((r) => !r || (r.ws ? r.ws !== session.workspaceId : r.s !== s))) refuse(404, 'no such image', 'pastes.notFound');
 
-    return type(session, `${chosen.map((r) => escapePath(r.path)).join(' ')} `);
+    const shell = session.agent && session.agent !== 'shell' ? undefined : quotingOf(session.cmd);
+    return type(session, `${chosen.map((r) => promptPath(null, { path: r.path, image: true, shell })).join(' ')} `);
   }));
 
   app.route('POST', '/pastes/remove', guard(async (req) => {
@@ -205,4 +200,3 @@ exports.register = (app) => {
 };
 
 exports.sniff = sniff;
-exports.escapePath = escapePath;
