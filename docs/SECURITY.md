@@ -27,6 +27,7 @@ When the proxy is on another machine and nginx therefore listens on the network,
 | Browser routes (`/api/...`) | **Nothing** by default; with `GHOSTDEV_AUTH=password`, the session cookie of the [built-in sign-in](#built-in-sign-in). In both cases there is also the header `X-Ghostdev: 1` on requests that change something, and refusal of requests the browser marks as cross-site, which protect a logged-in browser against other web sites and do not identify the caller |
 | Agent routes (`/api/agent/...`) | A secret token per session, accepted only from this machine and only while its workspace is not archived |
 | Claude Code hooks and status line | Another per-session token, accepted only from this machine |
+| A phone through the relay | Its own key, paired with a one-time code ([below](#remote-access-through-a-relay)) |
 | Preview port | A single-use ticket, then a cookie for one workspace and port |
 
 **Any local process can call the browser routes**, including processes of other users on the machine and the agents themselves. Basic auth and the proxy's login do not apply to the server port (9090). Do not run the native install on a shared multi-user host. The built-in sign-in does apply to that port: with it, a process of another user needs a session like anyone else, while processes of the same user can read the local token (see below).
@@ -108,6 +109,18 @@ The same holds for the GitHub triggers: pull request and issue descriptions, rev
 - The rate limits count per automation, not per sender address: behind a proxy every request comes from the proxy.
 
 If you do not need events pushed to you, use the GitHub triggers instead: they poll with `gh` and expose nothing.
+
+## Remote access through a relay
+
+Off unless `GHOSTDEV_RELAY_URL` is set. ghostdev then keeps an outbound connection to that relay, and phones paired with a code reach it from anywhere. Set-up: [remote-access.md](remote-access.md). Threat model and protocol: [ADR 0002](adr/0002-remote-access-relay.md).
+
+- **A paired phone has a shell**, like an SSH key. Unpairing it closes what it has open.
+- The relay passes encrypted frames. It cannot read, alter or repeat them, and what it stores lets nobody in. It sees addresses, times and sizes.
+- **Whoever controls the server the phone's page comes from can change that page** and act as the phone. By default that is the relay. Run your own, or host the page elsewhere (`GHOSTDEV_RELAY_PAGE_URL`).
+- With `GHOSTDEV_AUTH=password`, pairing needs a session, and signing everybody out or changing the password unpairs every phone. Without it, whoever can open ghostdev, local processes included, can pair a phone that keeps access from outside. Each pairing raises a notice, and the list is in the settings.
+- The keys of the computer are in the state folder. If that may have been copied, use "New keys".
+- `GHOSTDEV_RELAY_TOKEN` only lets ghostdev use the relay. It does not open anything on the computer.
+- The cryptographic code uses the platform's primitives and passes published vectors, but has had no outside review.
 
 ## Built-in sign-in
 

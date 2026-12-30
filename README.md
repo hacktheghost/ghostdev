@@ -27,6 +27,7 @@ This is a remote shell. Anyone who can reach the app can run commands as the gho
 
 - It listens on `127.0.0.1` only, both in Docker and in the native install. It has no authentication until you turn one on.
 - To use it from another machine, keep it on a VPN, or put it behind a reverse proxy that requires a login and serves HTTPS. `GHOSTDEV_BASIC_AUTH=user:password` adds basic auth over the whole app, and `GHOSTDEV_AUTH=password` ghostdev's own sign-in page with sessions and a limit on attempts ([setup](docs/configuration.md#built-in-sign-in)); over plain HTTP either password travels unencrypted.
+- Or reach it from a phone through a relay you host, without opening ports: [docs/remote-access.md](docs/remote-access.md). Off by default.
 - Never expose it directly.
 
 Read [docs/SECURITY.md](docs/SECURITY.md) before running agents unattended: approvals inside the app guide the work, they are not security boundaries. Proxy configuration: [docs/reverse-proxy.md](docs/reverse-proxy.md).
@@ -61,6 +62,7 @@ Read [docs/SECURITY.md](docs/SECURITY.md) before running agents unattended: appr
 | Chat view of a session (Claude Code) | UI + API. Seen working with a synthetic transcript: steps, edits, requests, message box, usage, live updates, paging. Not run: a real Claude Code session, so answering its dialogs | [chat.md](docs/chat.md) |
 | Voice dictation of prompts | UI only, in browsers with the Web Speech API. The browser recognizes the speech and may send the audio to its vendor; ghostdev's server receives none. Seen working with a stand-in recognizer. Not run: real recognition in any browser | [dictation.md](docs/dictation.md) |
 | Ghost, the assistant: one agent that sees every workspace, as an animated floating mascot with a panel, quick questions and voice | UI + API, agent CLI. A session of an installed agent with a capability of its own; no model is called by ghostdev and there is no API key. Ending a session or archiving a workspace needs the user's yes. Seen working with a stand-in agent and a stand-in recognizer: the conversation in the panel, every pose, the badge, voice with undo, reduced motion. Not run: a real agent, a real microphone, a real phone | [assistant.md](docs/assistant.md) |
+| Remote access from a phone through your own relay, paired by QR code, encrypted end to end | UI + API, off by default. Seen working with desktop Chromium as the phone and a relay on the same machine. Not run: real phones, a relay on a public server | [remote-access.md](docs/remote-access.md) |
 | Crews | UI + API, agent CLI. Seen working: crew from a template, editing, assigning a mission, the mission view. Not run: approvals, helpers, stopping, review | [crews.md](docs/crews.md) |
 | Checks (definition of done) | UI + API, agent CLI. Seen working: define, run, output, history. Not run: automatic triggers, the task gate | [checks-and-history.md](docs/checks-and-history.md#checks) |
 | Checkpoints and rewind | UI + API. Seen working: save, compare, restore all, undo. Not run: restoring some files, the secrets option | [checks-and-history.md](docs/checks-and-history.md#checkpoints) |
