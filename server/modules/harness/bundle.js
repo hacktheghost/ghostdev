@@ -116,7 +116,7 @@ function createBundles({ context, target, person, mayWrite, serialize, current, 
     const ctx = await context(project);
     const oldSkills = remove.skills || [];
     const agents = (add.agents || ['claude']).map((id) => others.agentOf(id));
-    if (agents.includes(null) || (scope === 'user' && agents.some((a) => a.id !== 'claude'))) throw fail(400, 'no such agent, or not in your own configuration', { code: 'harness.agent-unknown' });
+    if (agents.includes(null) || (scope === 'user' && agents.some((a) => a.id !== 'claude'))) throw fail(400, 'no such agent, or not in your own configuration');
     // Several agents read the same folder.
     const roots = [...new Set(agents.map((a) => a.skills).filter(Boolean))];
     const newSkills = roots.flatMap((root) => (add.skills || []).map((skill) => Object.assign({ root }, skill)));

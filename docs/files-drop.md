@@ -97,9 +97,9 @@ At a shell it is quoted the way that shell reads it. Which one it is, is told fr
 |---|---|
 | bash, zsh and other POSIX shells | `'…'`, with `'\''` for a quote |
 | PowerShell | `"…"`; `'…'` when it has a `$` or a backtick |
-| `cmd.exe` | `"…"` always, the only quotes it knows |
+| `cmd.exe` | `"…"` always, the only quotes it knows; `%NAME%` in a path is written `%"^N"AME%` so that it is not taken for a variable |
 | Git Bash | `"…"`; `'…'` when it has `$`, a backtick or `!`, or is a network path (`\\nas\…`) |
 
-On Windows even a plain path is quoted at a shell. One case is left: a path that contains `%NAME%` of a variable that is set is changed by `cmd.exe` even in quotes, because its prompt has no escape for `%`.
+On Windows even a plain path is quoted at a shell. `cmd.exe` replaces variables before it looks at quotes and its prompt has no escape for `%`, so the name between two of them is broken up with a `^`, which it then drops. This follows its documented parsing and is checked against a model of it (`server/test/files-drop-units.test.js`), not yet in a real `cmd.exe`.
 
 Safety: [SECURITY.md](SECURITY.md#files-given-to-agents). API: [api.md](api.md#files-given-to-agents).

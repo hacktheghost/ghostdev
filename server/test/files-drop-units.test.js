@@ -127,3 +127,50 @@ test('a session that ended takes its requests along, though nothing is announced
   assert.deepStrictEqual(left(), ['b']);
   gone.stop();
 });
+
+// What a program gets from a line typed at cmd.exe. First the variables: a "%", a name up to the
+// next "%", replaced when it is set, else the "%" stays and it goes on behind it. Then quotes and
+// "^", which outside quotes makes the next character plain. Last the program's own reading of
+// quotes and of backslashes before them (Microsoft's C runtime).
+function throughCmd(line, env) {
+  let first = '';
+  for (let i = 0; i < line.length; i++) {
+    const end = line[i] === '%' ? line.indexOf('%', i + 1) : -1;
+    const name = end > 0 ? line.slice(i + 1, end).split(':')[0].toUpperCase() : '';
+    if (name && name in env) { first += env[name]; i = end; } else first += line[i];
+  }
+  let second = '', quoted = false;
+  for (let i = 0; i < first.length; i++) {
+    if (first[i] === '"') quoted = !quoted;
+    if (first[i] === '^' && !quoted) second += first[++i];
+    else {
+      assert.ok(quoted || !/[&|<>()]/.test(first[i]), `cmd.exe would act on ${first[i]} in ${line}`);
+      second += first[i];
+    }
+  }
+  const args = [''];
+  quoted = false;
+  for (const m of second.matchAll(/(\\*)"|\s|[^\s"]/g)) {
+    if (m[1] !== undefined) {
+      args[args.length - 1] += '\\'.repeat(m[1].length >> 1) + (m[1].length % 2 ? '"' : '');
+      if (m[1].length % 2 === 0) quoted = !quoted;
+    } else if (/\s/.test(m[0]) && !quoted) args.push('');
+    else args[args.length - 1] += m[0];
+  }
+  return args;
+}
+
+test('a path with %NAME% reaches a program behind cmd.exe as it is', () => {
+  const env = { USERNAME: 'dan & calc', PATH: 'C:\\bin', A: 'a', ' A': 'sa', 'B C': 'bc', '\\AB': 'x', 1: 'one' };
+  const at = (path) => promptPath(null, { path, shell: 'cmd' }, 'win32');
+  assert.notDeepStrictEqual(throughCmd('"C:\\w\\%USERNAME%.txt"', env), ['C:\\w\\%USERNAME%.txt'], 'the model does replace');
+  assert.strictEqual(at('C:\\w\\%USERNAME%.txt'), '"C:\\w\\%"^U"SERNAME%.txt"');
+  for (const path of ['C:\\w\\100%.txt', 'C:\\w\\a %b.txt']) assert.strictEqual(at(path), `"${path}"`, 'one sign alone is nothing');
+  for (const path of ['C:\\w\\%USERNAME%.txt', 'C:\\w s\\%username% %A%\\%PATH%', 'C:\\%A%A%A%.txt', '%A%', 'C:\\w\\% A%.txt', 'C:\\w\\%B C%.txt', 'C:\\w\\%\\AB%\\x', 'C:\\w\\%%A%%.txt',
+    'C:\\w\\%&calc%.txt', 'C:\\w\\%^A%^.txt', 'C:\\w\\%1%.txt', 'C:\\w\\%\u{1f600}%A%.txt', '\\\\nas\\%A%\\x.txt', 'C:\\w\\%,;=A%.txt']) {
+    assert.deepStrictEqual(throughCmd(at(path), env), [path], at(path));
+  }
+  assert.ok(at('C:\\%\u{1f600}%').includes('^\u{1f600}"'), 'a character of two units is not cut in two');
+  // Elsewhere "%" is plain text.
+  for (const shell of ['powershell', 'gitbash', null]) assert.strictEqual(promptPath(null, { path: 'C:\\%A%.txt', shell }, 'win32'), '"C:\\%A%.txt"');
+});

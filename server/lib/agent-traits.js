@@ -120,6 +120,21 @@ function quotingOf(command, platform = process.platform) {
   return ['bash', 'sh', 'zsh', 'fish'].includes(name) ? 'gitbash' : null;
 }
 
+// For cmd.exe. It replaces the "%NAME%" of a variable that is set before it looks at quotes, and
+// its prompt has no escape for "%": "%%" is one only in batch files. But whatever stands between
+// the two signs is the name, so a "^" there makes it the name of nothing, and the text stays. The
+// "^" itself goes away in the next pass, though only outside quotes: they are closed for the one
+// character behind it. "a %NAME% b" -> "a %"^N"AME% b"; the program puts the pieces together to
+// the path again. That character is not one that would end the word outside quotes, and is not
+// behind a "\\", which would take the closing quote for itself. (Where there is none, as in "%\\A%",
+// the name is left whole: nobody has a variable called that.)
+function cmdQuoted(path) {
+  const pieces = path.split('%');
+  const last = pieces.length - 1;
+  return `"${pieces.map((name, i) => (i === 0 || i === last ? name
+    : name.replace(/(^|[^\\])([^\s,;=\\])/u, (all, before, one) => `${before}"^${one}"`))).join('%')}"`;
+}
+
 // A path as its reader takes one word: as it is when nothing in it is special, else quoted.
 // `shell` is a quotingOf() where a shell reads it, and undefined where an agent does.
 //
@@ -127,8 +142,8 @@ function quotingOf(command, platform = process.platform) {
 // Bash would drop the backslashes of a bare one. Double quotes do for most paths in every shell.
 //   PowerShell   reads "$" and "`" in double quotes, and takes curly quotes for quotes: single
 //                ones then, where each single quote, curly or not, is written twice
-//   cmd.exe      knows double quotes only, and "$", "`", "!" and "\\" are plain text in them. A
-//                "%NAME%" of a variable that is set is replaced even there: its prompt has no escape
+//   cmd.exe      knows double quotes only, and "$", "`", "!" and "\\" are plain text in them; for
+//                "%" see cmdQuoted()
 //   Git Bash     reads "$", "`", "!" and "\\" in double quotes: single ones then
 //   not known    single quotes where double ones let something through in PowerShell or Git Bash
 function quotePath(path, platform = process.platform, { shell } = {}) {
@@ -141,7 +156,7 @@ function quotePath(path, platform = process.platform, { shell } = {}) {
   const double = `"${path}"`;
   if (shell === undefined) return /^[\w.:\\/+-]+$/.test(path) ? path : double;
   if (shell === 'powershell') return /[$`\u201c-\u201e]/.test(path) ? powershell() : double;
-  if (shell === 'cmd') return double;
+  if (shell === 'cmd') return cmdQuoted(path);
   if (!/^\\\\|[$`!]/.test(path)) return double;
   return shell === 'gitbash' ? posix() : path.includes("'") ? double : `'${path}'`;
 }
