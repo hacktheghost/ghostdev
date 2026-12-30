@@ -1,0 +1,73 @@
+/* The agent browser (ab-): tabs, address, who drives, and the page as the server paints it. */
+.ab-view { flex: 1; min-width: 0; min-height: 0; height: 100%; display: flex; flex-direction: column; background: var(--center-bg); container: abview / inline-size; }
+
+.ab-strip { flex: none; display: flex; align-items: center; gap: 2px; padding: 3px 6px 0; border-bottom: 1px solid var(--line); background: var(--bar-bg); }
+.ab-tabs { flex: 0 1 auto; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.ab-tabs::-webkit-scrollbar { display: none; }
+.ab-tab { flex: 0 1 190px; min-width: 96px; display: flex; align-items: center; border-radius: var(--radius) var(--radius) 0 0; color: var(--text-3); }
+.ab-tab.is-active { background: var(--surface-2); color: var(--text); }
+.ab-tab-main { flex: 1; min-width: 0; height: var(--hit); padding: 0 2px 0 10px; text-align: left; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ab-tab-x { width: calc(var(--hit) - 6px); height: calc(var(--hit) - 6px); color: inherit; }
+.ab-tab.is-loading .ab-tab-main { font-style: italic; }
+
+.ab-bar { position: relative; flex: none; display: flex; align-items: center; gap: 4px; padding: 5px 6px; border-bottom: 1px solid var(--line); background: var(--bar-bg); }
+.ab-nav { flex: none; display: flex; }
+.ab-address { flex: 1; min-width: 0; font: 12px var(--mono); }
+.ab-bar.is-loading::after { content: ""; position: absolute; left: 0; bottom: -1px; width: 100%; height: 2px; background: linear-gradient(90deg, transparent, var(--accent), transparent) 0 0 / 40% 100% no-repeat; animation: ab-load 1.1s linear infinite; }
+@keyframes ab-load { from { background-position: -70% 0; } to { background-position: 170% 0; } }
+
+/* Who drives: said in words, in the light, and by the frame around the page. */
+.ab-drive { --ab-who: var(--text-3); flex: none; display: flex; align-items: center; gap: 8px; min-height: calc(var(--hit) + 6px); padding: 3px 6px 3px 10px; border-bottom: 1px solid var(--line); }
+.ab-drive[data-mode="agent"] { --ab-who: var(--ok); }
+.ab-drive[data-mode="you"] { --ab-who: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.ab-drive[data-mode="other"] { --ab-who: var(--warn); }
+.ab-light { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ab-who); }
+.ab-drive[data-mode="agent"] .ab-light { animation: ab-pulse 1.2s ease-in-out infinite; }
+@keyframes ab-pulse { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--ab-who) 28%, transparent); } }
+.ab-line { flex: 1; min-width: 0; margin: 0; font-size: 12px; line-height: 1.35; color: var(--text-2); display: flex; flex-wrap: wrap; column-gap: 8px; }
+.ab-who { color: var(--text); font-weight: 600; white-space: nowrap; }
+.ab-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ab-drive[data-mode="you"] .ab-what { white-space: normal; }
+.ab-drive.is-asking .ab-take { animation: ab-ask .5s ease-in-out 2; }
+@keyframes ab-ask { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 45%, transparent); } }
+
+.ab-problem { flex: none; margin: 0; padding: 6px 10px; border-bottom: 1px solid var(--line); box-shadow: inset 2px 0 0 var(--warn); font-size: 12px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+
+.ab-main { position: relative; flex: 1; min-height: 0; margin: 6px; display: flex; }
+.ab-stage { position: relative; flex: 1; min-width: 0; overflow: hidden; border-radius: var(--radius); background: var(--surface); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.ab-view[data-mode="you"] .ab-stage { touch-action: none; cursor: default; box-shadow: 0 0 0 2px var(--accent); }
+.ab-view[data-mode="agent"] .ab-stage { box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 70%, transparent); }
+.ab-canvas { position: absolute; left: 0; top: 0; display: block; background: #fff; }
+.ab-stage.is-empty .ab-canvas { visibility: hidden; }
+.ab-fill { position: absolute; inset: 0; }
+/* There for the keyboard only. 16 px, or iOS zooms the app when it gets the focus. */
+.ab-field { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; font-size: 16px; pointer-events: none; }
+
+.ab-dialog { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); width: min(420px, calc(100% - 24px)); padding: 14px; display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface-2); box-shadow: var(--shadow); }
+.ab-dialog-text { margin: 0; max-height: 30vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ab-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+.ab-keys { flex: none; display: flex; gap: 6px; padding: 0 6px 6px; overflow-x: auto; scrollbar-width: none; }
+.ab-keys .btn { flex: 1 0 auto; justify-content: center; }
+.ab-keys .btn[aria-pressed="true"], .ab-keys .btn[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); }
+
+.ab-settings { min-width: 0; margin: 10px 0 4px; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px; }
+.ab-settings legend { padding: 0; margin-bottom: 4px; }
+.ab-settings small { display: block; color: var(--text-3); font-size: 11.5px; }
+.ab-settings .note, .ab-settings .field-hint { margin: 0; }
+.ab-set-allow { display: flex; flex-direction: column; gap: 4px; }
+.ab-set-allow textarea { width: 100%; min-height: 110px; resize: vertical; padding: 6px 8px; font: 12px/1.5 var(--mono); white-space: pre; overflow: auto; }
+.ab-set-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+@media (pointer: coarse) {
+  .ab-address, .ab-set-allow textarea, .ab-dialog input { font-size: 16px; }
+  .ab-tab-main, .ab-line, .ab-problem { font-size: 13px; }
+  .ab-settings small { font-size: 12px; }
+  .ab-tab-x { width: 40px; height: 40px; }
+  .ab-view .btn.or-mini { height: 40px; min-width: 40px; }
+}
+@media (max-width: 799px) { .ab-main { margin: 2px; } }
+@media (prefers-reduced-motion: reduce) {
+  .ab-light, .ab-take { animation: none !important; }
+  .ab-bar.is-loading::after { animation: none; background: var(--accent); opacity: .6; }
+}

@@ -58,6 +58,7 @@ Read [docs/SECURITY.md](docs/SECURITY.md) before running agents unattended: appr
 | Task board, agent messages | UI + API, agent CLI | [workspaces.md](docs/workspaces.md#task-board) |
 | Automations | UI + API | [workspaces.md](docs/workspaces.md#automations), [automation-triggers.md](docs/automation-triggers.md) |
 | Preview of dev servers, with an element picker that sends a selector and HTML excerpt to the agent | UI + API, off by default | [workspaces.md](docs/workspaces.md#preview) |
+| Agent browser: a real browser per workspace that agents drive with `ghostdev browser`, shown live in the workspace, with take-over by mouse, touch and keyboard | UI + API, agent CLI. Needs Chromium, Chrome or Edge on the server. Seen working on Linux with Chromium. Not run: a real agent, a real phone, Windows, macOS | [agent-browser.md](docs/agent-browser.md) |
 | File panel, peek, inbox, PWA, backgrounds | UI | [file-explorer.md](docs/file-explorer.md), [workspaces.md](docs/workspaces.md) |
 | Chat view of a session (Claude Code) | UI + API. Seen working with a synthetic transcript: steps, edits, requests, message box, usage, live updates, paging. Not run: a real Claude Code session, so answering its dialogs | [chat.md](docs/chat.md) |
 | Voice dictation of prompts | UI only, in browsers with the Web Speech API. The browser recognizes the speech and may send the audio to its vendor; ghostdev's server receives none. Seen working with a stand-in recognizer. Not run: real recognition in any browser | [dictation.md](docs/dictation.md) |

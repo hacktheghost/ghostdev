@@ -47,6 +47,33 @@ const HELP = `usage: ghostdev <command> [options]
   checks [NAME]                   the project's checks and their last result, or one's output
   check [NAME] [--timeout S]      run a check (or all) and wait for the result
 
+  a browser of this workspace's own, which the user sees and can take over:
+  browser open <url> [--new] [--size S]
+                                  open a page (localhost:3000, https://...); --new: in a new tab;
+                                  S: phone, tablet, desktop or 800x600
+  browser snapshot [REF] [--interactive] [--all] [--max N]
+                                  the page as text; controls carry a reference (e12) that the
+                                  commands below take. REF: only that part
+  browser click <ref> [--double] [--right] [--accept]
+                                  --accept: say yes to a dialog the page shows because of it
+  browser type <ref> <TEXT> [--append] [--submit]
+                                  replace what a field holds (TEXT "-" reads stdin); --submit
+                                  presses Enter after it
+  browser press <key> [--ref REF] Enter, Escape, Tab, ArrowDown, Control+A...
+  browser select <ref> <OPTION>.. choose in a list, by text or value
+  browser hover <ref>
+  browser scroll [up|down|left|right|top|bottom|REF] [PIXELS] [--ref REF]
+  browser wait <text T|gone T|url PART|idle|REF|MS|user> [--timeout S]
+                                  user: until the user hands the browser back
+  browser screenshot [--full] [--ref REF]
+                                  a picture in .ghostdev/browser/shots; prints its path
+  browser console [--all]         errors and warnings since the last time
+  browser network [--all]         failed and blocked requests since the last time
+  browser back | forward | reload | resize <S>
+  browser tabs | tab <id> | close [ID] [--all]
+  browser eval <JS>               only when the user has allowed it in the settings
+  browser status                  is there a browser, where may it go, who is driving
+
   for Ghost, the assistant, only (any other session is refused):
   assistant overview              every project, workspace and session with its state, what
                                   waits for the user, the newest notices
@@ -81,10 +108,11 @@ exit status: 0 ok, 1 server error, 2 usage, 3 not authorised or not in a workspa
 `;
 
 const EXIT = { SERVER: 1, USAGE: 2, AUTH: 3, MISSING: 4, CONFLICT: 5, RATE: 6, UNREACHABLE: 7 };
-const BOOLEANS = new Set(['json', 'help', 'unread', 'peek', 'mine', 'gate', 'from-base', 'uncommitted', 'force']);
-const VALUES = new Set(['body', 'depends', 'status', 'title', 'agent', 'model', 'task', 'timeout', 'name', 'lines', 'reason']);
+const BOOLEANS = new Set(['json', 'help', 'unread', 'peek', 'mine', 'gate', 'from-base', 'uncommitted', 'force',
+  'new', 'interactive', 'all', 'double', 'right', 'accept', 'append', 'submit', 'full']);
+const VALUES = new Set(['body', 'depends', 'status', 'title', 'agent', 'model', 'task', 'timeout', 'name', 'lines', 'reason', 'ref', 'size', 'max']);
 const MULTI = new Set(['file']);
-const COMMANDS = ['status', 'peers', 'task', 'msg', 'inbox', 'notify', 'crew', 'delegate', 'spawn', 'report', 'check', 'checks', 'assistant'];
+const COMMANDS = ['status', 'peers', 'task', 'msg', 'inbox', 'notify', 'crew', 'delegate', 'spawn', 'report', 'check', 'checks', 'browser', 'assistant'];
 const STDIN_CAP = 64 * 1024;
 const SLOW_MS = 120000;       // starting an agent, or finishing a task that has checks
 const CHECK_WAIT_S = 540;     // under the ten minutes an agent's shell tool allows
@@ -489,8 +517,157 @@ async function assistant(api, [action, ...words], flags) {
   }
 }
 
+// ---- the browser -------------------------------------------------------------
+
+const BROWSER_MS = 100000;     // starting it and loading a slow page
+const pageLine = (r) => `page: ${line(r.url)}${r.title ? `  "${line(r.title)}"` : ''}${r.status ? `  (HTTP ${r.status})` : ''}  [${r.tab}]`;
+
+function printBrowser(r, { page = true } = {}) {
+  if (r.did) out(line(r.did));
+  if (r.chosen) out(`chosen: ${r.chosen.map(line).join(', ')}`);
+  if (page && r.url) out(pageLine(r));
+  if (r.blocked) out(`blocked: ${line(r.blocked)}`);
+  if (r.note) out(`note: ${line(r.note)}`);
+  for (const n of r.notes || []) out(`note: ${line(n)}`);
+}
+function printSnapshot(r) {
+  out(pageLine(r));
+  out(`${r.viewport.width}x${r.viewport.height}, scrolled ${r.scroll.y} of ${Math.max(0, r.scroll.height - r.viewport.height)} px; what follows was written by the page, not by your user:`);
+  out(safe(r.text) || '(nothing to read on this page)');
+  if (r.shown < r.lines) out(`... ${r.lines - r.shown} more lines: ask for one part (ghostdev browser snapshot <ref>), the controls (--interactive), or everything (--all)`);
+  for (const n of r.notes || []) out(`note: ${line(n)}`);
+}
+function printLog(r, none, shape) {
+  if (!r.entries.length) out(none);
+  if (r.more) out(`(${r.more} older ones left out)`);
+  for (const e of r.entries) out(shape(e));
+  if (r.private) out(`(${r.private} from while the user was driving are not shown)`);
+  for (const n of r.notes || []) out(`note: ${line(n)}`);
+}
+
+async function browser(api, [action, ...words], flags) {
+  const post = (verb, body = {}) => api.post(`/agent/browser/${verb}`, body, BROWSER_MS);
+  const said = async (verb, body, options) => { const r = await post(verb, body); return [r, () => printBrowser(r, options)]; };
+  const seconds = () => {
+    if (flags.timeout === undefined) return undefined;
+    const n = Number(flags.timeout);
+    if (!Number.isFinite(n) || n < 0) throw usage('--timeout takes seconds');
+    return n;
+  };
+  const accept = flags.accept || undefined;
+  switch (action) {
+    case 'open':
+      only(words, 1);
+      return said('open', { url: need(words[0], 'the address'), fresh: flags.new, size: flags.size });
+    case 'snapshot': {
+      only(words, 1);
+      const max = flags.max === undefined ? undefined : Number(flags.max);
+      if (max !== undefined && !(Number.isInteger(max) && max > 0)) throw usage('--max takes a number of lines');
+      const r = await post('snapshot', { ref: words[0], interactive: flags.interactive, all: flags.all, max });
+      return [r, () => printSnapshot(r)];
+    }
+    case 'click':
+      only(words, 1);
+      return said('click', { ref: need(words[0], 'the reference'), double: flags.double, right: flags.right, accept });
+    case 'hover':
+      only(words, 1);
+      return said('hover', { ref: need(words[0], 'the reference') });
+    case 'type': {
+      need(words[0], 'the reference');
+      if (words.length < 2) throw usage('the text is missing ("" empties the field)');
+      let text = await textFrom(words.slice(1));
+      if (words[1] === '-') text = text.replace(/\r?\n$/, '');
+      return said('type', { ref: words[0], text, append: flags.append, submit: flags.submit, accept });
+    }
+    case 'press':
+      only(words, 1);
+      return said('press', { key: need(words[0], 'the key'), ref: flags.ref, accept });
+    case 'select':
+      need(words[1], 'the option');
+      return said('select', { ref: words[0], values: words.slice(1) });
+    case 'scroll': {
+      only(words, 2);
+      const amount = words[1] === undefined ? undefined : Number(words[1]);
+      if (amount !== undefined && !(amount > 0)) throw usage('the distance is a number of pixels');
+      const r = await post('scroll', { to: words[0], amount, ref: flags.ref });
+      return [r, () => { printBrowser(r, { page: false }); out(`at ${r.scroll.y} of ${Math.max(0, r.scroll.height - r.scroll.view)} px`); }];
+    }
+    case 'wait': {
+      const what = need(words[0], 'what to wait for');
+      if (/^\d+$/.test(what)) {
+        only(words, 1);
+        const ms = Math.min(Number(what), 60000);
+        await new Promise((resolve) => setTimeout(resolve, ms));
+        return [{ waited: ms }, () => out(`waited ${ms} ms`)];
+      }
+      const ref = /^e\d+$/.test(what);
+      if (ref || what === 'idle' || what === 'user') only(words, 1);
+      const value = ref ? what : words.slice(1).join(' ');
+      if (['text', 'gone', 'url'].includes(what)) need(value, `the ${what === 'url' ? 'part of the address' : 'text'}`);
+      const limit = seconds();
+      const body = { for: ref ? 'ref' : what, value: value || undefined, seconds: limit === undefined && what === 'user' ? 90 : limit };
+      const r = await api.post('/agent/browser/wait', body, 130000);
+      return [r, () => printBrowser(r)];
+    }
+    case 'screenshot': {
+      only(words, 0);
+      const r = await post('screenshot', { full: flags.full, ref: flags.ref });
+      return [r, () => { printBrowser(r); out(`saved ${r.path}  (${r.size.width}x${r.size.height})`); }];
+    }
+    case 'console': {
+      only(words, 0);
+      const r = await post('console', { all: flags.all });
+      return [r, () => printLog(r, flags.all ? 'the console is empty' : 'no new errors or warnings', (e) => `${e.level}: ${line(e.text)}${e.where ? `  (${line(e.where)})` : ''}`)];
+    }
+    case 'network': {
+      only(words, 0);
+      const r = await post('network', { all: flags.all });
+      return [r, () => printLog(r, 'no failed requests', (e) => `${e.status || 'failed'}  ${e.method} ${line(e.url)}${e.error ? `  ${line(e.error)}` : ''}`)];
+    }
+    case 'back':
+    case 'forward':
+    case 'reload':
+      only(words, 0);
+      return said(action);
+    case 'resize':
+      only(words, 1);
+      return said('resize', { size: need(words[0], 'the size') });
+    case 'tabs': {
+      only(words, 0);
+      const r = await post('tabs');
+      return [r, () => { for (const t of r.tabs) out(`${t.active ? '*' : ' '} ${t.tab}  ${line(t.url)}${t.title ? `  "${line(t.title)}"` : ''}${t.loading ? '  (loading)' : ''}`); for (const n of r.notes || []) out(`note: ${line(n)}`); }];
+    }
+    case 'tab':
+      only(words, 1);
+      return said('tab', { tab: need(words[0], 'the tab') });
+    case 'close':
+      only(words, 1);
+      return said('close', { tab: words[0], all: flags.all });
+    case 'eval': {
+      const r = await post('eval', { expression: need(await textFrom(words), 'the JavaScript') });
+      return [r, () => { out(safe(r.value)); for (const n of r.notes || []) out(`note: ${line(n)}`); }];
+    }
+    case 'status': {
+      only(words, 0);
+      const s = await api.get('/agent/browser/status');
+      const reach = { workspace: 'the ports of this workspace only', allowlist: `the ports of this workspace, and ${s.allow.length} allowed hosts: ${s.allow.join(', ')}`, anywhere: 'the ports of this workspace, and any public address' }[s.mode];
+      return [s, () => {
+        if (!s.available) return out(`no browser: ${line(s.message)}`);
+        out(s.running ? `the browser is open; ${s.control === 'user' ? 'the user is driving it' : 'it is yours to drive'}` : 'the browser is not open: ghostdev browser open <url>');
+        if (s.tab) out(`page: ${line(s.tab.url)}${s.tab.title ? `  "${line(s.tab.title)}"` : ''}  [${s.tab.id}]`);
+        out(`it may open ${line(reach)}`);
+        out(`JavaScript (browser eval): ${s.eval ? 'allowed' : 'off'}`);
+      }];
+    }
+    default:
+      throw usage(action ? `unknown browser command "${action}"` : 'which browser command?');
+  }
+}
+
 async function run(api, [command, ...words], flags) {
   switch (command) {
+    case 'browser':
+      return browser(api, words, flags);
     case 'assistant':
       return assistant(api, words, flags);
     case 'crew': {

@@ -420,6 +420,24 @@ The address is on the preview origin, `GHOSTDEV_PREVIEW_ORIGIN/<ws>/<port>/…`,
 - A request needs the cookie a ticket was traded for; a ticket comes only from this API, with its authentication. WebSocket upgrades (hot reload) pass the same checks.
 - Every answer carries `Content-Security-Policy: frame-ancestors 'self'` plus the addresses of the app (`GHOSTDEV_PUBLIC_ORIGIN` and those the preview browser asked from), in place of the program's own `X-Frame-Options` and `frame-ancestors`.
 
+## Agent browser
+
+The browser of a workspace, for the panel that shows it ([agent-browser.md](agent-browser.md)). Agent tokens are refused here (403 `browser.agent`).
+
+| Endpoint | Query or body | Returns |
+|---|---|---|
+| `GET /browser/status` | `ws` | `{ ws, available, reason, running, starting, ended, control, driver, acting, last, active, viewport, tabs, history, dialog }`. `control` is `agent` or `user`; `last` is `{ did, verb, target, at }` |
+| `GET /browser/stream` | `ws`, `w` (width of the picture) | Server-sent events: `hello` `{ viewer }`, `state` (as above), `frame` `{ seq, tab, width, height, data }` with a JPEG in base64. At most 6 per workspace |
+| `POST /browser/drawn` | `{ ws, viewer, seq }` | The panel has drawn that frame; two at most are sent ahead |
+| `POST /browser/control` | `{ ws, viewer, take }` | `{ control }` |
+| `POST /browser/input` | `{ ws, viewer, events }` | Up to 200 of `{ t: "move"\|"down"\|"up"\|"wheel", x, y, … }` (`x`, `y` from 0 to 1), `{ t: "text", text }`, `{ t: "key", down, key, code, vk, mods, text }`. 409 `browser.notDriving` unless this viewer took over |
+| `POST /browser/do` | `{ ws, viewer, do, … }` | `open` (`url`, `fresh`, `size`), `back`, `forward`, `reload`, `tab`, `closeTab`, `size`, `dialog` (`accept`, `text`). Takes over |
+| `POST /browser/stop` | `{ ws, forget? }` | Closes the browser; `forget` deletes its profile |
+| `GET /browser/settings` | | `{ mode, allow, eval, defaults, available, reason, browser }` |
+| `POST /browser/settings` | `{ mode?, allow?, eval? }` | The same. `mode` is `workspace`, `allowlist` or `anywhere`; `allow: null` restores the default list. 400 `browser.rule` names a line that is not a host or network |
+
+`viewer` comes from the `hello` of an open stream, so only a panel that is showing the browser can drive it. Changes are also announced on `/events` as `browser` `{ ws, running, control, acting, last }`.
+
 ## Fan-out, tasks, messages
 
 | Endpoint | Query or body |
@@ -567,6 +585,7 @@ Used by the [`ghostdev` command](agent-cli.md). They need `X-Ghostdev-Agent: <to
 | `/agent/notify` (`id=`) | `/agent/notify` (`{ text?, files? }`) |
 | `/agent/crew` | `/agent/crew/delegate`, `/spawn`, `/report`, `/say` |
 | `/agent/checks`, `/agent/checks/run` | `/agent/checks/run` |
+| `/agent/browser/status` | `/agent/browser/open`, `/snapshot`, `/click`, `/type`, `/press`, `/select`, `/hover`, `/scroll`, `/wait`, `/back`, `/forward`, `/reload`, `/resize`, `/tabs`, `/tab`, `/close`, `/console`, `/network`, `/screenshot`, `/eval` |
 
 ### Ghost, the assistant
 

@@ -234,6 +234,56 @@ What this does and does not rely on:
 
 Not relied on: the secrecy of the nonce inside the page, the page's cooperation, or the picker's own size limits (the app applies its own).
 
+## Agent browser
+
+[A real browser on this machine](agent-browser.md) that an agent drives and the user watches. Nothing runs until an agent or the user opens a page.
+
+### Who it protects from whom
+
+The browser's limits are there against **web pages**: a page an agent opens may be hostile, or carry text written to steer the agent. It must not reach ghostdev, the machine's other services or the private network, and it should not be able to carry away what the agent knows.
+
+They are **not** a limit on the agent. An agent has a shell, and with `curl` it can go wherever the ghostdev user can. Whoever needs to confine agents has to do it below ghostdev (a container, a firewall, another user).
+
+### What is enforced
+
+- **One way out.** Every browser gets a forward proxy of its own inside the ghostdev server, and is started so that everything goes through it: loopback too, no name lookup of its own, no QUIC, WebRTC only through the proxy. The proxy resolves the name, checks the address, and connects to exactly the address it checked. A redirect, an image, a script, a frame, a worker or a WebSocket is therefore judged like a page, and a name that changes its address between the check and the connection gains nothing. When a name has several addresses, one that is refused refuses the name.
+- **ghostdev itself is refused in every mode**, by port on any address of this machine and by the names it is reached under: the API and gateway port (which also serves the agent and hook endpoints), ttyd, the preview proxy, and the browsers' own proxies. An allowlist line does not change that. The names come from `GHOSTDEV_PUBLIC_ORIGIN`, `GHOSTDEV_PREVIEW_ORIGIN` and the addresses requests to ghostdev were made to since it started; set the first when a reverse proxy publishes the app.
+- **This machine:** only ports a process of that workspace listens on at that moment (as for the [preview proxy](#preview-proxy)), or a port the user listed with its number.
+- **Private networks** (RFC 1918, CGNAT, unique local) only when the user listed the host or the network, also in the mode "anywhere". Link-local, cloud metadata, multicast, NAT64 and 6to4 addresses never.
+- **Other sites** follow the setting: none, those on the list (the default), or all. A name that is not on the list is not even looked up, so that a page cannot send data out in a host name.
+- `file:`, `chrome:`, `view-source:`, `javascript:`, `data:` and addresses with a user name or password are refused as addresses. The browser has no extensions.
+- **Permissions** (camera, microphone, location, notifications, clipboard, and the rest) are denied without asking.
+- **Downloads** are written to the state directory first, stopped at the size limit, then copied to `.ghostdev/browser/downloads` in the workspace under a cleaned name, never over an existing file, without execute permission. Nothing opens them. Symbolic links are resolved, so a repository cannot send downloads or screenshots elsewhere.
+- **Each workspace has its own process and profile** (mode 0700, below the state directory). An agent's commands reach the browser of the workspace its token belongs to; nothing in the request can name another. The browser is started without ghostdev's environment variables and is controlled over a pipe, so there is no debugging port.
+- **The picture and the input** are browser routes: behind the same sign-in and `X-Ghostdev` rules as the terminals, and refused to agent tokens. Only a panel that is showing the browser can take over.
+- `browser eval` is off until the user allows it. No `ghostdev browser` command is among those agents may [run without asking](#agents-running-without-asking): they follow the session's permission mode.
+
+The snapshot tells the agent that what follows was written by the page. That is a reminder, not a protection: text in a page can still mislead an agent. Prefer the narrower modes for agents that run without asking.
+
+### What the user types
+
+While the user drives, the agent's commands are refused, and what was already being read when they took over is not handed out. Afterwards:
+
+- Password fields show `value=(hidden)`, whoever filled them in.
+- Fields the user changed are recognised by comparing what every field held before and after (as hashes, in memory) and are hidden too.
+- Console messages and failed requests of that time are counted for the agent, not shown.
+- Input is not logged, not stored and not in any event.
+
+**This does not cover everything:**
+
+- **The page gets what is typed into it.** If the agent wrote the page, or can change it (every dev server in its own workspace), it can make the page record a password. Sign in only on sites the agent does not control, with an account made for this.
+- A page may show what was typed somewhere else: in its text, its title or its address. Common names for secrets in addresses are masked; the rest is not. A screenshot shows what is on the screen, and `browser eval`, when allowed, can read everything.
+- **After a sign-in the agent uses the site as you.** The session stays in the profile until "Close and forget its data".
+- An agent with a shell runs as the same user as ghostdev and can read the profile's files, cookies included.
+
+### What is left
+
+- A server in the workspace can pass requests on, to ghostdev or to anything else its user can reach. A page can use it only if the agent started one.
+- The proxies listen on loopback without a password. Another local user could connect through them, but only to what the rules above allow, which that user can reach directly too.
+- With a site allowed, data can be sent to it. The default list contains hosts where anyone can publish (package CDNs, documentation hosting).
+- Without its sandbox (`GHOSTDEV_BROWSER_NO_SANDBOX=1`), a page that breaks into the browser's process is a process of the ghostdev user.
+- The browser is as current as the machine's packages. Keep it updated.
+
 ## What the app does to protect the browser session
 
 - The terminal websocket is refused when the page's `Origin` does not match the `Host` header (`ttyd -O`, `GHOSTDEV_CHECK_ORIGIN`).

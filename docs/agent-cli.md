@@ -56,6 +56,31 @@ Reports arrive as messages when you are idle: do not wait or poll.
 | `ghostdev checks [NAME]` | The project's checks and last results, or one's output |
 | `ghostdev check [NAME] [--timeout S]` | Run one (or all) and wait; default wait 540 seconds |
 
+## The browser
+
+A browser of the workspace's own on the server, which the user sees live and can take over. See [agent-browser.md](agent-browser.md).
+
+| Command | Effect |
+|---|---|
+| `ghostdev browser status` | Whether there is a browser, where it may go, who is driving |
+| `ghostdev browser open <url> [--new] [--size S]` | Open a page (`localhost:3000`, `:3000`, `https://…`). `--new` in a new tab. `S` is `phone`, `tablet`, `desktop` or `800x600` |
+| `ghostdev browser snapshot [REF] [--interactive] [--all] [--max N]` | The page as text; what can be used carries a reference such as `e12` |
+| `ghostdev browser click <ref> [--double] [--right] [--accept]` | `--accept` says yes to a dialog the page shows because of it |
+| `ghostdev browser type <ref> <TEXT> [--append] [--submit]` | Replace what a field holds (`-` reads stdin); `--submit` presses Enter after it |
+| `ghostdev browser press <key> [--ref REF]` | `Enter`, `Escape`, `Tab`, `ArrowDown`, `Control+A` |
+| `ghostdev browser select <ref> <OPTION>...` | Choose in a list, by text or value |
+| `ghostdev browser hover <ref>` | Move the pointer there |
+| `ghostdev browser scroll [up\|down\|left\|right\|top\|bottom\|REF] [PIXELS] [--ref REF]` | Scroll the page, or the element of `--ref` |
+| `ghostdev browser wait <text T\|gone T\|url PART\|idle\|REF\|MS\|user> [--timeout S]` | Wait until it is so (15 s by default, 120 at most); `user` until the user hands the browser back |
+| `ghostdev browser screenshot [--full] [--ref REF]` | A picture in `.ghostdev/browser/shots`; prints its path |
+| `ghostdev browser console [--all]` | Errors and warnings since the last time |
+| `ghostdev browser network [--all]` | Failed and blocked requests since the last time |
+| `ghostdev browser back`, `forward`, `reload`, `resize <S>` | |
+| `ghostdev browser tabs`, `tab <id>`, `close [ID] [--all]` | |
+| `ghostdev browser eval <JS>` | Only when the user has allowed it in the settings |
+
+A blocked address, a stale reference, a wait that ran out and a browser the user is driving all end with exit status 5 and say what to do.
+
 ## Not for agents: the sign-in password
 
 `ghostdev auth set-password`, `ghostdev auth logout-all` and `ghostdev auth status` are for whoever runs the server. They work on the state directory with the server's own code and need neither a workspace nor a running server; see [configuration.md](configuration.md#built-in-sign-in). They are not among the commands agents may run without asking.
