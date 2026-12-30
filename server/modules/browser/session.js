@@ -26,7 +26,8 @@ function browserArgs(proxyPort) {
   return [
     `--proxy-server=http://127.0.0.1:${proxyPort}`, '--proxy-bypass-list=<-loopback>',   // loopback too
     '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', '--dns-prefetch-disable', // only the proxy resolves names
-    '--disable-quic', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',         // nothing over UDP
+    // Nothing over UDP. The switch was renamed; an unknown one is ignored, and then WebRTC goes past the proxy.
+    '--disable-quic', '--webrtc-ip-handling-policy=disable_non_proxied_udp', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
     '--deny-permission-prompts', '--no-pings', '--disable-breakpad', '--disable-domain-reliability', '--disable-default-apps',
     '--disable-client-side-phishing-detection', '--disable-dev-shm-usage', '--disable-features=MediaRouter,DialMediaRouteProvider,OptimizationHints,Translate,AutofillServerCommunication',
     `--window-size=${SIZES.desktop.width},${SIZES.desktop.height}`

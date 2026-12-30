@@ -485,8 +485,21 @@ function createActions({ session, policy, fail, navigationMs }) {
 
   async function evaluate(expression) {
     const tab = current();
-    const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, replMode: true, timeout: EVAL_MS }, tab.sessionId).catch((e) => { throw fail(502, 'failed', e.message); });
-    if (exceptionDetails) throw fail(409, 'evalError', clip((exceptionDetails.exception && exceptionDetails.exception.description) || exceptionDetails.text, 2000));
+    // As in the console: top-level await works. The value is fetched after, because in that mode
+    // a promise that is the value itself is not waited for.
+    const until = Date.now() + EVAL_MS;
+    const ask = async (method, params) => {
+      const r = await send(method, params, tab.sessionId, { timeout: Math.max(1000, until - Date.now()) }).catch((e) => { throw fail(502, 'failed', e.message); });
+      if (r.exceptionDetails) throw fail(409, 'evalError', clip((r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text, 2000));
+      return r.result;
+    };
+    let result = await ask('Runtime.evaluate', { expression, awaitPromise: true, replMode: true, timeout: EVAL_MS });
+    if (result.objectId) {
+      const { objectId } = result;
+      result = result.subtype === 'promise' ? await ask('Runtime.awaitPromise', { promiseObjectId: objectId, returnByValue: true })
+        : await ask('Runtime.callFunctionOn', { objectId, functionDeclaration: 'function () { return this; }', returnByValue: true });
+      send('Runtime.releaseObject', { objectId }, tab.sessionId).catch(() => {});
+    }
     const text = result.type === 'undefined' ? 'undefined' : result.value !== undefined ? JSON.stringify(result.value, null, 1) : result.unserializableValue || result.description || result.type;
     return outcome(tab, { value: clip(text, EVAL_CHARS) });
   }

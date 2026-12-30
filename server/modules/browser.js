@@ -236,8 +236,8 @@ exports.register = (app, options = {}) => {
 
   // ---- starting and ending ------------------------------------------------------------------
 
-  async function room() {
-    const running = [...slots.values()].filter((s) => s.session || s.starting);
+  async function room(slot) {
+    const running = [...slots.values()].filter((s) => s !== slot && (s.session || s.starting));
     if (running.length >= limits.browsers) {
       // One nobody has looked at or used for a while makes way.
       const spare = running.filter((s) => s.session && !s.acting && !s.live.viewers.size && Date.now() - s.usedAt > 120000).sort((a, b) => a.usedAt - b.usedAt)[0];
@@ -254,7 +254,7 @@ exports.register = (app, options = {}) => {
     const work = async () => {
       const found = await installed();
       if (!found.binary) throw fail(501, 'unavailable', found.message, { reason: found.reason });
-      await room();
+      await room(slot);
       let session = null;
       try {
         session = await createSession({

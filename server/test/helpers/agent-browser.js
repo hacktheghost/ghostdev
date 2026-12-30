@@ -29,6 +29,9 @@ async function createSite(pages) {
     res.writeHead(answer === undefined ? 404 : 200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end(answer === undefined ? html('Not found', '<h1>Not found</h1>') : answer);
   });
+  // An upgraded socket is no longer the server's to close.
+  const sockets = new Set();
+  server.on('connection', (socket) => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
   server.on('upgrade', (req, socket) => {
     requests.push({ method: 'UPGRADE', url: req.url, headers: req.headers });
     socket.on('error', () => {});
@@ -40,7 +43,7 @@ async function createSite(pages) {
   const { port } = server.address();
   return {
     port, requests, url: (path = '/') => `http://localhost:${port}${path}`,
-    close: () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); })
+    close: () => new Promise((resolve) => { server.close(resolve); for (const socket of sockets) socket.destroy(); })
   };
 }
 
