@@ -92,6 +92,14 @@ test('two agents in one workspace', { skip }, async (t) => {
   assert.strictEqual(fallback.agents.find((x) => x.id === 'codex').quota.exhausted, true);
   assert.match((await app.get(`/handoff/draft?s=${taken.to.s}&kind=continue`)).text, /usage limit was reached/);
 
+  // Only one model is out: the session says which, and its agent still has room with another.
+  const c = await ctx.make('fable', { agent: 'claude', model: 'claude-fable-5-2', prompt: 'fail:fable' });
+  assert.strictEqual((await session(c.session, (s) => s.limit && s.limit.model, 'the limit of the model')).limit.model, 'Fable');
+  const other = await app.get(`/handoff/options?s=${c.session}`);
+  assert.strictEqual(other.agents.find((x) => x.id === 'claude').quota.exhausted, false);
+  const offered = (await app.get('/agents/models?agent=claude')).models;
+  assert.deepStrictEqual(offered.filter((m) => m.quota && m.quota.exhausted).map((m) => m.family), ['fable', 'fable']);
+
   // The picker of Codex opens in its terminal, also after an error.
   assert.deepStrictEqual(await ctx.ok(app.post('/handoff/model', { s: taken.to.s, model: 'x' })), { ok: true, menu: true, saved: false });
   await waitFor(() => ctx.typed(taken.to.s).includes('/model'), { what: '/model' });

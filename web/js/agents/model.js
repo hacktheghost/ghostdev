@@ -79,7 +79,7 @@ export function noticeFor(session, records, sessionNamed, dismissed = new Set())
   if (!session) return null;
   if (session.limit && !dismissed.has('limit:' + session.name + ':' + session.since)) {
     const next = records.find((r) => r.kind === 'continue' && r.from.s === session.name && r.createdAt >= session.since);
-    if (!next) return { kind: 'limit', id: 'limit:' + session.name + ':' + session.since, resetsAt: session.limit.resetsAt || null };
+    if (!next) return { kind: 'limit', id: 'limit:' + session.name + ':' + session.since, resetsAt: session.limit.resetsAt || null, resetsDay: !!session.limit.resetsDay, model: session.limit.exhausted && session.limit.model || null };
   }
   const review = records.find((r) => r.kind === 'review' && (r.from.s === session.name || r.to.s === session.name));
   if (!review) return null;

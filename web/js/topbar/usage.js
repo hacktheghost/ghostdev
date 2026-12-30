@@ -22,7 +22,7 @@ export const hasUsage = (id) => !!inUse(id);
 // ---- words --------------------------------------------------------------------
 
 const day = (ms) => new Intl.DateTimeFormat(lang(), { month: 'short', day: 'numeric' }).format(ms);
-const moment = (ms, dayOnly) => (dayOnly ? day(ms) : ms - Date.now() > 6 * 86400000 ? `${day(ms)}, ${new Intl.DateTimeFormat(lang(), { hour: '2-digit', minute: '2-digit' }).format(ms)}` : clock(ms));
+export const moment = (ms, dayOnly) => (dayOnly ? day(ms) : ms - Date.now() > 6 * 86400000 ? `${day(ms)}, ${new Intl.DateTimeFormat(lang(), { hour: '2-digit', minute: '2-digit' }).format(ms)}` : clock(ms));
 
 export function resetText(l) {
   if (!l.resetsAt) return '';

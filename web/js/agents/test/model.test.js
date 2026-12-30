@@ -40,6 +40,8 @@ test('the notice over a session: its limit until somebody took over, then its re
   const named = (n) => ({ a: from, b: to }[n]);
   const review = { id: 'r', kind: 'review', from: { s: 'a' }, to: { s: 'b' }, createdAt: 20, feed: null };
   assert.equal(noticeFor(from, [], named).kind, 'limit');
+  assert.equal(noticeFor(from, [], named).model, null);
+  assert.equal(noticeFor({ ...from, limit: { resetsAt: 5, exhausted: true, model: 'Fable' } }, [], named).model, 'Fable');
   assert.equal(noticeFor(from, [], named, new Set(['limit:a:10'])), null);
   assert.equal(noticeFor(from, [{ ...review, kind: 'continue' }], named), null);
   assert.equal(noticeFor({ ...from, limit: null }, [review], named).state, 'working');

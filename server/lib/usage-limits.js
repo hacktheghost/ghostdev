@@ -3,11 +3,11 @@
 // Claude Code prints when a limit stops it. Pure.
 //
 //   { id, label, scope: 'window'|'weekly'|'model', model?, bucket?, pct?, windowMins?, resetsAt?,
-//     resetsDay?, seenAt?, state: 'ok'|'near'|'reached', source }
+//     resetsDay?, seenAt?, family?, state: 'ok'|'near'|'reached', source }
 //
 // pct is what the service reported (0-100); null means nobody told: the limit is only known to
 // be reached. resetsAt is in epoch seconds; resetsDay marks one of which only the day is known.
-// seenAt (ms): when a session was stopped by it.
+// seenAt (ms): when a session was stopped by it. family: the models a bucket holds (models.js).
 const NEAR = 85;
 const WEEK = 7 * 24 * 60;
 
@@ -89,7 +89,7 @@ function antigravityLimits(usage) {
   if (!usage) return [];
   return AGY.flatMap(([key, bucket]) => [['fiveHour', '5h', 300], ['sevenDay', 'weekly', WEEK]].flatMap(([win, id, windowMins]) => {
     const w = usage[key] && usage[key][win];
-    return w ? [limit({ id: `${key}:${id}`, label: windowLabel(windowMins), bucket, scope: windowScope(windowMins), windowMins, pct: w.pct, resetsAt: w.resetsAt, source: 'agy-usage' })] : [];
+    return w ? [limit({ id: `${key}:${id}`, label: windowLabel(windowMins), bucket, family: key, scope: windowScope(windowMins), windowMins, pct: w.pct, resetsAt: w.resetsAt, source: 'agy-usage' })] : [];
   }));
 }
 

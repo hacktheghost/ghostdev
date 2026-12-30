@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { createModels, parseLines, parseCodex, TABLES } = require('../lib/models');
+const { claudeLimits, antigravityLimits, codexLimits } = require('../lib/usage-limits');
 const { BUILTINS } = require('../lib/agents');
 const { createTraits } = require('../lib/agent-traits');
 
@@ -50,16 +51,63 @@ test('describe never fails: an unknown name is itself', () => {
   assert.strictEqual(models.describe('gone', null).name, '');
 });
 
+const later = Math.floor(Date.now() / 1000) + 3600;
+const usageOf = (...services) => ({ get: () => ({ services }) });
+const claudeOf = (kept, hits = [], extra = {}) => Object.assign({ id: 'claude', name: 'Claude', account: null, active: true, limits: claudeLimits(kept, hits) }, extra);
+const agyOf = (gemini, other) => ({ id: 'antigravity', account: null, active: true, limits: antigravityLimits({ gemini: { fiveHour: { pct: gemini, resetsAt: later } }, other: { fiveHour: { pct: other, resetsAt: later } } }) });
+const FABLE = { kind: 'model', model: 'Fable', resetsAt: later, resetsDay: true, at: Date.now() };
+
 test('quota: the fullest window of the account the model draws on; unknown is null', () => {
-  const later = Math.floor(Date.now() / 1000) + 3600;
-  const usage = { get: () => ({ fiveHour: { pct: 100, resetsAt: later }, sevenDay: { pct: 40, resetsAt: later },
-    antigravity: { gemini: { fiveHour: { pct: 10, resetsAt: later } }, other: { fiveHour: { pct: 70, resetsAt: later } } } }) };
+  const usage = usageOf(claudeOf({ fiveHour: { pct: 100, resetsAt: later }, sevenDay: { pct: 40, resetsAt: later } }), agyOf(10, 70));
   const { models } = registry({ usage, agentLogs: { limits: () => ({ primary: { pct: 99, resetsAt: 5 }, secondary: { pct: 20, resetsAt: later } }) } });
   assert.deepStrictEqual(models.quota('claude'), { pct: 100, resetsAt: later, exhausted: true });
   assert.strictEqual(models.quota('antigravity', 'Gemini Neon').pct, 10);
   assert.strictEqual(models.quota('antigravity', 'Claude Opus 5.5').pct, 70);
   assert.strictEqual(models.quota('codex').pct, 20, 'a window that has started over does not count');
   assert.strictEqual(models.quota('opencode'), null);
+});
+
+test('quota: the reached limit of one model takes out its family and nothing else, until it resets', async () => {
+  const usage = usageOf(claudeOf({ fiveHour: { pct: 30, resetsAt: later } }, [FABLE]));
+  const { models } = registry({ usage });
+  for (const name of ['fable', 'claude-fable-5-2', 'Fable 5.2', 'claude-fable-9[1m]']) {
+    assert.deepStrictEqual(models.quota('claude', name), { pct: 100, resetsAt: later, exhausted: true, model: 'Fable', resetsDay: true }, name);
+  }
+  for (const name of ['opus', 'claude-haiku-5-5', null, 'best']) assert.deepStrictEqual(models.quota('claude', name), { pct: 30, resetsAt: later, exhausted: false }, String(name));
+  const offered = await models.offer('claude');
+  assert.deepStrictEqual(offered.models.filter((m) => m.quota.exhausted).map((m) => m.id), ['fable', 'claude-fable-5-2']);
+  assert.strictEqual(offered.quota.exhausted, false);
+  // What stops everything is said first; a limit whose day is over says nothing.
+  assert.strictEqual(registry({ usage: usageOf(claudeOf({ sevenDay: { pct: 100, resetsAt: later } }, [FABLE])) }).models.quota('claude', 'fable').model, undefined);
+  assert.strictEqual(registry({ usage: usageOf(claudeOf({}, [Object.assign({}, FABLE, { resetsAt: later - 90000 })])) }).models.quota('claude', 'fable'), null);
+});
+
+test('quota: another account has limits of its own', () => {
+  const usage = usageOf(claudeOf({}, [FABLE], { active: false }), claudeOf({ fiveHour: { pct: 5, resetsAt: later } }, [], { account: { id: 'work', name: 'Work' } }));
+  const { models } = registry({ usage });
+  assert.strictEqual(models.quota('claude', 'fable').exhausted, false, 'the one in use');
+  assert.strictEqual(models.quota('claude', 'fable', { account: 'default' }).exhausted, true);
+  assert.strictEqual(models.quota('claude', 'fable', { account: 'api-key' }), null);
+});
+
+test('the warning of the dialogs says of every model what the registry says', async () => {
+  const web = await import('../../web/js/topbar/limits-model.js');
+  const codex = (pct, spark) => ({ id: 'codex', account: null, active: true, limits: codexLimits([{ id: 'codex', name: null, reached: pct >= 100, windows: [{ slot: 'primary', pct, minutes: 300, resetsAt: later }] },
+    { id: 'spark', name: 'GPT-5.5-Spark', reached: spark >= 100, windows: [{ slot: 'primary', pct: spark, minutes: 300, resetsAt: later }] }]) });
+  const names = ['gpt-5.5', 'gpt-5.5-spark', 'claude-fable-9', 'Claude Opus 5.5 (Thinking)', 'Gemini Neon (High)', 'GPT-OSS 120B', 'something else'];
+  let out = 0;
+  for (const service of [claudeOf({ fiveHour: { pct: 30, resetsAt: later } }, [FABLE]), claudeOf({}, [FABLE, Object.assign({}, FABLE, { model: 'Opus' })]), claudeOf({ fiveHour: { pct: 100, resetsAt: later } }, [FABLE]),
+    agyOf(100, 20), agyOf(20, 100), agyOf(100, 100), codex(20, 100), codex(100, 20)]) {
+    const { models } = registry({ usage: usageOf(service) });
+    const list = JSON.parse(JSON.stringify(await models.offer(service.id)));
+    for (const name of [...list.models.map((m) => m.id), ...names]) {
+      const warning = web.launchWarning(web.pickServices({ services: [service] }), service.id, name, list);
+      const quota = models.quota(service.id, name);
+      assert.strictEqual(!!warning, !!(quota && quota.exhausted), `${service.id} ${name}`);
+      if (warning) out++;
+    }
+  }
+  assert.ok(out > 20);
 });
 
 test('listings are read tolerantly', () => {

@@ -4,6 +4,8 @@ import { get } from '../core/api.js';
 import * as store from '../core/store.js';
 import { addStrings, t } from '../i18n/index.js';
 import { combobox } from '../ui/combobox.js';
+import { resetText } from '../topbar/usage.js';
+import { toMs } from '../core/format.js';
 import strings from './i18n.js';
 import { can, contextText, markOf, modelName as readable, quotaText } from './model.js';
 
@@ -42,6 +44,11 @@ const listeners = new Set();
 const FRESH_MS = 60000;
 export const onModels = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 
+/** The list of an agent as it was last loaded, or null. */
+export const knownModels = (id) => lists.get(id)?.data || null;
+// The limits changed: the shares in the lists are of before.
+store.on('usage', () => { for (const known of lists.values()) known.at = 0; });
+
 export async function loadModels(id, { force = false } = {}) {
   const known = lists.get(id);
   if (known && !force && Date.now() - known.at < FRESH_MS) return known.data;
@@ -66,7 +73,8 @@ export function modelName(agent, model) {
 
 const hintOf = (m) => {
   const q = quotaText(m.quota);
-  return [contextText(m.context), q && t(q.key, q.vars)].filter(Boolean).join(' · ');
+  const reset = m.quota?.exhausted ? resetText({ resetsAt: toMs(m.quota.resetsAt), resetsDay: m.quota.resetsDay }) : '';
+  return [contextText(m.context), q && t(q.key, q.vars), reset].filter(Boolean).join(' · ');
 };
 
 /**
@@ -75,22 +83,23 @@ const hintOf = (m) => {
  */
 export function modelPicker(input, { agent, label = t('model'), onPick } = {}) {
   let options = [];
+  let listed = null; // whose models the options are
   const box = combobox(input, { label, getOptions: () => options, onPick });
   const note = h('span', { class: 'ag-model-note field-hint', hidden: true });
   async function sync() {
     const id = agent();
-    options = [];
-    box.refresh();
-    note.hidden = true;
+    if (id !== listed) { options = []; note.hidden = true; box.refresh(); }
+    listed = id;
     if (!id || !can(agentById(id), 'model').ok) return;
     const data = await loadModels(id);
     if (agent() !== id || !data) return;
-    options = data.models.map((m) => ({ value: m.id, text: m.name, hint: hintOf(m) }));
+    options = data.models.map((m) => ({ value: m.id, text: m.name, hint: hintOf(m), out: !!m.quota?.exhausted }));
     note.textContent = !options.length ? t('ag_modelsNone') : data.source === 'cli' ? '' : t('ag_modelsTable', { date: data.verified });
     note.hidden = !note.textContent;
     setAttr(input, 'title', note.textContent || null);
     box.refresh();
   }
+  input.addEventListener('focus', sync); // a limit may have been reached since
   sync();
   return { sync, note };
 }

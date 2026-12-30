@@ -89,7 +89,10 @@ exports.register = (app) => {
   // What the session itself was told weighs more than the last percentage read.
   function ownQuota(session) {
     const quota = app.models.quota(session.agent, modelOf(session));
-    return session.limit ? { pct: 100, resetsAt: session.limit.resetsAt || (quota && quota.resetsAt) || null, exhausted: true } : quota;
+    if (!session.limit) return quota;
+    // Only its model is out: the agent itself goes on with another one.
+    if (session.limit.exhausted && session.limit.model) return app.models.quota(session.agent, null);
+    return { pct: 100, resetsAt: session.limit.resetsAt || (quota && quota.resetsAt) || null, exhausted: true };
   }
 
   async function options(query) {
@@ -101,7 +104,7 @@ exports.register = (app) => {
       quota: a.id === own.id ? ownQuota(session) : app.models.quota(a.id, null)
     }));
     // The most room first; an account nothing is known about after those known to have some.
-    const rank = (a) => (a.quota ? (a.quota.exhausted ? 1000 : a.quota.pct) : 90) + (a.superseded ? 500 : 0) + (a.same ? 300 : 0) + (session.limit && a.provider && a.provider === own.provider ? 400 : 0)
+    const rank = (a) => (a.quota ? (a.quota.exhausted ? 1000 : a.quota.pct) : 90) + (a.superseded ? 500 : 0) + (a.same ? 300 : 0) + (session.limit && !session.limit.model && a.provider && a.provider === own.provider ? 400 : 0)
       + (a.readable ? 0 : 3) + (a.builtin ? 0 : 2);
     const best = agents.slice().sort((a, b) => rank(a) - rank(b))[0];
     return {

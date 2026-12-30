@@ -16,7 +16,7 @@ The first session stays open. Both work in the same folder, so leave it idle. Me
 
 ## When a limit is reached
 
-A session whose agent reports that its account ran out shows a notice with *Continue with another agent*: the same dialog, with agents of the same exhausted account last. Claude Code and Codex report it. For other agents use the menu.
+A session whose agent reports that its account ran out shows a notice with *Continue with another agent*: the same dialog, with agents of the same exhausted account last. When only one model is out (Fable, say), the notice names it and its agent is not ranked down: choose another model for it. Claude Code and Codex report it. For other agents use the menu.
 
 ## Model of a running session
 
@@ -24,7 +24,7 @@ A session whose agent reports that its account ran out shows a notice with *Cont
 
 ## Models
 
-Every model field offers the agent's models with context size and the share of the limit already used, and takes any other name. The list is the CLI's own where it can print one without a prompt; otherwise a table in `server/lib/models.js` with the date it was last checked. `GHOSTDEV_AGENT_MODELS=off` always uses the table.
+Every model field offers the agent's models with context size and the share of the limit already used, marks a model whose limit is reached with its reset, and takes any other name. The list is the CLI's own where it can print one without a prompt; otherwise a table in `server/lib/models.js` with the date it was last checked. `GHOSTDEV_AGENT_MODELS=off` always uses the table.
 
 ## API
 

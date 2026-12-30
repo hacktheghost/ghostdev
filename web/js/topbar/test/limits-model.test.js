@@ -48,27 +48,40 @@ test('pace: warned only when it really runs out before the reset', () => {
   assert.equal(runsOutAt(FABLE, NOW, NOW), null);
 });
 
+// What GET /agents/models sends along (server/test/models.test.js checks the two sides together).
+const claudeModels = { service: 'claude', models: ['opus', 'sonnet', 'fable', 'haiku'].map((id) => ({ id, name: id, family: id })).concat({ id: 'opusplan', name: 'Opus to plan', family: 'opus' }),
+  families: { fable: 'fable', opus: 'opus', sonnet: 'sonnet', haiku: 'haiku' } };
+const agyModels = { service: 'antigravity', models: [], families: { gemini: 'gemini', other: 'claude|gpt|oss' } };
+
 test('launch: the chosen model is out, and which others are not', () => {
   const list = claude(limit({ pct: 61 }), FABLE);
-  assert.deepEqual([launchWarning(list, 'claude', 'fable', NOW).kind, launchWarning(list, 'claude', 'fable', NOW).suggestions], ['model', ['opus', 'sonnet', 'haiku']]);
-  assert.equal(launchWarning(list, 'claude', 'claude-fable-5-2', NOW).kind, 'model');
-  assert.equal(launchWarning(list, 'claude', 'opus', NOW), null);
-  assert.equal(launchWarning(list, 'claude', '', NOW).kind, 'default');
-  assert.equal(launchWarning(list, 'codex', 'fable', NOW), null, 'another service');
-  assert.equal(launchWarning(list, 'claude', 'fable', NOW + 7 * 24 * HOUR), null, 'it reset');
+  assert.deepEqual([launchWarning(list, 'claude', 'fable', claudeModels, NOW).kind, launchWarning(list, 'claude', 'fable', claudeModels, NOW).suggestions], ['model', ['opus', 'sonnet', 'haiku']]);
+  assert.equal(launchWarning(list, 'claude', 'claude-fable-5-2', claudeModels, NOW).kind, 'model');
+  assert.equal(launchWarning(list, 'claude', 'opus', claudeModels, NOW), null);
+  assert.equal(launchWarning(list, 'claude', '', claudeModels, NOW).kind, 'default');
+  assert.equal(launchWarning(list, 'codex', 'fable', null, NOW), null, 'another service');
+  assert.equal(launchWarning(list, 'claude', 'fable', claudeModels, NOW + 7 * 24 * HOUR), null, 'it reset');
 });
 
 test('launch: a limit of every model, and the buckets of Antigravity', () => {
-  const all = launchWarning(claude(limit({ pct: 100, state: 'reached' }), FABLE), 'claude', 'opus', NOW);
+  const all = launchWarning(claude(limit({ pct: 100, state: 'reached' }), FABLE), 'claude', 'opus', claudeModels, NOW);
   assert.deepEqual([all.kind, all.suggestions], ['all', []]);
-  const agy = (other) => pickServices({ services: [{ id: 'antigravity', limits: [limit({ id: 'g', bucket: 'Gemini models', pct: 100, state: 'reached' }), limit({ id: 'o', bucket: 'Claude and GPT models', ...other })] }] });
-  assert.equal(launchWarning(agy(), 'antigravity', 'gemini-3-pro', NOW).kind, 'model');
-  assert.equal(launchWarning(agy(), 'antigravity', 'claude-opus', NOW), null);
-  assert.equal(launchWarning(agy(), 'antigravity', '', NOW).kind, 'default');
-  assert.equal(launchWarning(agy({ pct: 100, state: 'reached' }), 'antigravity', '', NOW).kind, 'all');
+  const agy = (other) => pickServices({ services: [{ id: 'antigravity', limits: [limit({ id: 'g', bucket: 'Gemini models', family: 'gemini', pct: 100, state: 'reached' }), limit({ id: 'o', bucket: 'Claude and GPT models', family: 'other', ...other })] }] });
+  assert.equal(launchWarning(agy(), 'antigravity', 'gemini-3-pro', agyModels, NOW).kind, 'model');
+  assert.equal(launchWarning(agy(), 'antigravity', 'claude-opus', agyModels, NOW), null);
+  assert.equal(launchWarning(agy(), 'antigravity', '', agyModels, NOW).kind, 'default');
+  assert.equal(launchWarning(agy({ pct: 100, state: 'reached' }), 'antigravity', '', agyModels, NOW).kind, 'all');
+});
+
+test('launch: a custom agent draws on the limits of the CLI it runs; before its list is here only names tell', () => {
+  const list = claude(FABLE);
+  assert.equal(launchWarning(list, 'my-claude', 'opusplan', claudeModels, NOW), null);
+  assert.equal(launchWarning(list, 'my-claude', 'fable', claudeModels, NOW).kind, 'model');
+  assert.equal(launchWarning(list, 'my-claude', 'fable', null, NOW), null);
+  assert.deepEqual([launchWarning(list, 'claude', 'fable', null, NOW).kind, launchWarning(list, 'claude', 'fable', null, NOW).suggestions], ['model', []]);
 });
 
 test('only the account in use counts', () => {
   const list = pickServices({ services: [{ id: 'claude', active: false, limits: [FABLE] }, { id: 'claude', active: true, account: { id: 'w', name: 'Work' }, limits: [limit({})] }] });
-  assert.equal(launchWarning(list, 'claude', 'fable', NOW), null);
+  assert.equal(launchWarning(list, 'claude', 'fable', claudeModels, NOW), null);
 });

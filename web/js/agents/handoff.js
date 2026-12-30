@@ -5,13 +5,15 @@ import { $, h, icon, iconButton, setClass, setText } from '../core/dom.js';
 import { get, post } from '../core/api.js';
 import * as store from '../core/store.js';
 import { refresh, subscribe } from '../core/live.js';
-import { clock, toMs } from '../core/format.js';
+import { toMs } from '../core/format.js';
 import { schedule } from '../core/emitter.js';
 import { settings } from '../core/settings.js';
 import { onLang, t } from '../i18n/index.js';
 import { COMMANDS } from '../app/commands.js';
 import { createDialog, dialogHead, dialogShowing, openDialog } from '../ui/dialog.js';
 import { fail, failTexts, toast } from '../ui/toast.js';
+import { showLimitWarning } from '../ui/limit-warning.js';
+import { moment } from '../topbar/usage.js';
 import { coarsePointer } from '../terminal/keybar.js';
 import * as wb from '../workbench/index.js';
 import * as panels from '../panels/host.js';
@@ -47,7 +49,7 @@ export function noticeBanner(session) {
   function render() {
     const info = store.session(session);
     const notice = noticeFor(info, records, (name) => store.session(name), dismissed);
-    const sig = notice ? JSON.stringify([notice.id, document.documentElement.lang, notice.resetsAt, store.agentName(info.agent), notice.record && called(notice.record.to)]) : '';
+    const sig = notice ? JSON.stringify([notice.id, document.documentElement.lang, notice.resetsAt, notice.model, store.agentName(info.agent), notice.record && called(notice.record.to)]) : '';
     el.hidden = !notice;
     if (sig === shown) return;
     shown = sig;
@@ -56,8 +58,8 @@ export function noticeBanner(session) {
     let action;
     let agent = info.agent;
     if (notice.kind === 'limit') {
-      const vars = { agent: store.agentName(info.agent) };
-      text = notice.resetsAt ? t('ag_limitResets', { ...vars, time: clock(toMs(notice.resetsAt)) }) : t('ag_limit', vars);
+      const vars = { agent: store.agentName(info.agent) + (notice.model ? ` (${notice.model})` : '') };
+      text = notice.resetsAt ? t('ag_limitResets', { ...vars, time: moment(toMs(notice.resetsAt), notice.resetsDay) }) : t('ag_limit', vars);
       action = button(t('ag_limitGo'), () => openHandoff(session, 'continue'), 'primary');
     } else {
       const { record, state } = notice;
@@ -161,15 +163,20 @@ export async function openHandoff(session, kind) {
   const text = h('textarea', { id: 'ag-text', rows: '14', spellcheck: 'false' });
   text.value = draft.text;
   const alert = h('p', { class: 'form-error', role: 'alert', hidden: true });
+  const limitNote = h('p', { class: 'limit-warning', role: 'status', hidden: true });
   const notes = [t(draft.source === 'conversation' ? 'ag_briefConversation' : 'ag_briefTerminal', { agent: from }), t('ag_shares')];
   body.replaceChildren(
     h('div', { class: 'field-block' }, h('span', { class: 'field-label', text: t('ag_who') }), choices),
     h('div', { class: 'field-row' }, modelField, permissionBox),
+    limitNote,
     h('label', { class: 'field-block' }, h('span', { class: 'field-label', text: t('ag_brief') }), text),
     h('p', { class: 'field-hint', text: notes.join(' ') }),
     h('p', { class: 'field-hint', text: review ? t('ag_reviewOnly') : t('ag_sameFolder', { agent: from }) }),
     alert);
-  const picker = modelPicker(model, { agent: () => chosen });
+  const syncLimit = () => showLimitWarning(limitNote, {
+    agent: chosen, model: modelField.hidden ? '' : model.value, pick: (name) => { model.value = name; syncLimit(); model.focus(); },
+  });
+  const picker = modelPicker(model, { agent: () => chosen, onPick: () => syncLimit() });
   modelField.append(picker.note);
 
   function sync() {
@@ -181,6 +188,7 @@ export async function openHandoff(session, kind) {
     permissionBox.hidden = !modes.length;
     modelField.hidden = !can(def, 'model').ok;
     picker.sync();
+    syncLimit();
     submit.disabled = false;
     setText(submit, t(review ? 'ag_goReview' : 'ag_goContinue', { agent: store.agentName(chosen) }));
   }

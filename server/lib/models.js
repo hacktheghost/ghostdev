@@ -6,12 +6,14 @@
 //
 //   list(agentId, { refresh })  -> { agent, provider, source, verified, checkedAt, models, custom, change }
 //   describe(agentId, model)    -> { id, name, family, context, vision, provider, known }  (never null)
-//   quota(agentId, model)       -> { pct, resetsAt, exhausted } or null when nothing is known
+//   quota(agentId, model, { account }) -> { pct, resetsAt, exhausted, model?, resetsDay? } or null
+//                                  when nothing is known; `model` when it is that model's own limit
 //   offer(agentId, { refresh }) -> list() with the `quota` of each model, as
 //   GET /agents/models?agent=ID[&refresh=1] answers it
 //
 // `family` joins a model with the limits a provider counts per family (Claude: fable, opus,
-// sonnet, haiku; Antigravity: gemini, other). null means not known, not zero.
+// sonnet, haiku; Antigravity: gemini, other). null means not known, not zero. FAMILIES is the only
+// table of them: list() sends it along, for names somebody types (web/js/topbar/limits-model.js).
 const { run } = require('./exec');
 const { HttpError } = require('./http');
 
@@ -48,12 +50,16 @@ const TABLES = {
 };
 
 const entry = (m) => Object.assign({ family: null, context: null, vision: null }, m);
-const familyOf = (agent, id) => {
-  const s = String(id).toLowerCase();
-  const claude = /(fable|opus|sonnet|haiku)/.exec(s);
-  if (agent === 'antigravity') return /gemini/.test(s) ? 'gemini' : claude || /gpt/.test(s) ? 'other' : null;
-  return claude ? claude[1] : /^gpt|\/gpt/.test(s) ? 'gpt' : /gemini/.test(s) ? 'gemini' : null;
+// family -> what the name of its models has in it, tried in this order.
+const CLAUDE = { fable: 'fable', opus: 'opus', sonnet: 'sonnet', haiku: 'haiku' };
+const FAMILIES = {
+  claude: CLAUDE,
+  antigravity: { gemini: 'gemini', other: [...Object.values(CLAUDE), 'claude', 'gpt', 'oss'].join('|') },
+  any: Object.assign({}, CLAUDE, { gpt: '^gpt|/gpt', gemini: 'gemini' })
 };
+const familiesOf = (agent) => FAMILIES[agent] || FAMILIES.any;
+const familyOf = (agent, id) => (Object.entries(familiesOf(agent)).find(([, has]) => new RegExp(has, 'i').test(String(id))) || [null])[0];
+const plain = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
 
 // `codex debug models`: { models: [{ slug, display_name, visibility, context_window, input_modalities, priority }] }.
 function parseCodex(text) {
@@ -128,6 +134,7 @@ function createModels({ cfg, agents, resolvePath, usage = null, agentLogs = null
       source: own.models ? 'cli' : table ? 'table' : 'none',
       verified: own.models || !table ? null : table.verified, checkedAt: own.models ? own.at : null,
       models: own.models || (table ? table.models.map(entry) : []),
+      service: familyId(def), families: familiesOf(familyId(def)),
       custom: can.model, change: can.modelSwitch, saved: can.modelSaved
     };
   }
@@ -143,21 +150,45 @@ function createModels({ cfg, agents, resolvePath, usage = null, agentLogs = null
       { provider: def ? agents.traits.trait(def, 'provider') : null, known: !!found });
   }
 
-  // How much of the account's limit that `model` draws on is used: its fullest window.
-  function quota(id, model) {
+  // The limits known of the account in use, or of `account`; [] when nothing is.
+  function limitsOf(base, account) {
+    const known = ((usage && usage.get().services) || []).filter((s) => s.id === base);
+    const mine = account ? known.find((s) => (s.account ? s.account.id : 'default') === account) : known.find((s) => s.active);
+    if (mine) return mine.limits;
+    // Codex also writes them down in its sessions, which is all there is until it was asked.
+    const log = base === 'codex' && agentLogs ? agentLogs.limits('codex') : null;
+    return log ? [log.primary, log.secondary].filter(Boolean).map((w) => ({ scope: 'window', pct: w.pct, resetsAt: w.resetsAt, state: w.pct >= 100 ? 'reached' : 'ok' })) : [];
+  }
+
+  // Whether `limit` stops `model`. launchWarning() in web/js/topbar/limits-model.js answers the
+  // same question for the dialogs; test/models.test.js holds the two together.
+  function counts(limit, id, base, model) {
+    const family = model ? describe(id, model).family : null;
+    if (limit.scope === 'model' && limit.model) {
+      if (!model) return false; // which one the default is, nobody says
+      const own = familyOf(base, limit.model);
+      return own ? own === family : plain(model).includes(plain(limit.model));
+    }
+    // Antigravity starts with a Gemini model.
+    if (limit.family) return (model ? family : 'gemini') === limit.family;
+    return !limit.bucket || (!!model && plain(model).includes(plain(limit.bucket)));
+  }
+
+  // How much of the limit that `model` draws on is used: a reached one, else the fullest. One
+  // that stops every model goes before the model's own.
+  const weight = (l) => (l.state === 'reached' ? 1000 + (l.scope === 'model' ? 0 : 1) : l.pct);
+  function quota(id, model, { account = null } = {}) {
     const def = agents.get(id);
     const base = def ? familyId(def) : null;
-    let windows = [];
-    if (base === 'claude' && usage) { const u = usage.get(); windows = [u.fiveHour, u.sevenDay]; }
-    else if (base === 'antigravity' && usage) {
-      const groups = usage.get().antigravity;
-      const g = groups && groups[model && familyOf(base, model) === 'other' ? 'other' : 'gemini'];
-      windows = g ? [g.fiveHour, g.sevenDay] : [];
-    } else if (base === 'codex' && agentLogs) { const l = agentLogs.limits('codex'); windows = l ? [l.primary, l.secondary] : []; }
-    const live = windows.filter((w) => w && typeof w.pct === 'number' && !(w.resetsAt && w.resetsAt * 1000 < now()));
+    if (!base) return null;
+    const chosen = /^(best|default)$/i.test(model || '') ? null : model;
+    const live = limitsOf(base, account).filter((l) => (l.state === 'reached' || typeof l.pct === 'number')
+      && !(l.resetsAt && (l.resetsAt + (l.resetsDay ? 86400 : 0)) * 1000 < now()) && counts(l, id, base, chosen));
     if (!live.length) return null;
-    const worst = live.reduce((a, b) => (b.pct > a.pct ? b : a));
-    return { pct: Math.round(worst.pct), resetsAt: worst.resetsAt || null, exhausted: worst.pct >= 100 };
+    const top = live.reduce((a, b) => (weight(b) > weight(a) ? b : a));
+    const exhausted = top.state === 'reached';
+    return Object.assign({ pct: exhausted ? 100 : Math.round(top.pct), resetsAt: top.resetsAt || null, exhausted },
+      top.scope === 'model' ? { model: top.model } : {}, top.resetsDay ? { resetsDay: true } : {});
   }
 
   // For a picker: each model with what is left of the limit it draws on.

@@ -150,8 +150,15 @@ function createApp(cfg, version, options = {}) {
     onPrompt: hooks.turnStarted
   });
   const models = createModels({ cfg, agents, resolvePath, usage, agentLogs });
+  // The limit of the model a session runs now, in the account it was started with.
+  const limitOf = (record) => {
+    if (!record) return null;
+    const seen = agentLogs.get(record.session);
+    const model = (record.usage && record.usage.model) || (seen && seen.model) || record.model;
+    return models.quota(record.agent, model, { account: record.account || 'default' });
+  };
   const sessions = createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish, handedOver: succeeded.of,
-    agentLogs, screenOf: (id) => trait(id, 'screen'), onPrompt: hooks.turnStarted, limitOf: (record) => (record ? models.quota(record.agent, record.model) : null) });
+    agentLogs, screenOf: (id) => trait(id, 'screen'), onPrompt: hooks.turnStarted, limitOf });
   monitor = createMonitor({ sessions, events, observers: [workspaces.observe] });
   events.on('git', ({ ws } = {}) => { if (ws) gitStats.invalidate(ws); });
 

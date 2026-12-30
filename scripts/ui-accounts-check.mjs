@@ -7,8 +7,8 @@
 // Per width it walks: the first-run offer, the accounts dialog, a sign-in from the button to
 // "signed in" (the address offered must be the one the program printed, and only that), a
 // device code, a second account, an API key (which must not come back in the page or in any
-// answer), the meters with one model's limit reached, their panels, and the warning when that
-// model is about to be started.
+// answer), the meters with one model's limit reached, their panels, and, when that model is about
+// to be started, the warning and the mark in the list of models.
 // Screenshots: PREFIX-<step>-W.png. Exit status 1 when a check or the browser complains.
 import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
@@ -119,6 +119,11 @@ for (const width of widths) {
     '--wait', '#nw-limit', '--sleep', '200',
     '--eval', `'warning ' + ${text('#nw-limit')}`,
     '--shot', `${out}-launch`,
+    // The list of models says it too, with the reset, and marks no other family.
+    '--click', '#nw-model', '--wait', '.combo-item.is-out', '--sleep', '200',
+    '--eval', `'out ' + [...document.querySelectorAll('.combo-item.is-out')].map((x) => x.innerText.replace(/\\s+/g, ' ')).join(' | ')`,
+    '--shot', `${out}-picker`,
+    '--key', 'Escape',
     '--click', '#nw-limit .btn', '--sleep', '200',
     '--eval', `'picked ' + document.querySelector('#nw-model').value + ' ' + document.querySelector('#nw-limit').hidden`,
   ], { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' });
@@ -138,6 +143,7 @@ for (const width of widths) {
   has('code', /^GH0S-TDEV1 https:\/\/auth\.openai\.com\/codex\/device$/);
   has('key', /ending in tail.* hidden$/);
   has('warning', /The limit for Fable is reached.*opus sonnet haiku/);
+  has('out', /^Fable \(latest\)[^|]*limit reached · Resets on [^|]+ \| Fable 5\.2[^|]*limit reached · Resets on [^|]+$/);
   has('picked', /^opus true$/);
   const answers = await Promise.all(['/accounts', '/sessions', '/usage', '/agents'].map((p) => fetch(`${origin}/api${p}`, { headers: { connection: 'close' } }).then((r) => r.text())));
   check(!answers.some((a) => a.includes(KEY)), `${width}: the API key came back in an answer`);
