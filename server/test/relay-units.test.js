@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const P = require('path');
+const vm = require('vm');
 const noise = require('../modules/relay/noise');
 const ws = require('../modules/relay/ws');
 const { allowedPath } = require('../modules/relay/upstream');
@@ -234,9 +235,26 @@ test('settings: off by default, https only, and only this machine behind it', ()
   for (const value of ['http://192.0.2.1', 'https://127.0.0.1', 'http://example.com', 'http://127.0.0.1/x']) assert.throws(() => target(value), value);
 });
 
-test('the page of the relay is complete: every file it names is there', () => {
-  const sw = fs.readFileSync(P.join(SHELL, '..', 'sw.js'), 'utf8');
-  const names = [...sw.matchAll(/'(\/_relay\/[\w.-]+)'/g)].map((m) => m[1]);
-  assert.ok(names.length > 4);
-  for (const name of names) assert.ok(fs.existsSync(P.join(SHELL, '..', name)), name);
+test('the page of the relay: every file is there and known to its service worker, under a version that changes with them', () => {
+  const root = P.join(SHELL, '..');
+  const sw = fs.readFileSync(P.join(root, 'sw.js'), 'utf8');
+  const files = [...vm.runInNewContext(/const FILES = (\[[\s\S]*?\]);/.exec(sw)[1])];
+  const there = fs.readdirSync(SHELL).map((name) => `/_relay/${name}`);
+  assert.deepStrictEqual(files.filter((f) => f.startsWith('/_relay/')).sort(), there.sort());
+  const hash = crypto.createHash('sha256');
+  for (const f of files) hash.update(f).update(fs.readFileSync(P.join(root, f === '/' ? 'index.html' : f)));
+  const version = hash.digest('hex').slice(0, 12);
+  // Phones keep the old files until this changes.
+  assert.strictEqual(/const VERSION = '(\w+)'/.exec(sw)[1], version, `set VERSION in relay/shell/sw.js to '${version}'`);
+});
+
+test('the page of the relay says everything in four languages', async () => {
+  const { strings } = await load('strings.mjs');
+  const vars = (text) => (text.match(/\{\w+\}/g) || []).sort().join();
+  for (const [key, row] of Object.entries(strings)) {
+    assert.strictEqual(row.length, 4, key);
+    for (const text of row) assert.ok(text && vars(text) === vars(row[0]), `${key}: ${text}`);
+  }
+  const page = fs.readFileSync(P.join(SHELL, 'page.mjs'), 'utf8');
+  for (const [, key] of page.matchAll(/\bt\('(\w+)'[,)]/g)) assert.ok(strings[key], key);
 });
