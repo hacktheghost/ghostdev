@@ -10,6 +10,7 @@ const P = require('path');
 const net = require('net');
 const http = require('http');
 const { createHarness, waitFor } = require('./helpers/server-harness');
+const { needsPortScan } = require('./helpers/platform');
 
 const box = createHarness('gdpree-');
 test.after(box.cleanup);
@@ -45,7 +46,7 @@ const upgrade = (port, path, cookie) => new Promise((resolve, reject) => {
   socket.setTimeout(5000, () => socket.destroy());
 });
 
-test('a dev server started in a workspace terminal is listed, then opened on the preview origin', async () => {
+test('a dev server started in a workspace terminal is listed, then opened on the preview origin', { skip: needsPortScan }, async () => {
   let app = await box.boot();
   for (const name of ['front', 'other']) fs.mkdirSync(P.join(box.root, name));
   const create = async (name) => {

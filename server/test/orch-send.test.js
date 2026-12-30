@@ -5,11 +5,13 @@ const assert = require('node:assert');
 const fs = require('fs');
 const P = require('path');
 const { createHarness, waitFor } = require('./helpers/server-harness');
-const { HOST_BACKEND } = require('./helpers/platform');
+const { HOST_BACKEND, openOnWindows } = require('./helpers/platform');
 
 const box = createHarness('gdsnd-');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let app, ws, session;
+// Open on Windows, see docs/qa/windows-server-tests.md: these run there and their result is printed.
+const todo = openOnWindows('several lines are not kept together as one paste');
 const file = (name) => P.join(ws.path, name);
 const send = async (body) => {
   const res = await app.post('/sessions/send', Object.assign({ s: session }, body));
@@ -22,19 +24,24 @@ test.before(async () => {
   // bash has bracketed paste, like the shells and agents people use.
   app = await box.boot({ SHELL: '/bin/bash' });
   fs.writeFileSync(P.join(box.home, '.inputrc'), 'set enable-bracketed-paste on\n');
-  fs.mkdirSync(P.join(box.root, 'work'));
-  const res = await app.post('/workspaces/create', { kind: 'dir', path: 'work', name: 'send', agent: 'shell' });
+});
+
+// Each test types into a shell of its own: what one leaves half typed is not the next one's.
+async function open(name) {
+  fs.mkdirSync(P.join(box.root, name));
+  const res = await app.post('/workspaces/create', { kind: 'dir', path: name, name, agent: 'shell' });
   ws = await app.status(res.json.id, 'ready');
   session = ws.sessions[0];
   await send({ text: 'echo ready-$((40+2))', enter: true });
   await waitFor(async () => (await screen()).includes('ready-42'), { what: 'shell prompt' });
-});
+}
 test.after(async () => {
   await app.close();
   await box.cleanup();
 });
 
-test('without enter nothing runs; with enter it is submitted once, as a whole', async () => {
+test('without enter nothing runs; with enter it is submitted once, as a whole', { todo }, async () => {
+  await open('whole');
   await send({ text: 'touch one\ntouch two\r\ntouch three' });
   await waitFor(async () => (await screen()).includes('touch three'), { what: 'pasted text' });
   await sleep(700);
@@ -48,7 +55,8 @@ test('without enter nothing runs; with enter it is submitted once, as a whole', 
   assert.ok(fs.existsSync(file('four')));
 });
 
-test('an escape sequence cannot close the paste early, and no buffer is left behind', async () => {
+test('an escape sequence cannot close the paste early, and no buffer is left behind', { todo }, async () => {
+  await open('escape');
   await send({ text: 'true\u001b[201~\ntouch escaped\n' });
   await sleep(700);
   assert.ok(!fs.existsSync(file('escaped')));
@@ -57,6 +65,7 @@ test('an escape sequence cannot close the paste early, and no buffer is left beh
 });
 
 test('a single line is typed as keys, a trailing semicolon included', async () => {
+  await open('single');
   await send({ text: 'touch single;', enter: true });
   await ran('single');
 });

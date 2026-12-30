@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const P = require('path');
+const { WIN } = require('./helpers/platform');
 const { createHarness } = require('./helpers/server-harness');
 const { buildCommand, checkOptions } = require('../lib/agents');
 const { loadConfig } = require('../lib/config');
@@ -122,9 +123,18 @@ test('prompts can be given on stdin or behind a flag', async () => {
     await require('./helpers/server-harness').waitFor(() => fs.existsSync(`${got}.done`), { what: 'agent output' });
     return fs.readFileSync(got, 'utf8');
   };
-  const stdin = { id: 'on-stdin', name: 'S', command: 'sh', args: ['-c', 'cat > got; touch got.done'], promptArg: 'stdin' };
-  assert.strictEqual(await run(stdin, 'line one\n-line two'), 'line one\n-line two');
-  const flag = { id: 'on-flag', name: 'F', command: 'sh', args: ['-c', 'printf "%s|" "$0" "$@" > got; touch got.done'], promptArg: 'flag:--say' };
+  const script = P.join(box.tmp, 'prompted.js');
+  fs.writeFileSync(script, `
+    const fs = require('fs');
+    const [, , how, ...rest] = process.argv;
+    fs.writeFileSync('got', how === 'stdin' ? fs.readFileSync(0) : rest.map((a) => a + '|').join(''));
+    fs.writeFileSync('got.done', '');
+  `);
+  const stdin = { id: 'on-stdin', name: 'S', command: process.execPath, args: [script, 'stdin'], promptArg: 'stdin' };
+  if (WIN) { // the session host cannot do that there yet: refused with a reason
+    await assert.rejects(run(stdin, 'line one\n-line two'), /standard input, which does not work on Windows yet/);
+  } else assert.strictEqual(await run(stdin, 'line one\n-line two'), 'line one\n-line two');
+  const flag = { id: 'on-flag', name: 'F', command: process.execPath, args: [script, 'argv'], promptArg: 'flag:--say' };
   assert.strictEqual(await run(flag, 'hello'), '--say|hello|');
 });
 

@@ -7,6 +7,8 @@ const fs = require('fs');
 const http = require('http');
 const P = require('path');
 const { createProjectBox, FAKE_AGENT } = require('./helpers/orch-harness');
+const { nodeProgram } = require('./helpers/programs');
+const { adaptAgy } = require('./helpers/agy-fixture');
 
 const FIXTURE = fs.readFileSync(P.join(__dirname, 'fixtures', 'chat', 'session.jsonl'), 'utf8');
 const AGY_FIXTURE = fs.readFileSync(P.join(__dirname, 'fixtures', 'chat', 'antigravity.jsonl'), 'utf8');
@@ -16,8 +18,7 @@ test.before(async () => {
   ctx = await createProjectBox('gdchat-', { ANTIGRAVITY_APP_DATA_DIR: '' });
   app = ctx.app();
   await ctx.ok(app.post('/agents/save', { id: 'claudish', name: 'Claudish', command: process.execPath, args: [FAKE_AGENT, '--agent'], detect: 'claude-hooks' }));
-  const fakeAgy = P.join(ctx.box.home, 'agy');
-  fs.writeFileSync(fakeAgy, `#!${process.execPath}\nrequire(${JSON.stringify(FAKE_AGENT)});\n`, { mode: 0o755 });
+  const fakeAgy = nodeProgram(ctx.box.home, 'agy', `require(${JSON.stringify(FAKE_AGENT)});\n`);
   await ctx.ok(app.post('/agents/save', { id: 'agyish', name: 'Agyish', command: fakeAgy, args: ['--agent'], detect: 'activity' }));
 });
 test.after(() => ctx.cleanup());
@@ -89,7 +90,7 @@ test('an Antigravity (agy) session serves its workspace transcript and pushes li
   fs.mkdirSync(P.join(agyRoot, 'cache'), { recursive: true });
   fs.mkdirSync(logDir, { recursive: true });
   const wsPath = ctx.app().server.app.parts.workspaces.path(ws.id);
-  const lines = AGY_FIXTURE.replaceAll('/tmp/gd-agy-throwaway', wsPath).trim().split('\n');
+  const lines = adaptAgy(AGY_FIXTURE, wsPath).trim().split('\n');
   const file = P.join(logDir, 'transcript_full.jsonl');
   fs.writeFileSync(file, `${lines.slice(0, 5).join('\n')}\n`);
   fs.writeFileSync(P.join(agyRoot, 'cache', 'last_conversations.json'), JSON.stringify({ [wsPath]: cid }));

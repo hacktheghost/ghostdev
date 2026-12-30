@@ -42,7 +42,7 @@ function box(t, options = {}) {
   };
   const mod = chat.register(app, Object.assign({ feedMs: 10, settleMs: 20 }, options));
   // The module first, then its folder: Windows does not remove a folder with a file still open in it.
-  t.after(() => { listeners.shutdown({ waitUntil() {} }); rmTree(tmp); });
+  t.after(() => { listeners.shutdown({ waitUntil() {} }); return rmTree(tmp); });
   const file = P.join(project, 'session-1.jsonl');
   const get = (path, query = {}) => routes[path](null, null, new URLSearchParams(query));
   return {

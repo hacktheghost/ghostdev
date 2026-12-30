@@ -7,6 +7,8 @@ const os = require('os');
 const P = require('path');
 const { parseAntigravityUsage, createAntigravityUsage } = require('../lib/usage-antigravity');
 const { createHarness, waitFor } = require('./helpers/server-harness');
+const { nodeProgram } = require('./helpers/programs');
+const { rmTree } = require('./helpers/platform');
 
 const SAMPLE = [
   'Gemini Models\tWeekly Limit Remaining\t96%\t2027-01-05T04:22:19Z',
@@ -18,13 +20,9 @@ const SAMPLE = [
 const SAMPLE_WEEKLY_TS = Math.floor(Date.parse('2027-01-05T04:22:19Z') / 1000);
 const SAMPLE_5H_TS = Math.floor(Date.parse('2026-12-29T09:22:19Z') / 1000);
 
-const SYS_PATH = '/usr/bin:/bin';
-
-function makeFakeAgy(dir, scriptBody) {
-  const file = P.join(dir, 'agy');
-  fs.writeFileSync(file, `#!/bin/sh\n${scriptBody}\n`, { mode: 0o755 });
-  return file;
-}
+// A stand-in `agy` in `dir`; `body` is Node, with `fs` at hand.
+const makeFakeAgy = (dir, body) => nodeProgram(dir, 'agy', `const fs = require('fs');\n${body}\n`);
+const js = JSON.stringify; // a value as source text
 
 // ---- pure parser ----
 
@@ -87,9 +85,9 @@ test('poller reads a fake agy on PATH and respects the polling interval', async 
   const counter = P.join(tmp, 'calls');
   try {
     makeFakeAgy(tmp, [
-      `echo x >> '${counter}'`,
-      'if [ "$1" != "usage" ]; then exit 2; fi',
-      `printf 'Gemini Models\\tWeekly Limit Remaining\\t96%%\\t2027-01-05T04:22:19Z\\nGemini Models\\tFive Hour Limit Remaining\\t85%%\\t2026-12-29T09:22:19Z\\n'`
+      `fs.appendFileSync(${js(counter)}, 'x\\n');`,
+      'if (process.argv[2] !== "usage") process.exit(2);',
+      `process.stdout.write(${js('Gemini Models\tWeekly Limit Remaining\t96%\t2027-01-05T04:22:19Z\nGemini Models\tFive Hour Limit Remaining\t85%\t2026-12-29T09:22:19Z\n')});`
     ].join('\n'));
     const changes = [];
     const logs = [];
@@ -122,7 +120,7 @@ test('poller reads a fake agy on PATH and respects the polling interval', async 
       poller.stop();
     }
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    await rmTree(tmp);
   }
 });
 
@@ -154,15 +152,15 @@ test('poller logs failures and unparseable output once, not on every poll', asyn
   try {
     fs.writeFileSync(modeFile, 'fail');
     makeFakeAgy(tmp, [
-      `mode=$(cat '${modeFile}')`,
-      'if [ "$mode" = "fail" ]; then echo "not signed in" >&2; exit 1; fi',
-      'if [ "$mode" = "garbage" ]; then echo "Please sign in first"; exit 0; fi',
-      `printf 'Gemini Models\\tFive Hour Limit Remaining\\t75%%\\t\\n'`
+      `const mode = fs.readFileSync(${js(modeFile)}, 'utf8');`,
+      'if (mode === "fail") { console.error("not signed in"); process.exitCode = 1; }',
+      'else if (mode === "garbage") console.log("Please sign in first");',
+      `else process.stdout.write(${js('Gemini Models\tFive Hour Limit Remaining\t75%\t\n')});`
     ].join('\n'));
     const logs = [];
     const poller = createAntigravityUsage({
-      cfg: { env: { PATH: `${tmp}:${SYS_PATH}` } },
-      resolvePath: async () => `${tmp}:${SYS_PATH}`,
+      cfg: { env: { PATH: tmp } },
+      resolvePath: async () => tmp,
       log: (m) => logs.push(m)
     });
     try {
@@ -185,18 +183,18 @@ test('poller logs failures and unparseable output once, not on every poll', asyn
       poller.stop();
     }
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    await rmTree(tmp);
   }
 });
 
 test('poller times out a slow agy and returns null', async () => {
   const tmp = fs.mkdtempSync(P.join(os.tmpdir(), 'gdagy-slow-'));
   try {
-    makeFakeAgy(tmp, 'sleep 5');
+    makeFakeAgy(tmp, 'setTimeout(() => {}, 5000);');
     const logs = [];
     const poller = createAntigravityUsage({
-      cfg: { env: { PATH: `${tmp}:${SYS_PATH}` } },
-      resolvePath: async () => `${tmp}:${SYS_PATH}`,
+      cfg: { env: { PATH: tmp } },
+      resolvePath: async () => tmp,
       timeoutMs: 120,
       log: (m) => logs.push(m)
     });
@@ -212,7 +210,7 @@ test('poller times out a slow agy and returns null', async () => {
       poller.stop();
     }
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    await rmTree(tmp);
   }
 });
 
@@ -221,14 +219,14 @@ test('poller stops polling when idle and no event-stream client is connected', a
   const counter = P.join(tmp, 'calls');
   try {
     makeFakeAgy(tmp, [
-      `echo x >> '${counter}'`,
-      `printf 'Gemini Models\\tFive Hour Limit Remaining\\t90%%\\t\\n'`
+      `fs.appendFileSync(${js(counter)}, 'x\\n');`,
+      `process.stdout.write(${js('Gemini Models\tFive Hour Limit Remaining\t90%\t\n')});`
     ].join('\n'));
     let clock = 1000;
     let clientCount = 0;
     const poller = createAntigravityUsage({
-      cfg: { env: { PATH: `${tmp}:${SYS_PATH}` } },
-      resolvePath: async () => `${tmp}:${SYS_PATH}`,
+      cfg: { env: { PATH: tmp } },
+      resolvePath: async () => tmp,
       clients: () => clientCount,
       intervalMs: 60,
       idleMs: 100,
@@ -254,7 +252,7 @@ test('poller stops polling when idle and no event-stream client is connected', a
       poller.stop();
     }
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    await rmTree(tmp);
   }
 });
 
@@ -262,7 +260,7 @@ test('GHOSTDEV_ANTIGRAVITY_USAGE=off disables polling completely', async () => {
   const tmp = fs.mkdtempSync(P.join(os.tmpdir(), 'gdagy-off-'));
   const marker = P.join(tmp, 'called');
   try {
-    makeFakeAgy(tmp, `touch '${marker}'`);
+    makeFakeAgy(tmp, `fs.writeFileSync(${js(marker)}, '');`);
     const poller = createAntigravityUsage({
       cfg: { env: { PATH: tmp, GHOSTDEV_ANTIGRAVITY_USAGE: 'off' } },
       resolvePath: async () => tmp
@@ -273,7 +271,7 @@ test('GHOSTDEV_ANTIGRAVITY_USAGE=off disables polling completely', async () => {
     assert.strictEqual(fs.existsSync(marker), false);
     poller.stop();
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    await rmTree(tmp);
   }
 });
 
@@ -283,16 +281,11 @@ test('GET /usage and the usage event expose antigravity alongside existing field
   const box = createHarness('gdagy-route-');
   const fakeBin = P.join(box.tmp, 'agybin');
   fs.mkdirSync(fakeBin);
-  makeFakeAgy(fakeBin, [
-    'printf "Gemini Models\\tWeekly Limit Remaining\\t96%%\\t2027-01-05T04:22:19Z\\n"',
-    'printf "Gemini Models\\tFive Hour Limit Remaining\\t85%%\\t2026-12-29T09:22:19Z\\n"',
-    'printf "Claude and GPT models\\tWeekly Limit Remaining\\t100%%\\t\\n"',
-    'printf "Claude and GPT models\\tFive Hour Limit Remaining\\t100%%\\t\\n"'
-  ].join('\n'));
+  makeFakeAgy(fakeBin, `process.stdout.write(${js(`${SAMPLE}\n`)});`);
   try {
     const app = await box.boot({
       GHOSTDEV_ANTIGRAVITY_USAGE: 'on',
-      PATH: `${fakeBin}:${process.env.PATH || '/usr/bin:/bin'}`
+      PATH: `${fakeBin}${P.delimiter}${process.env.PATH || '/usr/bin:/bin'}`
     });
     const stream = app.subscribe();
     const ev = await stream.wait('usage', (u) => u && u.antigravity !== null);
@@ -316,7 +309,7 @@ test('GET /usage and the usage event expose antigravity alongside existing field
     // When disabled, /usage reports antigravity: null.
     const disabledApp = await box.boot({
       GHOSTDEV_ANTIGRAVITY_USAGE: 'off',
-      PATH: `${fakeBin}:${process.env.PATH || '/usr/bin:/bin'}`
+      PATH: `${fakeBin}${P.delimiter}${process.env.PATH || '/usr/bin:/bin'}`
     });
     const offUsage = await disabledApp.get('/usage');
     assert.deepStrictEqual(offUsage, { fiveHour: null, sevenDay: null, antigravity: null });

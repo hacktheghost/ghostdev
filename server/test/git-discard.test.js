@@ -248,6 +248,9 @@ test('what cannot be discarded in parts', async () => {
   assert.strictEqual(bytes(dir, 'menu.l1'), 'cafe\nx\n');
 });
 
+// Each round is some twenty git processes, and starting one takes ten times as long on Windows:
+// 60 rounds were 75 seconds of the CI job.
+const ROUNDS = WIN ? 20 : 60;
 test('property: random selections are discarded exactly, with the index untouched', async () => {
   let seed = 23;
   const random = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
@@ -266,7 +269,7 @@ test('property: random selections are discarded exactly, with the index untouche
     return out;
   };
 
-  const cases = Array.from({ length: 60 }, (_, i) => {
+  const cases = Array.from({ length: ROUNDS }, (_, i) => {
     const committed = Array.from({ length: 1 + random(12) }, line);
     const staged = edit(committed);
     return { path: `f${i}`, committed: content(committed), staged: content(staged), worktree: content(edit(staged)) };
@@ -294,5 +297,5 @@ test('property: random selections are discarded exactly, with the index untouche
     }
     assert.strictEqual(index(dir, c.path), c.staged);
   }
-  assert.ok(applied > 100, `only ${applied} selections were exercised`);
+  assert.ok(applied > (WIN ? 30 : 100), `only ${applied} selections were exercised`);
 });

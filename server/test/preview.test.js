@@ -18,6 +18,7 @@ const preview = require('../modules/preview');
 const { listPorts, parseAddress, loopbackFor } = require('../modules/preview/ports');
 const { createInspector } = require('../lib/inspector');
 const { heldPort } = require('./helpers/ports');
+const { WIN, needsPortScan } = require('./helpers/platform');
 
 const tmp = fs.mkdtempSync(P.join(os.tmpdir(), 'gdprev-'));
 const children = [];
@@ -57,7 +58,10 @@ function devServer(name, { host = '127.0.0.1', nested = false, from = 0 } = {}) 
     child.on('exit', () => reject(new Error(`${name} did not start`)));
   });
 }
-const stop = (child) => { try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { /* gone */ } };
+// Windows has no process groups: a negative pid is no process there, and a child left running
+// keeps the output of this file open, which `node --test` waits for (it once held a CI job for
+// half an hour after the last test).
+const stop = (child) => { try { if (WIN) child.kill(); else process.kill(-child.pid, 'SIGKILL'); } catch (e) { /* gone */ } };
 
 const panes = new Map(); // session name -> pid
 const workspaces = new Map();
@@ -135,6 +139,7 @@ async function boot({ env, cfg = {}, state = 'state', options = {} } = {}) {
 
 let one, two, nested, six;
 test.before(async () => {
+  if (needsPortScan) return; // no test that uses them runs
   one = await devServer('one');
   two = await devServer('two');
   nested = await devServer('nested', { nested: true });
@@ -178,7 +183,7 @@ test('address parsing', () => {
     ['127.0.0.1', '::1', '::1', '127.0.0.53', '127.0.0.1', null, null]);
 });
 
-test('lists what the processes below the sessions of a workspace listen on', async () => {
+test('lists what the processes below the sessions of a workspace listen on', { skip: needsPortScan }, async () => {
   const app = await boot();
   const reply = await app.call('GET', '/preview/ports?ws=aaaaaaaa');
   assert.strictEqual(reply.status, 200);
@@ -198,7 +203,7 @@ test('lists what the processes below the sessions of a workspace listen on', asy
   assert.deepStrictEqual((await app.list('eeeeeeee')).ports, []);
 });
 
-test('never lists the server own ports, the preview one, low ports or an excluded one', async () => {
+test('never lists the server own ports, the preview one, low ports or an excluded one', { skip: needsPortScan }, async () => {
   const app = await boot();
   const seen = (await app.list('cccccccc')).ports.map((p) => p.port);
   assert.ok(!seen.includes(app.port) && !seen.includes(app.previewPort));
@@ -211,7 +216,7 @@ test('never lists the server own ports, the preview one, low ports or an exclude
   assert.ok(!(await listPorts([one.pid], { minPort: one.port + 1 })).length);
 });
 
-test('ports and ticket route errors', async () => {
+test('ports and ticket route errors', { skip: needsPortScan }, async () => {
   const app = await boot();
   assert.strictEqual((await app.call('GET', '/preview/ports')).status, 400);
   assert.strictEqual((await app.call('GET', '/preview/ports?ws=zzzzzzzz')).status, 404);
@@ -233,7 +238,7 @@ test('ports and ticket route errors', async () => {
   assert.strictEqual((await app.call('POST', '/preview/options', { ws: 'aaaaaaaa', port: one.port })).json.code, 'preview.keepPrefix');
 });
 
-test('proxies an allowed port; no ticket for any other', async () => {
+test('proxies an allowed port; no ticket for any other', { skip: needsPortScan }, async () => {
   const app = await boot();
   const issued = (await app.ticket('aaaaaaaa', one.port)).json.url;
   assert.match(issued, new RegExp(`^${app.origin}/aaaaaaaa/${one.port}/\\?gdp_ticket=\\d+\\.[\\w-]+\\.[\\w-]+$`));
@@ -261,7 +266,7 @@ test('proxies an allowed port; no ticket for any other', async () => {
   assert.deepStrictEqual([unlisted.notListening, unlisted.code, unlisted.params], [true, 'preview.notListening', { port: two.port }]);
 });
 
-test('a port that opens is usable at once, one that closes is refused despite the cookie', async () => {
+test('a port that opens is usable at once, one that closes is refused despite the cookie', { skip: needsPortScan }, async () => {
   const app = await boot();
   assert.strictEqual((await app.ticket('eeeeeeee', 19389)).status, 403);
   const late = await devServer('late');
@@ -276,7 +281,7 @@ test('a port that opens is usable at once, one that closes is refused despite th
 });
 
 // SEC-12: a scan is reused for cacheMs, but it approves a listener, not a port number.
-test('a port taken over by a process outside the workspace is refused within the cache window', async () => {
+test('a port taken over by a process outside the workspace is refused within the cache window', { skip: needsPortScan }, async () => {
   const app = await boot({ options: { cacheMs: 60000 } });
   // Its own port, from the kernel: one probed as free beforehand may be gone when it is bound.
   const mine = await devServer('mine');
@@ -306,7 +311,7 @@ test('a port taken over by a process outside the workspace is refused within the
   stop(again.child);
 });
 
-test('options: keepPrefix is validated, persisted and dropped with the workspace', async () => {
+test('options: keepPrefix is validated, persisted and dropped with the workspace', { skip: needsPortScan }, async () => {
   const app = await boot({ state: 'options' });
   const set = (body, headers) => app.call('POST', '/preview/options', body, headers);
   assert.deepStrictEqual((await set({ ws: 'aaaaaaaa', port: one.port, keepPrefix: true })).json, { ws: 'aaaaaaaa', port: one.port, keepPrefix: true });
@@ -328,7 +333,7 @@ test('options: keepPrefix is validated, persisted and dropped with the workspace
   assert.deepStrictEqual(app.api.store.get('keepPrefix'), {});
 });
 
-test('the listener closes on shutdown', async () => {
+test('the listener closes on shutdown', { skip: needsPortScan }, async () => {
   const app = await boot();
   assert.strictEqual((await app.browse('/aaaaaaaa/19389/')).status, 401);
   app.events.emit('shutdown', {});
@@ -337,7 +342,7 @@ test('the listener closes on shutdown', async () => {
   assert.strictEqual((await app.list('bbbbbbbb')).proxy, false);
 });
 
-test('without a port the proxy is simply off', async () => {
+test('without a port the proxy is simply off', { skip: needsPortScan }, async () => {
   logged.length = 0;
   const app = await boot({ env: { GHOSTDEV_PREVIEW_ORIGIN: 'http://127.0.0.1:19349' } });
   assert.deepStrictEqual(logged, []);
@@ -347,7 +352,7 @@ test('without a port the proxy is simply off', async () => {
   assert.deepStrictEqual([ticket.status, ticket.json.proxy, ticket.json.code], [409, false, 'preview.off']);
 });
 
-test('refuses to start, and says why, when the origin is not a separate one', async (t) => {
+test('refuses to start, and says why, when the origin is not a separate one', { skip: needsPortScan }, async (t) => {
   // Held while the refusals are checked: no other process can be the one that answers there.
   const held = await heldPort();
   t.after(held.release);
@@ -397,12 +402,12 @@ test('refuses to start, and says why, when the origin is not a separate one', as
   fine.module.close();
 });
 
-test('nothing is detected when tmux belongs to another user', async () => {
+test('nothing is detected when tmux belongs to another user', { skip: needsPortScan }, async () => {
   const app = await boot({ cfg: { canLaunch: false } });
   assert.deepStrictEqual((await app.list('aaaaaaaa')).ports, []);
 });
 
-test('a ticket with pick: for the embedded panel only, from an address of the app, with the nonce of the picker', async () => {
+test('a ticket with pick: for the embedded panel only, from an address of the app, with the nonce of the picker', { skip: needsPortScan }, async () => {
   const app = await boot();
   const ws = 'aaaaaaaa';
   const from = { Origin: 'http://192.0.2.7:7680' };
@@ -432,7 +437,7 @@ test('a ticket with pick: for the embedded panel only, from an address of the ap
   assert.strictEqual(await landed.text(), 'one /');
 });
 
-test('a ticket for the embedded panel: where it lands, and who may then frame the preview', async () => {
+test('a ticket for the embedded panel: where it lands, and who may then frame the preview', { skip: needsPortScan }, async () => {
   const app = await boot({ env: undefined, cfg: { publicOrigin: 'https://dev.example.com' } });
   const ws = 'aaaaaaaa';
   const cookie = await app.enter(ws, one.port);
@@ -476,7 +481,7 @@ test('a ticket for the embedded panel: where it lands, and who may then frame th
   assert.strictEqual((await app.ticket(ws, one.port, {}, { embed: 'yes' })).json.code, 'preview.embed');
 });
 
-test('the preview address itself tells a person there is no page; a program gets the plain 404', async () => {
+test('the preview address itself tells a person there is no page; a program gets the plain 404', { skip: needsPortScan }, async () => {
   const app = await boot();
   const asBrowser = await fetch(`${app.origin}/`, { headers: { Accept: 'text/html,application/xhtml+xml', Connection: 'close' } });
   const page = await asBrowser.text();

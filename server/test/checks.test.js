@@ -2,6 +2,7 @@
 // The checks module: CRUD, the runner, the loop after a turn, the gate on finishing a task.
 const test = require('node:test');
 const assert = require('node:assert');
+const { WIN, gitPath } = require('./helpers/platform');
 const fs = require('fs');
 const P = require('path');
 const { execFile } = require('child_process');
@@ -81,7 +82,7 @@ test('checks are validated and saved per project', async () => {
 test('a run happens in the workspace, without server secrets, with its output and exit status', async () => {
   const ws = await make('runner');
   const dir = await wsPath(ws.id);
-  await save({ name: 'pass', command: 'printf "%s|%s|%s\\n" "$TELEGRAM_BOT_TOKEN" "$GHOSTDEV_BASIC_AUTH" "$GHOSTDEV_WORKSPACE"; pwd' });
+  await save({ name: 'pass', command: 'printf "%s|%s|%s\\n" "$TELEGRAM_BOT_TOKEN" "$GHOSTDEV_BASIC_AUTH" "$GHOSTDEV_WORKSPACE"; ' + (WIN ? 'pwd -W' : 'pwd') }); // Git Bash has names of its own for folders; -W is the real one
   await save({ name: 'fail', command: 'printf "\\033[31mboom\\033[0m\\n" >&2; exit 3' });
   await save({ name: 'slow', command: 'echo started; sleep 30', timeoutSec: 1 });
   const stream = app.subscribe();
@@ -89,7 +90,7 @@ test('a run happens in the workspace, without server secrets, with its output an
 
   const pass = await runOne(ws.id, 'pass');
   assert.deepStrictEqual([pass.status, pass.exitCode, pass.trigger], ['passed', 0, 'manual']);
-  assert.strictEqual(pass.outputTail, `||${ws.id}\n${dir}\n`);
+  assert.strictEqual(pass.outputTail, `||${ws.id}\n${gitPath(dir)}\n`);
   assert.ok(pass.startedAt >= pass.queuedAt && pass.endedAt >= pass.startedAt);
   assert.strictEqual(pass.truncated, false);
   const failed = await runOne(ws.id, 'fail');

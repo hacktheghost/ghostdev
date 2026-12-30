@@ -367,6 +367,9 @@ test('a changed symlink target is never staged by halves', async () => {
   assert.strictEqual(index(dir, 'link'), 'new-target');
 });
 
+// Each round is some twenty git processes, and starting one takes ten times as long on Windows:
+// 60 rounds were 75 seconds of the CI job.
+const ROUNDS = WIN ? 20 : 60;
 test('property: random line selections stage and unstage exactly', async () => {
   let seed = 11;
   const random = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
@@ -390,7 +393,7 @@ test('property: random line selections stage and unstage exactly', async () => {
     return some.length ? some : [all[random(all.length)]];
   };
 
-  const cases = Array.from({ length: 60 }, (_, i) => {
+  const cases = Array.from({ length: ROUNDS }, (_, i) => {
     const before = Array.from({ length: 1 + random(12) }, line);
     return { path: `f${i}`, before: content(before), after: content(edit(before)) };
   });
@@ -414,5 +417,5 @@ test('property: random line selections stage and unstage exactly', async () => {
     }
     assert.strictEqual(box.read(dir, c.path), c.after);
   }
-  assert.ok(applied > 100, `only ${applied} selections were exercised`);
+  assert.ok(applied > (WIN ? 30 : 100), `only ${applied} selections were exercised`);
 });

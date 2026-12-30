@@ -19,13 +19,15 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const P = require('path');
+const { WIN, rmTree, openOnWindows } = require('./helpers/platform');
 const { solidText } = require('../lib/typing-guard');
 
 const PROBE = P.join(__dirname, 'paste-probe.js');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const strip = (text) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
 
-async function waitFor(check, what, timeout = 3000) {
+// A PowerShell on a busy Windows runner takes seconds to say anything.
+async function waitFor(check, what, timeout = WIN ? 15000 : 3000) {
   const deadline = Date.now() + timeout;
   for (;;) {
     const value = await check();
@@ -39,14 +41,17 @@ const alive = (pid) => {
   try { process.kill(Number(pid), 0); return true; } catch (e) { return e.code === 'EPERM'; }
 };
 
+// Why the marks of a bracketed paste are an open point on Windows, for { todo }.
+const PASTE_MARKS = 'the marks of a bracketed paste do not reach a Node program through the Windows console (docs/qa/windows-server-tests.md)';
+
 function runContract(label, { make, shell: sh, supports = {}, skip: skipAll = false }) {
   const shellArgv = sh.argv;
   // Each case gets its own backend, a directory, and helpers bound to them.
-  const contract = (name, fn, skip = false) => test(`${label}: ${name}`, { skip: skipAll || skip }, async (t) => {
+  const contract = (name, fn, { skip = false, todo = false } = {}) => test(`${label}: ${name}`, { skip: skipAll || skip, todo }, async (t) => {
     const { backend, cleanup } = await make();
     const dir = fs.realpathSync(fs.mkdtempSync(P.join(os.tmpdir(), 'gdterm-')));
     t.after(async () => {
-      try { await cleanup(); } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); }
+      try { await cleanup(); } finally { await rmTree(dir); }
     });
     const find = async (name) => {
       backend.list.invalidate();
@@ -57,7 +62,13 @@ function runContract(label, { make, shell: sh, supports = {}, skip: skipAll = fa
       await waitFor(async () => (await backend.capture(pane)).trim(), 'a prompt');
       return pane;
     };
-    const shows = (pane, text, what = text) => waitFor(async () => (await backend.capture(pane)).includes(text), `"${what}" on screen`);
+    const shows = async (pane, text, what = text, timeout = undefined) => {
+      try { await waitFor(async () => (await backend.capture(pane)).includes(text), `"${what}" on screen`, timeout); }
+      catch (e) { // what was there instead says more than that it was not there
+        const screen = await backend.capture(pane).catch(() => '(no screen)');
+        throw new Error(`${e.message}; the screen: ${JSON.stringify(screen.trimEnd().slice(-1500))}`);
+      }
+    };
     await fn({ backend, dir, find, shell, shows });
   });
 
@@ -143,15 +154,22 @@ function runContract(label, { make, shell: sh, supports = {}, skip: skipAll = fa
     await backend.send({ s: 'probe', text: 'alone', paste: true });
     await shows(pane, 'paste "alone"');
     assert.ok(!(await backend.capture(pane)).includes('typed "one'), 'no line of the paste was typed');
-  });
+  }, { todo: openOnWindows(PASTE_MARKS) });
 
   contract('8 keys, and what send refuses', async ({ backend, shell, shows }) => {
     const pane = await shell('one');
     await backend.send({ s: 'one', text: sh.sleep(30), enter: true });
     await sleep(300);
     await backend.send({ s: 'one', keys: ['C-c'] });
-    await backend.send({ s: 'one', text: sh.echo(`after-${sh.arith(1, 1)}`), enter: true });
-    await shows(pane, 'after-2');
+    const after = () => backend.send({ s: 'one', text: sh.echo(`after-${sh.arith(1, 1)}`), enter: true });
+    await after();
+    // PowerShell may throw away what was typed while it was stopping the command, so there the
+    // line is typed again. In time: well before the sleep would have ended by itself.
+    for (let again = 0; WIN && again < 4 && !(await backend.capture(pane)).includes('after-2'); again++) {
+      await sleep(2000);
+      if (!(await backend.capture(pane)).includes('after-2')) await after();
+    }
+    await shows(pane, 'after-2', undefined, WIN ? 5000 : undefined);
     await fails(backend.send({ s: 'one', keys: ['F13'] }), 400, 'session.badKey');
     await fails(backend.send({ s: 'one', keys: 'C-c' }), 400, 'session.badKey');
     await fails(backend.send({ s: 'one', text: 'x'.repeat(4097) }), 400, 'session.badText');

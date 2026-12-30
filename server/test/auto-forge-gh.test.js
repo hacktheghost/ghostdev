@@ -33,7 +33,7 @@ const HOUR = 60 * MINUTE;
 const box = createSandbox();
 const mods = [];
 test.before(() => box.program('gh', FAKE_GH));
-test.after(() => { for (const mod of mods) mod.close(); box.cleanup(); });
+test.after(() => { for (const mod of mods) mod.close(); return box.cleanup(); });
 
 const calls = () => box.calls('FAKE_GH_LOG').map((c) => c.args);
 const rules = (...list) => box.ghReplies(list);

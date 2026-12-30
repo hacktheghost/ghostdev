@@ -253,7 +253,7 @@ function createSandbox({ lib = minimalLib } = {}) {
 
     cleanup() {
       for (const server of servers) { server.close(); server.closeAllConnections(); }
-      rmTree(tmp);
+      return rmTree(tmp);
     }
   };
   return sandbox;

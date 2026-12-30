@@ -12,7 +12,7 @@ const { createServer } = require('../../index.js');
 const { resolveTmuxSocket, tmuxSocketArgs } = require('../../lib/config');
 const { createHostDriver } = require('../../lib/host-driver');
 
-const { WIN, HOST_BACKEND } = require('./platform');
+const { WIN, HOST_BACKEND, rmTree } = require('./platform');
 
 const FAKE_AGENT = P.join(__dirname, '..', 'fake-agent.js');
 
@@ -236,6 +236,8 @@ function createHarness(prefix = 'gdws-') {
     for (const server of servers) {
       server.close();
       server.closeAllConnections();
+      // Its last writes, before the folder they go to is removed.
+      if (WIN && server.app) await server.app.stop().catch(() => {});
     }
     servers.clear();
     if (!WIN) {
@@ -245,7 +247,7 @@ function createHarness(prefix = 'gdws-') {
     }
     // The host takes its sessions' processes with it, however it ends.
     await endHosts();
-    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: WIN ? 10 : 3, retryDelay: 200 });
+    await rmTree(tmp);
   }
 
   return { tmp, env, root: dirs.root, outside: dirs.outside, home: dirs.home, fakeDir: dirs.fake, boot, repo, git, tmux, terminal, fakeReport, request, cleanup };

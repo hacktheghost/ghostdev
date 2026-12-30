@@ -8,6 +8,7 @@ const os = require('os');
 const P = require('path');
 const { spawn } = require('child_process');
 const { createHostDriver } = require('../lib/host-driver');
+const { rmTree } = require('./helpers/platform');
 const { runContract } = require('./terminal-contract');
 
 const BIN = process.env.GHOSTDEV_HOST_BIN;
@@ -77,7 +78,7 @@ async function make() {
   } catch (e) {
     try { child.kill('SIGKILL'); } catch (err) { /* gone */ }
     await waitExit(child, 1000);
-    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
+    await rmTree(tmp);
     throw e;
   }
 
@@ -88,7 +89,7 @@ async function make() {
       try { await backend.shutdown(true); } catch (e) { /* already stopped */ }
       backend.close();
       await waitExit(child, 5000);
-      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
+      await rmTree(tmp);
     }
   };
 }
@@ -139,7 +140,7 @@ if (!BIN) {
       await new Promise((resolve) => server.close(() => resolve()));
       await server.app.stop();
       await waitExit(child, 5000);
-      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
+      await rmTree(tmp);
     });
 
     const base = `http://127.0.0.1:${port}`;
@@ -202,7 +203,7 @@ if (!BIN) {
       await new Promise((resolve) => server.close(() => resolve()));
       await server.app.stop();
       await waitExit(child, 5000);
-      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
+      await rmTree(tmp);
     });
 
     const base = `http://127.0.0.1:${port}`;

@@ -1,5 +1,6 @@
 'use strict';
-// Unit tests for server/lib/host-driver.js against an in-process fake host over a Unix socket.
+// Unit tests for server/lib/host-driver.js against an in-process fake host over a Unix socket
+// (a named pipe on Windows).
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -7,6 +8,7 @@ const net = require('net');
 const os = require('os');
 const P = require('path');
 const { createHostDriver, MAX_FRAME } = require('../lib/host-driver');
+const { rmTree } = require('./helpers/platform');
 const { SECRET_ENV, cleanEnv } = require('../lib/exec');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -126,15 +128,18 @@ function createFakeHost(endpoint, { token = 'tok-1', wsPort = 43210, handler } =
   };
 }
 
+// Where the fake host listens: a socket in the folder, and on Windows a pipe named after it.
+const endpointIn = (dir) => (process.platform === 'win32' ? `\\\\.\\pipe\\${P.basename(dir)}` : P.join(dir, 'host.sock'));
+
 function makeTempDir(t) {
   const dir = fs.realpathSync(fs.mkdtempSync(P.join(os.tmpdir(), 'gdhostdrv-')));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
+  t.after(() => rmTree(dir));
   return dir;
 }
 
 test('framing: split chunks, coalesced frames, out-of-order replies, and setDefaults after hello', async (t) => {
   const dir = makeTempDir(t);
-  const endpoint = P.join(dir, 'host.sock');
+  const endpoint = endpointIn(dir);
   let firstReq = null;
 
   const host = createFakeHost(endpoint, {
@@ -178,7 +183,7 @@ test('framing: split chunks, coalesced frames, out-of-order replies, and setDefa
 
 test('framing: an over-long frame closes the socket and rejects pending calls', async (t) => {
   const dir = makeTempDir(t);
-  const endpoint = P.join(dir, 'host.sock');
+  const endpoint = endpointIn(dir);
   const host = createFakeHost(endpoint, {
     handler(req, sock) {
       if (req.m === 'list') {
@@ -201,7 +206,7 @@ test('framing: an over-long frame closes the socket and rejects pending calls', 
 
 test('error mapping covers every host error code and local validation rejects before sending', async (t) => {
   const dir = makeTempDir(t);
-  const endpoint = P.join(dir, 'host.sock');
+  const endpoint = endpointIn(dir);
   const errorMap = {
     'e-notfound': { code: 'not_found', message: 'missing' },
     'e-exists': { code: 'exists', message: 'duplicate' },
@@ -269,7 +274,7 @@ test('error mapping covers every host error code and local validation rejects be
 
 test('unauthorized and incompatible handshakes reject with 500 session.backendUnavailable', async (t) => {
   const dir = makeTempDir(t);
-  const endpoint = P.join(dir, 'host.sock');
+  const endpoint = endpointIn(dir);
   const host = createFakeHost(endpoint, { token: 'right-token' });
   await host.listen();
   t.after(() => host.close());
@@ -285,7 +290,7 @@ test('unauthorized and incompatible handshakes reject with 500 session.backendUn
 
 test('request timeout rejects with 500 session.backendUnavailable while other requests keep working', async (t) => {
   const dir = makeTempDir(t);
-  const endpoint = P.join(dir, 'host.sock');
+  const endpoint = endpointIn(dir);
   const host = createFakeHost(endpoint, {
     handler(req) {
       if (req.m === 'has' && req.p.name === 'hang') return undefined; // never replies
@@ -305,7 +310,7 @@ test('request timeout rejects with 500 session.backendUnavailable while other re
 
 test('disconnect rejects in-flight and new calls; reconnects with backoff, re-reads host.json and resends setDefaults', async (t) => {
   const dir = makeTempDir(t);
-  const endpoint = P.join(dir, 'host.sock');
+  const endpoint = endpointIn(dir);
   const infoPath = P.join(dir, 'host.json');
   fs.writeFileSync(infoPath, JSON.stringify({ endpoint, token: 'tok-1', protocol: 1 }));
 
@@ -352,7 +357,7 @@ test('disconnect rejects in-flight and new calls; reconnects with backoff, re-re
 
 test('list is cached for 1 s and invalidated by changed and exit events', async (t) => {
   const dir = makeTempDir(t);
-  const endpoint = P.join(dir, 'host.sock');
+  const endpoint = endpointIn(dir);
   let listCalls = 0;
   let sessions = [{ name: 'a', windows: 1, attached: false, created: 1, activity: 1, cwd: '/tmp', cmd: 'bash', panes: [] }];
 
@@ -400,7 +405,7 @@ test('app selects host driver when GHOSTDEV_TERMINAL=host and keeps tmux as defa
   const { createApp } = require('../lib/app');
   const { loadConfig } = require('../lib/config');
   const dir = makeTempDir(t);
-  const endpoint = P.join(dir, 'host.sock');
+  const endpoint = endpointIn(dir);
   const host = createFakeHost(endpoint, { token: 'tok-app', handler: (req) => (req.m === 'list' ? { sessions: [] } : {}) });
   await host.listen();
   t.after(() => host.close());

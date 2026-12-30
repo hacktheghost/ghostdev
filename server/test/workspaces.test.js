@@ -71,7 +71,8 @@ test('the prompt reaches the agent byte for byte', async () => {
     '-n "double" \'single\' $HOME `id` $(touch owned) ; rm -rf x ;',
     '--help\n\nsecond paragraph with trailing newlines\n\n',
     'unicode: ñandú 漢字 🚀 and a backslash \\ plus \\; and #{pane_id} #(touch owned2)',
-    'x'.repeat(60 * 1024)
+    // A command line on Windows holds 32,767 characters, everything included; more is refused, below.
+    'x'.repeat(WIN ? 30000 : 60 * 1024)
   ];
   for (const [i, prompt] of prompts.entries()) {
     const ws = await create({ name: `nasty ${i}`, agent: 'fake', prompt });
@@ -80,6 +81,10 @@ test('the prompt reaches the agent byte for byte', async () => {
     assert.strictEqual(report.prompt, prompt, `prompt ${i}`);
   }
   assert.ok(!fs.existsSync(P.join(repo, 'owned')) && !fs.existsSync(P.join(box.root, 'owned2')));
+  if (WIN) {
+    const ws = await create({ name: 'nasty long', agent: 'fake', prompt: 'x'.repeat(60 * 1024) });
+    assert.match((await app.status(ws.id, 'error')).error, /prompt this long on Windows/);
+  }
   const tooLong = await app.post('/workspaces/create', { projectId: project.id, name: 'big', agent: 'fake', prompt: 'x'.repeat(70 * 1024) });
   assert.strictEqual(tooLong.status, 400);
 });
