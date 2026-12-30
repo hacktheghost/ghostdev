@@ -81,7 +81,7 @@ A phone's keyboard edits a text field: it composes words, replaces them (predict
 - **Side panel**: the open panel shows its name, the others their icon. Those that do not fit are in the "..." menu, which lists all of them by name. No row of tabs scrolls sideways without saying so.
 - **Top bar**: the worst of the machine and its host when it is in trouble, and a usage limit once it is reached. The rest is under "more": node status and usage limits.
 
-`scripts/ui-reach-check.mjs` holds these places to it, on phones, tablets and desktops, in the four languages: a control that is cut off, covered, or behind a hidden scrollbar is a failure.
+`scripts/ui-reach-check.mjs` holds these places to it, on phones, tablets and desktops, in the four languages: a control that is cut off, covered, or behind a hidden scrollbar is a failure, and so is Ghost's button lying on one.
 
 ## The check
 

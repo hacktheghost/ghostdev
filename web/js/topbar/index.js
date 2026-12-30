@@ -8,6 +8,7 @@ import { keyLabel } from '../core/platform.js';
 import { withMachine } from '../machines/index.js';
 import * as wb from '../workbench/index.js';
 import * as panels from '../panels/host.js';
+import { COMMANDS } from '../app/commands.js';
 import { openPalette } from '../palette/index.js';
 import { schedule } from '../core/emitter.js';
 import { narrow } from '../terminal/keybar.js';
@@ -65,9 +66,11 @@ function fitBar() {
 const refit = () => schedule(fitBar);
 
 function moreMenu() {
+  const ghost = COMMANDS.find((c) => c.id === 'ghost.open'); // its button steps aside when a screen is full
   openMenu([
     { id: 'more-search', label: t('commandPalette'), icon: 'search', action: openPalette },
     store.data.stats?.files !== false && { id: 'more-files', label: t('files'), icon: 'folder', action: () => panels.toggle('files') },
+    ghost?.when() && { id: 'more-ghost', label: t('ghost_name'), icon: 'ghost', action: ghost.run },
     { id: 'more-panel', label: t('rightPanel'), icon: 'panel', action: () => panels.toggle() },
     '-',
     { id: 'more-status', label: t('nodeStatus'), icon: 'info', action: openStatus },

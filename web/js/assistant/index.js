@@ -34,12 +34,15 @@ import strings from './i18n.js';
 import { createMascot } from './mascot.js';
 import { createListener, createSpeaker, support } from './voice.js';
 import * as data from './data.js';
+import { controlsIn } from './avoid.js';
 import {
-  QUICK_ACTIONS, UNDO_MS, badgeText, defaultRest, finalAnswer, mascotState, needsYou, newestReply, placeFab, pressKind, restFromDrop,
+  QUICK_ACTIONS, UNDO_MS, badgeText, defaultRest, finalAnswer, mascotState, needsYou, newestReply, freeSpot, placeFab, pressKind, restFromDrop,
   speakable, statusLine,
 } from './model.js';
 
 const FAB = 60;          // the button's box, in px
+const FAB_SMALL = 44;    // where there is no room for it
+const MARGIN = 12;
 const READY_WAIT_MS = 25000; // how long a first message waits for a starting agent
 const SPRITE = {
   speaker: ['M4 9.5h3.5L12 6v12l-4.5-3.5H4z', 'M15.5 9a4 4 0 0 1 0 6', 'M18 6.5a7.5 7.5 0 0 1 0 11'],
@@ -110,12 +113,54 @@ function place({ animate = false } = {}) {
   const box = document.body.getBoundingClientRect();
   const top = $('topbar')?.offsetHeight || 0;
   const rest = prefs.rest || restHere();
-  const at = placeFab(rest, { width: box.width, height: box.height, size: FAB, top, bottom: bottomReserve() });
-  fab.classList.toggle('is-settling', animate);
-  fab.dataset.side = rest.side === 'left' ? 'left' : 'right';
-  fab.style.left = at.left + 'px';
-  fab.style.top = at.top + 'px';
+  const screen = { width: box.width, height: box.height, top, bottom: bottomReserve() };
+  const at = clearOf(rest, screen, box);
+  fab.classList.toggle('is-tucked', !at);
+  if (at) {
+    fab.classList.toggle('is-settling', animate);
+    fab.classList.toggle('is-small', at.size === FAB_SMALL);
+    fab.dataset.side = at.left + at.size / 2 < box.width / 2 ? 'left' : 'right';
+    fab.style.left = at.left + 'px';
+    fab.style.top = at.top + 'px';
+  }
+  spot = at;
   placeVoice();
+}
+
+// Where the button goes: its rest position, unless a control is there. Then it stays where it is
+// if that is free, or goes to the nearest free place along an edge of the window or of the middle
+// column; smaller if it does not fit; and out of the way when all of it is taken (null).
+let spot = null; // { left, top, size }
+function clearOf(rest, screen, box) {
+  const middle = $('center')?.getBoundingClientRect();
+  for (const size of [FAB, FAB_SMALL]) {
+    const home = placeFab(rest, { ...screen, size });
+    const minTop = screen.top + MARGIN;
+    const maxTop = Math.max(minTop, screen.height - screen.bottom - size - MARGIN);
+    const lefts = [MARGIN, screen.width - size - MARGIN];
+    if (middle?.width > 3 * size) lefts.push(middle.left - box.left + MARGIN, middle.right - box.left - size - MARGIN);
+    const inside = [...new Set(lefts.map(Math.round))].filter((left) => left >= 0 && left + size <= screen.width);
+    const rects = controlsIn(inside.map((left) => ({ left: left + box.left - MARGIN, right: left + box.left + size + MARGIN })))
+      .map((r) => ({ left: r.left - box.left, right: r.right - box.left, top: r.top - box.top, bottom: r.bottom - box.top }));
+    const on = { lefts: inside, size, minTop, maxTop };
+    const found = freeSpot(home, rects, on);
+    if (!found) continue;
+    const same = (a) => a.left === Math.round(home.left) && a.top === home.top;
+    const stay = spot?.size === size && !same(found) && inside.includes(spot.left) && freeSpot(spot, rects, { ...on, lefts: [spot.left] });
+    return { ...(stay && stay.top === spot.top ? stay : found), size };
+  }
+  return null;
+}
+
+// The page changed under the button: look again, at most every LOOK_MS and never while it is held.
+const LOOK_MS = 120;
+let looking = null;
+function look() {
+  looking ??= setTimeout(() => {
+    looking = null;
+    if (!fab || fab.hidden || open || document.hidden || fab.matches('.is-dragging') || listener?.listening) return;
+    place({ animate: true });
+  }, LOOK_MS);
 }
 
 function buildFab() {
@@ -161,6 +206,7 @@ function buildFab() {
       const rect = fab.getBoundingClientRect();
       saveSetting('ghostRest', restFromDrop({ x: rect.left - box.left, y: rect.top - box.top },
         { width: box.width, height: box.height, size: FAB, top: $('topbar')?.offsetHeight || 0, bottom: bottomReserve() }));
+      spot = null;
       place({ animate: true });
       return;
     }
@@ -303,6 +349,7 @@ function setOpen(next, { focus = true } = {}) {
     if (voiceUi.phase === 'listening' && !voiceUi.held) listener?.cancel();
     if (panel?.contains(document.activeElement)) { if (wb.activeSession()) wb.focusTerminal(); else fab.focus({ preventScroll: true }); }
     render();
+    look();
   }
 }
 const close = () => setOpen(false);
@@ -322,7 +369,8 @@ function menuItems() {
     { label: t('ghost_terminal'), icon: 'terminal', disabled: !s.session, action: showTerminal },
     { label: t('ghost_dock'), icon: fab.dataset.side === 'left' ? 'right' : 'left', action: () => {
       const rest = prefs.rest || restHere();
-      saveSetting('ghostRest', { side: rest.side === 'left' ? 'right' : 'left', y: rest.y });
+      saveSetting('ghostRest', { side: fab.dataset.side === 'left' ? 'right' : 'left', y: rest.y });
+      spot = null;
       place({ animate: true });
     } },
     { label: t('ghost_settings'), icon: 'settings', action: () => openSettings('ghost') },
@@ -850,7 +898,7 @@ export function init() {
   });
   for (const topic of ['sessions', 'workspaces', 'online', 'agents']) store.on(topic, repaint);
   onLang(repaint);
-  onSetting('ghostRest', () => place({ animate: true }));
+  onSetting('ghostRest', () => { spot = null; place({ animate: true }); });
 
   // The button keeps clear of whatever takes room at the bottom, and of a resized window.
   new ResizeObserver(() => place()).observe(document.body);
@@ -860,6 +908,11 @@ export function init() {
     new MutationObserver(() => place()).observe(keybar, { attributes: true, attributeFilter: ['hidden'] });
   }
   narrow.addEventListener?.('change', () => place());
+  // ...and of the controls that come, go, scroll or slide under it.
+  new MutationObserver((records) => { if (records.some((r) => !r.target.closest?.('.gh-fab, .gh-voice'))) look(); })
+    .observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden', 'style', 'open', 'inert'] });
+  for (const type of ['scroll', 'transitionend', 'animationend', 'toggle', 'load']) document.addEventListener(type, (e) => { if (!e.target.closest?.('.gh-fab, .gh-voice')) look(); }, { capture: true, passive: true });
+  setInterval(() => look(), 2000); // what happens inside a terminal's frame tells nobody
   // Escape closes the panel also when nothing in it has the focus (never from a terminal or a field elsewhere).
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !open || e.defaultPrevented || document.querySelector('dialog[open], .menu, .pop:popover-open')) return;

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   HOLD_MS, QUICK_ACTIONS, SPEAK_MS, STATES, badgeText, defaultRest, finalAnswer, mascotState, micLevel, needsYou, newestReply,
-  placeFab, pressKind, restFromDrop, speakable, statusLine, voiceSupport,
+  freeSpot, placeFab, pressKind, restFromDrop, speakable, statusLine, voiceSupport,
 } from '../model.js';
 import strings from '../i18n.js';
 
@@ -120,6 +120,23 @@ test('the button rests against an edge, above whatever takes the bottom', () => 
   // Nonsense in storage, or no room at all: still on screen.
   assert.deepEqual(placeFab({ side: 'up', y: 'x' }, desktop), { left: 1368, top: 828 });
   assert.deepEqual(placeFab(null, { width: 50, height: 60, size: 60, top: 36, bottom: 40 }), { left: 12, top: 48 });
+});
+
+test('the button goes to the nearest place that is on no control', () => {
+  const on = { lefts: [12, 328], size: 60, minTop: 48, maxTop: 600 };
+  const row = (top, left = 0, right = 390, height = 40) => ({ left, right, top, bottom: top + height });
+  const want = { left: 328, top: 600 };
+  assert.deepEqual(freeSpot(want, [], on), want);
+  // A button under it: just above it, with the gap.
+  assert.deepEqual(freeSpot(want, [row(620, 300)], on), { left: 328, top: 620 - 60 - 6 });
+  // Two rows with less than its height between them are passed over.
+  assert.deepEqual(freeSpot(want, [row(620, 300), row(530, 300)], on), { left: 328, top: 530 - 66 });
+  // The other edge, when that is nearer than up.
+  assert.deepEqual(freeSpot(want, [row(100, 300, 390, 560)], on), { left: 12, top: 600 });
+  // A control beside the column is not under it.
+  assert.deepEqual(freeSpot(want, [row(600, 100, 300)], on), want);
+  // Full: nowhere.
+  assert.equal(freeSpot(want, [row(0, 0, 390, 700)], on), null);
 });
 
 test('a drag ends at the nearer edge, at the height it was dropped', () => {

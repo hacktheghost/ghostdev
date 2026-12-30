@@ -125,6 +125,27 @@ export function placeFab(rest, { width, height, size, margin = 12, top = 0, bott
   return { left: side === 'left' ? margin : Math.max(margin, width - size - margin), top: Math.round(minTop + (maxTop - minTop) * y) };
 }
 
+/**
+ * The place nearest to `want` ({ left, top }) where a button of `size` px lies on none of `rects`,
+ * in one of the columns that start at `lefts`, between `minTop` and `maxTop`; null when every
+ * column is full. `gap` is what stays free around it.
+ */
+export function freeSpot(want, rects, { lefts, size, minTop, maxTop, gap = 6 }) {
+  let best = null;
+  for (const left of lefts) {
+    // The tops that would put it on a control, as open intervals.
+    const taken = rects.filter((r) => r.left < left + size + gap && r.right > left - gap)
+      .map((r) => [r.top - size - gap, r.bottom + gap]);
+    const free = (top) => top >= minTop && top <= maxTop && !taken.some(([from, to]) => top > from && top < to);
+    for (const top of [Math.min(maxTop, Math.max(minTop, want.top)), minTop, maxTop, ...taken.flat()]) {
+      if (!free(top)) continue;
+      const far = Math.hypot(left - want.left, top - want.top);
+      if (!best || far < best.far) best = { left, top, far };
+    }
+  }
+  return best && { left: best.left, top: best.top };
+}
+
 /** The rest position a drag ends in: the nearer edge, and the height it was dropped at. */
 export function restFromDrop({ x, y }, { width, height, size, margin = 12, top = 0, bottom = 0 }) {
   const minTop = top + margin;

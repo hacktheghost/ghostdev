@@ -11,7 +11,12 @@
 //     scrollbar is hidden may not, because nothing says there is more;
 //   - in the top bar no two controls overlap, and the search field, where there is one, has 300 px;
 //   - every panel is a tab or, with "more" there to say so, in its menu; the open one is a tab;
-//   - every section of the settings is opened by its entry in the list, and has something in it.
+//   - every section of the settings is opened by its entry in the list, and has something in it;
+//   - Ghost's floating button lies on no control: with each panel open, at the start and at the
+//     end of what it scrolls, over the list of workspaces, over the settings, and dropped by
+//     hand on a control (the place is remembered, the button goes beside it). It gets a second
+//     to step aside. Only what is larger than 200 px both ways (an editor) may be under it.
+//     Where a screen has no room for it, it is gone, and "aside" in the output counts that.
 // Screenshots PREFIX-bar|panel|settings-SIZE.png (default /tmp/ghostdev-reach), in English.
 // Exit status: 0 clean, 1 findings, 2 the run itself failed.
 import { spawnSync } from 'node:child_process';
@@ -47,7 +52,7 @@ async function audit(ws, langs) {
   const load = (p) => import('/js/' + p);
   const [i18n, wb, panels, settings] = await Promise.all(['i18n/index.js', 'workbench/index.js', 'panels/host.js', 'settings/surface.js'].map(load));
   const findings = [];
-  let checked = 0, at = '';
+  let checked = 0, aside = 0, at = '';
   const bad = (text) => findings.push(`${at}: ${text}`);
   const name = (el) => (el.id ? '#' + el.id : el.tagName.toLowerCase()) + ` "${(el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 30)}"`;
   const shown = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
@@ -84,6 +89,50 @@ async function audit(ws, langs) {
   }
   const reachAll = (root) => { const found = [...new Set([...root.querySelectorAll(CONTROLS)].map(targetOf))].filter(shown); found.forEach(reach); return found; };
 
+  // What Ghost's button is on, once it has had the time to move.
+  function underGhost() {
+    const fab = $('#ghost-fab');
+    if (!fab || fab.hidden) return ['Ghost\'s button is not there'];
+    const cs = getComputedStyle(fab);
+    if (cs.visibility === 'hidden' || cs.opacity === '0') return [];
+    const f = fab.getBoundingClientRect(), found = [];
+    const all = [[document, 0, 0]];
+    for (const frame of document.querySelectorAll('iframe')) { const b = frame.getBoundingClientRect(); try { if (b.width && frame.contentDocument) all.push([frame.contentDocument, b.left, b.top, frame]); } catch (e) { /* another origin */ } }
+    if (f.left < 0 || f.top < 0 || f.right > innerWidth || f.bottom > innerHeight) found.push('Ghost\'s button is past the window');
+    for (const [doc, dx, dy, frame] of all) for (const el of doc.querySelectorAll(CONTROLS + ', [role="treeitem"], [role="option"], [role="menuitem"]')) {
+      if (fab.contains(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width || (r.width > 200 && r.height > 200)) continue;
+      const left = Math.max(f.left, r.left + dx), right = Math.min(f.right, r.right + dx), top = Math.max(f.top, r.top + dy), bottom = Math.min(f.bottom, r.bottom + dy);
+      if (right - left <= 1 || bottom - top <= 1) continue;
+      // Pressed there, the button would answer; without it, the control would.
+      const x = (left + right) / 2, y = (top + bottom) / 2;
+      const stack = document.elementsFromPoint(x, y);
+      if (!fab.contains(stack[0])) continue;
+      const next = stack.find((n) => !fab.contains(n));
+      const hit = frame ? next === frame && el.contains(doc.elementFromPoint(x - dx, y - dy)) : el.contains(next);
+      if (hit) found.push(`Ghost's button lies on ${name(el)}`);
+    }
+    return found;
+  }
+  async function ghostClear() {
+    checked++;
+    await wait(200);
+    let found = underGhost();
+    for (const end = Date.now() + 1000; found.length && Date.now() < end; found = underGhost()) await wait(50);
+    found.forEach(bad);
+    if (getComputedStyle($('#ghost-fab')).visibility === 'hidden') aside++;
+  }
+  // The same with everything in `root` scrolled to its end.
+  async function ghostClearIn(root) {
+    await ghostClear();
+    const scrollers = [...root.querySelectorAll('*')].filter((el) => shown(el) && el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY));
+    if (!scrollers.length) return;
+    for (const el of scrollers) el.scrollTop = el.scrollHeight;
+    at += ' (end)';
+    await ghostClear();
+  }
+
   wb.select(ws);
   await wait(1500);
   for (const lang of langs) {
@@ -91,6 +140,18 @@ async function audit(ws, langs) {
     settings.closeSettings();
     if (panels.isOpen()) panels.close();
     await wait(400);
+
+    at = lang + ' workspace';
+    await ghostClear();
+    const nav = $('#nav-toggle');
+    if (shown(nav) && nav.getAttribute('aria-expanded') !== 'true') {
+      nav.click();
+      await wait(300);
+      at = lang + ' list of workspaces';
+      await ghostClearIn($('#sidebar'));
+      nav.click();
+      await wait(300);
+    }
 
     at = lang + ' top bar';
     const bar = $('#topbar');
@@ -112,6 +173,8 @@ async function audit(ws, langs) {
       const hidden = ids.filter((x) => !shown($('#panel-tab-' + x)));
       const nameless = ids.filter((x) => { const el = $(`#panel-tab-${x} .panel-tab-name`); return !shown(el) || el.offsetWidth < 5; });
       const more = $('#right-more');
+      await ghostClearIn($('#right-body'));
+      at = `${lang} panel ${id}`;
       if ((hidden.length || nameless.length) && !shown(more)) bad(`no menu, and without a name: ${nameless}`);
       if (!shown(more)) continue;
       more.click();
@@ -141,20 +204,39 @@ async function audit(ws, langs) {
       reach($('#settings-close'));
       const body = $('#settings-body');
       if (body.scrollWidth > body.clientWidth + 1) bad(`the section is ${body.scrollWidth} px wide in ${body.clientWidth}`);
+      if (lang === langs[0]) await ghostClear();
     }
   }
   i18n.setLang(langs[0]);
   settings.closeSettings();
-  return 'REACH ' + JSON.stringify({ checked, findings });
+
+  // Dropped by hand on a control: beside it, on the side it was dropped, and remembered.
+  at = 'dropped on a control';
+  panels.open('details');
+  await wait(600);
+  const fab = $('#ghost-fab');
+  const goal = [...$('#right-body').querySelectorAll('button')].filter(shown).map((el) => el.getBoundingClientRect()).find((r) => r.top > 100 && r.bottom < innerHeight - 40);
+  if (!goal) bad('no control to drop it on');
+  else {
+    const f = fab.getBoundingClientRect();
+    const to = { x: goal.left + goal.width / 2, y: goal.top + goal.height / 2 };
+    for (const [type, p] of [['pointerdown', { x: f.x + f.width / 2, y: f.y + f.height / 2 }], ['pointermove', to], ['pointerup', to]]) fab.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, button: 0, clientX: p.x, clientY: p.y }));
+    await ghostClear();
+    const { settings: saved } = await load('core/settings.js');
+    if (!saved.ghostRest || !JSON.stringify({ ...localStorage }).includes('ghostRest')) bad('the place it was dropped at is not remembered');
+    (await load('core/settings.js')).saveSetting('ghostRest', null);
+  }
+  panels.close();
+  return 'REACH ' + JSON.stringify({ checked, aside, findings });
 }
 
 const step = `(${audit})(${JSON.stringify(id)}, ['en', 'es', 'pt', 'fr'])`;
 let findings = 0;
 for (const size of sizes) {
   const touch = Number(size.split('x')[0]) < 1000;
-  const run = spawnSync(process.execPath, [join(here, 'ui-shot.mjs'), entry, '--width', size, ...(touch ? ['--touch'] : []), '--timeout', '120000', '--allow', 'tty/ticket 501',
+  const run = spawnSync(process.execPath, [join(here, 'ui-shot.mjs'), entry, '--width', size, ...(touch ? ['--touch'] : []), '--timeout', '400000', '--allow', 'tty/ticket 501',
     '--eval', step, '--shot', `${out}-bar`,
-    '--eval', "import('/js/panels/host.js').then((m) => { m.open('changes'); return 'panel'; })", '--shot', `${out}-panel`,
+    '--eval', "import('/js/panels/host.js').then((m) => { m.open('details'); return 'panel'; })", '--sleep', '900', '--shot', `${out}-panel`,
     '--eval', "import('/js/panels/host.js').then((m) => { m.close(); return 'closed'; })", '--sleep', '200',
     // Once as a person does, with real presses, from the bar to the last section.
     '--click', '#settings-button || #more-button', '--click-if', '#more-settings', '--click', '#settings-tab-about', '--wait', '#about-list', '--shot', `${out}-settings`,
@@ -163,11 +245,11 @@ for (const size of sizes) {
   try { report = JSON.parse(run.stdout); } catch (e) { console.error(run.stdout); process.exit(2); }
   const said = report.evals.map((e) => e.value).find((v) => typeof v === 'string' && v.startsWith('REACH '));
   if (report.failure || !said) { console.error(`ui-reach-check: ${size}: ${report.failure || 'no answer'}`); process.exit(2); }
-  const { checked, findings: found } = JSON.parse(said.slice(6));
+  const { checked, aside, findings: found } = JSON.parse(said.slice(6));
   const errors = [...report.consoleErrors, ...report.exceptions, ...report.failedRequests].map((e) => 'browser: ' + (e.text || `${e.request} ${e.status || e.error}`));
   const all = [...new Set([...found, ...errors])];
   findings += all.length;
-  console.log(`${all.length ? 'FAIL' : 'ok  '} ${size}: ${checked} controls`);
+  console.log(`${all.length ? 'FAIL' : 'ok  '} ${size}: ${checked} controls, Ghost's button aside ${aside} times`);
   for (const line of all) console.log('     ' + line);
 }
 process.exit(findings ? 1 : 0);

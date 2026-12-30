@@ -188,6 +188,9 @@ html[data-fx="off"] .gm *, html.fx-reduced .gm * { animation: none !important; t
 }
 .gh-fab[hidden] { display: none; }
 .gh-fab.is-settling { transition: transform .18s ease, opacity .18s ease, left .32s cubic-bezier(.3, 1.2, .5, 1), top .32s cubic-bezier(.3, 1.2, .5, 1); }
+/* No free place for it, not even a small one: it steps aside until there is. */
+.gh-fab.is-tucked { opacity: 0; visibility: hidden; pointer-events: none; }
+.gh-fab.is-small { width: 44px; height: 44px; padding: 3px; }
 .gh-fab:hover { transform: scale(1.06); border-color: #5a5e68; }
 .gh-fab:active, .gh-fab.is-dragging { transform: scale(.96); }
 .gh-fab.is-dragging { cursor: grabbing; transition: none; }

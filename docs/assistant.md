@@ -61,6 +61,7 @@ Tests: `server/test/assistant.test.js`.
 ## The interface
 
 - **The button.** Bottom right on a desktop; on a phone, above the key bar and the safe area. Tap or click opens the panel; drag moves it along either edge (it docks at the nearer one and remembers where); hold it to talk without opening anything. A badge counts what waits for the user in every session, plus Ghost's own requests. `Alt`+`J` opens and closes the panel, and the command palette has "Ghost: open the assistant", "Ghost: talk" and "Ghost: what needs me?".
+- **It keeps off the controls.** The button is never left on something you can press. If a control is at its place (a panel opened, a list scrolled), it stays where it is when that is free, or slides to the nearest free place along an edge of the window or of the middle column, and goes back when it can. Without room it shrinks from 60 to 44 px, and if that does not fit either it steps aside until there is room; `Alt`+`J`, the command palette and, on a phone, "Ghost" in the menu of the top bar still open it. Only something larger than 200 px both ways, such as an editor or a terminal, may be under it. The page in the preview browser is of another origin, so what is in it is not seen. `controlsIn` in `avoid.js` finds the controls and `freeSpot` in `model.js` the place; `scripts/ui-reach-check.mjs` checks it.
 - **The panel.** A sheet at the side on a desktop, the whole screen on a phone. From the top: what Ghost is doing; what waits for the user in other sessions, each with "Go there"; Ghost's requests with Allow and Don't allow; the conversation; quick questions ("What needs me?", "Status of everything", "Start a task…", which puts the start of a sentence in the message box); the message box. `Escape` closes it.
 - **The menu.** New conversation, restart, stop, Ghost's terminal, move the button to the other side, settings.
 - **Settings > Ghost, the assistant**: on or off, the agent, what happens after speaking, reading replies aloud, the microphone level.
@@ -118,6 +119,6 @@ For Ghost's session only (agent token of the assistant; see [api.md](api.md#ghos
 | `server/modules/assistant.js`, `server/modules/assistant/brief.js` | The module: lifecycle, routes, requests that need the user, the instructions |
 | `server/lib/agent-access.js`, `server/lib/workspaces.js`, `server/lib/modules.js` | The role, the capability check, `assistantRoute` |
 | `bin/ghostdev` | `ghostdev assistant …` |
-| `web/js/assistant/` | `model.js` (rules, tested under node), `mascot.js`, `voice.js`, `data.js`, `index.js`, `i18n.js` |
+| `web/js/assistant/` | `model.js` (rules, tested under node), `mascot.js`, `avoid.js`, `voice.js`, `data.js`, `index.js`, `i18n.js` |
 | `web/css/assistant.css` | The poses and the panel |
 | `scripts/ui-assistant-check.mjs` | The browser check |
