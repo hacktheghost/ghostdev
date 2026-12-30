@@ -120,6 +120,12 @@ Folders outside the files root: refused with help, allowed, opened as a folder w
 scripts/ui-stack.sh --open --demo --fake-clis --ttyd -- node scripts/ui-roots-check.mjs --out /tmp/ghostdev-roots
 ```
 
+The Database panel on a real SQLite file: connect, page, sort, structure, statements, a refused and an allowed write, CSV, "Send to agent". It needs a Node with SQLite (22.16 or later) first on the `PATH`:
+
+```sh
+PATH=/path/to/node24/bin:$PATH scripts/ui-stack.sh --open --demo --fake-clis -- node scripts/ui-db-check.mjs --out /tmp/ghostdev-db
+```
+
 Automations started by GitHub events and by webhooks: a stand-in `gh` that reports a pull request whose check fails and gets a review comment, webhook requests sent as an outside system would, then the list, the history, the editors and the dialog with the address and the secret. It waits for two polls of the forge, about three minutes:
 
 ```sh
