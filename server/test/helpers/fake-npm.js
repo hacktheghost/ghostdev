@@ -102,7 +102,7 @@ async function startSources(archive, control = {}) {
 module.exports = { writeMachine, nodeArchive, startSources, PRIVATE_VERSION };
 
 // As a program: BIN LOG WORK PORTFILE. Serves until it is stopped; for scripts/ui-stack.sh.
-if (require.main === module) {
+if (require.main === module && process.argv.length === 6) { // `node --test` runs every file below test/ without arguments
   const [bin, log, work, portFile] = process.argv.slice(2);
   writeMachine(bin, log);
   startSources(nodeArchive(work, log), { hosts: { 'qwen-code-assets.oss-cn-hangzhou.aliyuncs.com': 503 }, slow: 60 })
