@@ -1,14 +1,19 @@
 'use strict';
-// Qwen Code's usage, from the records its CLI keeps (docs/research/qwen-usage.md): the quota
-// windows it wrote from the service's answers, the requests and tokens counted from its local
-// ledger, and the quota stop a session's screen shows. The files are usage records, never
-// credentials; nothing here asks the service or runs the CLI.
+// Qwen Code's usage (docs/research/qwen-usage.md): the weekly limit of the plan, which its own
+// /usage screen shows (usage-qwen-screen.js), the quota windows its CLI recorded from the service's
+// answers, the requests and tokens counted from its local ledger, and the quota stop a session's
+// screen shows. The files are usage records, never credentials; the service is never asked here.
 const fsp = require('fs').promises;
 const os = require('os');
 const P = require('path');
 
 const INTERVAL_MS = 60 * 1000; // the ledger grows while a session works
 const IDLE_MS = 30 * 60 * 1000;
+// The plan: every 10 minutes while requests are being made, else every 30 (it is shared with other
+// programs and machines). A CLI is started each time, so failures wait longer, up to an hour.
+const PLAN_MS = 10 * 60 * 1000;
+const PLAN_QUIET_MS = 30 * 60 * 1000;
+const PLAN_MAX_MS = 60 * 60 * 1000;
 const MAX_HIT_MS = 24 * 3600 * 1000; // a stop without a known reset is not believed longer
 const DAY_S = 86400;
 // The free tier published with the CLI in 2025, discontinued 2026-04-15: an estimate only,
@@ -118,19 +123,61 @@ const readFile = async (path) => { try { return await fsp.readFile(path, 'utf8')
 
 // Reads the two records every `intervalMs` at most while somebody looks (an event stream is
 // open, or touch() was called within `idleMs`), as usage-antigravity.js does. `hit(text)` is
-// what a session's screen said when a quota stopped it.
-function createQwenUsage({ cfg, home = () => process.env.HOME || os.homedir(), clients = () => 0, onChange = () => {}, store = null,
+// what a session's screen said when a quota stopped it. `readPlan()` answers { pct, resetsAt,
+// estimated, plan } or null; `account()` and `homeEnv()` are those of the account in use.
+function createQwenUsage({ cfg, home = () => process.env.HOME || os.homedir(), readPlan = null, account = () => 'default', homeEnv = () => ({}), clients = () => 0, onChange = () => {}, store = null,
   intervalMs = INTERVAL_MS, idleMs = IDLE_MS, now = Date.now, read = readFile, log = console.error }) {
-  const off = String((cfg && cfg.env && cfg.env.GHOSTDEV_QWEN_USAGE) || '').trim().toLowerCase() === 'off';
+  const mode = String((cfg && cfg.env && cfg.env.GHOSTDEV_QWEN_USAGE) || '').trim().toLowerCase();
+  const off = mode === 'off';
   let windows = [], counted = null, at = null;
   let hits = (store && store.get('usageQwenHits')) || [];
   let seen = -Infinity, last = -Infinity, busy = null, timer = null, stopped = false, told = false;
+  // The last reading of the plan, kept over a restart: { account, at, pct, resetsAt, estimated, plan }.
+  let plan = (store && store.get('usageQwenPlan')) || null;
+  let owner = null, planTried = -Infinity, planMisses = 0, planBusy = null, round = 0, planTold = false;
   const watched = () => clients() > 0 || now() - seen < idleMs;
-  const dir = () => P.join(home(), '.qwen', 'usage');
+  const dir = () => P.join(homeEnv().QWEN_HOME || (cfg && cfg.env && cfg.env.QWEN_HOME) || P.join(home(), '.qwen'), 'usage');
 
   const holds = (h) => (h.resetsAt ? (h.resetsAt + (h.resetsDay ? DAY_S : 0)) * 1000 > now() : now() - h.at < MAX_HIT_MS);
   // A request recorded after the stop: the quota answered again, so the mark is lifted.
   const liveHits = () => hits.filter((h) => holds(h) && !(counted && counted.at && counted.at > h.at));
+
+  // The reading while it says something about the current week. An exhausted plan that answered a
+  // request since is not exhausted any more.
+  function livePlan() {
+    if (!plan || plan.account !== account() || (plan.resetsAt && plan.resetsAt * 1000 <= now())) return null;
+    if (!plan.resetsAt && now() - plan.at > MAX_HIT_MS) return null;
+    return plan.pct >= 100 && counted && counted.at > plan.at ? null : plan;
+  }
+  function planDue() {
+    if (!readPlan || off || mode === 'log' || planBusy || stopped) return false;
+    const quiet = livePlan() && !(counted && counted.at > plan.at);
+    const wait = planMisses ? Math.min(PLAN_MS * 2 ** (planMisses - 1), PLAN_MAX_MS) : quiet ? PLAN_QUIET_MS : PLAN_MS;
+    return now() - planTried >= wait;
+  }
+  function pollPlan() {
+    if (planBusy) return planBusy;
+    planTried = now();
+    const mine = round, who = account();
+    planBusy = (async () => {
+      let next = null, failed = false;
+      try { next = await readPlan(); }
+      catch (e) {
+        failed = true;
+        if (!planTold) log(`[usage-qwen] ${(e && e.message) || e}`);
+        planTold = true;
+      }
+      planBusy = null;
+      if (stopped || mine !== round) return; // another account by now
+      planMisses = next ? 0 : planMisses + 1;
+      if (failed) return; // what was read before stays, with its age
+      if (!next && !plan) return;
+      plan = next && Object.assign({ account: who, at: now() }, next);
+      if (store) store.set('usageQwenPlan', plan);
+      onChange();
+    })();
+    return planBusy;
+  }
 
   function schedule(delay) {
     if (stopped || timer) return;
@@ -144,6 +191,7 @@ function createQwenUsage({ cfg, home = () => process.env.HOME || os.homedir(), c
     clearTimeout(timer);
     timer = null;
     last = now();
+    if (owner === null) owner = account();
     busy = (async () => {
       const before = JSON.stringify({ windows, counted, hits: liveHits() });
       try {
@@ -158,6 +206,7 @@ function createQwenUsage({ cfg, home = () => process.env.HOME || os.homedir(), c
       }
       busy = null;
       if (JSON.stringify({ windows, counted, hits: liveHits() }) !== before) { if (!stopped) onChange(); }
+      if (planDue()) pollPlan();
       if (watched()) schedule(intervalMs);
       return { windows, counted, hits: liveHits() };
     })();
@@ -165,9 +214,11 @@ function createQwenUsage({ cfg, home = () => process.env.HOME || os.homedir(), c
   }
 
   return {
-    get: () => ({ windows, counted, hits: liveHits() }),
+    get: () => ({ plan: livePlan(), windows, counted, hits: liveHits() }),
     checkedAt: () => at,
     poll,
+    // The reading of the plan that is under way, if any.
+    settled: () => planBusy || Promise.resolve(),
     touch() {
       if (off || stopped) return;
       seen = now();
@@ -182,7 +233,24 @@ function createQwenUsage({ cfg, home = () => process.env.HOME || os.homedir(), c
       const key = h.window || 'quota';
       hits = hits.filter((x) => (x.window || 'quota') !== key).concat(Object.assign(h, { model: model || null, at: now() })).slice(-8);
       if (store) store.set('usageQwenHits', hits);
+      planTried = -Infinity; // the plan says which limit it was, and until when
+      planMisses = 0;
       if (!stopped) onChange();
+    },
+    // Another account is in use, or this one signed in or out: what is known was the previous one's.
+    reset() {
+      round++;
+      planTried = -Infinity;
+      planMisses = 0;
+      plan = null;
+      if (store) store.set('usageQwenPlan', null);
+      if (owner !== null && owner !== account()) {
+        windows = []; counted = null; hits = []; at = null;
+        if (store) store.set('usageQwenHits', hits);
+      }
+      owner = account();
+      last = -Infinity;
+      if (watched()) this.touch();
     },
     stop() { stopped = true; clearTimeout(timer); }
   };

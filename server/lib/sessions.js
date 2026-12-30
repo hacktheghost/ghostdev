@@ -4,7 +4,7 @@ const P = require('path');
 const { HttpError } = require('./http');
 const { cached } = require('./util');
 const { QUIET_MS, analyzePane, createScreens, createActivity } = require('./detect');
-const { checkName } = require('./tmux');
+const { checkName, PROBE_PREFIX } = require('./terminal');
 const { SESSION_RE } = require('./launches');
 const { typingHazard } = require('./typing-guard');
 const { readScreen } = require('./agent-traits');
@@ -163,7 +163,7 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
   }
 
   const snapshot = cached(300, async () => {
-    const raw = await tmux.list();
+    const raw = (await tmux.list()).filter((s) => !s.name.startsWith(PROBE_PREFIX));
     await launches.refreshExits();
     const now = Date.now();
     const items = await Promise.all(raw.map((s) => plan(s, now)));

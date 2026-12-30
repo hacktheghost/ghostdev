@@ -3,8 +3,9 @@
 //
 // A service: { id, name, account: {id, name}|null, active, checkedAt, limits: [limit] }
 // A limit:   { id, label, scope: 'window'|'weekly'|'model', model, bucket, family, pct, windowMins,
-//              resetsAt, resetsDay, state: 'ok'|'near'|'reached', source, seenAt,
+//              resetsAt, resetsDay, resetEstimated, checkedAt, state: 'ok'|'near'|'reached', source, seenAt,
 //              count, unit, quota }   times in ms
+// checkedAt is only there for a limit read at another time than the rest of its service.
 // pct is null when the service told no percentage: only that the limit was reached, or a
 // count taken here (count/unit/quota: Qwen's ledger, quota null when no allowance is published).
 const WEEK = 7 * 24 * 60;
@@ -25,7 +26,7 @@ function pickLimit(l) {
   return {
     id: l.id, label: text(l.label) || l.id, scope: SCOPES.includes(l.scope) ? l.scope : 'window', model: text(l.model), bucket: text(l.bucket), family: text(l.family),
     pct: pct === null ? null : Math.max(0, Math.min(100, Math.round(pct))), windowMins: number(l.windowMins), resetsAt: toMs(l.resetsAt), resetsDay: !!l.resetsDay,
-    state, source: text(l.source), seenAt: toMs(l.seenAt),
+    state, source: text(l.source), seenAt: toMs(l.seenAt), checkedAt: toMs(l.checkedAt), resetEstimated: !!l.resetEstimated,
     count, unit: text(l.unit), quota: number(l.quota),
   };
 }
@@ -60,6 +61,10 @@ export const current = (limits, now = Date.now()) => limits.filter((l) => !l.res
 // last: it says what was used, not what will stop you.
 const weight = (l) => (l.state === 'reached' ? 1000 + (l.scope === 'model' ? 0 : 1) : l.pct === null ? -1 : l.pct);
 export const mostConstraining = (limits) => limits.reduce((top, l) => (!top || weight(l) > weight(top) ? l : top), null);
+
+// A reading this old may be behind: Qwen's plan is read every 10 to 30 minutes while the page is open.
+const STALE_MS = 45 * 60000;
+export const isStale = (l, now = Date.now()) => !!l.checkedAt && now - l.checkedAt > STALE_MS;
 
 export const level = (l) => (l.state === 'reached' || l.pct >= 85 ? 'high' : l.pct >= 65 ? 'mid' : 'ok');
 

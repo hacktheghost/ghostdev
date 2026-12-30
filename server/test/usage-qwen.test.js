@@ -134,7 +134,7 @@ test('the poller reads both records once per interval while somebody looks', asy
   const t = setup({ files: {} });
   t.files[`${t.dir}/quota-windows.json`] = JSON.stringify({ schemaVersion: 1, windows: [window()] });
   t.files[`${t.dir}/token-usage-2026-12.jsonl`] = [ledgerLine(1), ledgerLine(2)].join('\n');
-  assert.deepStrictEqual(t.qwen.get(), { windows: [], counted: null, hits: [] });
+  assert.deepStrictEqual(t.qwen.get(), { plan: null, windows: [], counted: null, hits: [] });
   t.qwen.touch();
   await t.qwen.poll();
   const got = t.qwen.get();
@@ -153,7 +153,7 @@ test('the poller reads both records once per interval while somebody looks', asy
 test('no records: nothing is shown, and it is not an error', async () => {
   const t = setup();
   await t.qwen.poll();
-  assert.deepStrictEqual(t.qwen.get(), { windows: [], counted: null, hits: [] });
+  assert.deepStrictEqual(t.qwen.get(), { plan: null, windows: [], counted: null, hits: [] });
   assert.strictEqual(t.qwen.checkedAt(), null);
   assert.strictEqual(t.changes.length, 0);
   t.qwen.stop();
@@ -187,7 +187,7 @@ test('GHOSTDEV_QWEN_USAGE=off reads nothing', async () => {
   qwen.touch();
   await qwen.poll();
   assert.strictEqual(reads.length, 0);
-  assert.deepStrictEqual(qwen.get(), { windows: [], counted: null, hits: [] });
+  assert.deepStrictEqual(qwen.get(), { plan: null, windows: [], counted: null, hits: [] });
   qwen.stop();
 });
 

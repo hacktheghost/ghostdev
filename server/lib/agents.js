@@ -137,7 +137,8 @@ const BUILTINS = [
     permissionModes: { manual: ['--approval-mode', 'default'], auto: ['--approval-mode', 'auto-edit'], yolo: ['--approval-mode', 'yolo'] },
     readOnly: ['--approval-mode', 'plan'],
     modelArg: 'flag:--model', detect: 'activity',
-    // ghostdev reads Qwen's limits from the usage records its CLI writes (~/.qwen/usage/).
+    // The plan's weekly limit comes from its /usage screen (usage-qwen-screen.js), the rest from the
+    // usage records its CLI writes (~/.qwen/usage/).
     usage: 'file',
     features: { images: true, mcp: true, subagents: true, plan: true, sandbox: true, webSearch: true, imageGeneration: true },
     // docs/configuration/model-providers.md of 0.34.0: /model also writes model.name to its settings.

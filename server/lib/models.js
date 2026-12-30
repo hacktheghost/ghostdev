@@ -100,9 +100,8 @@ function createModels({ cfg, agents, resolvePath, usage = null, agentLogs = null
       { provider: def ? agents.traits.trait(def, 'provider') : null, known: !!found });
   }
 
-  // The service of GET /usage whose limits an agent draws on. SEAM for Qwen Code: a service with
-  // the id 'qwen' and `limits` like the others is all quota() needs; until there is one it answers
-  // null, not known.
+  // The service of GET /usage whose limits an agent draws on. One that is
+  // not there is not known: quota() answers null.
   const quotaService = (base) => base;
 
   // The limits known of the account in use, or of `account`; [] when nothing is.

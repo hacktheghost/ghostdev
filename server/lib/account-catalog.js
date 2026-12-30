@@ -63,8 +63,10 @@ function kiroStatus({ code, stdout, stderr }) {
 // existence of that file is ever looked at, never its contents (it holds the tokens).
 const QWEN_SIGNIN_FILES = { 'qwen-oauth': 'oauth_creds.json', 'qwen-subscription': 'subscription_credentials.json' };
 
-// Qwen Code has no status command: its `auth` subcommand was removed, and /doctor (inside the
-// program) only names the configured type, not whether the sign-in is live. So the chosen auth
+// Qwen Code has no command that says whether it is signed in: its `auth` subcommand was removed,
+// and `-p "/status"` names the configured type. Without a sign-in that one stops with an error about
+// the model instead ("The selected model, qwen4-max, is no longer available"), which other causes
+// share, and it takes 1.6 s (0.34.0, 2026-12-29). So the chosen auth
 // type is read from settings.json — settings, not a credential; only that one field is taken
 // from it and nothing else it holds is kept or passed on — and the sign-in of that type is the
 // existence of its file. The CLI refreshes that file on its own, so a saved one is a working
