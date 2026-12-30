@@ -2,7 +2,8 @@
 /*
  * The terminal page of the gateway: one xterm.js attached to a session of the terminal host.
  * It keeps the contract the interface has with ttyd's page (web/js/terminal/frames.js):
- * the URL tty/?arg=<session>&fontSize=<n>; `window.term` is the xterm instance, with fit();
+ * the URL tty/?arg=<session>&fontSize=<n> (term/?machine=<id>&arg= for one of another machine,
+ * which this server passes on: docs/machines.md); `window.term` is the xterm instance, with fit();
  * the socket is made with `window.WebSocket`, looked up at each connect, on a URL carrying
  * `arg`; a binary message whose first byte is "2" carries preferences.
  *
@@ -19,6 +20,7 @@
   var session = query.get('arg') || '';
   var fontSize = parseInt(query.get('fontSize'), 10);
   var shell = query.get('shell') || '';
+  var machine = query.get('machine') || '';
   var encoder = new TextEncoder(), decoder = new TextDecoder();
 
   var options = { cursorBlink: true, allowProposedApi: true, scrollback: 10000,
@@ -34,7 +36,7 @@
   // Before anything is connected: the interface waits for this to appear.
   window.term = term;
 
-  var socket = null, wait = RETRY_MIN, timer = null, connected = false, seen = false;
+  var socket = null, wait = RETRY_MIN, timer = null, connected = false, seen = false, told = false;
 
   function send(type, text) {
     if (!socket || socket.readyState !== 1) return;
@@ -79,6 +81,7 @@
     var data = event.data;
     var bytes = typeof data === 'string' ? encoder.encode(data) : new Uint8Array(data);
     if (!bytes.length) return;
+    if (!connected) attached();
     var rest = bytes.subarray(1);
     if (bytes[0] === OUTPUT) term.write(rest);
     else if (bytes[0] === TITLE) document.title = decoder.decode(rest);
@@ -104,11 +107,26 @@
       return undefined;
     }
     if (connected) say('disconnected', 'connecting');
+    else if (machine && !told) say('that machine is not connected; trying again', 'connecting');
+    told = true;
     connected = false;
     return retry();
   }
 
+  function attached() {
+    // The host redraws the screen after an attach. A reset written like output, so that it
+    // comes after what is still waiting to be written.
+    if (seen || told) term.write('\x1bc');
+    seen = true;
+    connected = true;
+    told = false;
+    state('attached');
+    wait = RETRY_MIN;
+  }
+
   function attach(url, ticket) {
+    // Another machine's socket is on this page's own origin, and comes as a relative address.
+    if (machine) url = new URL(url, location.href).href.replace(/^http/, 'ws');
     var address = url + (url.indexOf('?') < 0 ? '?' : '&') + 'arg=' + encodeURIComponent(session) + '&t=' + encodeURIComponent(ticket) +
       (shell ? '&shell=' + encodeURIComponent(shell) : '');
     // The interface replaces the constructor to follow renamed sessions: look it up each time.
@@ -116,13 +134,8 @@
     ws.binaryType = 'arraybuffer';
     socket = ws;
     ws.addEventListener('open', function () {
-      // The host redraws the screen after an attach. A reset written like output, so that it
-      // comes after what is still waiting to be written.
-      if (seen) term.write('\x1bc');
-      seen = true;
-      connected = true;
-      state('attached');
-      wait = RETRY_MIN;
+      // Another machine is only there once something of it arrives: this server opens first.
+      if (!machine) attached();
       ws.send(size());
       term.focus();
     });
@@ -131,8 +144,10 @@
   }
 
   function connect() {
-    fetch('../api/tty/ticket', { method: 'POST', headers: { 'X-Ghostdev': '1' }, credentials: 'same-origin' }).then(function (response) {
-      if (response.status === 501) return say('this server has no terminal host', 'no-host');
+    fetch(machine ? '../api/machines/ticket' : '../api/tty/ticket', { method: 'POST', headers: { 'X-Ghostdev': '1' }, credentials: 'same-origin',
+      body: machine ? JSON.stringify({ machine: machine }) : undefined }).then(function (response) {
+      if (response.status === 501) return say(machine ? 'terminals of other machines do not open through the relay yet' : 'this server has no terminal host', 'no-host');
+      if (response.status === 404 && machine) return say('that machine was removed', 'denied');
       if (response.status === 401 || response.status === 403) return say('not allowed: open ghostdev from its own window', 'denied');
       if (!response.ok) return retry();
       return response.json().then(function (body) { attach(body.url, body.ticket); });

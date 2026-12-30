@@ -14,6 +14,8 @@ import { openAddProject, openProjectSettings } from '../workspaces/projects.js';
 import { openAgents } from '../settings/agents.js';
 import { openAccounts } from '../settings/accounts.js';
 import { openInbox, openSettings } from '../topbar/index.js';
+import { byId, machineName, machineOf } from '../machines/index.js';
+import { openMachines } from '../machines/dialog.js';
 import { windowCommands } from './window-commands.js';
 import { toggleSidebar } from './shell.js';
 
@@ -46,6 +48,8 @@ export const COMMANDS = [
   { id: 'settings.open', title: () => t('openSettings'), icon: 'settings', run: openSettings },
   { id: 'accounts.manage', title: () => t('acc_manage'), icon: 'agent', run: openAccounts, when: () => store.data.supported },
   { id: 'agents.manage', title: () => t('manageAgents'), icon: 'agent', run: openAgents, when: () => store.data.supported },
+  { id: 'machines.manage', title: () => t('mc_manage'), icon: 'desktop', run: () => openMachines() },
+  { id: 'machines.add', title: () => t('mc_add'), icon: 'plus', run: () => openMachines({ add: true }) },
   { id: 'ws.unread', title: () => t('markUnread'), icon: 'unread', run: () => actions.setUnread(wb.currentKey(), true), when: () => !!wb.currentWorkspace() },
   { id: 'ws.copyPath', title: () => t('copyWorkspacePath'), icon: 'copy', run: () => copyWithToast(wb.currentWorkspace().path), when: () => !!wb.currentWorkspace()?.path },
   { id: 'ws.child', title: () => t('newChildWorkspace'), icon: 'branch', run: () => { const ws = wb.currentWorkspace(); openNewWorkspace({ projectId: ws.projectId, parentId: ws.id, base: ws.branch || '' }); }, when: () => wb.currentWorkspace()?.status === 'ready' && !!wb.currentWorkspace()?.projectId },
@@ -81,7 +85,7 @@ function workspaceItems(current) {
       return {
         id: 'ws:' + ws.id, group: archived ? 'archived' : 'workspace', title: ws.name,
         agent: ws.agent && ws.agent !== 'shell' ? store.agentAtWork(ws, store.sessionsOf(ws.id)) : null,
-        subtitle: [archived ? t('archived') : null, project?.name, ws.branch].filter(Boolean).join(' · '),
+        subtitle: [machineName(ws.id), archived ? t('archived') : null, project?.name, ws.branch].filter(Boolean).join(' · '),
         keywords: ws.path, dot: archived ? 'shell' : state,
         urgent: !archived && state === 'perms', failed: !archived && state === 'error', current: current === ws.id,
         run: () => wb.select(ws.id),
@@ -98,7 +102,7 @@ function sessionItems(current) {
     const info = store.session(name);
     return {
       id: 's:' + name, group: 'session', title: looseName(name),
-      subtitle: [t('session'), info && stateName(store.sessionStatus(info), info), backgroundText(info)].filter(Boolean).join(' · '), keywords: name + ' ' + (info?.cwd || ''),
+      subtitle: [machineName(name), t('session'), info && stateName(store.sessionStatus(info), info), backgroundText(info)].filter(Boolean).join(' · '), keywords: name + ' ' + (info?.cwd || ''),
       dot: store.sessionStatus(info), urgent: store.needsYou(info), failed: store.sessionStatus(info) === 'error', current: name === active,
       run: () => wb.openSession(name),
     };
@@ -107,7 +111,7 @@ function sessionItems(current) {
     if (!s.workspaceId) continue;
     items.push({
       agent: s.agent && s.agent !== 'shell' ? s.agent : null,
-      id: 's:' + s.name, group: 'terminal', title: sessionLabel(s.name, s), subtitle: [t('terminal'), stateName(store.sessionStatus(s), s), backgroundText(s)].filter(Boolean).join(' · '),
+      id: 's:' + s.name, group: 'terminal', title: sessionLabel(s.name, s), subtitle: [machineName(s.name), t('terminal'), stateName(store.sessionStatus(s), s), backgroundText(s)].filter(Boolean).join(' · '),
       keywords: s.name, dot: store.sessionStatus(s), current: s.name === wb.activeSession(), run: () => wb.openSession(s.name),
     });
   }
@@ -116,9 +120,9 @@ function sessionItems(current) {
 
 export function paletteItems() {
   const current = wb.currentKey();
-  const projects = store.projects().flatMap((p) => [
-    { id: 'project:new:' + p.id, group: 'project', title: t('newWorkspaceIn', { name: p.name }), subtitle: t('project'), icon: 'plus', run: () => openNewWorkspace({ projectId: p.id }) },
-    { id: 'project:settings:' + p.id, group: 'project', title: t('projectSettings', { name: p.name }), subtitle: t('project'), icon: 'settings', run: () => openProjectSettings(p.id) },
+  const projects = store.allProjects().filter((p) => !machineOf(p.id) || byId(machineOf(p.id))?.state === 'online').flatMap((p) => [
+    { id: 'project:new:' + p.id, group: 'project', title: t('newWorkspaceIn', { name: p.name }), subtitle: [machineName(p.id), t('project')].filter(Boolean).join(' · '), icon: 'plus', run: () => openNewWorkspace({ projectId: p.id }) },
+    { id: 'project:settings:' + p.id, group: 'project', title: t('projectSettings', { name: p.name }), subtitle: [machineName(p.id), t('project')].filter(Boolean).join(' · '), icon: 'settings', run: () => openProjectSettings(p.id) },
   ]);
   const panelItems = panels.panelList().map((p) => ({ id: 'panel:' + p.id, group: 'panel', title: t('showPanelNamed', { name: p.title(t) }), subtitle: t('panel'), icon: p.icon, run: () => panels.open(p.id) }));
   const commands = COMMANDS.filter((c) => !c.when || c.when()).map((c) => ({ id: 'cmd:' + c.id, group: 'action', title: c.title(), icon: c.icon, hint: c.hint, run: c.run }));

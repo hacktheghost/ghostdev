@@ -29,13 +29,14 @@
 #   --host-terminal  terminals of the session host instead of tmux: needs GHOSTDEV_HOST_BIN
 #   --ttyd         real terminals: ttyd attached to this stack's tmux with config/tmux.conf, and
 #                  a small proxy in front that puts it at /tty/ (UI_STACK_ORIGIN is the proxy)
+#   --label NAME   what this stack calls itself (default: ui-stack)
 #   --keep         keep the temporary folder on exit
 #
 # Everything started here is stopped on exit: the server, the tmux server, the folder.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0 RELAY=0 HOST_TERMINAL=0 TTYD=0
+FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0 RELAY=0 HOST_TERMINAL=0 TTYD=0 LABEL=ui-stack
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --fake-usage) FAKE_USAGE=1 ;;
@@ -50,8 +51,9 @@ while [[ $# -gt 0 ]]; do
     --host-terminal) HOST_TERMINAL=1 ;;
     --ttyd) TTYD=1 ;;
     --keep) KEEP=1 ;;
+    --label) LABEL="${2:?--label needs a name}"; shift ;;
     --) shift; break ;;
-    -h|--help) sed -n '2,32p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "ui-stack: unknown option $1" >&2; exit 2 ;;
   esac
   shift
@@ -269,11 +271,15 @@ if [[ "$HOST_TERMINAL" -eq 1 ]]; then
   TERMINAL_SET=(GHOSTDEV_TERMINAL=host)
 fi
 
-env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" "${AGENT_PATH_SET[@]}" "${RELAY_SET[@]}" "${TERMINAL_SET[@]}" \
+free_port() { node -e 'const s = require("net").createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); });'; }
+# The server attaches the terminals another machine opens here: it has to know where ttyd is.
+TTYD_PORT="$(free_port)"
+
+env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" GHOSTDEV_TTYD_PORT="$TTYD_PORT" "${AGENT_PATH_SET[@]}" "${RELAY_SET[@]}" "${TERMINAL_SET[@]}" \
   GHOSTDEV_AGENT_UPDATES="$AGENT_UPDATES" GHOSTDEV_AGENT_REGISTRY="$REGISTRY_URL" \
   GHOSTDEV_STATE_DIR="$STATE_DIR" GHOSTDEV_FILES_ROOT="$FILES_ROOT" \
   GHOSTDEV_WEB_ROOT="$ROOT/web" GHOSTDEV_STATS_BIND=127.0.0.1 GHOSTDEV_STATS_PORT="$PORT" \
-  GHOSTDEV_ENTER_KEY="$ENTER_KEY" GHOSTDEV_NODE_LABEL=ui-stack GHOSTDEV_SHOW_PUBLIC_IP=false \
+  GHOSTDEV_ENTER_KEY="$ENTER_KEY" GHOSTDEV_NODE_LABEL="$LABEL" GHOSTDEV_SHOW_PUBLIC_IP=false \
   GHOSTDEV_PUSH=false GHOSTDEV_LOGIN_PATH=false GHOSTDEV_AUTH="$AUTH_MODE" \
   $([[ "$FAKE_AGENT" -eq 1 ]] && echo GHOSTDEV_FAKE_AGENT=1) \
   $([[ "$PREVIEW" -eq 1 ]] && echo "GHOSTDEV_PREVIEW_PORT=$PREVIEW_PORT GHOSTDEV_PREVIEW_ORIGIN=$PREVIEW_ORIGIN") \
@@ -292,8 +298,6 @@ for _ in $(seq 200); do
 done
 
 if [[ "$TTYD" -eq 1 ]]; then
-  free_port() { node -e 'const s = require("net").createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); });'; }
-  TTYD_PORT="$(free_port)"
   env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" TERM=xterm-256color LANG=C.UTF-8 \
     GHOSTDEV_STATE_DIR="$STATE_DIR" GHOSTDEV_TMUX_SOCKET="$TMUX_SOCKET" GHOSTDEV_TTYD_PORT="$TTYD_PORT" \
     "$ROOT/config/ghostdev-ttyd" >"$WORK/ttyd.log" 2>&1 &

@@ -11,6 +11,7 @@ import { combobox } from '../ui/combobox.js';
 import { modelPicker } from '../agents/index.js';
 import { can } from '../agents/model.js';
 import { coarsePointer } from '../terminal/keybar.js';
+import { agentsFor, byId, machineOf, machines } from '../machines/index.js';
 import * as wb from '../workbench/index.js';
 import { createWorkspace } from './actions.js';
 import { showLimitWarning } from '../ui/limit-warning.js';
@@ -37,20 +38,23 @@ export function setIssuePicker(openFn, availableFn) {
   hasIssuePicker = availableFn || (() => !!openFn);
 }
 
+const projectsOn = (machine) => store.allProjects().filter((p) => (machineOf(p.id) || '') === machine);
+
 function defaults(preset) {
-  const projects = store.projects();
   const ws = wb.currentWorkspace();
+  const machine = preset.machine !== undefined ? preset.machine : machineOf(preset.projectId === undefined ? ws?.id : preset.projectId) || '';
+  const projects = projectsOn(machine);
   const projectId = preset.projectId !== undefined ? preset.projectId
-    : ws?.projectId || (store.project(settings.lastProject) ? settings.lastProject : projects[0]?.id) || null;
-  return { projectId, name: '', base: '', branch: '', kind: 'worktree', agent: null, permission: settings.lastPermission || 'manual', model: '', prompt: '', path: '', ...preset };
+    : [ws?.projectId, settings.lastProject].find((id) => projects.some((p) => p.id === id)) || projects[0]?.id || null;
+  return { machine, projectId, name: '', base: '', branch: '', kind: 'worktree', agent: null, permission: settings.lastPermission || 'manual', model: '', prompt: '', path: '', ...preset };
 }
 
-const availableAgents = () => {
-  const list = store.data.agents.filter((a) => a.available);
+const agentsOn = (machine) => {
+  const list = agentsFor(machine).filter((a) => a.available);
   return list.some((a) => a.id === 'shell') ? list : [...list, { id: 'shell', name: 'Shell', promptArg: 'none', permissionModes: null }];
 };
-const pickAgent = (wanted) => {
-  const list = availableAgents();
+const pickAgent = (wanted, machine) => {
+  const list = agentsOn(machine);
   return [wanted, settings.lastAgent, 'claude'].find((id) => list.some((a) => a.id === id)) || list[0]?.id || 'shell';
 };
 
@@ -67,7 +71,8 @@ export const newWorkspaceActions = [];
 export function openNewWorkspace(preset = {}, error = null) {
   if (dialogShowing('new-workspace')) return;
   const state = defaults(preset.name === undefined && !preset.parentId && !preset.source && draft ? { ...draft, ...preset } : preset);
-  state.agent = pickAgent(state.agent);
+  state.agent = pickAgent(state.agent, state.machine);
+  const availableAgents = () => agentsOn(state.machine);
   let refs = null;
   let source = state.source || null;
   let prCheckout = state.source?.type === 'pr' ? { fetch: state.fetch, start: state.start, upstream: state.upstream, reuseBranch: state.reuseBranch } : null;
@@ -75,6 +80,10 @@ export function openNewWorkspace(preset = {}, error = null) {
   let baseEdited = !!state.base;
   let submitted = false;
 
+  // Only when there are others. An issue or a parent decide where the work goes.
+  const machine = h('select', { id: 'nw-machine' }, option('', t('mc_here', { name: store.data.stats?.label || 'ghostdev' }), !state.machine),
+    ...machines().filter((m) => m.state === 'online' || m.id === state.machine).map((m) => option(m.id, m.name, m.id === state.machine)));
+  machine.disabled = !!state.parentId || !!state.source;
   const project = h('select', { id: 'nw-project' });
   const kindRadios = ['worktree', 'main'].map((kind) => h('input', { type: 'radio', name: 'nw-kind', value: kind }));
   const kindBox = h('fieldset', { class: 'segmented', id: 'nw-kind' }, h('legend', { class: 'field-label', text: t('where') }),
@@ -130,7 +139,7 @@ export function openNewWorkspace(preset = {}, error = null) {
   const agentRow = h('div', { class: 'field-row' }, field(t('agent'), agent), field(t('permissions'), permission), modelField);
   const limitNote = h('p', { class: 'limit-warning', id: 'nw-limit', role: 'status', hidden: true });
   const syncLimit = () => showLimitWarning(limitNote, {
-    agent: agent.value, model: modelField.hidden ? '' : model.value,
+    agent: state.machine ? '' : agent.value, model: modelField.hidden ? '' : model.value,
     pick: (name) => { model.value = name; syncLimit(); model.focus(); },
   });
   const promptField = field(t('firstPrompt'), prompt, promptHint);
@@ -152,12 +161,17 @@ export function openNewWorkspace(preset = {}, error = null) {
   if (prNote) promptField.append(prNote);
   if (fromIssueBtn) promptField.append(fromIssueBtn);
 
+  const actionButtons = newWorkspaceActions.map((make) => make({ current: () => current(), close: () => { submitted = true; draft = null; dialog.close(); } }));
+  // They start work on this machine only.
+  const syncMachine = () => { for (const el of [...actionButtons, fromIssueBtn]) if (el) el.hidden = !!state.machine; };
+  syncMachine();
+
   const form = h('form', { class: 'form', novalidate: true },
     h('div', { class: 'form-body' },
-      sourceBanner, field(t('project'), project), kindBox, kindHint, field(t('workspaceName'), name), pathField, gitFields, agentRow, permissionNote, limitNote, promptField, alert),
+      sourceBanner, machines().length ? field(t('mc_machine'), machine) : null, field(t('project'), project), kindBox, kindHint, field(t('workspaceName'), name), pathField, gitFields, agentRow, permissionNote, limitNote, promptField, alert),
     h('div', { class: 'form-actions' },
       // Other ways to start from what was typed; closing this way keeps no draft.
-      newWorkspaceActions.map((make) => make({ current: () => current(), close: () => { submitted = true; draft = null; dialog.close(); } })),
+      actionButtons,
       h('button', { type: 'button', class: 'btn', text: t('cancel'), onclick: () => dialog.close() }),
       submit));
 
@@ -172,7 +186,7 @@ export function openNewWorkspace(preset = {}, error = null) {
   const agentDef = () => availableAgents().find((a) => a.id === agent.value);
 
   function fillProjects() {
-    const list = store.projects();
+    const list = projectsOn(state.machine);
     project.replaceChildren(
       ...list.map((p) => option(p.id, p.name, p.id === state.projectId)),
       ...(list.length ? [] : [option('', t('noProjectsYet'), true)]),
@@ -227,7 +241,7 @@ export function openNewWorkspace(preset = {}, error = null) {
     onPick: () => { baseEdited = true; },
   });
 
-  const models = modelPicker(model, { agent: () => agent.value });
+  const models = modelPicker(model, { agent: () => agent.value + (state.machine ? '@' + state.machine : '') });
 
   fillProjects();
   fillAgents();
@@ -239,11 +253,26 @@ export function openNewWorkspace(preset = {}, error = null) {
   model.value = state.model || '';
   prompt.value = state.prompt || '';
 
+  machine.addEventListener('change', () => {
+    state.machine = machine.value;
+    state.projectId = projectsOn(state.machine)[0]?.id || null;
+    state.kind = 'worktree';
+    state.agent = pickAgent(agent.value, state.machine);
+    baseEdited = false;
+    base.value = '';
+    syncMachine();
+    fillProjects();
+    fillAgents();
+    kindRadios[0].checked = true;
+    syncAgent();
+    syncKind();
+    loadRefs();
+  });
   project.addEventListener('change', () => {
     if (project.value === ADD) {
       project.value = state.projectId || '';
       dialog.close();
-      addProjectDialog?.({ onAdded: (p) => openNewWorkspace({ ...current(), projectId: p.id, base: '' }) });
+      addProjectDialog?.({ machine: state.machine || undefined, onAdded: (p) => openNewWorkspace({ ...current(), projectId: p.id, base: '' }) });
       return;
     }
     state.projectId = project.value === FOLDER ? null : project.value;
@@ -266,6 +295,7 @@ export function openNewWorkspace(preset = {}, error = null) {
     const def = agentDef();
     const keepPrCheckout = !!prCheckout && kind === 'worktree' && project.value === state.projectId;
     return {
+      machine: state.machine || undefined,
       projectId: isFolder() ? null : project.value || null,
       name: name.value.trim(),
       kind,
@@ -311,6 +341,7 @@ export function openNewWorkspace(preset = {}, error = null) {
     if (!v.name) return showError(t('needName'), name);
     if (v.branch && !validBranch(v.branch)) return showError(t('badBranch'), branch);
     if (v.kind === 'dir' && !v.path) return showError(t('needPath'), path);
+    if (v.machine && byId(v.machine)?.state !== 'online') return showError(t('mc_e_offline', { name: byId(v.machine)?.name || '' }), machine);
     saveSetting('lastProject', v.projectId);
     saveSetting('lastAgent', v.agent);
     // Skipping permission checks is chosen on purpose each time.
@@ -338,7 +369,7 @@ export function openNewWorkspace(preset = {}, error = null) {
   syncKind();
   // A CLI installed or an agent added meanwhile should be offered now, not in two minutes.
   const offAgents = store.on('agents', () => {
-    state.agent = pickAgent(agent.value);
+    state.agent = pickAgent(agent.value, state.machine);
     fillAgents();
     syncAgent();
   });

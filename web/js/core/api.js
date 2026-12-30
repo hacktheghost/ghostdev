@@ -16,7 +16,14 @@ export class ApiError extends Error {
   }
 }
 
+// Told of every request, by machines/index.js: { path, query, body, run(send) } for one that is
+// about another machine, null for the rest.
+let routeOf = () => null;
+export const setRoute = (fn) => { routeOf = fn; };
+
 export function apiUrl(path, query) {
+  const other = routeOf(path, query);
+  if (other) ({ path, query } = other);
   let url = 'api/' + String(path).replace(/^\/+/, '').replace(/^api\//, '');
   if (query) {
     const params = new URLSearchParams();
@@ -37,8 +44,13 @@ export const onUnauthorized = (fn) => { unauthorized = fn; };
 
 const isRaw = (body) => typeof body === 'string' || body instanceof Blob || body instanceof ArrayBuffer || ArrayBuffer.isView(body);
 
+export async function request(path, options = {}) {
+  const other = routeOf(path, options.query, options.body);
+  return other ? other.run(() => send(other.path, { ...options, query: other.query, body: other.body })) : send(path, options);
+}
+
 // expect: 'json' (default) rejects anything else, such as a login page served with 200.
-export async function request(path, { method, body, query, timeout, signal, expect = 'json' } = {}) {
+async function send(path, { method, body, query, timeout, signal, expect = 'json' } = {}) {
   const verb = method || (body !== undefined ? 'POST' : 'GET');
   const headers = {};
   if (verb !== 'GET' && verb !== 'HEAD') headers['X-Ghostdev'] = '1';

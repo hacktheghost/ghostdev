@@ -8,6 +8,7 @@ import { openExternal } from '../core/external.js';
 import { patchTerm } from './patches.js';
 import { syncSize } from './size-sync.js';
 import { watchImagePaste } from './paste-image.js';
+import { machineOf } from '../machines/ids.js';
 
 export const MAX_LIVE_TERMINALS = 12;
 
@@ -15,7 +16,8 @@ export const MAX_LIVE_TERMINALS = 12;
 export const typing = (el) => !!el?.matches?.('input:not([type="checkbox"], [type="radio"], [type="button"]), textarea, select, [contenteditable=""], [contenteditable="true"]');
 
 // disableResizeOverlay: xterm's "143x51" readout would flash in every pane on each refit.
-const frameUrl = (session) => 'tty/?arg=' + encodeURIComponent(session) + '&disableResizeOverlay=true' + (settings.fontSize ? '&fontSize=' + settings.fontSize : '');
+// A terminal of another machine is this app's own page (web/term), attached through this server.
+const frameUrl = (session) => (machineOf(session) ? 'term/?machine=' + machineOf(session) + '&arg=' : 'tty/?arg=') + encodeURIComponent(session) + '&disableResizeOverlay=true' + (settings.fontSize ? '&fontSize=' + settings.fontSize : '');
 
 // Something can stand in front of a terminal (the chat view of its session): it then takes
 // the focus meant for that terminal. `cover(tabId, focus)` says whether it does.

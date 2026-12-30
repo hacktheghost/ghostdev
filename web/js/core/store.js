@@ -5,6 +5,7 @@ import { createEmitter } from './emitter.js';
 import { readStore, writeStore } from './settings.js';
 import { toMs } from './format.js';
 import { statusOfSessions } from './status.js';
+import { machineOf } from '../machines/ids.js';
 import { pickServices } from '../topbar/limits-model.js';
 
 const events = createEmitter();
@@ -12,7 +13,7 @@ export const on = events.on;
 const emit = events.emit;
 
 const CACHE = 'ghost.dev.cache';
-const WORKSPACE_SESSION = /^gw-([a-z0-9]+)-(\d+)$/;
+const WORKSPACE_SESSION = /^gw-([a-z0-9]+)-(\d+)(@m[a-z0-9]{8})?$/;
 
 export const data = {
   sessions: new Map(),
@@ -45,26 +46,42 @@ function saveCache() {
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+// ---- other machines (web/js/machines) ----
+// Their things live in the same maps under ids that end in @machine. A list is one machine's:
+// it replaces what that one had and leaves the others alone.
+const heard = new Set(); // machines whose sessions are known
+const mergeList = (map, entries, machine) => new Map([...[...map].filter(([id]) => (machineOf(id) || '') !== machine), ...entries]);
+const sameMap = (a, b) => a.size === b.size && [...b].every(([id, v]) => same(a.get(id), v));
+export const sessionsKnown = (id) => (machineOf(id) ? heard.has(machineOf(id)) : data.loaded.sessions);
+export const machinesSeen = () => new Set([...data.workspaces.keys(), ...data.projects.keys(), ...data.sessions.keys()].map(machineOf).filter(Boolean));
+export function forgetMachine(machine) {
+  setSessions([], machine);
+  setWorkspaces([], machine);
+  setProjects([], machine);
+  heard.delete(machine);
+  data.notices = data.notices.filter((n) => machineOf(n.id) !== machine);
+  emit('notices');
+}
+
 // ---- sessions ----
 export function normalizeSession(s) {
   const match = WORKSPACE_SESSION.exec(s.name);
   const state = s.state || s.claude || 'unknown';
-  return { ...s, state, workspaceId: s.workspaceId !== undefined ? s.workspaceId : match ? match[1] : null };
+  return { ...s, state, workspaceId: s.workspaceId !== undefined ? s.workspaceId : match ? match[1] + (match[3] || '') : null };
 }
 export function sessionNumber(name) {
   const match = WORKSPACE_SESSION.exec(name);
   return match ? Number(match[2]) : 0;
 }
 
-export function setSessions(list) {
+export function setSessions(list, machine = '') {
   if (!Array.isArray(list)) return;
   const previous = data.sessions;
-  const next = new Map(list.map((s) => [s.name, normalizeSession(s)]));
+  const next = mergeList(previous, list.map((s) => [s.name, normalizeSession(s)]), machine);
   for (const [name, entry] of pending) if (next.has(name) || Date.now() - entry.at > 15000) pending.delete(name);
-  const first = !data.loaded.sessions;
-  data.loaded.sessions = true;
-  let changed = first || previous.size !== next.size;
-  if (!changed) for (const [name, s] of next) if (!same(previous.get(name), s)) { changed = true; break; }
+  const first = machine ? !heard.has(machine) : !data.loaded.sessions;
+  if (machine) heard.add(machine); else data.loaded.sessions = true;
+  const changed = first || !sameMap(previous, next);
   data.sessions = next;
   if (changed) emit('sessions', { previous, first });
 }
@@ -137,7 +154,7 @@ export function workspaces() {
 }
 
 function match(temp, ws) {
-  return temp.projectId === (ws.projectId || null) && temp.name === ws.name;
+  return temp.projectId === (ws.projectId || null) && temp.name === ws.name && machineOf(temp.id) === machineOf(ws.id);
 }
 function adoptMatching(ws) {
   if (data.workspaces.has(ws.id)) return;
@@ -150,16 +167,14 @@ function adoptMatching(ws) {
   }
 }
 
-export function setWorkspaces(list) {
+export function setWorkspaces(list, machine = '') {
   if (!Array.isArray(list)) return;
   for (const ws of list) adoptMatching(ws);
-  const next = new Map(list.map((w) => [w.id, w]));
-  let changed = !data.loaded.workspaces || next.size !== data.workspaces.size;
-  if (!changed) for (const [id, w] of next) if (!same(data.workspaces.get(id), w)) { changed = true; break; }
+  const next = mergeList(data.workspaces, list.map((w) => [w.id, w]), machine);
+  const changed = (!machine && !data.loaded.workspaces) || !sameMap(data.workspaces, next);
   const removed = [...data.workspaces.keys()].filter((id) => !next.has(id));
   data.workspaces = next;
-  data.loaded.workspaces = true;
-  data.supported = true;
+  if (!machine) data.loaded.workspaces = data.supported = true;
   for (const id of removed) emit('removed', { id });
   if (changed) { saveCache(); emit('workspaces'); }
 }
@@ -221,14 +236,15 @@ export function optimistic(id, patch) {
 }
 
 // ---- projects, agents ----
-export const projects = () => [...data.projects.values()].sort((a, b) => a.name.localeCompare(b.name));
+export const allProjects = () => [...data.projects.values()].sort((a, b) => a.name.localeCompare(b.name));
+export const projects = () => allProjects().filter((p) => !machineOf(p.id)); // of this server
 export const project = (id) => data.projects.get(id) || null;
-export function setProjects(list) {
+export function setProjects(list, machine = '') {
   if (!Array.isArray(list)) return;
-  const next = new Map(list.map((p) => [p.id, p]));
-  const changed = !data.loaded.projects || !same([...data.projects.values()], list);
+  const next = mergeList(data.projects, list.map((p) => [p.id, p]), machine);
+  const changed = (!machine && !data.loaded.projects) || !sameMap(data.projects, next);
   data.projects = next;
-  data.loaded.projects = true;
+  if (!machine) data.loaded.projects = true;
   if (changed) { saveCache(); emit('projects'); }
 }
 export function upsertProject(p) {
@@ -301,7 +317,7 @@ export function addNotice(n) {
   emit('notices');
   emit('notice', notice);
 }
-export const latestNoticeTs = () => data.notices[0]?.ts || 0;
+export const latestNoticeTs = ({ local = false } = {}) => (local ? data.notices.find((n) => !machineOf(n.id)) : data.notices[0])?.ts || 0;
 
 let failures = 0;
 export function setOnline(ok) {

@@ -18,6 +18,9 @@ import { openAgents } from '../settings/agents.js';
 import { offerSignIn, openAccounts } from '../settings/accounts.js';
 import { noAgentInstalled } from '../settings/agent-model.js';
 import { buildSidebar } from './model.js';
+import { byId, machineOf, machines, onMachines } from '../machines/index.js';
+import { machineRows } from '../machines/model.js';
+import { machineMenu } from '../machines/dialog.js';
 import { createRow, updateRow } from './rows.js';
 
 const KEY = 'ghost.dev.sidebar';
@@ -52,12 +55,14 @@ function looseRows() {
 
 // Other modules add entries to the context menus: each function gets the row.
 export const menuExtensions = { project: [], group: [], workspace: [] };
-const extra = (kind, row) => menuExtensions[kind].flatMap((entries) => entries(row));
+// What only works on this machine says nothing on the rows of another: `remote` marks the rest.
+const extra = (kind, row) => menuExtensions[kind].filter((entries) => !row.machine || entries.remote).flatMap((entries) => entries(row));
 
 const api = {
   activate(row, { toggle } = {}) {
-    if (row.type === 'project') return flip(open.collapsed, row.id);
+    if (row.type === 'project' || row.type === 'machine') return flip(open.collapsed, row.id);
     if (row.type === 'group') return flip(open.groups, row.id);
+    if (row.type === 'archived' && row.machine) return flip(open.groups, 'archived@' + row.machine);
     if (row.type === 'archived') { open.archived = !row.expanded; persist(); return render(); }
     if (row.type === 'session') {
       wb.openSession(row.name);
@@ -70,6 +75,7 @@ const api = {
   menu(row, at) {
     if (row.type === 'session') return sessionMenu(row, at);
     if (row.type === 'project') return projectMenu(row, at);
+    if (row.type === 'machine') return machineMenu(row.id, at);
     if (row.type === 'workspace') return workspaceMenu(row, at);
     if (row.type === 'group' && extra('group', row).length) return openMenu(extra('group', row), at);
     return null;
@@ -192,13 +198,17 @@ function renderNow() {
   const selected = wb.currentKey() === wb.SESSIONS ? null : wb.currentKey();
   const projects = store.projects();
   const workspaces = store.workspaces();
-  const model = buildSidebar({
-    projects, workspaces, sessionsOf: store.sessionsOf, loose, filter: filter.value, selected, open,
-  });
+  // A tab can outlive the machine it was on: it is then listed with this one's.
+  const here = (id) => !byId(machineOf(id));
+  const common = { sessionsOf: store.sessionsOf, filter: filter.value, selected, open };
+  const model = buildSidebar({ projects, workspaces: workspaces.filter((w) => here(w.id)), loose: loose.filter((s) => here(s.name)), ...common });
+  const others = machineRows({ machines: machines(), projects: store.allProjects(), workspaces, loose, ...common });
   const supported = store.data.supported;
   $('side-workspaces').hidden = !supported;
   renderTree($('ws-tree'), supported ? model.workspaces : []);
   renderTree($('session-tree'), model.sessions);
+  renderTree($('machine-tree'), others);
+  $('side-machines').hidden = !others.length;
   renderTree($('archived-tree'), supported ? model.archived : []);
   $('side-archived').hidden = !model.archived.length;
 
@@ -215,7 +225,7 @@ function renderNow() {
     $('side-empty-agents').hidden = $('side-empty-install').hidden = !noAgent;
     syncSignIn?.();
   }
-  $('side-nomatch').hidden = !filter.value || !!(model.workspaces.length || model.sessions.length || model.archived.length);
+  $('side-nomatch').hidden = !filter.value || !!(others.length || model.workspaces.length || model.sessions.length || model.archived.length);
 
   // One tab stop for the whole sidebar.
   const all = items();
@@ -280,6 +290,7 @@ export function init({ onNavigate }) {
   store.on('workspaces', render);
   store.on('projects', render);
   store.on('agents', render);
+  onMachines(render);
   wb.onWorkbench('select', render);
   wb.onWorkbench('focus', render);
   wb.onWorkbench('rendered', render);

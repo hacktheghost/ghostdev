@@ -5,6 +5,7 @@ import * as store from '../core/store.js';
 import { ago, clock, shortPath } from '../core/format.js';
 import { t } from '../i18n/index.js';
 import { copyWithToast } from '../ui/clipboard.js';
+import { machineName } from '../machines/index.js';
 import * as wb from '../workbench/index.js';
 import { contextPct, looseName, stateName, stateText, terminalLabel } from '../sessions/labels.js';
 import { killSession, peek, renameSessionDialog } from '../sessions/actions.js';
@@ -36,7 +37,7 @@ function workspaceView(ws, ctx) {
   const stateLabel = h('span', {});
   const error = h('pre', { class: 'state-error', hidden: true });
 
-  const facts = { path: fact(t('folderPath'), 'code'), branch: fact(t('branchName'), 'code'), base: fact(t('baseBranch'), 'code'), project: fact(t('project')), agent: fact(t('agent')), created: fact(t('created')), active: fact(t('lastActive')) };
+  const facts = { path: fact(t('folderPath'), 'code'), branch: fact(t('branchName'), 'code'), base: fact(t('baseBranch'), 'code'), machine: fact(t('mc_machine')), project: fact(t('project')), agent: fact(t('agent')), created: fact(t('created')), active: fact(t('lastActive')) };
   const changeText = h('span', { class: 'change-text' });
   const review = h('button', { type: 'button', class: 'btn', text: t('reviewChanges'), onclick: () => ctx().showPanel?.('changes') });
   const changes = h('section', { class: 'info-changes' }, h('h4', { text: t('changes') }), h('div', { class: 'change-line' }, changeText, review));
@@ -116,6 +117,7 @@ function workspaceView(ws, ctx) {
     facts.path.set(shortPath(w.path, 5), w.path, w.path);
     facts.branch.set(w.branch, w.branch);
     facts.base.set(w.base, w.base);
+    facts.machine.set(machineName(w.id), false);
     facts.project.set(project?.name, false, project?.path);
     facts.agent.set(w.agent ? store.agentName(w.agent) : null, false);
     facts.created.set(w.created ? clock(w.created) : null, false);

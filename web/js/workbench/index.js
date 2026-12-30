@@ -30,7 +30,7 @@ import { SESSIONS, dropLayout, loadLayout, orderedTabs, pruneLayouts, saveLayout
 export { SESSIONS };
 
 const VIEW = 'ghost.dev.view';
-const WORKSPACE_NAME = /^gw-([a-z0-9]+)-\d+$/;
+const WORKSPACE_NAME = /^gw-([a-z0-9]+)-\d+(@m[a-z0-9]{8})?$/;
 const TASKBAR = 36; // as in css/windows.css
 // Windows need room: below this the phone layout shows, and the window state waits.
 const wide = window.matchMedia('(min-width: 720px)');
@@ -55,7 +55,10 @@ let actions = {};
 let pruned = false;
 
 // ---- lookups ----
-const workspaceIdOf = (name) => store.session(name)?.workspaceId || WORKSPACE_NAME.exec(name)?.[1] || null;
+const workspaceIdOf = (name) => {
+  const match = WORKSPACE_NAME.exec(name);
+  return store.session(name)?.workspaceId || (match ? match[1] + (match[2] || '') : null);
+};
 // The view a session belongs to: its workspace, or the loose sessions.
 export function homeOf(name) {
   const id = workspaceIdOf(name);
@@ -790,7 +793,7 @@ function drop(id, target) {
 
 // ---- keeping layouts in step with the server ----
 function syncWorkspace(key, layout) {
-  if (!store.data.loaded.sessions || store.isTemp(key)) return;
+  if (!store.sessionsKnown(key) || store.isTemp(key)) return;
   const live = store.sessionsOf(key);
   const names = new Set(live.map((s) => s.name));
   let changed = false;

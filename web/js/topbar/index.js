@@ -5,6 +5,7 @@ import { refreshAll } from '../core/live.js';
 import { t } from '../i18n/index.js';
 import { openMenu } from '../ui/menu.js';
 import { keyLabel } from '../core/platform.js';
+import { withMachine } from '../machines/index.js';
 import * as wb from '../workbench/index.js';
 import * as panels from '../panels/host.js';
 import { openPalette } from '../palette/index.js';
@@ -59,7 +60,7 @@ function moreMenu() {
 
 export function renderChrome() {
   const ws = wb.currentWorkspace();
-  setText($('nav-title'), ws ? ws.name : t('sessions'));
+  setText($('nav-title'), ws ? withMachine(ws.name, ws.id) : t('sessions'));
   document.body.classList.toggle('in-workspace', !!ws);
   const files = store.data.stats?.files !== false;
   $('files-toggle').hidden = !files;

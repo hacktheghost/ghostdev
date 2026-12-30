@@ -9,6 +9,7 @@ import { coarsePointer, narrow } from '../terminal/keybar.js';
 import * as wb from '../workbench/index.js';
 import { panels, ready } from './index.js';
 import { createCtx, panelWorkspace } from './ctx.js';
+import { machineOf } from '../machines/ids.js';
 
 const WIDE = window.matchMedia('(min-width: 1280px)');
 
@@ -21,7 +22,9 @@ const mounted = new Map(); // id -> { el, instance }
 let signature = '';
 let listeners = () => {};
 
-const available = () => panels.filter((p) => p.where === 'right' && (p.id !== 'files' || store.data.stats?.files !== false));
+// The panels that work on a workspace of another machine; the rest would show this one's.
+const ELSEWHERE = new Set(['changes', 'search', 'info']);
+const available = () => panels.filter((p) => p.where === 'right' && (!machineOf(wb.currentKey()) || ELSEWHERE.has(p.id)) && (p.id !== 'files' || store.data.stats?.files !== false));
 export const panelList = available;
 export const hasPanel = (id) => available().some((p) => p.id === id);
 

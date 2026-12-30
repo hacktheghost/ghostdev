@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // What nginx does in a server install, for scripts/ui-stack.sh --ttyd: /tty/ goes to ttyd, the
-// websocket included, and everything else to the ghostdev server. Loopback only.
+// websocket included, and everything else, its own websockets too, to the ghostdev server. Loopback only.
 //
 //   node scripts/ui-tty-proxy.mjs LISTEN_PORT SERVER_PORT TTYD_PORT
 import http from 'node:http';
@@ -26,10 +26,15 @@ const proxy = http.createServer((req, res) => {
   req.pipe(out);
 });
 proxy.on('upgrade', (req, socket, head) => {
-  if (!isTty(req.url)) { socket.destroy(); return; }
-  const out = net.connect(ttyd, '127.0.0.1', () => {
+  const tty = isTty(req.url);
+  if (!tty && !req.url.startsWith('/api/')) { socket.destroy(); return; }
+  const own = headersFor(req);
+  const out = net.connect(tty ? ttyd : server, '127.0.0.1', () => {
     let text = `${req.method} ${req.url} HTTP/1.1\r\n`;
-    for (let i = 0; i < req.rawHeaders.length; i += 2) text += `${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}\r\n`;
+    for (let i = 0; i < req.rawHeaders.length; i += 2) {
+      const name = req.rawHeaders[i];
+      text += `${name}: ${/^(host|origin)$/i.test(name) ? own[name.toLowerCase()] : req.rawHeaders[i + 1]}\r\n`;
+    }
     out.write(text + '\r\n');
     out.write(head);
     out.pipe(socket).pipe(out);
