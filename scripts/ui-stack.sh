@@ -22,13 +22,16 @@
 #                  times (several ui-shot runs against one stack)
 #   --auth         the built-in sign-in on (GHOSTDEV_AUTH=password), with a password made here:
 #                  UI_STACK_USER and UI_STACK_PASSWORD say what to type
+#   --relay        a relay of its own (relay/server.js) on a free loopback port, and remote access
+#                  through it (UI_STACK_RELAY, and UI_STACK_RELAY_PID to take it down)
+#   --host-terminal  terminals of the session host instead of tmux: needs GHOSTDEV_HOST_BIN
 #   --keep         keep the temporary folder on exit
 #
 # Everything started here is stopped on exit: the server, the tmux server, the folder.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0
+FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0 RELAY=0 HOST_TERMINAL=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --fake-usage) FAKE_USAGE=1 ;;
@@ -39,9 +42,11 @@ while [[ $# -gt 0 ]]; do
     --preview) PREVIEW=1 ;;
     --open) OPEN=1 ;;
     --auth) AUTH=1 ;;
+    --relay) RELAY=1 ;;
+    --host-terminal) HOST_TERMINAL=1 ;;
     --keep) KEEP=1 ;;
     --) shift; break ;;
-    -h|--help) sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "ui-stack: unknown option $1" >&2; exit 2 ;;
   esac
   shift
@@ -56,7 +61,7 @@ mkdir -p "$TMP_HOME" "$FILES_ROOT" "$BIN_DIR"
 mkdir -m 0700 -p "$STATE_DIR" "$TMUX_DIR"
 TMUX_SOCKET=""
 
-SERVER_PID="" REGISTRY_PID=""
+SERVER_PID="" REGISTRY_PID="" RELAY_PID="" HOST_PID=""
 CLEANED=0
 cleanup() {
   local rc=$?
@@ -69,6 +74,8 @@ cleanup() {
     kill -KILL "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
   fi
+  [[ -z "$RELAY_PID" ]] || kill -TERM "$RELAY_PID" 2>/dev/null || true
+  [[ -z "$HOST_PID" ]] || kill -TERM "$HOST_PID" 2>/dev/null || true
   [[ -z "$REGISTRY_PID" ]] || kill -TERM "$REGISTRY_PID" 2>/dev/null || true
   # Only this stack's private tmux server (derived from STATE_DIR, inside TMUX_DIR).
   if [[ -n "$TMUX_SOCKET" && "$TMUX_SOCKET" != "default" ]]; then
@@ -180,7 +187,25 @@ if [[ "$AUTH" -eq 1 ]]; then
   printf '%s\n' "$UI_STACK_PASSWORD" | env HOME="$TMP_HOME" GHOSTDEV_STATE_DIR="$STATE_DIR" node "$ROOT/bin/ghostdev" auth set-password --user "$UI_STACK_USER" >/dev/null
 fi
 
-env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" "${AGENT_PATH_SET[@]}" \
+RELAY_SET=()
+if [[ "$RELAY" -eq 1 ]]; then
+  RELAY_PORT="$(node -e 'const s = require("net").createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); });')"
+  export UI_STACK_RELAY="http://127.0.0.1:${RELAY_PORT}" UI_STACK_RELAY_TOKEN=ui-stack-relay-token
+  RELAY_PORT="$RELAY_PORT" RELAY_TOKENS="$UI_STACK_RELAY_TOKEN" node "$ROOT/relay/server.js" >"$WORK/relay.log" 2>&1 &
+  RELAY_PID=$!
+  export UI_STACK_RELAY_PID="$RELAY_PID"
+  RELAY_SET=("GHOSTDEV_RELAY_URL=$UI_STACK_RELAY" "GHOSTDEV_RELAY_TOKEN=$UI_STACK_RELAY_TOKEN")
+fi
+TERMINAL_SET=()
+if [[ "$HOST_TERMINAL" -eq 1 ]]; then
+  [[ -x "${GHOSTDEV_HOST_BIN:-}" ]] || { echo "ui-stack: --host-terminal needs GHOSTDEV_HOST_BIN" >&2; exit 1; }
+  HOME="$TMP_HOME" "$GHOSTDEV_HOST_BIN" --state-dir "$STATE_DIR" --idle-exit 0 >"$WORK/host.log" 2>&1 &
+  HOST_PID=$!
+  for _ in $(seq 100); do [[ -s "$STATE_DIR/host.json" ]] && break; sleep 0.1; done
+  TERMINAL_SET=(GHOSTDEV_TERMINAL=host)
+fi
+
+env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" "${AGENT_PATH_SET[@]}" "${RELAY_SET[@]}" "${TERMINAL_SET[@]}" \
   GHOSTDEV_AGENT_UPDATES="$AGENT_UPDATES" GHOSTDEV_AGENT_REGISTRY="$REGISTRY_URL" \
   GHOSTDEV_STATE_DIR="$STATE_DIR" GHOSTDEV_FILES_ROOT="$FILES_ROOT" \
   GHOSTDEV_WEB_ROOT="$ROOT/web" GHOSTDEV_STATS_BIND=127.0.0.1 GHOSTDEV_STATS_PORT="$PORT" \
