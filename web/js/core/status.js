@@ -11,6 +11,9 @@ export function sessionStatus(info) {
   return info.state || info.claude || 'unknown';
 }
 
+/** What its agent is doing, for a message box: waiting for files it asked for is work, not a dialog. */
+export const activity = (info) => (info?.waitingFor ? info.state : sessionStatus(info));
+
 /**
  * What a workspace is doing: its most telling session. One that stopped or finished after its
  * work went to another agent says nothing about the workspace any more.

@@ -29,6 +29,17 @@ const HELP = `usage: ghostdev <command> [options]
                                   send a message and/or file(s) to the user via Telegram
                                   (TEXT "-" reads stdin; --file may be repeated)
 
+  files the user has and you need (a screenshot, a log, a CSV, a design, a folder):
+  files request <WHAT AND WHY> [--accept .csv,image/*] [--max N] [--optional] [--wait[=S]|--no-wait]
+                                  ask for them and wait (100 s unless told): prints one path per
+                                  line. --json: path, name, size, type and sha256. --optional:
+                                  you can go on without them
+  files wait <id> [--wait=S]      go on waiting for a request, or read its answer
+  files list                      your requests, and what the user has put in this workspace
+  files cancel <id>               you do not need them any more
+  files offer <PATH>... [--title TEXT]
+                                  hand files of this workspace to the user, to download
+
   in a crew mission:
   crew                            the mission, your crew (state, branch, task) and the limits
   crew say <TEXT>                 one message to everyone on the mission
@@ -104,19 +115,22 @@ const HELP = `usage: ghostdev <command> [options]
 
 exit status: 0 ok, 1 server error, 2 usage, 3 not authorised or not in a workspace,
              4 not found, 5 refused by the current state (claimed, waiting, a limit) or a
-             check did not pass, 6 sending too fast, 7 server unreachable
+             check did not pass, 6 sending too fast, 7 server unreachable,
+             8 the user declined, 9 no answer yet (the request stays open) or it expired
 `;
 
-const EXIT = { SERVER: 1, USAGE: 2, AUTH: 3, MISSING: 4, CONFLICT: 5, RATE: 6, UNREACHABLE: 7 };
+const EXIT = { SERVER: 1, USAGE: 2, AUTH: 3, MISSING: 4, CONFLICT: 5, RATE: 6, UNREACHABLE: 7, DECLINED: 8, WAITING: 9 };
 const BOOLEANS = new Set(['json', 'help', 'unread', 'peek', 'mine', 'gate', 'from-base', 'uncommitted', 'force',
-  'new', 'interactive', 'all', 'double', 'right', 'accept', 'append', 'submit', 'full']);
+  'new', 'interactive', 'all', 'double', 'right', 'accept', 'append', 'submit', 'full', 'optional', 'wait', 'no-wait']);
 const VALUES = new Set(['body', 'depends', 'status', 'title', 'agent', 'model', 'task', 'timeout', 'name', 'lines', 'reason', 'ref', 'size', 'max']);
 const MULTI = new Set(['file']);
-const COMMANDS = ['status', 'peers', 'task', 'msg', 'inbox', 'notify', 'crew', 'delegate', 'spawn', 'report', 'check', 'checks', 'browser', 'assistant'];
+const COMMANDS = ['status', 'peers', 'task', 'msg', 'inbox', 'notify', 'crew', 'delegate', 'spawn', 'report', 'check', 'checks', 'browser', 'assistant', 'files'];
 const STDIN_CAP = 64 * 1024;
 const SLOW_MS = 120000;       // starting an agent, or finishing a task that has checks
 const CHECK_WAIT_S = 540;     // under the ten minutes an agent's shell tool allows
 const CONFIRM_WAIT_S = 240;    // waiting for the user to answer a request of the assistant
+const FILES_WAIT_S = 100;      // under the two minutes an agent's shell tool allows; the request outlives the command
+const RESTART_MS = 60000;      // a server that is being restarted meanwhile
 const NOTIFY_WAIT_S = 30;     // waiting for ghostdev-telegram to deliver an outbox entry
 
 class Failure extends Error {
@@ -138,7 +152,12 @@ function parse(argv) {
     const m = /^--([a-z][a-z-]*)(?:=([\s\S]*))?$/.exec(a);
     if (!m) { words.push(a); continue; }
     const [, name, inline] = m;
-    if (BOOLEANS.has(name) && inline === undefined) flags[name] = true;
+    // "browser click --accept" is a yes; "files request --accept .csv" and "--wait=60" take a value.
+    if (words[0] === 'files' && (name === 'accept' || (name === 'wait' && inline !== undefined))) {
+      const value = inline !== undefined ? inline : argv[++i];
+      if (value === undefined) throw usage(`--${name} needs a value`);
+      flags[name] = value;
+    } else if (BOOLEANS.has(name) && inline === undefined) flags[name] = true;
     else if (VALUES.has(name)) {
       const value = inline !== undefined ? inline : argv[++i];
       if (value === undefined) throw usage(`--${name} needs a value`);
@@ -202,7 +221,7 @@ function connect(env) {
     req.on('error', (e) => reject(new Failure(EXIT.UNREACHABLE, `cannot reach ghostdev at ${base.origin}: ${e.message}`)));
     req.end(payload === null ? undefined : payload);
   });
-  return { get: (path) => request('GET', path), post: (path, body, timeout) => request('POST', path, body, timeout) };
+  return { get: (path, timeout) => request('GET', path, undefined, timeout), post: (path, body, timeout) => request('POST', path, body, timeout) };
 }
 
 // ---- output ----------------------------------------------------------------
@@ -517,6 +536,80 @@ async function assistant(api, [action, ...words], flags) {
   }
 }
 
+// ---- files of the user -------------------------------------------------------
+
+function printFiles(r) {
+  // Only the paths on standard output: `for f in $(ghostdev files request ...)` works.
+  const say = (text) => process.stderr.write(`${text}\n`);
+  if (r.state === 'given') {
+    for (const f of r.files) out(safe(f.path));
+    if (r.other) say('note: the user gave other files, or more, than you asked for');
+    if (r.note) say(`the user says: ${safe(r.note)}`);
+  } else if (r.state === 'declined') say(`the user declined${r.reason ? `: ${safe(r.reason)}` : ''}${r.optional ? ' (go on without them)' : ''}`);
+  else if (r.state === 'expired') say('nobody answered in time: the request has expired');
+  else if (r.state === 'withdrawn') say('this request was cancelled');
+  else say(`no answer yet; request ${r.id} stays open. End your turn (the answer is typed to you as a [ghostdev] line), or go on waiting: ghostdev files wait ${r.id}`);
+}
+const FILES_EXIT = { given: 0, declined: EXIT.DECLINED, withdrawn: EXIT.CONFLICT };
+
+async function files(api, [action, ...words], flags) {
+  const seconds = flags['no-wait'] ? 0 : flags.wait === undefined || flags.wait === true ? FILES_WAIT_S : Number(flags.wait);
+  if (!Number.isFinite(seconds) || seconds < 0) throw usage('--wait takes seconds');
+  const answer = (r) => [r, () => printFiles(r), r.state in FILES_EXIT ? FILES_EXIT[r.state] : EXIT.WAITING];
+  async function wait(id, r) {
+    const deadline = Date.now() + seconds * 1000;
+    let lost = 0;
+    for (;;) {
+      const left = Math.max(0, Math.min(20, (deadline - Date.now()) / 1000));
+      try {
+        r = await api.get(`/agent/files/request?id=${encodeURIComponent(id)}&wait=${left.toFixed(1)}`, 40000);
+        lost = 0;
+      } catch (e) {
+        // The server is being restarted: it knows the request when it is back.
+        if (!(e instanceof Failure) || e.code !== EXIT.UNREACHABLE) throw e;
+        lost = lost || Date.now();
+        if (Date.now() - lost > RESTART_MS || Date.now() >= deadline) throw e;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        continue;
+      }
+      if (r.state !== 'pending' || Date.now() >= deadline) return answer(r);
+    }
+  }
+  switch (action) {
+    case 'request': {
+      const what = need((words.length ? await textFrom(words) : await readStdin()).trim(), 'what you need, and why');
+      const max = flags.max === undefined ? undefined : Number(flags.max);
+      if (max !== undefined && !(Number.isInteger(max) && max > 0)) throw usage('--max takes a number of files');
+      const r = await api.post('/agent/files/request', { what, accept: flags.accept, max, optional: !!flags.optional });
+      return seconds > 0 ? wait(r.id, r) : answer(r);
+    }
+    case 'wait':
+      only(words, 1);
+      return wait(need(words[0], 'the request id'));
+    case 'list': {
+      only(words, 0);
+      const r = await api.get('/agent/files');
+      return [r, () => {
+        for (const q of r.requests) out(`request ${q.id}  ${q.state.padEnd(9)} ${line(q.what)}`);
+        for (const f of r.files) out(`${safe(f.path)}  (${f.size} bytes)`);
+        if (!r.requests.length && !r.files.length) out('no requests, and no files from the user');
+      }];
+    }
+    case 'cancel': {
+      only(words, 1);
+      const r = await api.post('/agent/files/cancel', { id: need(words[0], 'the request id') });
+      return [r, () => out(r.state === 'withdrawn' ? `cancelled request ${r.id}` : `request ${r.id} was already ${r.state}`)];
+    }
+    case 'offer': {
+      need(words[0], 'the file');
+      const r = await api.post('/agent/files/offer', { paths: words.map((p) => P.resolve(p)), note: flags.title });
+      return [r, () => out(`offered to the user: ${r.files.map((f) => line(f.name)).join(', ')}`)];
+    }
+    default:
+      throw usage(action ? `unknown files command "${action}"` : 'which files command?');
+  }
+}
+
 // ---- the browser -------------------------------------------------------------
 
 const BROWSER_MS = 100000;     // starting it and loading a slow page
@@ -668,6 +761,8 @@ async function run(api, [command, ...words], flags) {
   switch (command) {
     case 'browser':
       return browser(api, words, flags);
+    case 'files':
+      return files(api, words, flags);
     case 'assistant':
       return assistant(api, words, flags);
     case 'crew': {

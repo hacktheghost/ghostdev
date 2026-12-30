@@ -17,6 +17,8 @@ export const keybarVisible = () => (settings.keybar === null ? narrow.matches ||
 
 const REPEAT_AFTER = 420, REPEAT_EVERY = 70;
 
+let attach = () => {};   // the file picker (drop/app.js)
+export const setAttach = (fn) => { attach = fn; };
 let target = () => null; // () => { term, send(payload) } | null
 
 /** Ctrl and Alt of the bar: they also hold for the phone's own keyboard (soft-input.js). */
@@ -79,6 +81,7 @@ function press(key) {
   if (!active) return;
   if (key.keyboard) { toggleKeyboard(active.term); return; }
   if (key.paste) { modifiers.release(); pasteInto(active); return; }
+  if (key.attach) { modifiers.release(); attach(); return; }
   if (key.mic) { modifiers.release(); dictate(active); return; }
   if (key.modifier) { modifiers.tap(key.modifier); return; }
   const { term } = active;

@@ -113,6 +113,11 @@ const OPEN = (add) => `import('/js/machines/dialog.js').then((m) => m.openMachin
 const FRAME = "[...document.querySelectorAll('iframe.terminal')].filter((f) => f.contentWindow.term && f.getBoundingClientRect().width > 0 && getComputedStyle(f).visibility !== 'hidden').pop()";
 const terminalText = `(() => { const f = ${FRAME}; if (!f) return ''; const b = f.contentWindow.term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\\n'; return s; })()`;
 const type = (text) => `(() => { ${FRAME}.contentWindow.term.input(${JSON.stringify(text)}, true); return true; })()`;
+// A drag over the terminal in view, or a drop on it: a file, or a path of this machine's explorer.
+const drag = (kind, types) => `(() => { const f = ${FRAME}; const w = f.contentWindow; const d = new w.DataTransfer();
+  ${kind === 'path' ? "d.setData('application/x-ghostdev-path', 'demo/greet.js')" : "d.items.add(new w.File(['from home'], 'dropped here.txt'))"};
+  for (const type of ${JSON.stringify(types)}) w.document.body.dispatchEvent(new w.DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: d }));
+  return document.querySelector('.dr-sheet')?.innerText || ''; })()`;
 const machineState = "document.querySelector('#machine-tree .is-machine')?.classList.contains('is-off') ? 'off' : document.querySelector('#machine-tree .is-machine') ? 'on' : ''";
 // What a page of a phone must not have: something wider than the screen, controls too small.
 const OVERFLOW = `(() => { const w = document.documentElement.clientWidth; const bad = [...document.querySelectorAll('#sidebar *, dialog[open], dialog[open] *')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > w + 1 && !el.closest('.item-actions'); }); return document.documentElement.scrollWidth > w ? 'the page scrolls sideways' : bad.slice(0, 3).map((el) => el.className || el.tagName).join(', '); })()`;
@@ -201,6 +206,17 @@ exec '${process.execPath}' '${path.join(root, 'server', 'test', 'fake-agent.js')
   expect('a terminal of the other machine answers what is typed here', true);
   await home.eval(type('clear; stty size; pwd\r'));
   await home.until('the size and the folder there', `/^\\d+ \\d+$/m.test(${terminalText}) && ${terminalText}.includes('fix-the-till')`);
+  // Files: one dropped here arrives there; a path of this machine is refused, and says why.
+  const refused = await home.eval(drag('path', ['dragenter', 'dragover']));
+  expect('a path of this machine is not for a session of another one', /another machine/.test(refused), refused);
+  await home.shot('drag-elsewhere');
+  await home.eval(type('clear; cat '));
+  const over = await home.eval(drag('file', ['dragenter', 'dragover', 'drop']));
+  expect('a file is', /drop to give/i.test(over) || over === '', over);
+  await home.until('the path in the terminal there', `/inbox\\/dropped here\\.txt/.test(${terminalText}.replace(/\\n/g, ''))`);
+  await home.eval(type('\r'));
+  await home.until('the file on the other machine', `${terminalText}.includes('from home')`);
+  await home.shot('dropped-there');
   // Asked again while the page settles; the status line of tmux takes one row.
   let asked = '', size = [];
   for (let i = 0; i < 20; i++) {

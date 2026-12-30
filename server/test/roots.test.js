@@ -369,3 +369,16 @@ test('another ghostdev cannot see or change the list, only be told that a folder
   code(await a.on(id, 'POST', '/projects/add', { path: b.box.outside }), 403, 'folder.outside');
   assert.deepStrictEqual((await b.get('/roots')).roots, []);
 });
+
+test('files dropped on the explorer in another root, and named to an agent from there', { skip: needsTmux }, async (t) => {
+  const { box, app } = await start(t);
+  const { id } = await allow(app, box.outside);
+  const drop = ok(await app.post('/drops/begin', { dir: `//${id}/site`, items: [{ path: 'a.txt', size: 2 }] }));
+  ok(await app.api('PUT', `/drops/chunk?id=${drop.id}&n=0&at=0`, { body: 'hi' }));
+  ok(await app.post('/drops/finish', { id: drop.id }));
+  assert.strictEqual(fs.readFileSync(P.join(box.outside, 'site', 'a.txt'), 'utf8'), 'hi');
+  const ws = await app.status(ok(await app.post('/workspaces/create', { projectId: null, name: 'c', path: box.outside, agent: 'fake' })).id, 'ready');
+  const named = ok(await app.post('/drops/insert', { s: ws.sessions[0], paths: [`//${id}/site/a.txt`], draft: true }));
+  assert.ok(named.text.includes(P.join(box.outside, 'site', 'a.txt')), named.text);
+  code(await app.post('/drops/begin', { dir: '//rffffffffff', items: [{ path: 'a.txt', size: 2 }] }), 404, 'fs.rootGone');
+});

@@ -18,6 +18,7 @@ export const KEYS = {
   up: arrow('↑', 'Up', 'A'), down: arrow('↓', 'Down', 'B'), left: arrow('←', 'Left', 'D'), right: arrow('→', 'Right', 'C'),
   mic: { i18n: 'dict_button', mic: true },
   keyboard: { i18n: 'keyboardToggle', icon: 'keyboard', keyboard: true },
+  attach: { i18n: 'drop_attach', icon: 'paperclip', attach: true },
   paste: { i18n: 'paste', icon: 'paste', paste: true },
   'ctrl-c': ctrl('C'), 'ctrl-d': ctrl('D'), 'ctrl-z': ctrl('Z'), 'ctrl-r': ctrl('R'), 'ctrl-l': ctrl('L'),
   'ctrl-a': ctrl('A'), 'ctrl-e': ctrl('E'), 'ctrl-u': ctrl('U'), 'ctrl-w': ctrl('W'), 'ctrl-b': ctrl('B'),
@@ -32,7 +33,7 @@ export const KEYS = {
 
 // Two rows of eight on a phone held upright. The first is what an agent's prompt asks for most.
 export const PRESETS = {
-  default: ['esc', 'tab', 'btab', 'ctrl', 'alt', 'ctrl-c', 'up', 'enter', 'mic', 'keyboard', 'paste', 'slash', 'pipe', 'left', 'down', 'right'],
+  default: ['esc', 'tab', 'btab', 'ctrl', 'alt', 'ctrl-c', 'up', 'enter', 'mic', 'keyboard', 'paste', 'attach', 'slash', 'left', 'down', 'right'],
   vim: ['esc', 'colon', 'slash', 'ctrl', 'ctrl-r', 'tab', 'up', 'enter', 'keyboard', 'paste', 'dollar', 'percent', 'star', 'left', 'down', 'right'],
   tmux: ['ctrl-b', 'esc', 'ctrl', 'alt', 'tab', 'ctrl-c', 'up', 'enter', 'keyboard', 'paste', 'bracket', 'quote', 'percent', 'left', 'down', 'right'],
 };

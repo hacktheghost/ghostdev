@@ -203,7 +203,7 @@ Not covered: another program running as the same user can read the server's memo
 
 ## Agents running without asking
 
-- Every Claude Code session that ghostdev starts gets allow rules for `ghostdev status`, `peers`, `inbox`, `task list`, `task show`, `checks` and `crew` (read only). Reading the inbox marks messages as read.
+- Every Claude Code session that ghostdev starts gets allow rules for `ghostdev status`, `peers`, `inbox`, `task list`, `task show`, `checks`, `crew`, `files list` and `files wait` (read only). Reading the inbox marks messages as read.
 - Sessions of the members and helpers of a running or stopped crew mission also get allow rules for `ghostdev delegate`, `spawn`, `report`, `crew say`, `task block`, `check`, `checks` and `msg send`, when the crew's `autoAllowCrewCommands` setting is on (the default). Claude Code refuses command substitution, chaining and redirection through those rules (verified against a real session on 2026-12-28; a different Claude Code version may behave differently).
 - With those rules an agent can, without a prompt: run the project's checks, which execute project-defined commands on code the agent may just have changed; hand work to a crew member configured with a **wider permission mode than the lead's**; and write to other agents. Spawned helpers get the permission mode of whoever starts them, members get their own.
 - Rules are written when a session starts. Changing the setting or ending the mission does not change sessions that are already running.
@@ -335,6 +335,19 @@ The microphone button uses the browser's speech recognizer (Web Speech API). gho
 - The harness manager replaces secrets with placeholders, and the timeline and checkpoint prompts are redacted. **Both work by patterns** (key names and well-known token formats) and will miss some. They keep secrets off the screen; they are not access control. The file panel, diffs and terminals show files as they are.
 - **Checkpoints contain your files.** They are commits under `refs/ghostdev/*` in the repository, including untracked files that are not ignored (up to 20 MB each), except those whose name looks like a secret unless the project opts in. A normal push does not send them, but **`git push --mirror` would publish them**, as would copying the repository. The name check will miss some: add secrets to `.gitignore`.
 - The state directory (`~/.ghostdev`, mode 0700) holds prompts, messages, notices, command summaries, check output and session tokens. With the built-in sign-in it also holds the password hash (`auth.json`), the hashes of the browser sessions (`auth-sessions.json`) and, while the server runs, the local token (`auth-local.token`), each mode 0600.
+
+## Files given to agents
+
+Guide: [files-drop.md](files-drop.md).
+
+- **A dropped file can carry a prompt injection.** Its content reaches an agent that can run commands. The skill tells agents that files are data; nothing enforces it. ghostdev does not scan files, and does not open or run them.
+- **A request is text of an agent**, which may have been misled. It is shown as text, never as HTML, with the agent and the workspace it comes from. It can still ask for something you should not give, such as a key. What looks like a credential in the request's own text is masked.
+- **`--accept` is a convenience, not a guard.** It is checked in the browser and on the server, and you can override it. Types come from the first bytes where possible, else from the name.
+- **Where files go.** Requests are answered only into the inbox of the workspace that asked. Links are resolved first, so a repository cannot point the inbox outside its work tree. Names lose path parts and control characters; nothing is overwritten.
+- **Who sees them.** An agent's token lists and reads the requests and files of its own workspace only. That is a limit of the API, not of the disk: agents run as the same user and can read each other's folders.
+- **Commits.** The inbox ignores itself for git. `git add -f` still takes a file.
+- **Flooding.** Limits per file, per drop and per number of files, 20 uploads at once, 64 MB left free on the disk, 5 open requests and 10 open offers per workspace.
+- **Offers** take regular files inside the workspace, resolved again at download, and are always sent as a download.
 
 ## Accounts of the agent CLIs
 

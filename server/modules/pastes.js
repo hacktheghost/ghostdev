@@ -1,7 +1,8 @@
 'use strict';
 /*
- * Images pasted or dropped on a terminal. The image is in the browser and the agent runs here:
- * it is stored where the agent can read it, and its path is pasted into the terminal.
+ * Images pasted into a terminal, as pages before files-drop.js sent them; the interface now uses
+ * that module for files of any kind. Kept for its API, and for the images already stored here:
+ * they stay where they are until their time is up.
  *   POST /pastes/upload?s=SESSION | ?ws=ID   raw image bytes
  *        -> { id, path, name, size, type, width?, height? }
  *   POST /pastes/insert { s, ids }           -> { inserted: true, text } | { inserted: false, reason }
@@ -13,8 +14,7 @@ const fs = require('fs');
 const P = require('path');
 const crypto = require('crypto');
 const { resolveIn } = require('../lib/paths');
-const { typingHazard } = require('../lib/typing-guard');
-const { SESS_RE } = require('../lib/tmux');
+const { createTyper } = require('./shared/type-paths');
 
 const fsp = fs.promises;
 const MAX_BYTES = 32 << 20;                  // and never more than GHOSTDEV_MAX_UPLOAD_MB
@@ -23,9 +23,6 @@ const SWEEP_EVERY = 60 * 60 * 1000;
 const MAX_IDS = 20;
 const FOLDER = '.ghostdev/pastes';
 const EXCLUDE = '**/.ghostdev/pastes/';
-// Answering one of these with a paste could press a button in it. A draft or a busy agent is
-// fine: the user is the one typing.
-const BLOCKING = new Set(['dialog', 'approval', 'perms']);
 
 // Only the first bytes decide: the name and the declared type are the client's word.
 function sniff(b) {
@@ -82,11 +79,7 @@ exports.register = (app) => {
     return handler(req, res, query);
   };
 
-  async function sessionNamed(name) {
-    const found = typeof name === 'string' && SESS_RE.test(name) && (await app.sessions.list()).find((x) => x.name === name);
-    if (!found) refuse(404, 'no such session', 'session.notFound');
-    return found;
-  }
+  const { sessionNamed, type } = createTyper(app);
 
   // Excluded before anything is written, so git never sees the folder. One writer at a time.
   let excluding = Promise.resolve();
@@ -193,21 +186,7 @@ exports.register = (app) => {
     // An image goes only into the sessions of where it was stored.
     if (chosen.some((r) => !r || (r.ws ? r.ws !== session.workspaceId : r.s !== s))) refuse(404, 'no such image', 'pastes.notFound');
 
-    let hazard = session.state === 'perms' ? 'approval' : null;
-    const claude = session.agent === 'claude' || session.source === 'hooks'; // its input box, whoever started it
-    // Once the agent has left, what remains is a shell: nothing there to answer.
-    if (!hazard && session.state !== 'shell' && (claude || (session.agent && session.agent !== 'shell'))) {
-      const screen = (await app.sessions.peek(s, 60)).text;
-      hazard = typingHazard(claude ? 'claude-hooks' : 'activity', screen);
-    }
-    if (BLOCKING.has(hazard)) return { inserted: false, reason: hazard };
-
-    // A space keeps the path apart from what the user has already typed. It is typed on its own:
-    // Claude Code trims a paste that it turns into an image.
-    if (hazard === 'draft') await app.sessions.send({ s, text: ' ' });
-    const text = `${chosen.map((r) => escapePath(r.path)).join(' ')} `;
-    await app.sessions.send({ s, text, paste: true });
-    return { inserted: true, text };
+    return type(session, `${chosen.map((r) => escapePath(r.path)).join(' ')} `);
   }));
 
   app.route('POST', '/pastes/remove', guard(async (req) => {

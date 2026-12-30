@@ -14,9 +14,9 @@ const MARK = 'x-ghostdev-peer'; // on every answer of a machine: tells it from a
 // The only parts of the API another machine reaches, by first segment. A list of what is let
 // through, so a module added later is out until somebody decides otherwise. Above all not here:
 // /machines and /peer (a machine must not lead to a third one), /auth, /relay and /accounts.
-const SHARED = new Set(['sessions', 'workspaces', 'projects', 'notices', 'events', 'stats', 'shells', 'git', 'chat', 'checks', 'checkpoints', 'timeline', 'harness', 'pastes', 'agents']);
+const SHARED = new Set(['sessions', 'workspaces', 'projects', 'notices', 'events', 'stats', 'shells', 'git', 'chat', 'checks', 'checkpoints', 'timeline', 'harness', 'pastes', 'drops', 'agents']);
 const AGENTS = new Set(['/agents', '/agents/models']); // which there are; not what they run
-const EVENTS = new Set(['sessions', 'workspace', 'workspace-removed', 'project', 'project-removed', 'notice', 'git', 'chat', 'check-run', 'checks', 'checkpoint', 'timeline', 'harness']);
+const EVENTS = new Set(['sessions', 'workspace', 'workspace-removed', 'project', 'project-removed', 'notice', 'git', 'chat', 'check-run', 'checks', 'checkpoint', 'timeline', 'harness', 'drops']);
 
 // No route has anything but these characters, so nothing is decoded and nothing can be spelled
 // in a way that two servers read differently.

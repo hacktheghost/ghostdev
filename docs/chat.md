@@ -331,6 +331,6 @@ The server has no route to answer a request, so a card types into the agent's ow
 | Questions with several choices, or more than 8 options | Not answerable with single keys: the card says so and offers the terminal |
 | Who sent an agent's message; a command's exit code | Not in the step. Shown as "From another agent" and "failed" |
 | A subagent's own steps nested under its call | The list marks them `sidechain` but does not say which call they belong to. Shown indented in order |
-| Find in conversation, pasting images or files into the message, `file:line` links, syntax colours in code blocks, a default face per agent, "open terminal beside", "restart agent" | Not done in this pass |
+| Find in conversation, `file:line` links, syntax colours in code blocks, a default face per agent, "open terminal beside", "restart agent" | Not done in this pass |
 | Face kept with the layout on the server | Kept in the browser's storage, by session name |
 | Totals of a turn whose start is on a page not loaded | Shown as a lower bound (`≥`) |

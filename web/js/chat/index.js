@@ -4,7 +4,7 @@
 import { $, h, iconButton, setAttr, setClass, setText } from '../core/dom.js';
 import { t, addStrings, onLang } from '../i18n/index.js';
 import * as store from '../core/store.js';
-import { sessionStatus } from '../core/status.js';
+import { activity } from '../core/status.js';
 import { schedule } from '../core/emitter.js';
 import { COMMANDS } from '../app/commands.js';
 import { keyLabel } from '../core/platform.js';
@@ -25,6 +25,8 @@ import { createThread } from './thread.js';
 import { createDock } from './cards.js';
 import { createComposer, sendAll } from './composer.js';
 import { createUsage } from './usage.js';
+import { dropZone } from '../drop/index.js';
+import { cardList } from '../drop/requests.js';
 
 const FACES_KEY = 'ghost.dev.chat.faces';
 const views = new Map();    // tabId -> view
@@ -67,7 +69,7 @@ const toggle = (tab = wb.activeTab()) => { if (tab?.kind === 'terminal') setFace
 function createView(tab) {
   const session = tab.session;
   const chat = createChatStore(session, { startedAt: () => infoOf(session)?.since || 0 });
-  const status = () => sessionStatus(infoOf(session));
+  const status = () => activity(infoOf(session));
   const agent = () => agentName(session);
   const toTerminal = () => setFace(tab, 'terminal');
   let dismissed = false;
@@ -82,6 +84,7 @@ function createView(tab) {
   });
   const dock = createDock({ store: chat, agent, onTerminal: toTerminal, mode: () => chat.state.meta?.permissionMode, send: (sends) => sendAll(session, sends) });
   const composer = createComposer({ session, store: chat, agent, status, online: () => store.data.online, onSent: () => thread.toEnd() });
+  const asked = cardList({ session, limit: 2, cls: 'dr-chat' });
   const usage = createUsage({ usage: () => chat.state.usage, agent, contextPct: () => contextPct(infoOf(session)) });
 
   const face = (name, key) => h('button', { type: 'button', class: 'seg' + (name === 'chat' ? ' on' : ''), 'aria-pressed': String(name === 'chat'), text: t(key), onclick: name === 'chat' ? null : toTerminal });
@@ -104,7 +107,9 @@ function createView(tab) {
   const head = h('header', { class: 'cv-head' }, faceGroup, agentMark(agentIdOf(session)), title, model, h('span', { class: 'spacer' }), usage.el, more);
   const banner = h('div', { class: 'view-banner cv-banner', hidden: true });
   const notice = noticeBanner(session);
-  const el = h('section', { class: 'cv', tabindex: '-1' }, head, notice.el, banner, thread.el, dock.el, composer.el);
+  const el = h('section', { class: 'cv', tabindex: '-1' }, head, notice.el, banner, thread.el, dock.el, asked.el, composer.el);
+  composer.takesFiles(thread.el);
+  dropZone(el, composer.zone);
 
   function paintHead() {
     faceGroup.replaceChildren(face('chat', 'chat_faceChat'), face('terminal', 'chat_faceTerminal'));
@@ -157,7 +162,7 @@ function createView(tab) {
     shown() { chat.update(); thread.restore(thread.scroll()); composer.resize(); },
     stop: () => composer.stop(),
     copy: () => copyWithToast(conversationMarkdown(groupTurns(chat.state.steps), { you: t('chat_you'), agent: agent() }), t('chat_copied')),
-    destroy() { for (const off of offs) off(); usage.close(); thread.destroy(); chat.destroy(); el.remove(); },
+    destroy() { for (const off of offs) off(); usage.close(); asked.stop(); composer.destroy(); thread.destroy(); chat.destroy(); el.remove(); },
   };
   paint();
   return view;

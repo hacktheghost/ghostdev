@@ -11,9 +11,9 @@ export const localId = (id) => (typeof id === 'string' && REMOTE.exec(id)?.[1]) 
 export const remoteId = (id, machine) => (typeof id === 'string' && id ? `${id}@${machine}` : id);
 
 // Parameters that hold ids. Everything else (paths, names, text) may contain anything.
-const KEYS = ['id', 's', 'ws', 'workspaceId', 'project', 'projectId', 'parentId', 'groupId', 'session', 'agent', 'ids'];
+const KEYS = ['id', 's', 'ws', 'workspaceId', 'project', 'projectId', 'parentId', 'groupId', 'session', 'agent', 'ids', 'request'];
 // As in server/modules/machines/shared.js; the server decides, this only says it sooner.
-const SHARED = new Set(['sessions', 'workspaces', 'projects', 'notices', 'stats', 'shells', 'git', 'chat', 'checks', 'checkpoints', 'timeline', 'harness', 'pastes', 'agents']);
+const SHARED = new Set(['sessions', 'workspaces', 'projects', 'notices', 'stats', 'shells', 'git', 'chat', 'checks', 'checkpoints', 'timeline', 'harness', 'pastes', 'drops', 'agents']);
 
 const plain = (v) => !!v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype;
 
@@ -74,6 +74,7 @@ export function mapAnswer(call, data, machine) {
   if (area === 'projects') return each(data, (p) => project(p, machine));
   if (area === 'notices') return each(data, (n) => notice(n, machine));
   if (area === 'pastes') return tag(data, ['id'], machine);
+  if (area === 'drops') return what ? tag(data, ['id'], machine) : { ...data, requests: (data?.requests || []).map((r) => tag(r, ['id', 'session', 'workspaceId'], machine)), offers: (data?.offers || []).map((o) => tag(o, ['id', 'session', 'workspaceId'], machine)) };
   if (area === 'timeline' || area === 'checks' || area === 'checkpoints') return about(data, machine);
   if (area === 'harness') return tag(data, ['project'], machine);
   return data;

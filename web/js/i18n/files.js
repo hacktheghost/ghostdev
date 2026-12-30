@@ -62,7 +62,6 @@ export default {
     'Ce nom contient des caractères de contrôle et ne peut pas être saisi.',
   ],
   moved: ['Moved {name}', 'Movido: {name}', 'Movido: {name}', 'Déplacé : {name}'],
-  dropToUpload: ['Drop to upload here', 'Suelta para subir aquí', 'Solte para enviar aqui', 'Déposez pour importer ici'],
   uploaded: ['Uploaded', 'Subido', 'Enviado', 'Importé'],
   queued: ['Waiting', 'En cola', 'Na fila', 'En attente'],
   uploadCancel: ['Cancel upload', 'Cancelar subida', 'Cancelar envio', 'Annuler l’import'],

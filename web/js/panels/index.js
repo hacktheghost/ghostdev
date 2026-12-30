@@ -65,6 +65,11 @@ import('../agent-browser/index.js')
   .then(renderTools)
   .catch((error) => console.warn('Agent browser not loaded:', error.message));
 
+// Files for agents: the workspaces of the sidebar take them, and requests for files show up.
+import('../drop/app.js')
+  .then((module) => module.init())
+  .catch((error) => console.warn('Files for agents not loaded:', error.message));
+
 // Ghost, the assistant that sees every workspace (a floating mascot and its panel).
 import('../assistant/index.js')
   .then((module) => module.init())

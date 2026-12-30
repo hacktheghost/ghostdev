@@ -15,7 +15,7 @@ test('every key does something, has a name, and the server takes it', () => {
   for (const [id, key] of Object.entries(KEYS)) {
     assert.ok(key.i18n || key.name, id);
     assert.ok(key.label || key.icon || key.mic, id);
-    if (key.modifier || key.mic || key.keyboard || key.paste) continue;
+    if (key.modifier || key.mic || key.keyboard || key.paste || key.attach) continue;
     assert.ok(key.data || key.cursorKey, id);
     if (key.api.keys) for (const name of key.api.keys) assert.ok(SEND_KEYS.has(name), `${id}: ${name}`);
     else assert.equal(key.api.text, key.data);

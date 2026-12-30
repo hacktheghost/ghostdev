@@ -145,7 +145,29 @@ If it still does not answer, read the end of "it did not answer in 30 seconds: �
 | Scrolling in tmux (4), `redraw` of the contract on tmux | 5 | tmux only |
 | A terminal of ttyd through the tunnel | 1 | tmux only |
 
-So 6 are tmux only and 11 are tests to port with `nodeProgram`. None is a feature known to be missing. "a port of the workspace's own processes…" of `browser-e2e.test.js` is skipped from now on with `needsPortScan`: without the scan the browser opens none of the workspace's own ports on Windows, which is part of the missing preview feature.
+So 6 are tmux only and 11 were tests to port with `nodeProgram`; those 11 are now ported (below). None is a feature known to be missing. "a port of the workspace's own processes…" of `browser-e2e.test.js` is skipped from now on with `needsPortScan`: without the scan the browser opens none of the workspace's own ports on Windows, which is part of the missing preview feature.
+
+## 2026-12-29: the stand-in tests run on Windows too
+
+The 11 tests skipped only because their stand-in agents were POSIX shell scripts are ported to `nodeProgram` (`test/helpers/programs.js`), the way `assistant.test.js` was. They keep every assertion; only the stand-ins and the platform-dependent bits changed. Verified on Linux (tmux): `accounts` 17/17, `handoff` 2/2, `agent-codex-e2e` 1/1, `usage-codex` 5/5, and the whole server suite green.
+
+| File | What changed |
+|---|---|
+| `test/helpers/fake-clis.js` | `claude` and `codex` are Node programs: each parses the command line as the shell wrapper did, sets `GHOSTDEV_FAKE_*`, then hands over to `fake-agent.js` / `fake-codex.js` in the same process (the `exec` of before). Used by `handoff`, `agent-codex-e2e` and `scripts/ui-interop-check.mjs` |
+| `handoff.test.js`, `agent-codex-e2e.test.js` | The skip is gone; the stand-ins come from `fake-clis.js` |
+| `usage-codex.test.js` | The app-server stand-ins (`good`, `silent`, `gone`) are `nodeProgram`s; `askAppServer` starts them through `spawnPlan` |
+| `accounts.test.js` | The `claude`, `codex`, `agy`, `pi` and `qwen` stand-ins are Node programs that log the call, answer the auth commands and dump their environment as the shell ones did. The boot `PATH`/`SHELL` override is POSIX only: on Windows the harness's own PATH and Git Bash stand. Permission bits go through `assertMode`. "qwen: an unreadable home" is `posixOnly` (chmod 0o000; NTFS has no bits to take away) |
+
+One bug found while porting: a stand-in that read one line with `readline` resolved empty, because `rl.close()` emits `close` synchronously and that handler answered before the `line` handler. The line is resolved before closing now.
+
+### What the next Windows CI run should show
+
+- These tests **run instead of skipping**: `accounts` (except the unreadable-home one), `handoff`, `agent-codex-e2e`, the `usage-codex` exchange. The skip count drops accordingly.
+- They pass. The parts that have never run on Windows, to watch if one fails:
+  - The sign-in terminal types `typedLine` into Git Bash, which starts the stand-in. With the C# launcher it is `claude.exe`; without a compiler it is `claude.cmd`, and `cmd.exe` takes no argument with `%`, `!`, a quote or a line break — the catalogue's arguments have none, so the fallback is enough here.
+  - A sign-in flow ends by the status recheck (`accounts.js`), not by the POSIX wrapper's `[ghostdev] finished with status` line, which Windows does not print. If a flow hangs, look at whether the recheck sees the new state.
+  - The environment dump (`claude-env`, `agy-env`) is compared with a `path.join` of the state directory: on Windows both sides have backslashes. If `CLAUDE_CONFIG_DIR` is munged by the shell, that line is the one to read.
+  - The `usage-codex` exchange starts the stand-in with `app-server`; the launcher passes the command line through, and the stand-in ignores it and reads stdin.
 
 ## Installing agent CLIs
 

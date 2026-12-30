@@ -7,7 +7,7 @@ The folder button (or `Alt`+`E`) opens a panel next to the terminal. Drag its ed
 - Browse with breadcrumbs, filter by name, sort by name, size or date, show or hide dotfiles.
 - Create files and folders, rename, delete (with confirmation; folders are removed with their contents, and there is no trash).
 - Move by dragging an item onto a folder or a breadcrumb (mouse only).
-- Upload with the button, by dropping files on the panel, or by pasting an image while the panel has focus. Uploads show progress and can be cancelled. An existing name is not overwritten: the new file gets `-1`, `-2`, and so on.
+- Upload with the button, by dropping files or folders on the panel (or on a folder in it), or by pasting an image while the panel has focus. Uploads show progress and can be cancelled. An existing name is not overwritten: the new file gets `-1`, `-2`, and so on.
 - Download a file, or fetch one from a URL into the current folder.
 - Preview images. Edit text files; `Ctrl`/`Cmd`+`S` saves, and closing with unsaved changes asks first.
 - From an item's menu: copy its path, type the path into the active terminal, or `cd` into a folder (only when the active tab is at a shell, not inside Claude).

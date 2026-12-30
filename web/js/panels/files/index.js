@@ -21,8 +21,9 @@ import { rootOf } from './paths.js';
 import { subscribe } from '../../core/live.js';
 import { editFile, onSaved, openFile, showImage } from './viewer.js';
 import { enqueue, onUploaded, uploadList } from './uploads.js';
+import { dropZone, limits } from '../../drop/index.js';
+import { DRAG_TYPE, pastedItems, pickedItems } from '../../drop/files.js';
 
-const DRAG_TYPE = 'application/x-ghostdev-path';
 
 // Survives remounts (language change, panel switch).
 const memory = { all: '', byWorkspace: new Map(), scope: 'workspace', sort: { key: 'name', dir: 1 } };
@@ -83,8 +84,7 @@ function mount(container, firstCtx) {
 
   const empty = h('p', { id: 'files-empty', class: 'muted pad', hidden: true });
   const listEl = h('ul', { id: 'files-list', class: 'files-list', 'aria-label': t('files') });
-  const dropHint = h('div', { class: 'drop-hint', text: t('dropToUpload'), hidden: true });
-  const root = h('div', { class: 'files', id: 'files', tabindex: '-1' }, head, scopeRow, rootSelect, note, actions, urlForm, tools, empty, listEl, uploadList, dropHint, fileInput);
+  const root = h('div', { class: 'files', id: 'files', tabindex: '-1' }, head, scopeRow, rootSelect, note, actions, urlForm, tools, empty, listEl, uploadList, fileInput);
   container.append(root);
 
   // ---- scope ----
@@ -222,7 +222,7 @@ function mount(container, firstCtx) {
       row.draggable = true;
       row.addEventListener('dragstart', (e) => {
         e.dataTransfer.setData(DRAG_TYPE, rel);
-        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.effectAllowed = 'copyMove'; // a copy: its path, on a terminal or a chat
       });
     }
     if (isDir) acceptDrop(row, rel);
@@ -361,29 +361,25 @@ function mount(container, firstCtx) {
   });
 
   // ---- uploads: picker, drag and drop, paste ----
-  const upload = (files) => {
+  const upload = (items, dir = cwd) => {
     if (!info.rw) { toast(t('readOnly'), 'error'); return; }
-    enqueue(files, cwd);
+    enqueue(items, dir);
   };
-  fileInput.addEventListener('change', () => { upload([...fileInput.files]); fileInput.value = ''; });
-  const carriesFiles = (e) => e.dataTransfer && e.dataTransfer.types.includes('Files');
-  let depth = 0;
-  root.addEventListener('dragenter', (e) => { if (info.rw && carriesFiles(e)) { depth += 1; dropHint.hidden = false; } });
-  root.addEventListener('dragleave', (e) => { if (info.rw && carriesFiles(e) && --depth <= 0) { depth = 0; dropHint.hidden = true; } });
-  root.addEventListener('drop', (e) => {
-    depth = 0;
-    dropHint.hidden = true;
-    if (!carriesFiles(e)) return;
-    e.preventDefault();
-    upload([...e.dataTransfer.files]);
+  fileInput.addEventListener('change', () => { upload(pickedItems(fileInput.files)); fileInput.value = ''; });
+  // Into the folder under the pointer, or the one that is open.
+  dropZone(root, (at) => {
+    if (!info.rw) return null;
+    const row = at.closest?.('.file.dir');
+    const dir = row ? join(cwd, row.dataset.name) : cwd;
+    return { area: row || root, most: limits.folderFiles, text: () => t('drop_overFolder', { dir: row ? row.dataset.name + '/' : cwd ? cwd.split('/').pop() + '/' : absolute('') }),
+      note: () => t('drop_limit', { max: bytes(limits.folderFile) }), take: (items) => upload(items, dir) };
   });
   const onPaste = (e) => {
     if (anyDialogOpen() || !root.contains(document.activeElement)) return;
     const files = [...e.clipboardData.files];
     if (!files.length) return;
     e.preventDefault();
-    const stamp = new Date().toISOString().slice(0, 19).replace(/\D/g, '');
-    upload(files.map((file, i) => (file.name === 'image.png' ? new File([file], 'pasted-' + stamp + (i ? '-' + i : '') + '.png', { type: file.type }) : file)));
+    upload(pastedItems(files));
   };
   document.addEventListener('paste', onPaste);
 
