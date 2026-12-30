@@ -120,6 +120,11 @@ const BUILTINS = [
     id: 'qwen', provider: 'qwen', name: 'Qwen Code', command: 'qwen', args: [], promptArg: 'flag:--prompt-interactive', resumeArgs: ['--continue'],
     permissionModes: { manual: ['--approval-mode', 'default'], auto: ['--approval-mode', 'auto-edit'], yolo: ['--approval-mode', 'yolo'] },
     modelArg: 'flag:--model', detect: 'activity',
+    // The sentences a quota stop prints (docs/research/qwen-usage.md): its own "Quota exhausted:"
+    // prefix, the discontinued free tier, DashScope's quota and rate-limit errors.
+    screen: {
+      limit: [/Quota exhausted:/i, /free tier has been discontinued/i, /allocated quota exceeded/i, /insufficient[_ ]quota/i, /requests rate limit exceeded/i, /rate limit reached/i]
+    },
     setup: {
       version: ['--version'], latest: { npm: '@qwen-code/qwen-code' },
       install: 'npm install -g @qwen-code/qwen-code@latest', update: 'npm install -g @qwen-code/qwen-code@latest'

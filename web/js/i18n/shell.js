@@ -27,10 +27,13 @@ export default {
   usageTitle: ['Claude usage limits', 'Límites de uso de Claude', 'Limites de uso do Claude', 'Limites d’utilisation de Claude'],
   usageCodexTitle: ['Codex usage limits', 'Límites de uso de Codex', 'Limites de uso do Codex', 'Limites d’utilisation de Codex'],
   usageAntigravityTitle: ['Antigravity usage limits', 'Límites de uso de Antigravity', 'Limites de uso do Antigravity', 'Limites d’utilisation d’Antigravity'],
+  usageQwenTitle: ['Qwen Code usage limits', 'Límites de uso de Qwen Code', 'Limites de uso do Qwen Code', 'Limites d’utilisation de Qwen Code'],
   usage5h: ['5h', '5h', '5h', '5h'],
   usage5hLong: ['5-hour limit', 'Límite de 5 horas', 'Limite de 5 horas', 'Limite sur 5 heures'],
   usageWeek: ['wk', 'sem', 'sem', 'sem'],
   usageWeekLong: ['Weekly limit', 'Límite semanal', 'Limite semanal', 'Limite hebdomadaire'],
+  usageToday: ['today', 'hoy', 'hoje', 'auj.'],
+  usageTokens: ['tok', 'tok', 'tok', 'tok'],
   resetsIn: ['Resets in {time} ({at})', 'Se restablece en {time} ({at})', 'Reinicia em {time} ({at})', 'Réinitialisation dans {time} ({at})'],
   resetsDue: ['Reset is due', 'Debe restablecerse ya', 'Deve reiniciar agora', 'Réinitialisation imminente'],
   noUsage: [

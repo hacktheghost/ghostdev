@@ -23,6 +23,7 @@ const { createGitStats } = require('./gitstat');
 const { createUsage } = require('./usage');
 const { createAntigravityUsage } = require('./usage-antigravity');
 const { createCodexUsage } = require('./usage-codex');
+const { createQwenUsage } = require('./usage-qwen');
 const { createAccounts } = require('./accounts');
 const { createHooks } = require('./hooks');
 const { createSessions } = require('./sessions');
@@ -104,11 +105,15 @@ function createApp(cfg, version, options = {}) {
     homeEnv: () => accounts.homeEnv('codex'),
     onChange: () => { if (usage) usage.changed(); }
   });
+  const qwenUsage = createQwenUsage({
+    cfg, store, clients: events.clientCount,
+    onChange: () => { if (usage) usage.changed(); }
+  });
   const accounts = createAccounts({
     cfg, store, events, agents, launches, terminal: tmux, resolvePath,
     codexAccount: codexUsage.account, changed: () => { sessions.refresh(); poke(); }
   });
-  usage = createUsage({ store, events, launches, onSession: poke, antigravity: antigravityUsage, codex: codexUsage, accounts });
+  usage = createUsage({ store, events, launches, onSession: poke, antigravity: antigravityUsage, codex: codexUsage, qwen: qwenUsage, accounts });
   // Another account is in use, or one signed in or out: its limits are other limits.
   events.on('accounts', ({ agent, state } = {}) => {
     if (state === 'running') return;
@@ -151,7 +156,9 @@ function createApp(cfg, version, options = {}) {
   });
   const models = createModels({ cfg, agents, resolvePath, usage, agentLogs });
   const sessions = createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish, handedOver: succeeded.of,
-    agentLogs, screenOf: (id) => trait(id, 'screen'), onPrompt: hooks.turnStarted, limitOf: (record) => (record ? models.quota(record.agent, record.model) : null) });
+    agentLogs, screenOf: (id) => trait(id, 'screen'), onPrompt: hooks.turnStarted, limitOf: (record) => (record ? models.quota(record.agent, record.model) : null),
+    // A Qwen session stopped on a quota sentence: its usage view marks the limit reached.
+    onLimit: (record, text) => { const def = agents.get(record.agent); const base = def && agents.traits.family(def); if (base && base.id === 'qwen') qwenUsage.hit(text, record.model); } });
   monitor = createMonitor({ sessions, events, observers: [workspaces.observe] });
   events.on('git', ({ ws } = {}) => { if (ws) gitStats.invalidate(ws); });
 

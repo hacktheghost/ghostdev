@@ -101,4 +101,43 @@ function codexLimits(buckets) {
   })));
 }
 
-module.exports = { limit, parseReset, parseLimitHit, claudeLimits, antigravityLimits, codexLimits, NEAR };
+// ---- Qwen Code ---------------------------------------------------------------------
+// windows: what its CLI recorded from the service's answers (usage-qwen.js); counted: the
+// requests and tokens of today read from its local ledger; hits: the quota stops its
+// sessions printed. The counted rows are labelled as counted here, not reported.
+const QWEN_REPORTED = 'qwen-quota-windows', QWEN_COUNTED = 'qwen-counted', QWEN_ERROR = 'qwen-error';
+const QWEN_MINUTES = { '5h': 300, '7d': WEEK, daily: 1440, weekly: WEEK, monthly: 30 * 1440 };
+
+function qwenLimits({ windows = [], counted = null, hits = [] } = {}) {
+  const out = [];
+  for (const w of windows) {
+    const minutes = QWEN_MINUTES[w.window] || null;
+    const reached = w.status === 'exhausted' || w.status === 'throttled';
+    out.push(limit({
+      id: `qwen:${w.window}${w.model ? `:${w.model.toLowerCase()}` : ''}`,
+      label: w.window === 'cooldown' ? 'Rate limit cooldown' : minutes ? windowLabel(minutes) : w.label || 'Limit',
+      scope: w.model ? 'model' : windowScope(minutes || 0), ...(w.model ? { model: w.model } : {}),
+      windowMins: minutes, pct: w.pct, resetsAt: w.resetsAt, reached, source: QWEN_REPORTED
+    }));
+  }
+  if (counted) {
+    // A reported daily window already says what the counted day would estimate.
+    if (!windows.some((w) => w.window === 'daily')) {
+      const pct = counted.quota ? Math.round((counted.requests / counted.quota) * 100) : null;
+      out.push(limit({ id: 'qwen:today', label: 'Requests today', scope: 'window', windowMins: 1440, pct, resetsAt: counted.midnight, source: QWEN_COUNTED, count: counted.requests, unit: 'requests', quota: counted.quota }));
+    }
+    out.push(limit({ id: 'qwen:tokens', label: 'Tokens today', scope: 'window', windowMins: 1440, pct: null, resetsAt: counted.midnight, source: QWEN_COUNTED, count: counted.tokens, unit: 'tokens' }));
+  }
+  for (const h of hits) {
+    const key = h.window || 'quota';
+    if (windows.some((w) => w.window === h.window && (w.status === 'exhausted' || w.status === 'throttled'))) continue;
+    const minutes = QWEN_MINUTES[h.window] || null;
+    out.push(limit({
+      id: `qwen:hit:${key}`, label: h.window ? windowLabel(minutes) : 'Quota', scope: h.model ? 'model' : 'window', ...(h.model ? { model: h.model } : {}),
+      windowMins: minutes, pct: null, resetsAt: h.resetsAt, reached: true, source: QWEN_ERROR, ...(h.at ? { seenAt: h.at } : {})
+    }));
+  }
+  return out;
+}
+
+module.exports = { limit, parseReset, parseLimitHit, claudeLimits, antigravityLimits, codexLimits, qwenLimits, NEAR };

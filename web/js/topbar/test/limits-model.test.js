@@ -72,3 +72,25 @@ test('only the account in use counts', () => {
   const list = pickServices({ services: [{ id: 'claude', active: false, limits: [FABLE] }, { id: 'claude', active: true, account: { id: 'w', name: 'Work' }, limits: [limit({})] }] });
   assert.equal(launchWarning(list, 'claude', 'fable', NOW), null);
 });
+
+test('Qwen: a counted row is kept without a percentage, and stands last', () => {
+  const counted = { id: 'qwen:today', label: 'Requests today', scope: 'window', pct: null, state: 'ok', count: 14, unit: 'requests', quota: null, resetsAt: NOW + 10 * HOUR, source: 'qwen-counted' };
+  const [s] = pickServices({ services: [{ id: 'qwen', limits: [counted, limit({ id: 'qwen:5h', pct: 62 })] }] });
+  assert.equal(s.name, 'Qwen Code');
+  assert.deepEqual(s.limits.map((l) => [l.id, l.pct, l.count]), [['qwen:today', null, 14], ['qwen:5h', 62, null]]);
+  assert.equal(mostConstraining(s.limits).id, 'qwen:5h', 'a reported percentage beats a count');
+  assert.equal(mostConstraining([counted]).id, 'qwen:today', 'alone, the count is what there is');
+  assert.equal(level(counted), 'ok');
+  assert.equal(runsOutAt(counted, NOW, NOW), null);
+  // A row with neither a percentage, a count nor a reached mark is nothing.
+  assert.deepEqual(pickServices({ services: [{ id: 'qwen', limits: [{ id: 'x', pct: null, state: 'ok' }] }] }), []);
+});
+
+test('Qwen: a quota stop warns before starting any model', () => {
+  const hit = { id: 'qwen:hit:quota', label: 'Quota', scope: 'window', pct: null, state: 'reached', resetsAt: NOW + 5 * HOUR, source: 'qwen-error' };
+  const list = pickServices({ services: [{ id: 'qwen', limits: [hit, limit({ id: 'qwen:today', pct: null, count: 14 })] }] });
+  const warn = launchWarning(list, 'qwen', 'qwen4-max', NOW);
+  assert.equal(warn.kind, 'all');
+  assert.deepEqual(warn.suggestions, []);
+  assert.equal(launchWarning(list, 'qwen', '', NOW + 6 * HOUR), null, 'it reset');
+});

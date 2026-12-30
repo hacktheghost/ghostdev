@@ -9,8 +9,8 @@
 #
 # Options:
 #   --fake-usage   usage limits for every meter: a Claude record in the state, with the limit
-#                  of one model reached, a stand-in `agy` on PATH, and with --fake-clis a
-#                  stand-in `codex app-server`
+#                  of one model reached, a stand-in `agy` on PATH, stand-in Qwen usage records
+#                  in the temporary home, and with --fake-clis a stand-in `codex app-server`
 #   --fake-agent   GHOSTDEV_FAKE_AGENT=1: the test suite's stand-in agent is offered
 #   --fake-clis    stand-in `claude`, `codex` and `agy` that print a version and play their
 #                  sign-in (claude and codex signed out, agy signed in; nothing real), and a
@@ -51,7 +51,7 @@ while [[ $# -gt 0 ]]; do
     --ttyd) TTYD=1 ;;
     --keep) KEEP=1 ;;
     --) shift; break ;;
-    -h|--help) sed -n '2,32p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "ui-stack: unknown option $1" >&2; exit 2 ;;
   esac
   shift
@@ -139,6 +139,28 @@ AGY
       hits: [{ kind: "model", model: "Fable", resetsAt: now + 6 * 86400, resetsDay: true, at: Date.now() - 2 * 3600 * 1000 }] };
     require("fs").writeFileSync(process.argv[1], JSON.stringify({ version: 1, data: { usage } }));
   ' "$STATE_DIR/state.json"
+  # The records Qwen Code keeps: a reported 5-hour window and today's counted requests.
+  mkdir -p "$TMP_HOME/.qwen/usage"
+  node -e '
+    const fs = require("fs"), path = require("path");
+    const dir = process.argv[1];
+    const now = new Date();
+    const iso = (ms) => new Date(ms).toISOString();
+    const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const windows = { schemaVersion: 1, windows: [
+      { id: "qwen-subscription||5h", provider: "qwen-subscription", window: "5h", label: "5-hour", utilization: 0.62, status: "normal", resetAt: iso(Date.now() + 2 * 3600 * 1000), observedAt: iso(Date.now() - 60000), source: "ratelimit_headers" },
+      { id: "qwen-subscription||7d", provider: "qwen-subscription", window: "7d", label: "7-day", utilization: 0.35, status: "normal", resetAt: iso(Date.now() + 3 * 86400 * 1000), observedAt: iso(Date.now() - 60000), source: "ratelimit_headers" }
+    ] };
+    fs.writeFileSync(path.join(dir, "quota-windows.json"), JSON.stringify(windows));
+    const lines = [];
+    for (let i = 0; i < 14; i++) {
+      const ms = Date.now() - (14 - i) * 7 * 60000;
+      lines.push(JSON.stringify({ schemaVersion: 1, id: `stand-in-${i}`, timestamp: iso(ms), localDate, localMonth: localDate.slice(0, 7),
+        sessionId: "stand-in-session", executionId: `exec-${i}`, model: "qwen4-max", authType: "qwen-subscription", source: "main",
+        inputTokens: 9000 + i * 100, outputTokens: 200 + i * 10, cachedTokens: 8000, thoughtsTokens: 50, totalTokens: 9250 + i * 110, apiDurationMs: 2000 + i * 100 }));
+    }
+    fs.writeFileSync(path.join(dir, `token-usage-${localDate.slice(0, 7)}.jsonl`), lines.join("\n") + "\n");
+  ' "$TMP_HOME/.qwen/usage"
 fi
 
 AGENT_UPDATES=""

@@ -16,7 +16,7 @@ test('a new client gets the current sessions and usage, then live events and hea
   const stream = app.subscribe();
   const sessions = await stream.wait('sessions');
   assert.deepStrictEqual(sessions.data, []);
-  assert.deepStrictEqual((await stream.wait('usage')).data, { fiveHour: null, sevenDay: null, antigravity: null, services: [] });
+  assert.deepStrictEqual((await stream.wait('usage')).data, { fiveHour: null, sevenDay: null, antigravity: null, qwen: null, services: [] });
   assert.strictEqual(stream.status(), 200);
   assert.match(stream.headers()['content-type'], /^text\/event-stream/);
   assert.strictEqual(stream.headers()['x-accel-buffering'], 'no');

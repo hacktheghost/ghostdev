@@ -154,6 +154,10 @@ function createModels({ cfg, agents, resolvePath, usage = null, agentLogs = null
       const g = groups && groups[model && familyOf(base, model) === 'other' ? 'other' : 'gemini'];
       windows = g ? [g.fiveHour, g.sevenDay] : [];
     } else if (base === 'codex' && agentLogs) { const l = agentLogs.limits('codex'); windows = l ? [l.primary, l.secondary] : []; }
+    else if (base === 'qwen' && usage) {
+      const q = usage.get().qwen;
+      windows = q ? [...q.windows.map((w) => ({ pct: w.pct, resetsAt: w.resetsAt })), ...q.hits.map((h) => ({ pct: 100, resetsAt: h.resetsAt }))] : [];
+    }
     const live = windows.filter((w) => w && typeof w.pct === 'number' && !(w.resetsAt && w.resetsAt * 1000 < now()));
     if (!live.length) return null;
     const worst = live.reduce((a, b) => (b.pct > a.pct ? b : a));

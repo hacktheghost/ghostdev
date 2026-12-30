@@ -78,17 +78,19 @@ function createTraits(builtins) {
 // conversation above it may quote one.
 const tail = (text, n) => String(text).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split('\n').filter((l) => l.trim()).slice(-n).join('\n');
 
-// What a screen says about an agent without hooks: { asks: detail | null, busy, limit }.
-// `screen` is the trait; an agent without one is read with the generic dialogs only.
+// What a screen says about an agent without hooks: { asks: detail | null, busy, limit,
+// limitText }. `screen` is the trait; an agent without one is read with the generic dialogs
+// only. limitText is what matched a limit pattern, for the sentence to be read from it.
 function readScreen(screen, text) {
   const bottom = tail(text, 18);
   const match = (list) => (list || []).some((re) => re.test(bottom));
   const asking = match((screen && screen.asks) || GENERIC_ASKS);
   const question = asking ? QUESTION.exec(bottom) : null;
+  const limit = match(screen && screen.limit);
   return {
     asks: asking ? (question ? question[1].trim() : 'Waiting for an answer') : null,
     busy: !asking && match(screen && screen.busy),
-    limit: match(screen && screen.limit)
+    limit, limitText: limit ? bottom : null
   };
 }
 
