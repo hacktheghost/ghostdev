@@ -104,7 +104,7 @@ function homeView(root) {
     if (kind === 'crews') {
       const list = [...data.crews.values()].sort((a, b) => a.name.localeCompare(b.name));
       body.replaceChildren(list.length ? h('ul', { class: 'cr-list' }, list.map(crewRow))
-        : stateBlock(t('or_crNoCrews'), { actions: [button(t('or_crNew'), () => openCrewEditor(), { kind: 'primary' })] }));
+        : stateBlock(t('or_crNoCrews'), { art: 'crews-empty', actions: [button(t('or_crNew'), () => openCrewEditor(), { kind: 'primary' })] }));
     } else {
       const list = [...data.missions.values()]
         .filter((m) => (!prefs.crew || m.crew === prefs.crew) && (!prefs.project || m.project === prefs.project))

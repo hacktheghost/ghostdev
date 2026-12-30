@@ -18,6 +18,7 @@ import { openAgents } from '../settings/agents.js';
 import { offerSignIn, openAccounts } from '../settings/accounts.js';
 import { noAgentInstalled } from '../settings/agent-model.js';
 import { buildSidebar } from './model.js';
+import { createArt } from '../fx/art.js';
 import { byId, machineOf, machines, onMachines } from '../machines/index.js';
 import { machineRows } from '../machines/model.js';
 import { machineMenu } from '../machines/dialog.js';
@@ -216,6 +217,10 @@ function renderNow() {
   const firstRun = store.data.loaded.projects && store.data.loaded.workspaces && !workspaces.length;
   hint.hidden = !firstRun || !!filter.value;
   if (!hint.hidden) {
+    if (!hint.querySelector('.fx-art')) {
+      const art = createArt('first-run', 'fx-art is-compact is-alive');
+      if (art) hint.prepend(art);
+    }
     setText($('side-empty-text'), t(projects.length ? 'noWorkspacesHint' : 'firstRunHint'));
     $('side-empty-project').hidden = projects.length > 0;
     $('side-empty-workspace').classList.toggle('primary', projects.length > 0);
