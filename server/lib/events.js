@@ -7,7 +7,7 @@ const TYPE_RE = /^[a-z][a-z0-9-]*$/;
 
 function createEvents({ maxClients = 64, maxBuffer = 1 << 20, heartbeat = 20000 } = {}) {
   const listeners = new Map(); // type -> Set of functions
-  const clients = new Map(); // response -> what its reader may see: fn(type, payload), or null for all
+  const clients = new Map(); // response -> { view, held }, see attach()
   let beat = null;
 
   function on(type, fn) {
@@ -32,8 +32,9 @@ function createEvents({ maxClients = 64, maxBuffer = 1 << 20, heartbeat = 20000 
     }
     if (!clients.size) return;
     let frame = null;
-    for (const [res, view] of clients) {
-      if (view) sendSeen(res, view, type, payload);
+    for (const [res, { view, held }] of clients) {
+      if (held) held.push([type, payload]);
+      else if (view) sendSeen(res, view, type, payload);
       else send(res, frame || (frame = frameOf(type, payload)));
     }
   }
@@ -50,22 +51,35 @@ function createEvents({ maxClients = 64, maxBuffer = 1 << 20, heartbeat = 20000 
     if (!clients.size) { clearInterval(beat); beat = null; }
   }
 
-  // Turn a request into an event stream, starting with `initial` ([type, payload] pairs).
-  // `view`: what of each event this reader gets (lib/access.js).
-  function attach(req, res, initial = [], view = null) {
-    if (res.destroyed) return; // gave up while the initial data was being gathered
+  // Turn a request into an event stream, starting with what `gather` answers: [type, payload]
+  // pairs. The client counts from the start, and what is emitted while its first data is being
+  // gathered follows that data: nothing falls between the two. A payload given as a function
+  // is read when it is sent, so what was held of its type is older, and left out.
+  // `view`: what of each event this reader gets (lib/access.js), or null for all.
+  async function attach(req, res, gather = () => [], view = null) {
+    if (res.destroyed) return;
     if (clients.size >= maxClients) throw new HttpError(503, 'too many event streams', { code: 'request.tooManyStreams', params: {} });
+    const client = { view, held: [] };
+    clients.set(res, client);
+    res.on('close', () => release(res));
+    let first, later;
+    try {
+      const initial = await gather();
+      if (!clients.has(res)) return; // gave up meanwhile, or the server is closing
+      const read = new Set(initial.filter(([, payload]) => typeof payload === 'function').map(([type]) => type));
+      first = initial.map(([type, payload]) => [type, read.has(type) ? payload() : payload]);
+      later = client.held.filter(([type]) => !read.has(type));
+    } catch (e) { release(res); throw e; }
+    client.held = null;
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store',
       'X-Accel-Buffering': 'no', 'X-Content-Type-Options': 'nosniff'
     });
-    if (req.method === 'HEAD') return res.end();
+    if (req.method === 'HEAD') { release(res); return res.end(); }
     req.socket.setNoDelay(true);
-    res.on('close', () => release(res));
-    clients.set(res, view);
-    if (!beat) beat = setInterval(() => { for (const c of clients.keys()) send(c, ': ping\n\n'); }, heartbeat).unref();
+    if (!beat) beat = setInterval(() => { for (const [c, { held }] of clients) if (!held) send(c, ': ping\n\n'); }, heartbeat).unref();
     send(res, 'retry: 3000\n\n');
-    for (const [type, payload] of initial) { if (view) sendSeen(res, view, type, payload); else send(res, frameOf(type, payload)); }
+    for (const [type, payload] of [...first, ...later]) { if (view) sendSeen(res, view, type, payload); else send(res, frameOf(type, payload)); }
   }
 
   function close() {

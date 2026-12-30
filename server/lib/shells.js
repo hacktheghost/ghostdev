@@ -27,12 +27,13 @@ const PS_INIT = [
 // ($E is ESC, $P the current folder, $G is ">").
 const CMD_INIT = 'chcp 65001>nul & prompt $E]9;9;"$P"$E\\$P$G';
 
-// Git Bash: report the folder with OSC 7 before each prompt, percent-encoding $PWD in pure bash
-// (no subprocess per prompt; LC_ALL=C iterates bytes so spaces, #, %, ? and UTF-8 encode cleanly).
+// Git Bash: the same sequence before each prompt. $PWD is a path of its own (/c/Users/me, or
+// /tmp/x for a folder below %TEMP%) that means nothing outside it: `pwd -W`, which only this bash
+// has, tells the Windows one, with "/". It takes a subprocess, so only when the folder changed.
 const BASH_PROMPT_COMMAND =
-  '__gd_osc7() { local LC_ALL=C p=$PWD o="" i c; for ((i=0;i<${#p};i++)); do c=${p:i:1}; ' +
-  'case $c in [A-Za-z0-9._~/-]) o+=$c;; *) printf -v c "%%%02X" "\'$c"; o+=$c;; esac; done; ' +
-  'printf \'\\033]7;file://%s%s\\033\\\\\' "$HOSTNAME" "$o"; }; __gd_osc7';
+  '__gd_cwd() { if [ "$PWD" != "${__gd_pwd-}" ]; then __gd_pwd=$PWD; __gd_dir=$(pwd -W 2>/dev/null) || __gd_dir=$PWD; ' +
+  'case $__gd_dir in [A-Za-z]:*|//*) __gd_dir=${__gd_dir//\\//\\\\};; esac; fi; ' +
+  'printf \'\\033]9;9;"%s"\\033\\\\\' "$__gd_dir"; }; __gd_cwd';
 
 // PowerShell takes a script as base64 of its UTF-16LE text: no quoting rule of any caller applies.
 const base64utf16le = (text) => Buffer.from(String(text), 'utf16le').toString('base64');

@@ -234,6 +234,12 @@ function createHarness(prefix = 'gdws-') {
       if (HOST_BACKEND) await viaHost((driver) => driver.newSession(name, WIN ? [process.env.ComSpec || 'cmd.exe', '/d'] : ['sh', '-i'], { cwd: dirs.root }));
       else tmux('new-session', '-d', '-s', name, '-x', '80', '-y', '24', 'sh');
     },
+    // The same with the shell new terminals get, which tells its folder where the backend
+    // cannot see it (Windows).
+    shell: async (name) => {
+      if (HOST_BACKEND) await viaHost((driver) => driver.newShell(name, { cwd: dirs.root }));
+      else await terminal.start(name);
+    },
     // Every session dies with the backend, as in a reboot. The next boot() starts a new one.
     killAll: async () => {
       if (HOST_BACKEND) return endHosts();

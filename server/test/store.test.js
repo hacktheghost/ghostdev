@@ -99,3 +99,18 @@ test('the event log is capped, compacted and survives a torn last line', async (
   assert.strictEqual(again.since(0, 100).length, 10);
   assert.strictEqual(again.since(0, 100).at(-1).ts, 40);
 });
+
+test('a closed store writes no more: the file may belong to the next server', async () => {
+  const d = dir();
+  const old = createStore(d, { delay: 1 });
+  old.set('a', 1);
+  await old.close();
+  const next = createStore(d, { delay: 1 });
+  next.set('a', 2);
+  await next.flush();
+  old.set('late', true);
+  await new Promise((r) => setTimeout(r, 30));
+  old.flushSync();
+  assert.strictEqual(old.get('late'), true);
+  assert.deepStrictEqual(read(next.file).data, { a: 2 });
+});

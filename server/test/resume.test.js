@@ -8,7 +8,7 @@ const fs = require('fs');
 const P = require('path');
 const { createHarness, waitFor } = require('./helpers/server-harness');
 const { writeFakeClis, writeRecorders } = require('./helpers/fake-clis');
-const { HOST_BACKEND } = require('./helpers/platform');
+const { HOST_BACKEND, WIN } = require('./helpers/platform');
 
 const box = createHarness('gdresume-');
 const bin = P.join(box.tmp, 'cli-bin');
@@ -134,11 +134,14 @@ test('shells come back empty in the folder they were in, those of no workspace u
   const ws = await ready({ name: 'shells', agent: null });
   const inside = P.join(ws.path, 'src');
   const elsewhere = P.join(box.root, 'demo', 'src');
-  await box.terminal.start('g-1');
-  await app.session('g-1', () => true);
+  await box.terminal.shell('g-1');
+  // Typed at the prompt, as a user does: a shell that is still starting may lose it.
+  const atPrompt = (s) => waitFor(async () => /[$#%>]\s*$/.test(((await app.get(`/sessions/peek?s=${s}`)) || {}).text || ''), { timeout: 30000, what: `the prompt of ${s}` });
+  await atPrompt(ws.sessions[0]);
+  await atPrompt('g-1');
   await box.terminal.type(ws.sessions[0], `cd "${inside}"`);
   await box.terminal.type('g-1', `cd "${elsewhere}"`);
-  const real = (p) => fs.realpathSync(p);
+  const real = (p) => { try { return fs.realpathSync.native(p); } catch (e) { return null; } };
   await app.session(ws.sessions[0], (s) => s.cwd && real(s.cwd) === real(inside), { timeout: 15000 });
   await app.session('g-1', (s) => s.cwd && real(s.cwd) === real(elsewhere), { timeout: 15000 });
   await reboot();
@@ -149,6 +152,22 @@ test('shells come back empty in the folder they were in, those of no workspace u
   await app.session(mine.session, (s) => s.cwd && real(s.cwd) === real(inside), { timeout: 15000 });
   await app.session('g-1', (s) => s.cwd && real(s.cwd) === real(elsewhere), { timeout: 15000 });
   assert.deepStrictEqual(await pending(), []);
+});
+
+// On Windows the test above runs in the real one.
+test('the shell of a workspace tells its folder as Git Bash does', { skip: (!HOST_BACKEND || WIN) && 'needs the session host, and a stand-in for Git Bash' }, async () => {
+  const dir = P.join(box.tmp, 'git-bash');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(P.join(dir, 'rc'), 'pwd() { [ "$1" = -W ] && echo "C:/drive$PWD"; }\nPS1="$ "\n');
+  fs.writeFileSync(P.join(dir, 'bash.exe'), `#!/bin/sh\nexec bash --rcfile '${P.join(dir, 'rc')}' -i\n`, { mode: 0o755 });
+  const other = await box.boot(Object.assign({}, ENV, { GHOSTDEV_STATE_DIR: P.join(box.tmp, 'state-git-bash'), GHOSTDEV_DEFAULT_SHELL: P.join(dir, 'bash.exe') }));
+  try {
+    const added = (await other.post('/projects/add', { path: 'demo' })).json;
+    const made = await other.post('/workspaces/create', { projectId: added.id, name: 'folder', agent: null });
+    assert.strictEqual(made.status, 200, made.text);
+    const ws = await other.status(made.json.id, 'ready');
+    await other.session(ws.sessions[0], (s) => s.cwd === `C:\\drive${ws.path.replace(/\//g, '\\')}`);
+  } finally { await other.close(); }
 });
 
 test('sessions that die with the terminal backend while the server runs are offered too, closed ones are not', async () => {

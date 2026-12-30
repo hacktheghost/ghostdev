@@ -63,10 +63,11 @@ function createStore(dir, { schema = SCHEMA, migrations = MIGRATIONS, delay = 15
   ensureDir(dir);
   const file = P.join(dir, 'state.json');
   const data = new Map(Object.entries(load(file, schema, migrations)));
-  let dirty = false, timer = null, writing = null;
+  let dirty = false, timer = null, writing = null, closed = false;
 
   const serialize = () => JSON.stringify({ version: schema, data: Object.fromEntries(data) });
   const schedule = () => {
+    if (closed) return;
     dirty = true;
     if (!timer) timer = setTimeout(write, delay).unref();
   };
@@ -95,16 +96,25 @@ function createStore(dir, { schema = SCHEMA, migrations = MIGRATIONS, delay = 15
     return get(key);
   };
 
+  async function flush() {
+    for (let attempt = 0; attempt < 3 && (dirty || writing); attempt++) await (writing || write());
+  }
+
   return {
     file,
     get,
     set,
     update,
-    async flush() {
-      for (let attempt = 0; attempt < 3 && (dirty || writing); attempt++) await (writing || write());
+    flush,
+    // The last write. Whatever still runs changes the copy in memory only: the file may
+    // belong to the next server by then.
+    async close() {
+      await flush();
+      closed = true;
+      clearTimeout(timer);
     },
     flushSync() {
-      if (!dirty) return;
+      if (!dirty || closed) return;
       const tmp = tmpName(file);
       fs.writeFileSync(tmp, serialize(), { mode: 0o600 });
       renameRetrySync(tmp, file);
