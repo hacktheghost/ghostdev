@@ -58,7 +58,7 @@ function createGuards() {
   };
 }
 
-function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models = null, gitStats, notices, hooks, agentAuth, auth = null, front = () => null,
+function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models = null, gitStats, notices, hooks, agentAuth, auth = null, upgrades = null, front = () => null,
   hookSettings, terminal, inspector, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags(),
   succeeded = createFlags(), conversations = createConversations() }) {
   const key = (k) => `mod:${name}:${k}`;
@@ -145,7 +145,8 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     exec: (cmd, args, { cwd, timeout, maxBuffer, input, env } = {}) =>
       run(cmd, args, { cwd, timeout, maxBuffer, input, env, baseEnv: cfg.env }),
     // The terminal backend: panePids() -> Map of session name -> pids of its panes.
-    terminal: { panePids: () => terminal.panePids() },
+    // ticket(origin) -> { url, ticket } opens a terminal websocket; null where ttyd serves them.
+    terminal: { panePids: () => terminal.panePids(), ticket: typeof terminal.ticket === 'function' ? (origin) => terminal.ticket(origin) : null },
     // listeningPorts(pids, { exclude }): the TCP ports the processes below `pids` listen on,
     // [{ port, pid, command, address, host }]. Rejects with 501 where that cannot be told.
     inspector: {
@@ -172,6 +173,9 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
       epoch: () => (auth ? auth.epoch() : ''),
       onEnd: (fn) => (auth ? auth.onEnd(fn) : () => {})
     },
+    // onUpgrade(path, fn(req, socket, head, query)): websockets on this server's port, which
+    // nothing has authenticated; returns what removes it. clients(): pages with an event stream.
+    server: { onUpgrade: (path, fn) => (upgrades ? upgrades.on(path, fn) : () => {}), clients: () => (events.clientCount ? events.clientCount() : 0) },
     // Where this server listens: { origin, gateway, cookie, wsPort() }, null before it does.
     // gateway: it serves the interface too (GHOSTDEV_WEB_ROOT), and `cookie` opens it.
     front,

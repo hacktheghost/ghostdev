@@ -41,6 +41,7 @@ function createServer(options = {}) {
     gateway = createGateway({ cfg, dispatch: app.dispatch, terminal: app.terminal, webRoot: cfg.webRoot, enterKey: cfg.enterKey, port: () => server.address().port, auth: app.auth });
     server.gateway = gateway;
   }
+  app.upgrades.attach(server, gateway);
   server.headersTimeout = 30 * 1000;
   server.requestTimeout = 60 * 60 * 1000; // big uploads over slow links
   server.keepAliveTimeout = 65 * 1000;
