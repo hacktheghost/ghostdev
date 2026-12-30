@@ -5,10 +5,11 @@ import workspaces from './workspaces.js';
 import files from './files.js';
 import windows from './windows.js';
 import auth from './auth.js';
+import relay from './relay.js';
 
 export const LANGS = ['en', 'es', 'pt', 'fr'];
 const KEY = 'ghost.dev.lang';
-export const tables = [common, shell, workspaces, files, windows, auth];
+export const tables = [common, shell, workspaces, files, windows, auth, relay];
 const strings = Object.assign(Object.create(null), ...tables);
 const listeners = new Set();
 

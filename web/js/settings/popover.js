@@ -6,6 +6,7 @@ import { keybarVisible, updateKeybar } from '../terminal/keybar.js';
 import { audioContext, beep, notificationsSupported } from '../app/attention.js';
 import { openAgents } from './agents.js';
 import { initPush, syncPush } from './push.js';
+import { initRelay } from './relay.js';
 import { closePopovers } from '../ui/menu.js';
 import { BACKGROUNDS, contrastForced, currentBackground, dimming, glassState, reducedByDefault, translucency } from '../core/background.js';
 import { IS_MAC } from '../core/platform.js';
@@ -97,4 +98,5 @@ export function init({ shortcutList, onFontSize }) {
   });
   $('set-agents').addEventListener('click', () => { closePopovers(); openAgents(); });
   initPush($('set-notif-finished').closest('label'));
+  initRelay($('set-agents'));
 }
