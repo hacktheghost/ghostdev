@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const P = require('path');
 const { askAppServer, parseAccount, parseRateLimits, createCodexUsage } = require('../lib/usage-codex');
-const { WIN } = require('./helpers/platform');
+const { nodeProgram } = require('./helpers/programs');
 
 const tmp = fs.mkdtempSync(P.join(os.tmpdir(), 'gdcodex-'));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -34,13 +34,13 @@ test('only a ChatGPT sign-in has a name and a plan', () => {
   assert.deepStrictEqual(parseAccount({ account: null }), {});
 });
 
-test('the exchange: initialize, initialized, then the questions; errors and silence end it', { skip: WIN && 'the stand-in is a script for "#!"' }, async () => {
+test('the exchange: initialize, initialized, then the questions; errors and silence end it', async () => {
   const log = P.join(tmp, 'log');
-  const script = (name, body) => {
-    const file = P.join(tmp, name);
-    fs.writeFileSync(file, `#!${process.execPath}\nconst rl = require('readline').createInterface({ input: process.stdin });\nconst say = (m) => console.log(JSON.stringify(m));\nrl.on('line', (l) => { require('fs').appendFileSync(${JSON.stringify(log)}, l + '\\n'); const m = JSON.parse(l); ${body} });\n`, { mode: 0o755 });
-    return file;
-  };
+  const script = (name, body) => nodeProgram(tmp, name, `
+const rl = require('readline').createInterface({ input: process.stdin });
+const say = (m) => console.log(JSON.stringify(m));
+rl.on('line', (l) => { require('fs').appendFileSync(${JSON.stringify(log)}, l + '\\n'); const m = JSON.parse(l); ${body} });
+`);
   const good = script('good', `if (m.id === 0) { console.log('not json'); say({ id: 0, result: {} }); } if (m.id === 1) { say({ method: 'account/updated', params: {} }); say({ id: 1, result: { n: 1 } }); } if (m.id === 2) say({ id: 2, error: { code: 1 } });`);
   assert.deepStrictEqual(await askAppServer(good, [['account/read', {}], ['account/rateLimits/read', {}]]), [{ n: 1 }, null]);
   const sent = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l).method);

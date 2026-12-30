@@ -2,32 +2,45 @@
 // Stand-ins for `claude` (test/fake-agent.js: hooks and a transcript) and `codex`
 // (test/fake-codex.js: a rollout file), written to a folder for GHOSTDEV_AGENT_PATH, so that no
 // agent CLI of this machine is found or run. Also used by scripts/ui-interop-check.mjs.
+// They are Node programs (helpers/programs.js), so they start on Windows too: each parses the
+// command line the way the shell wrapper did, then hands over to the fake agent of its kind.
 const fs = require('fs');
 const os = require('os');
 const P = require('path');
-
-const quote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+const { nodeProgram } = require('./programs');
 
 function writeFakeClis(bin, { claudeReply = 'All tests pass.', codexReply = 'Tests pass.' } = {}) {
-  const here = (name) => P.join(__dirname, '..', name);
-  const script = (name, text) => fs.writeFileSync(P.join(bin, name), text, { mode: 0o755 });
-  fs.rmSync(P.join(bin, 'claude'), { force: true });
-  fs.rmSync(P.join(bin, 'codex'), { force: true });
-  script('claude', `#!/bin/sh
-case "$1" in --version|-v) echo "2.1.0 (Claude Code)"; exit 0;; esac
-case " $* " in *" --input-format "*) exit 1;; esac # asked for its models: the table is used
-settings=""; resume=""; model=""; prompt=""
-while [ $# -gt 0 ]; do
-  case "$1" in --settings) settings="$2"; shift;; --model) model="$2"; shift;; --resume|--continue) resume=1;; --) prompt="$2"; break;; esac
-  shift
-done
-export GHOSTDEV_FAKE_BOX=1 GHOSTDEV_FAKE_TRANSCRIPT=1 GHOSTDEV_FAKE_REPLY=${quote(claudeReply)}
-exec ${quote(process.execPath)} ${quote(here('fake-agent.js'))} --agent \${settings:+--settings "$settings"} \${model:+--model "$model"} \${resume:+--resume} \${prompt:+-- "$prompt"}
+  const claude = P.join(__dirname, '..', 'fake-agent.js');
+  const codex = P.join(__dirname, '..', 'fake-codex.js');
+  nodeProgram(bin, 'claude', `
+const args = process.argv.slice(2);
+if (args[0] === '--version' || args[0] === '-v') { console.log('2.1.0 (Claude Code)'); process.exit(0); }
+if (args.includes('--input-format')) process.exit(1); // asked for its models: the table is used
+let settings, model, resume, prompt;
+for (let i = 0; i < args.length; i++) {
+  const a = args[i];
+  if (a === '--settings') settings = args[++i];
+  else if (a === '--model') model = args[++i];
+  else if (a === '--resume' || a === '--continue') resume = true;
+  else if (a === '--') { prompt = args[i + 1]; break; }
+}
+process.env.GHOSTDEV_FAKE_BOX = '1';
+process.env.GHOSTDEV_FAKE_TRANSCRIPT = '1';
+process.env.GHOSTDEV_FAKE_REPLY = ${JSON.stringify(claudeReply)};
+const fa = [${JSON.stringify(claude)}, '--agent'];
+if (settings) fa.push('--settings', settings);
+if (model) fa.push('--model', model);
+if (resume) fa.push('--resume');
+if (prompt) fa.push('--', prompt);
+process.argv = [process.argv[0], ...fa];
+require(${JSON.stringify(claude)});
 `);
-  script('codex', `#!/bin/sh
-case "$1" in --version) echo "codex-cli 0.9.0"; exit 0;; esac
-export GHOSTDEV_FAKE_REPLY=${quote(codexReply)}
-exec ${quote(process.execPath)} ${quote(here('fake-codex.js'))} --fake-codex "$@"
+  nodeProgram(bin, 'codex', `
+const args = process.argv.slice(2);
+if (args[0] === '--version') { console.log('codex-cli 0.9.0'); process.exit(0); }
+process.env.GHOSTDEV_FAKE_REPLY = ${JSON.stringify(codexReply)};
+process.argv = [process.argv[0], ${JSON.stringify(codex)}, '--fake-codex', ...args];
+require(${JSON.stringify(codex)});
 `);
 }
 

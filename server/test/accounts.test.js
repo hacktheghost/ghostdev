@@ -8,7 +8,8 @@ const fs = require('fs');
 const os = require('os');
 const P = require('path');
 const { createHarness, waitFor } = require('./helpers/server-harness');
-const { WIN } = require('./helpers/platform');
+const { WIN, assertMode, posixOnly } = require('./helpers/platform');
+const { nodeProgram } = require('./helpers/programs');
 const { CATALOG, signInUrl, readScreen } = require('../lib/account-catalog');
 const { addSettings } = require('../lib/launch');
 const { typedLine } = require('../lib/accounts');
@@ -124,31 +125,86 @@ const bin = P.join(h.tmp, 'bin');
 const calls = P.join(h.tmp, 'calls.log');
 const state = P.join(h.tmp, 'state');
 fs.mkdirSync(bin);
-const fake = (name, body) => fs.writeFileSync(P.join(bin, name), `#!/bin/sh\necho "${name} $*" >> "${calls}"\n${body}\n`, { mode: 0o755 });
+// Node programs (helpers/programs.js), so they start on Windows too. Each logs the call the way
+// the shell wrapper's `echo "${name} $*" >> calls` did, then answers as the CLI would.
+const fake = (name, body) => nodeProgram(bin, name,
+  `require('fs').appendFileSync(${JSON.stringify(calls)}, ${JSON.stringify(name)} + ' ' + process.argv.slice(2).join(' ') + '\\n');\n${body}`);
+const readLine = `
+const readLine = () => new Promise((res) => {
+  const rl = require('readline').createInterface({ input: process.stdin });
+  // Resolve before closing: rl.close() emits 'close' synchronously, which would answer first.
+  rl.once('line', (l) => { res(l); rl.close(); });
+  rl.once('close', () => res(''));
+});`;
+const envDump = (file) => `require('fs').writeFileSync(${JSON.stringify(file)}, Object.entries(process.env).map(([k, v]) => k + '=' + v).join('\\n'));`;
 
-fake('claude', `D="\${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-case "$*" in
-  "auth status --json") if [ -f "$D/in" ]; then echo '{"loggedIn":true,"authMethod":"claude.ai","email":"'$(cat "$D/in")'","subscriptionType":"max"}'; else echo '{"loggedIn":false}'; exit 1; fi;;
-  "auth login") echo "Opening browser to sign in"; echo "If it does not open visit: https://claude.ai/oauth/authorize?code=true&state=abc"; echo "Also https://evil.example/oauth"; printf "Paste code here > "; read -r c; mkdir -p "$D"; echo "$c" > "$D/in"; echo "Login successful.";;
-  "auth logout") rm -f "$D/in"; echo "Logged out.";;
-  *) env > "${h.tmp}/claude-env"; sleep 60;;
-esac`);
-fake('codex', `D="\${CODEX_HOME:-$HOME/.codex}"
-case "$*" in
-  "login status") [ -f "$D/in" ] && echo "Logged in using ChatGPT" >&2 || { echo "Not logged in" >&2; exit 1; };;
-  "login --device-auth") [ -d "$D" ] || [ -z "$CODEX_HOME" ] || exit 9; echo "Open https://auth.openai.com/codex/device"; echo "Enter this one-time code"; echo "   WXYZ-12345"; read -r c; exit 1;;
-esac`);
-fake('agy', `case "$*" in "login --status") echo "Not signed in."; exit 1;; *) env > "${h.tmp}/agy-env"; echo "$*" > "${h.tmp}/agy-args"; sleep 60;; esac`);
-fake('pi', 'sleep 60');
+fake('claude', `
+const fs = require('fs');
+const P = require('path');
+const joined = process.argv.slice(2).join(' ');
+const D = process.env.CLAUDE_CONFIG_DIR || P.join(process.env.HOME || process.env.USERPROFILE, '.claude');
+${readLine}
+(async () => {
+  if (joined === 'auth status --json') {
+    if (fs.existsSync(P.join(D, 'in'))) console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: fs.readFileSync(P.join(D, 'in'), 'utf8').trim(), subscriptionType: 'max' }));
+    else { console.log(JSON.stringify({ loggedIn: false })); process.exit(1); }
+  } else if (joined === 'auth login') {
+    console.log('Opening browser to sign in');
+    console.log('If it does not open visit: https://claude.ai/oauth/authorize?code=true&state=abc');
+    console.log('Also https://evil.example/oauth');
+    process.stdout.write('Paste code here > ');
+    const c = await readLine();
+    fs.mkdirSync(D, { recursive: true });
+    fs.writeFileSync(P.join(D, 'in'), c);
+    console.log('Login successful.');
+  } else if (joined === 'auth logout') {
+    fs.rmSync(P.join(D, 'in'), { force: true });
+    console.log('Logged out.');
+  } else {
+    ${envDump(P.join(h.tmp, 'claude-env'))}
+    setTimeout(() => {}, 60000);
+  }
+})();
+`);
+fake('codex', `
+const fs = require('fs');
+const P = require('path');
+const joined = process.argv.slice(2).join(' ');
+const D = process.env.CODEX_HOME || P.join(process.env.HOME || process.env.USERPROFILE, '.codex');
+${readLine}
+(async () => {
+  if (joined === 'login status') {
+    if (fs.existsSync(P.join(D, 'in'))) console.error('Logged in using ChatGPT');
+    else { console.error('Not logged in'); process.exit(1); }
+  } else if (joined === 'login --device-auth') {
+    if (!fs.existsSync(D) && process.env.CODEX_HOME) process.exit(9);
+    console.log('Open https://auth.openai.com/codex/device');
+    console.log('Enter this one-time code');
+    console.log('   WXYZ-12345');
+    await readLine();
+    process.exit(1);
+  }
+})();
+`);
+fake('agy', `
+const joined = process.argv.slice(2).join(' ');
+if (joined === 'login --status') { console.log('Not signed in.'); process.exit(1); }
+${envDump(P.join(h.tmp, 'agy-env'))}
+require('fs').writeFileSync(${JSON.stringify(P.join(h.tmp, 'agy-args'))}, joined);
+setTimeout(() => {}, 60000);
+`);
+fake('pi', 'setTimeout(() => {}, 60000);');
 
 let app, project;
-const bootEnv = { PATH: ['/usr/bin', '/bin'].join(P.delimiter), GHOSTDEV_AGENT_PATH: bin, SHELL: '/bin/sh', GHOSTDEV_FILES_ROOT: h.tmp };
+// On Windows the harness's own PATH and default shell (Git Bash) stand; a POSIX PATH and /bin/sh
+// would leave the server without git or a shell it can use.
+const bootEnv = Object.assign({ GHOSTDEV_AGENT_PATH: bin, GHOSTDEV_FILES_ROOT: h.tmp },
+  WIN ? {} : { PATH: ['/usr/bin', '/bin'].join(P.delimiter), SHELL: '/bin/sh' });
 const byId = async (id, refresh) => (await app.get('/accounts' + (refresh ? '?refresh=1' : ''))).agents.find((a) => a.id === id);
 const flowOf = (session) => app.get('/accounts/flow?session=' + session);
-const opts = { skip: WIN && 'the stand-ins are scripts for /bin/sh; typedLine is tested above' };
+const opts = {};
 
 test.before(async () => {
-  if (WIN) return;
   app = await h.boot(bootEnv);
 });
 test.after(() => h.cleanup());
@@ -217,7 +273,7 @@ test('what cannot be done is refused with a reason', opts, async () => {
 test('several accounts: a folder each, sessions use the active one, and one in use stays', opts, async () => {
   const added = (await app.post('/accounts/add', { id: 'claude', name: 'Work' })).json;
   const dir = P.join(state, 'accounts', 'claude', added.account);
-  assert.strictEqual(fs.statSync(dir).mode & 0o777, 0o700);
+  assertMode(dir, 0o700);
   fs.writeFileSync(P.join(dir, 'in'), 'work@example.com');
   await app.post('/accounts/use', { id: 'claude', account: added.account });
   const { accounts } = await byId('claude', true);
@@ -260,8 +316,8 @@ test('an API key is stored for its owner only, reaches the sessions, and is neve
     answers.push((await app.api('POST', '/accounts/key', { body: `{"id":"antigravity","key":"${KEY}"` })).text); // broken JSON
 
     const file = P.join(state, 'secrets', 'api-keys.json');
-    assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
-    assert.strictEqual(fs.statSync(P.dirname(file)).mode & 0o777, 0o700);
+    assertMode(file, 0o600);
+    assertMode(P.dirname(file), 0o700);
 
     const { accounts } = await byId('antigravity', true);
     assert.deepStrictEqual(accounts.map((a) => [a.id, a.active, a.state, a.last4]), [['default', false, 'out', undefined], ['api-key', true, 'key', 'wxyz']]);
@@ -284,7 +340,7 @@ test('an API key is stored for its owner only, reaches the sessions, and is neve
     }
     const session = (await app.get('/sessions')).find((s) => s.agent === 'antigravity' || /antigravity/.test(s.name));
     const kept = P.join(state, 'run', session.name, 'env', 'GEMINI_API_KEY');
-    assert.strictEqual(fs.statSync(kept).mode & 0o777, 0o600);
+    assertMode(kept, 0o600);
 
     const gone = await app.post('/accounts/key/delete', { id: 'antigravity' });
     answers.push(gone.text);
@@ -309,11 +365,12 @@ test('the only commands that ran are the documented ones', opts, () => {
 const qh = createHarness('gdqwen-');
 const qbin = P.join(qh.tmp, 'bin');
 fs.mkdirSync(qbin);
-fs.writeFileSync(P.join(qbin, 'qwen'), '#!/bin/sh\nsleep 60\n', { mode: 0o755 });
+nodeProgram(qbin, 'qwen', 'setTimeout(() => {}, 60000);');
 let qapp;
-const qBootEnv = { PATH: ['/usr/bin', '/bin'].join(P.delimiter), GHOSTDEV_AGENT_PATH: qbin, SHELL: '/bin/sh', GHOSTDEV_FILES_ROOT: qh.tmp };
+const qBootEnv = Object.assign({ GHOSTDEV_AGENT_PATH: qbin, GHOSTDEV_FILES_ROOT: qh.tmp },
+  WIN ? {} : { PATH: ['/usr/bin', '/bin'].join(P.delimiter), SHELL: '/bin/sh' });
 const qById = async (refresh) => (await qapp.get('/accounts' + (refresh ? '?refresh=1&id=qwen' : ''))).agents.find((a) => a.id === 'qwen');
-test.before(async () => { if (WIN) return; qapp = await qh.boot(qBootEnv); });
+test.before(async () => { qapp = await qh.boot(qBootEnv); });
 test.after(() => qh.cleanup());
 
 test('qwen: signed in through the API; the credential is never read nor told', opts, async () => {
@@ -351,7 +408,7 @@ test('qwen: signed out when the chosen type has no saved sign-in', opts, async (
   assert.deepStrictEqual([a.accounts[0].state, a.accounts[0].method], ['out', 'qwen-subscription']);
 });
 
-test('qwen: an unreadable home answers unknown, not an error', opts, async () => {
+test('qwen: an unreadable home answers unknown, not an error', { skip: posixOnly('a home made unreadable with chmod 0o000; NTFS has no permission bits to take away') }, async () => {
   const qdir = P.join(qh.home, '.qwen');
   fs.chmodSync(qdir, 0o000);
   try {
@@ -361,7 +418,8 @@ test('qwen: an unreadable home answers unknown, not an error', opts, async () =>
 });
 
 test('qwen: with the CLI missing nothing is told and nothing runs', opts, async () => {
-  fs.rmSync(P.join(qbin, 'qwen'));
+  // Whatever nodeProgram wrote here: the script, or the launcher and its files on Windows.
+  for (const f of fs.readdirSync(qbin)) if (f.startsWith('qwen')) fs.rmSync(P.join(qbin, f), { force: true });
   const a = await qById(true);
   assert.strictEqual(a.installed, false);
   assert.deepStrictEqual([a.accounts[0].state, a.accounts[0].by], ['unknown', 'none']);

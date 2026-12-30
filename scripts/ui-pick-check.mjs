@@ -81,7 +81,10 @@ const pickState = `JSON.stringify({ bar: document.querySelector('.or-pick').hidd
 const run = spawnSync(process.execPath, [join(here, 'ui-shot.mjs'), entry, '--width', widths, '--timeout', '120000', '--allow', 'tty/ticket 501', '--allow', 'chat/steps.* 404',
   '--eval', select,
   '--eval', `document.querySelector('#right')?.offsetParent ? 'panel open' : (document.querySelector('#right-toggle').click(), 'opened panel')`,
-  '--click', '#panel-tab-preview', '--wait', '.or-port',
+  // The tab list scrolls sideways (overflow-x, hidden scrollbar): with every panel registered the
+  // preview tab can sit past the clip, where a click at its centre lands on the header instead.
+  // Activate it through its own handler, which does not depend on it being on screen.
+  '--wait', '#panel-tab-preview', '--eval', `document.querySelector('#panel-tab-preview').click()`, '--wait', '.or-port',
   '--click', '.or-port .btn.primary', '--wait', '.or-browser-frame', '--sleep', '1500',
   // The page has been posting forged picks all along: without the mode on, nothing listens.
   '--eval', pickState,
@@ -111,7 +114,7 @@ if (report) {
   const passes = widths.split(',').length;
   const values = (needle) => report.evals.filter((e) => e.js.includes(needle)).map((e) => String(e.value));
   const facts = values('.or-pick-facts dd');
-  if (facts.length !== passes || !facts.every((v) => { const [selector, text, html] = JSON.parse(v); return selector === '#plan-pro' && text === 'Pro plan — 12 € a month' && html.startsWith('<a id="plan-pro" class="tile" href="pricing">'); })) {
+  if (facts.length !== passes || !facts.every((v) => { const [page, selector, text, html] = JSON.parse(v); return page === `localhost:${port}/` && selector === '#plan-pro' && text === 'Pro plan — 12 € a month' && html.startsWith('<a id="plan-pro" class="tile" href="pricing">'); })) {
     problems.push('the review did not show the tile: ' + facts.join(' | '));
   }
   if (facts.some((v) => v.includes('forged'))) problems.push('a forged pick got through');
