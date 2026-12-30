@@ -39,7 +39,6 @@ class Conn extends EventEmitter {
     this.partType = 0;
     socket.setTimeout(0);
     socket.setNoDelay(true);
-    socket.on('data', (chunk) => this.read(chunk));
     socket.on('error', () => socket.destroy());
     socket.on('end', () => socket.destroy());
     socket.on('close', () => {
@@ -49,6 +48,9 @@ class Conn extends EventEmitter {
       this.emit('close', this.code, this.reason);
     });
   }
+
+  // Messages are read from here on: whoever has the connection listens by now.
+  start() { if (!this.started) { this.started = true; this.socket.on('data', (chunk) => this.read(chunk)); } return this; }
 
   get buffered() { return this.socket.writableLength; }
   pause() { this.socket.pause(); }
@@ -193,7 +195,7 @@ function accept(req, socket, head, options = {}) {
   }
   socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${acceptOf(key)}\r\n\r\n`);
   if (head && head.length) socket.unshift(head);
-  return new Conn(socket, Object.assign({}, options, { client: false }));
+  return new Conn(socket, Object.assign({}, options, { client: false })).start();
 }
 
 // Client side: ws:// or wss://. The certificate is checked as Node checks any https request.
@@ -226,7 +228,11 @@ function connect(address, { headers = {}, protocols = [], timeout = 15000, maxMe
         return;
       }
       if (head.length) socket.unshift(head);
-      resolve(new Conn(socket, { client: true, maxMessage, protocol }));
+      const conn = new Conn(socket, { client: true, maxMessage, protocol });
+      resolve(conn);
+      // The first message may have come with the answer, and who waits for this promise has not
+      // had a chance to listen yet.
+      setImmediate(() => conn.start());
     });
     req.end();
   });

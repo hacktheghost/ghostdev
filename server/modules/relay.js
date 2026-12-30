@@ -54,7 +54,7 @@ const cleanName = (name) => (typeof name === 'string' ? name.replace(/[^\p{L}\p{
 
 // options (tests): host (more options for createRelayHost), now, codeMs.
 exports.register = (app, options = {}) => {
-  const now = options.now || Date.now;
+  const now = options.now || (() => Date.now());
   const fail = (status, message, code) => new app.HttpError(status, message, { code, params: {} });
   let cfg = null, problem = '';
   try { cfg = relayConfig(app.cfg.env); } catch (e) { problem = e.message; console.error(`[relay] remote access is off: ${e.message}`); }
