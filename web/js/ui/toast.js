@@ -28,4 +28,5 @@ export function toast(message, type = 'info', { action, onAction } = {}) {
 
 // Feature modules may say a coded server error in the user's language: (err) => text or null.
 export const failTexts = [];
-export const fail = (err) => toast(failTexts.reduce((found, say) => found || say(err), null) || err?.error || err?.message || String(err), 'error');
+export const sayError = (err) => failTexts.reduce((found, say) => found || say(err), null) || err?.error || err?.message || String(err);
+export const fail = (err) => toast(sayError(err), 'error');

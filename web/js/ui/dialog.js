@@ -66,10 +66,11 @@ export const dialogHead = (title, dialog, id) => h('div', { class: 'dialog-head'
 /*
  * Ask for confirmation, or for text when `field` is given (one line, or a box that keeps
  * its whitespace with `multiline`; Ctrl/Cmd+Enter submits that one).
+ * `command`: shown as the command it is, under the body.
  * Resolves null when cancelled, otherwise the text or true. With `checkbox`
  * ({label, checked, onChange}) the result is {value, checked}.
  */
-export function askDialog({ title, body, field, multiline, okLabel, danger, checkbox }) {
+export function askDialog({ title, body, command, field, multiline, okLabel, danger, checkbox }) {
   return new Promise((resolve) => {
     const attrs = { 'aria-label': title, spellcheck: 'false', autocapitalize: 'off' };
     const input = field === undefined ? null
@@ -83,6 +84,7 @@ export function askDialog({ title, body, field, multiline, okLabel, danger, chec
     const form = h('form', { class: 'ask', method: 'dialog' },
       h('h2', { text: title }),
       body ? h('p', { text: body }) : null,
+      command ? h('pre', { class: 'ask-command', text: command }) : null,
       input,
       box ? h('label', { class: 'check-row' }, box, h('span', { text: checkbox.label })) : null,
       h('div', { class: 'ask-actions' },

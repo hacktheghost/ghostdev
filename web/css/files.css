@@ -59,3 +59,4 @@
 .viewer .dialog-head h2 { flex: 0 1 auto; font: 600 13px var(--mono); }
 .viewer-body { min-height: 0; overflow: auto; display: grid; place-items: center; padding: 12px; }
 .viewer-body img { max-width: 100%; max-height: calc(var(--app-height, 100vh) - 110px); }
+#files-root { margin: 0 8px 6px; min-width: 0; font: 12px var(--mono); }

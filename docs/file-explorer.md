@@ -26,7 +26,9 @@ A reverse proxy in front needs matching body size and timeout settings; see [rev
 
 ## Scope
 
-The panel is confined to `GHOSTDEV_FILES_ROOT` (default: the home of the user running ghostdev). Paths are checked after resolving symlinks. A symlink that points outside the root is listed but cannot be opened.
+The panel is confined to `GHOSTDEV_FILES_ROOT` (default: the home of the user running ghostdev). Paths are checked after resolving symlinks. A symlink that points outside is listed but cannot be opened.
+
+More folders can be allowed, with `GHOSTDEV_EXTRA_ROOTS` or in **Settings > Allowed folders** ([SECURITY.md](SECURITY.md#allowed-folders)). **All files** then has a list to choose which one to browse.
 
 This confines the panel only. The terminal has the same user's full access.
 
@@ -36,6 +38,7 @@ This confines the panel only. The terminal has the same user's full access.
 |---|---|---|
 | `GHOSTDEV_FILES_ENABLED` | `true` | `false` hides the button and disables `/api/fs/*` |
 | `GHOSTDEV_FILES_ROOT` | user's home | Directory the panel is confined to |
+| `GHOSTDEV_EXTRA_ROOTS` | none | More folders the panel may use, separated by `:` (`;` on Windows) |
 | `GHOSTDEV_FILES_READONLY` | `false` | `true` allows browsing and downloading only |
 | `GHOSTDEV_MAX_UPLOAD_MB` | `2048` | Largest upload |
 | `GHOSTDEV_FETCH_URL` | `true` | `false` disables "Download from URL" |

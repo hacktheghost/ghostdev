@@ -224,6 +224,10 @@ if (user && password) {
     await api('POST', '/workspaces/create', { kind: 'dir', path: 'notes', name: 'a-very-long-workspace-name-that-cannot-fit-on-one-line-of-a-phone' });
   }
 
+  // A folder no allowed one contains, for the dialogs that help with it.
+  const outside = join(work, 'outside');
+  mkdirSync(outside, { recursive: true });
+
   const select = mod('workbench/index.js', `m.select(${JSON.stringify(ws.id)}); return m.currentWorkspace()?.name;`);
   // The chat of the session or the terminal behind it. The way from one to the other appears a
   // moment after the workspace is shown, so it is asked for until the wanted one is in front.
@@ -261,6 +265,9 @@ if (user && password) {
     // A drawer on a narrow screen; on a wide one (a phone on its side) the sidebar is a column.
     { name: 'drawer', steps: ['--eval', select, '--eval', mod('app/shell.js', `m.revealSidebar(); return 'sidebar shown';`), '--wait', 'body.sidebar-open #sidebar:not([inert]) #ws-tree', '--sleep', '400'] },
     { name: 'new-workspace', steps: ['--eval', mod('workspaces/new-dialog.js', `m.openNewWorkspace(); return 'opened';`), '--wait', 'dialog#new-workspace[open]', '--sleep', '500'] },
+    { name: 'add-project', steps: ['--eval', mod('workspaces/projects.js', `m.openAddProject(); return 'opened';`), '--wait', 'dialog#add-project[open]', '--click', '#ap-path', '--type', outside, '--click', '#ap-add', '--wait', '#folder-allow', '--sleep', '300'] },
+    { name: 'allow-folder', steps: ['--eval', mod('settings/roots.js', `m.allowFolder(${JSON.stringify(outside)}); return 'opened';`), '--wait', '#root-allow', '--sleep', '300'] },
+    { name: 'allowed-folders', steps: ['--eval', mod('settings/roots.js', `m.openRoots(); return 'opened';`), '--wait', '#root-path', '--sleep', '300'] },
     // The overflow menu exists only on a narrow screen; a wide one has the buttons themselves.
     { name: 'more-menu', steps: ['--eval', `(() => { const b = document.getElementById('more-button'); if (!b.offsetParent) return 'no overflow menu at this width'; b.click(); return 'opened'; })()`, '--sleep', '400'] },
     { name: 'inbox', steps: ['--click', '#inbox-button', '--wait', '#inbox-pop:popover-open', '--sleep', '300'] },
@@ -289,7 +296,7 @@ for (const surface of surfaces) {
 }
 const first = surfaces[0]?.first ? ['--wait', surfaces[0].first] : [];
 const run = spawnSync(process.execPath, [join(here, 'ui-shot.mjs'), entry, ...(desktop ? [] : ['--touch']), '--width', sizes.join(','), '--timeout', String(60000 + sizes.length * surfaces.length * 6000),
-  '--allow', 'tty/ticket 501', ...first, ...steps], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'] });
+  '--allow', 'tty/ticket 501', '--allow', 'projects/add 403|status of 403', ...first, ...steps], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'] });
 let report;
 try { report = JSON.parse(run.stdout); } catch (e) { console.error(run.stdout); console.error('ui-mobile-check: ui-shot gave no report'); process.exit(2); }
 

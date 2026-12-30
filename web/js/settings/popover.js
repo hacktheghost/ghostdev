@@ -10,6 +10,7 @@ import { hapticsOn, hapticsSupported, tick } from '../core/haptics.js';
 import { openAccounts } from './accounts.js';
 import { initPush, syncPush } from './push.js';
 import { initRelay } from './relay.js';
+import { initRoots } from './roots.js';
 import { initMachines } from '../machines/dialog.js';
 import { closePopovers } from '../ui/menu.js';
 import { BACKGROUNDS, contrastForced, currentBackground, dimming, glassState, reducedByDefault, translucency } from '../core/background.js';
@@ -113,4 +114,5 @@ export function init({ shortcutList, onFontSize }) {
   initPush($('set-notif-finished').closest('label'));
   initRelay($('set-agents'));
   initMachines($('set-agents'));
+  initRoots($('set-agents'));
 }

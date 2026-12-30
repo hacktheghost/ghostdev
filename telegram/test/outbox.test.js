@@ -456,3 +456,17 @@ test('GHOSTDEV_TELEGRAM_AGENT_NOTIFY=false disables outbox watching and heartbea
   assert.strictEqual(readRes(cfg.outboxDir, '7777888899990000'), null);
   assert.strictEqual(tg.requests.length, 0);
 });
+
+test('files of the folders the server allows beside the files root are sent, the list itself is not', () => {
+  const dir = fs.realpathSync(tmp());
+  const [filesRoot, stateDir, extra, other] = ['root', 'state', 'extra', 'other'].map((n) => { const p = P.join(dir, n); fs.mkdirSync(p); return p; });
+  for (const d of [extra, other]) fs.writeFileSync(P.join(d, 'a.txt'), 'hello');
+  const read = (file) => O.readVerifiedFile(file, { filesRoot, stateDir, maxFileBytes: 1000 });
+  assert.throws(() => read(P.join(extra, 'a.txt')), /outside allowed root/);
+  const list = P.join(stateDir, 'roots', 'roots.json');
+  fs.mkdirSync(P.dirname(list));
+  fs.writeFileSync(list, JSON.stringify({ version: 1, user: [{ path: extra }], config: ['/', 'relative'] }));
+  assert.ok(read(P.join(extra, 'a.txt')));
+  assert.throws(() => read(P.join(other, 'a.txt')), /outside allowed root/);
+  assert.throws(() => O.readVerifiedFile(list, { filesRoot: dir, stateDir, maxFileBytes: 1000 }), /protected state path/);
+});

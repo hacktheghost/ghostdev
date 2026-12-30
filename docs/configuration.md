@@ -72,7 +72,7 @@ Using other ghostdev servers from this one has no variables: it is off until a m
 | Variable | Default | Meaning |
 |---|---|---|
 | `GHOSTDEV_STATE_DIR` | `~/.ghostdev` | State: workspaces, events, tasks, hook files, history. A path other than the user's `~/.ghostdev` also gets its own tmux socket unless `GHOSTDEV_TMUX_SOCKET` is set |
-| `GHOSTDEV_WORKTREES_DIR` | `worktrees/` in the state directory, or `.ghostdev-worktrees` in the files root when the state directory is outside it | Where worktrees are created; must be inside `GHOSTDEV_FILES_ROOT` |
+| `GHOSTDEV_WORKTREES_DIR` | `worktrees/` in the state directory, or `.ghostdev-worktrees` in the files root when the state directory is outside it | Where worktrees are created; must be inside `GHOSTDEV_FILES_ROOT` or another allowed folder. Projects outside the files root have their worktrees here too |
 | `GHOSTDEV_LOGIN_PATH` | `true` | Also look for agents and tools on the login shell's `PATH` |
 | `GHOSTDEV_AGENT_UPDATES` | on | `off`: never ask the public npm registry for the newest version of the agent CLIs. Installed versions are still shown. See [agent-updates.md](agent-updates.md) |
 | `GHOSTDEV_AGENT_MODELS` | on | `off`: never ask an agent CLI for its models (this starts it for a moment, without a prompt); the table that comes with ghostdev is used. See [handoff.md](handoff.md#models) |
@@ -151,6 +151,7 @@ See [file-explorer.md](file-explorer.md).
 |---|---|---|
 | `GHOSTDEV_FILES_ENABLED` | `true` | `false` removes the file panel, its API and the harness manager |
 | `GHOSTDEV_FILES_ROOT` | user's home | Directory that files and projects are confined to |
+| `GHOSTDEV_EXTRA_ROOTS` | none | More folders that files and projects may use, absolute, separated by `:` (`;` on Windows). System folders, other users' homes and the state directory are left out, with a line in the log. Folders can also be allowed in **Settings > Allowed folders**; see [SECURITY.md](SECURITY.md#allowed-folders) |
 | `GHOSTDEV_FILES_READONLY` | `false` | Browse and download only; the harness manager cannot write |
 | `GHOSTDEV_MAX_UPLOAD_MB` | `2048` | Largest upload |
 | `GHOSTDEV_FETCH_URL` | `true` | "Download from URL" |

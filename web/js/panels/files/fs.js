@@ -3,6 +3,8 @@ import { get, apiUrl } from '../../core/api.js';
 import { download as saveFile } from '../../core/external.js';
 import { t } from '../../i18n/index.js';
 import { toast } from '../../ui/toast.js';
+import { subscribe } from '../../core/live.js';
+import { toAbsolute, toRelative } from './paths.js';
 
 export const EDIT_LIMIT = 2 * 1024 * 1024;
 export const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i;
@@ -11,29 +13,29 @@ export const BINARY_EXT = /\.(zip|gz|tgz|bz2|xz|7z|rar|tar|iso|img|bin|exe|dll|s
 export const join = (a, b) => (a ? a + '/' + b : b);
 export const parentOf = (p) => p.slice(0, Math.max(0, p.lastIndexOf('/')));
 
-// What the last listing said about the root; absolute paths are built from it.
-export const info = { root: '', rw: true };
+// What the last listing said about the allowed folders; absolute paths are built from it.
+export const info = { root: '', roots: [], rw: true };
+// Another folder was allowed, or one no longer is: ask again before saying where something is.
+let stale = false;
+subscribe('roots', () => { stale = true; });
 
 export async function list(path) {
   const data = await get('fs/list', { path });
   info.root = data.root || info.root;
+  info.roots = data.roots || [];
+  stale = false;
   info.rw = data.rw !== false;
   return data;
 }
 
 export async function ensureRoot() {
-  if (!info.root) await list('');
+  if (!info.root || stale) await list('');
   return info.root;
 }
 
-export const absolute = (rel) => (rel ? info.root.replace(/\/$/, '') + '/' + rel : info.root || '/');
-// Absolute path to a path relative to the file root; null when it is outside of it.
-export function relative(path) {
-  const root = info.root.replace(/\/$/, '');
-  if (!path || !info.root) return null;
-  if (path === root) return '';
-  return path.startsWith(root + '/') ? path.slice(root.length + 1) : null;
-}
+export const absolute = (rel) => toAbsolute(info, rel);
+// Absolute path to the explorer's own; null when it is in no allowed folder.
+export const relative = (path) => toRelative(info, path);
 
 export const readUrl = (rel, download) => apiUrl('fs/read', download ? { path: rel, dl: 1 } : { path: rel });
 

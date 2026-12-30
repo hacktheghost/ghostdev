@@ -6,6 +6,7 @@ import { createEmitter } from '../../core/emitter.js';
 import { t } from '../../i18n/index.js';
 import { askDialog, createDialog, openDialog } from '../../ui/dialog.js';
 import { fail, toast } from '../../ui/toast.js';
+import { rootOf } from './paths.js';
 import { BINARY_EXT, EDIT_LIMIT, IMAGE_EXT, absolute, download, info, readText, readUrl, refused } from './fs.js';
 
 const events = createEmitter();
@@ -106,7 +107,7 @@ function mountEditor(container, { rel, name, text, within, onDirty }) {
   // Inside the workspace a path from its root reads best.
   const full = absolute(rel);
   const path = h('span', { class: 'editor-path', title: full });
-  setText(path, within && full.startsWith(within + '/') ? full.slice(within.length + 1) : rel);
+  setText(path, within && full.startsWith(within) && /^[\\/]/.test(full.slice(within.length)) ? full.slice(within.length + 1) : rootOf(rel) ? full : rel);
   container.classList.add('editor-view');
   container.append(
     h('div', { class: 'editor-bar' },

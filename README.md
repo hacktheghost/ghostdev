@@ -122,6 +122,7 @@ Docker reads `.env` next to `docker-compose.yml`; the native install reads `/etc
 | `GHOSTDEV_NODE_LABEL` | hostname | Name in the top bar |
 | `GHOSTDEV_BASIC_AUTH` | none | `user:password` over the whole app |
 | `GHOSTDEV_FILES_ROOT` | user's home | Directory projects and the file panel are confined to |
+| `GHOSTDEV_EXTRA_ROOTS` | none | More folders they may use; also in Settings > Allowed folders |
 | `GHOSTDEV_FILES_READONLY` | `false` | File panel and harness manager without writes |
 | `GHOSTDEV_SHOW_PUBLIC_IP` | `true` | Look up the public IP at api.ipify.org |
 

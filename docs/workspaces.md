@@ -4,7 +4,7 @@ Endpoints for everything here are in [api.md](api.md).
 
 ## Projects, workspaces, sessions
 
-A **project** is a git repository inside `GHOSTDEV_FILES_ROOT`. ghostdev finds repositories up to three levels down, or you give a path. Adding a project changes nothing in it; removing it forgets it and deletes no files.
+A **project** is a git repository inside `GHOSTDEV_FILES_ROOT` or another [allowed folder](SECURITY.md#allowed-folders). ghostdev finds repositories up to three levels down, or you give a path (`~` works, and folders are suggested as you type). For a path outside the allowed folders the dialog offers to allow it; for a folder that is not a repository, to open it as a folder workspace or to run `git init` there. After `git init` there is no commit yet, so work in the project folder until you make the first one: worktrees need it. Adding a project changes nothing in it; removing it forgets it and deletes no files.
 
 A **workspace** is one task. There are three kinds:
 

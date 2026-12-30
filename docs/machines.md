@@ -60,6 +60,7 @@ What was done before stays done. If a machine that had access was stolen or brok
 
 ## Limits of this version
 
+- Folders are allowed on each machine, in its own Settings > Allowed folders ([SECURITY.md](SECURITY.md#allowed-folders)); from here you are only told that a path is outside.
 - Workspaces do not move between machines. Crews, missions, fan-out and hand-offs stay on one.
 - Ghost only sees the machine it runs on.
 - The file explorer, previews, the Browser panel and messages show this machine only.

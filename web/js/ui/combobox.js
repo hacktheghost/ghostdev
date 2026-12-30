@@ -6,7 +6,9 @@ import { fold } from '../core/format.js';
 
 let uid = 0;
 
-export function combobox(input, { label, getOptions, onPick }) {
+// `suggest`: nothing is chosen until an arrow key or a click does, so Enter keeps what was typed,
+// and with nothing to suggest there is no list.
+export function combobox(input, { label, getOptions, onPick, suggest = false }) {
   const id = 'cb-' + (++uid);
   // In the top layer: a dialog around the field would clip it, and move what is fixed in it.
   const list = h('div', { class: 'combo-list', role: 'listbox', id, 'aria-label': label, hidden: true, popover: 'manual' });
@@ -19,13 +21,14 @@ export function combobox(input, { label, getOptions, onPick }) {
   input.setAttribute('aria-expanded', 'false');
   input.autocomplete = 'off';
   let shown = [];
+  const none = suggest ? -1 : 0; // the option that is active before anybody moves
   let active = -1;
   let typed = false;
 
   function render() {
     const query = typed ? fold(input.value.trim()) : '';
     shown = getOptions().filter((o) => fold(o.text ? o.value + ' ' + o.text : o.value).includes(query)).slice(0, 80);
-    active = Math.max(0, Math.min(active, shown.length - 1));
+    active = Math.max(none, Math.min(active, shown.length - 1));
     let group = null;
     const nodes = [];
     shown.forEach((option, i) => {
@@ -43,6 +46,7 @@ export function combobox(input, { label, getOptions, onPick }) {
       nodes.push(item);
     });
     list.replaceChildren(...nodes);
+    list.classList.toggle('is-empty', suggest && !shown.length);
     if (active >= 0 && shown.length) input.setAttribute('aria-activedescendant', id + '-' + active);
     else input.removeAttribute('aria-activedescendant');
     reveal();
@@ -67,7 +71,7 @@ export function combobox(input, { label, getOptions, onPick }) {
       list.hidden = false;
       if (list.isConnected) list.showPopover();
       input.setAttribute('aria-expanded', 'true');
-      active = Math.max(0, getOptions().findIndex((o) => o.value === input.value));
+      active = Math.max(none, getOptions().findIndex((o) => o.value === input.value));
     }
     render();
     place();
@@ -87,17 +91,17 @@ export function combobox(input, { label, getOptions, onPick }) {
     onPick?.(option.value);
   }
   input.addEventListener('click', open);
-  input.addEventListener('input', () => { if (list.hidden) open(); typed = true; active = 0; render(); onPick?.(input.value); });
+  input.addEventListener('input', () => { if (list.hidden) open(); typed = true; active = none; render(); onPick?.(input.value); });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       if (list.hidden) { open(); return; }
-      active = (active + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % Math.max(1, shown.length);
+      active = active < 0 ? (e.key === 'ArrowDown' ? 0 : shown.length - 1) : (active + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % Math.max(1, shown.length);
       render();
     } else if (e.key === 'Enter' && !list.hidden && shown[active] && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       pick(active);
-    } else if (e.key === 'Escape' && !list.hidden) {
+    } else if (e.key === 'Escape' && !list.hidden && (shown.length || !suggest)) {
       e.preventDefault();
       e.stopPropagation();
       close();
