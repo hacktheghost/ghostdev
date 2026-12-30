@@ -32,10 +32,7 @@ test('a brief says what is known and nothing else', () => {
   assert.ok(blind.includes('last lines') && blind.includes('Describe the task here') && blind.includes('Not a git repository'));
 });
 
-// The stand-ins are shell scripts.
-const skip = process.platform === 'win32' && 'the stand-ins of the agents are scripts for a POSIX shell';
-
-test('two agents in one workspace', { skip }, async (t) => {
+test('two agents in one workspace', async (t) => {
   const ctx = await createProjectBox('gdhand-', fakeCliEnv(t));
   t.after(() => ctx.cleanup());
   const app = ctx.app();
@@ -122,7 +119,7 @@ test('two agents in one workspace', { skip }, async (t) => {
   await refused('/handoff/feed', { id: 'nope', text: 'x' }, 404, 'handoff.notFound');
 });
 
-test('a message reads the same, waits the same and is acknowledged the same in each agent', { skip }, async (t) => {
+test('a message reads the same, waits the same and is acknowledged the same in each agent', async (t) => {
   const ctx = await createProjectBox('gdmsgs-', fakeCliEnv(t));
   t.after(() => ctx.cleanup());
   const app = ctx.app();
