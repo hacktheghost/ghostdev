@@ -1,6 +1,6 @@
 // Text field with a filtered suggestion list (ARIA combobox). Free text stays allowed.
-// Options: { value, group?, text?, hint?, out? }; `text` is shown instead of the value, `hint`
-// after it, `out` marks one that can be chosen but will not work now.
+// Options: { value, group?, text?, hint?, detail?, out? }; `text` is shown instead of the value,
+// `hint` after it, `detail` on a line below, `out` marks one that can be chosen but will not work now.
 import { h, setText } from '../core/dom.js';
 import { fold } from '../core/format.js';
 
@@ -36,6 +36,7 @@ export function combobox(input, { label, getOptions, onPick }) {
       const item = h('div', { class: 'combo-item' + (i === active ? ' active' : '') + (option.out ? ' is-out' : ''), role: 'option', id: id + '-' + i, 'aria-selected': String(option.value === input.value) });
       if (option.text || option.hint) item.append(h('span', { class: 'combo-text', text: option.text || option.value }), h('span', { class: 'combo-hint', text: option.hint || '' }));
       else setText(item, option.value);
+      if (option.detail) item.append(h('span', { class: 'combo-detail', text: option.detail }));
       // Keeps focus in the field while picking with the pointer.
       item.addEventListener('pointerdown', (e) => e.preventDefault());
       item.addEventListener('click', () => pick(i));
@@ -44,8 +45,9 @@ export function combobox(input, { label, getOptions, onPick }) {
     list.replaceChildren(...nodes);
     if (active >= 0 && shown.length) input.setAttribute('aria-activedescendant', id + '-' + active);
     else input.removeAttribute('aria-activedescendant');
-    list.querySelector('.combo-item.active')?.scrollIntoView({ block: 'nearest' });
+    reveal();
   }
+  const reveal = () => list.querySelector('.combo-item.active')?.scrollIntoView({ block: 'nearest' });
   function place() {
     const box = input.getBoundingClientRect();
     const below = window.innerHeight - box.bottom - 8;
@@ -69,6 +71,7 @@ export function combobox(input, { label, getOptions, onPick }) {
     }
     render();
     place();
+    reveal(); // the list has its height only now
   }
   function close() {
     if (list.matches(':popover-open')) list.hidePopover();

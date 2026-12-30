@@ -13,7 +13,11 @@
 //   trust        { args(dir), unless: [options] }: trust a folder for this session only
 //   modelSwitch  { command, savesDefault, menu }: what to type to change the model in a session;
 //                "{model}" is replaced, `menu` means the agent asks for the model itself
-//   modelList    the arguments that print the models (models.js)
+//   modelList    { args, format, input, account }: how to ask it for its models (model-listing.js);
+//                `account` when the answer is what the account in use can start
+//   usage        where ghostdev reads the limits of its account: 'statusline', 'log', 'command'
+//   features     what the CLI itself can do: { images (paste one), mcp, subagents, plan, sandbox,
+//                webSearch, imageGeneration }; null, or no `features`, is not known
 //   screen       { asks, busy, limit, prompt }: how its screen reads where nothing better tells
 //   sources      where the above was read; docs/qa/agent-parity.md has the addresses
 const P = require('path');
@@ -29,6 +33,8 @@ const GENERIC_ASKS = [
   /^\s*[│┃|]?\s*Do you trust (?:the contents of this project|the files in this folder)\?/im
 ];
 const QUESTION = /^\s*[│┃|]?\s*[△▲!]?\s*((?:Would you like|Do you want|Do you trust|Allow|Approve|Apply|Permission required)[^\n│┃|]{0,160})/im;
+
+const FEATURES = { images: null, mcp: null, subagents: null, plan: null, sandbox: null, webSearch: null, imageGeneration: null };
 
 function createTraits(builtins) {
   const byCommand = new Map();
@@ -70,7 +76,9 @@ function createTraits(builtins) {
       readOnly: !shell && !!trait(def, 'readOnly'),
       prompt: !def.promptArg || def.promptArg === 'none' ? null : def.promptArg === 'stdin' ? 'stdin' : 'argument',
       context: hooks || log && trait(def, 'context') === true,
-      files: hooks ? 'events' : 'output'
+      files: hooks ? 'events' : 'output',
+      usage: trait(def, 'usage'),
+      features: shell ? null : Object.assign({}, FEATURES, trait(def, 'features'))
     };
   }
 

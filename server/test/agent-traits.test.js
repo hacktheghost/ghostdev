@@ -37,6 +37,15 @@ test('read-only: the CLI enforces it, where it can', () => {
   assert.throws(() => argv(def('kiro')), (e) => e.extra.code === 'agent.noPermissionMode');
 });
 
+test('what a CLI itself can do: yes, no, or not known', () => {
+  const of = (id) => traits.capabilities(def(id));
+  assert.deepStrictEqual([of('claude').features.imageGeneration, of('antigravity').features.imageGeneration, of('antigravity').features.images], [false, true, null]);
+  assert.ok(Object.values(of('kiro').features).every((v) => v === null), 'nothing was checked, nothing is claimed');
+  assert.deepStrictEqual(['claude', 'codex', 'antigravity', 'qwen', 'shell'].map((id) => of(id).usage), ['statusline', 'log', 'command', null, null]);
+  assert.strictEqual(of('shell').features, null);
+  assert.deepStrictEqual([of('qwen').modelSwitch, of('qwen').modelSaved], ['command', true]);
+});
+
 test('a custom agent is the CLI its command runs', () => {
   const mine = { id: 'mine', command: 'C:\\tools\\codex.cmd', detect: 'activity', args: [] };
   assert.strictEqual(traits.family(mine).id, 'codex');

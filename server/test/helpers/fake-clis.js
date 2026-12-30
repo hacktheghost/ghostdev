@@ -15,6 +15,7 @@ function writeFakeClis(bin, { claudeReply = 'All tests pass.', codexReply = 'Tes
   fs.rmSync(P.join(bin, 'codex'), { force: true });
   script('claude', `#!/bin/sh
 case "$1" in --version|-v) echo "2.1.0 (Claude Code)"; exit 0;; esac
+case " $* " in *" --input-format "*) exit 1;; esac # asked for its models: the table is used
 settings=""; resume=""; model=""; prompt=""
 while [ $# -gt 0 ]; do
   case "$1" in --settings) settings="$2"; shift;; --model) model="$2"; shift;; --resume|--continue) resume=1;; --) prompt="$2"; break;; esac

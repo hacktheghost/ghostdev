@@ -7,7 +7,7 @@ import { combobox } from '../ui/combobox.js';
 import { resetText } from '../topbar/usage.js';
 import { toMs } from '../core/format.js';
 import strings from './i18n.js';
-import { can, contextText, markOf, modelName as readable, quotaText } from './model.js';
+import { can, contextText, featureLists, markOf, modelFacts, modelName as readable, quotaText } from './model.js';
 
 addStrings(strings);
 
@@ -34,6 +34,14 @@ export function ability(id, what) {
   const agent = agentById(id);
   const { ok, why } = can(agent, what);
   return { ok, text: ok ? '' : t(why, { agent: store.agentName(id) }) };
+}
+
+/** What its CLI can do, in one line; '' when nothing is known. */
+export function featuresText(id) {
+  const lists = featureLists(agentById(id));
+  if (!lists) return '';
+  const say = (key, keys) => (keys.length ? t(key, { list: keys.map((k) => t(k)).join(', ') }) : '');
+  return [say('ag_featuresYes', lists.yes), say('ag_featuresNo', lists.no), say('ag_featuresUnknown', lists.unknown)].filter(Boolean).join(' ');
 }
 
 // ---- models ----
@@ -77,6 +85,8 @@ const hintOf = (m) => {
   return [contextText(m.context), q && t(q.key, q.vars), reset].filter(Boolean).join(' · ');
 };
 
+const factsText = (m, options) => modelFacts(m, options).map((f) => t(f.key, f.vars)).join(' · ');
+
 /**
  * Turns a text field into the model picker: the agent's models, free text for any other.
  * `agent()` says whose; call the returned `sync()` when that changes.
@@ -93,7 +103,7 @@ export function modelPicker(input, { agent, label = t('model'), onPick } = {}) {
     if (!id || !can(agentById(id), 'model').ok) return;
     const data = await loadModels(id);
     if (agent() !== id || !data) return;
-    options = data.models.map((m) => ({ value: m.id, text: m.name, hint: hintOf(m), out: !!m.quota?.exhausted }));
+    options = data.models.map((m) => ({ value: m.id, text: m.name, hint: hintOf(m), detail: factsText(m, { context: false }), out: !!m.quota?.exhausted }));
     note.textContent = !options.length ? t('ag_modelsNone') : data.source === 'cli' ? '' : t('ag_modelsTable', { date: data.verified });
     note.hidden = !note.textContent;
     setAttr(input, 'title', note.textContent || null);

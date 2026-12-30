@@ -14,6 +14,9 @@
 
 .combo-text { flex: 1 1 auto; min-width: 0; font-family: var(--ui); }
 .combo-hint { flex: none; margin-inline-start: 12px; font: 11px var(--ui); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.combo-item:has(.combo-detail) { flex-wrap: wrap; padding-block: 4px; }
+.combo-item:has(.combo-detail) .combo-text { flex-basis: 0; }
+.combo-detail { flex: 1 0 100%; font: 11px/1.4 var(--ui); font-weight: 400; color: var(--text-3); overflow-wrap: break-word; }
 .combo-item.is-out .combo-text { color: var(--text-3); }
 .combo-item.is-out .combo-hint { color: var(--warn); }
 .ag-model-box { display: block; min-width: 0; }

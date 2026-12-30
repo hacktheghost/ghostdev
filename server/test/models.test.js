@@ -2,7 +2,12 @@
 // The model registry: the agent's own listing, else the table with its date.
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const P = require('path');
 const { createModels, parseLines, parseCodex, TABLES } = require('../lib/models');
+const { askModels, parseClaude, parseAcp } = require('../lib/model-listing');
+const { FIELDS, factsOf } = require('../lib/model-facts');
 const { claudeLimits, antigravityLimits, codexLimits } = require('../lib/usage-limits');
 const { BUILTINS } = require('../lib/agents');
 const { createTraits } = require('../lib/agent-traits');
@@ -41,6 +46,75 @@ test('the CLI is asked once and wins over the table; one that fails does not', a
   const off = registry({ out: { codex: listing }, env: { GHOSTDEV_AGENT_MODELS: 'off' } });
   assert.strictEqual((await off.models.list('codex')).source, 'table');
   assert.deepStrictEqual(off.calls, []);
+});
+
+// As Claude Code 2.1.358 answers, shortened.
+const CLAUDE_SAYS = JSON.stringify({ type: 'control_response', response: { subtype: 'success', response: { account: { email: 'someone@example.invalid' }, models: [
+  { value: 'default', resolvedModel: 'claude-opus-5-6', displayName: 'Default (recommended)' },
+  { value: 'opus', resolvedModel: 'claude-opus-5-6', displayName: 'Opus 5.6', supportedEffortLevels: ['low', 'high'] },
+  { value: 'claude-haiku-4-5-20251001', resolvedModel: 'claude-haiku-4-5-20251001', displayName: 'Haiku 4.5' },
+  { value: 'claude-new-9', displayName: 'New 9' }] } } }) + '\n';
+
+test('Claude Code lists the models of the account; the facts it leaves out are added', async () => {
+  const { models, calls } = registry({ out: { claude: '{"type":"system"}\n' + CLAUDE_SAYS } });
+  const list = await models.list('claude');
+  assert.deepStrictEqual([list.source, list.models.map((m) => m.id)], ['cli', ['opus', 'claude-haiku-4-5-20251001', 'claude-new-9']]);
+  const [opus, haiku, unknown] = list.models;
+  assert.deepStrictEqual([opus.name, opus.context, opus.maxOutput, opus.efforts, opus.speed, opus.price, opus.bucket, opus.available],
+    ['Opus 5.6', 1000000, 128000, ['low', 'high'], 'moderate', { in: 4, out: 20 }, 'account', true]);
+  assert.deepStrictEqual([haiku.context, haiku.efforts], [200000, null]);
+  assert.deepStrictEqual([unknown.context, unknown.vision, unknown.tools, unknown.price], [null, null, null, null], 'nothing is guessed');
+  assert.ok(!JSON.stringify(list).includes('example.invalid'), 'the account is not passed on');
+  assert.ok(calls[0].includes('--setting-sources=') && calls[0].includes('--no-session-persistence'));
+  // An alias it did not list is still known.
+  assert.deepStrictEqual([models.describe('claude', 'fable').known, models.describe('claude', 'fable').bucket], [true, 'model']);
+  assert.strictEqual(parseClaude('nope\n{}'), null);
+});
+
+test('Antigravity: the thinking level is in the name, and each model has its bucket', async () => {
+  const { models } = registry({ out: { agy: 'Fetching available models...\ngemini-4-neon-xhigh\tGemini Neon (XHigh)\nclaude-opus-5-5-low\tClaude Opus 5.5 (Low)\n' }, usage: usageOf(agyOf(10, 70)) });
+  const { models: [neon, opus, ...rest] } = await models.offer('antigravity');
+  assert.deepStrictEqual([neon.effort, neon.context, neon.maxOutput, neon.bucket, neon.quota.pct], ['xhigh', 512000, null, 'gemini', 10]);
+  assert.deepStrictEqual([opus.effort, opus.context, opus.bucket, opus.quota.pct, rest], ['low', null, 'other', 70, []]);
+});
+
+test('Qwen Code: the models of the sign-in in use; its limits count once a service has them', async () => {
+  const model = (id, authType) => ({ modelId: `${id}(${authType})`, name: id, _meta: { baseModelId: id, authType, contextLimit: 5000, modalities: { image: true } } });
+  const said = { currentModelId: 'qwen4-max(qwen-subscription)', availableModels: [model('qwen4-max', 'qwen-subscription'), model('gpt-x', 'openai')] };
+  assert.deepStrictEqual(parseAcp(said), [{ id: 'qwen4-max', name: 'qwen4-max', context: 5000, vision: true }]);
+  assert.deepStrictEqual(parseAcp({ availableModels: [{ modelId: 'a' }] }), [{ id: 'a', name: 'a' }]);
+  assert.strictEqual(parseAcp(null), null);
+  const table = await registry().models.list('qwen');
+  assert.deepStrictEqual([table.source, table.models[0].id, table.models[0].maxOutput, table.models[0].available], ['table', 'qwen4-max', 262144, null]);
+  assert.strictEqual(registry().models.quota('qwen', 'qwen4-max'), null);
+  const usage = usageOf({ id: 'qwen', account: null, active: true, limits: [{ scope: 'window', pct: 42, resetsAt: later, state: 'ok' }] });
+  assert.strictEqual(registry({ usage }).models.quota('qwen', 'qwen4-max').pct, 42);
+});
+
+test('an ACP agent is asked in two steps, and stopped', async (t) => {
+  const dir = fs.mkdtempSync(P.join(os.tmpdir(), 'gdacp-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // Answers the second request only when it comes after the first answer, and never ends by itself.
+  const script = P.join(dir, 'acp.js');
+  fs.writeFileSync(script, `let ready = false; setInterval(() => {}, 1000);
+    require('readline').createInterface({ input: process.stdin }).on('line', (l) => { const m = JSON.parse(l);
+      const say = (result) => console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }));
+      if (m.method === 'initialize') { ready = true; console.log('noise'); say({}); }
+      if (m.method === 'session/new' && ready) say({ models: { availableModels: [{ modelId: 'one', name: 'One' }] } }); });`);
+  assert.deepStrictEqual(await askModels(process.execPath, { args: [script], format: 'acp' }, { baseEnv: process.env }), [{ id: 'one', name: 'One' }]);
+  await assert.rejects(askModels(process.execPath, { args: ['-e', ''], format: 'acp' }, { baseEnv: process.env }), /ended early/);
+});
+
+test('the tables: every entry has only known fields, and a bucket the registry agrees with', () => {
+  for (const [agent, table] of Object.entries(TABLES)) {
+    assert.match(table.verified, /^\d{4}-\d\d-\d\d$/);
+    for (const m of table.models) {
+      for (const key of Object.keys(m)) assert.ok(key === 'id' || key === 'name' || key in FIELDS, `${agent} ${m.id} ${key}`);
+      if (agent === 'antigravity') assert.strictEqual(m.bucket, m.family, m.id);
+    }
+  }
+  assert.deepStrictEqual([factsOf('claude', 'constructor'), factsOf('codex', 'gpt-5.5'), factsOf('claude', null)], [{}, {}, {}]);
+  assert.strictEqual(factsOf('claude', 'claude-opus-5-6[1m]').family, 'opus');
 });
 
 test('describe never fails: an unknown name is itself', () => {

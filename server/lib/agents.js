@@ -35,7 +35,14 @@ const BUILTINS = [
     // code.claude.com/docs/en/cli-reference: a denied tool is not there at all, in any mode.
     readOnly: ['--permission-mode', 'manual', '--disallowedTools', 'Edit,Write,NotebookEdit'],
     modelArg: 'flag:--model', detect: 'claude-hooks',
-    provider: 'anthropic', chat: 'claude', endOptions: true,
+    provider: 'anthropic', chat: 'claude', endOptions: true, usage: 'statusline',
+    features: { images: true, mcp: true, subagents: true, plan: true, sandbox: true, webSearch: true, imageGeneration: false },
+    // The first message of its Agent SDK, which lists the models of the account. Without settings:
+    // no hook of the user runs, and nothing is kept of the session.
+    modelList: {
+      args: ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--setting-sources=', '--no-session-persistence', '--strict-mcp-config'],
+      input: '{"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}\n', format: 'claude', account: true
+    },
     // code.claude.com/docs/en/model-config: "/model <name>" also becomes the user's default.
     modelSwitch: { command: '/model {model}', savesDefault: true },
     setup: {
@@ -59,7 +66,7 @@ const BUILTINS = [
     // interface (codex-rs/tui, approval_modal_*.snap) at github.com/openai/codex.
     provider: 'openai', chat: 'codex', log: true, context: true, endOptions: true,
     modelSwitch: { command: '/model', menu: true },
-    modelList: ['debug', 'models', '--bundled'],
+    modelList: { args: ['debug', 'models', '--bundled'], format: 'codex' }, usage: 'log',
     screen: {
       asks: [/^\s*Press enter to confirm or esc to cancel/im, /^\s*›\s*1\.\s*Yes\b/im],
       busy: [/\besc to interrupt\b/i],
@@ -101,7 +108,7 @@ const BUILTINS = [
     // Its conversations live in a database behind a shared server, not in a file that can be
     // followed: state is read from the screen. Texts from its interface (packages/tui) at
     // github.com/anomalyco/opencode.
-    provider: 'opencode', modelSwitch: { command: '/models', menu: true }, modelList: ['models'],
+    provider: 'opencode', modelSwitch: { command: '/models', menu: true }, modelList: { args: ['models'], format: 'lines' },
     screen: {
       asks: [/^\s*[│┃|]?\s*[△▲!]?\s*Permission required\b/im, /^\s*[│┃|]?\s*Reject permission\b/im],
       busy: [/\besc (?:again to )?interrupt\b/i]
@@ -129,6 +136,11 @@ const BUILTINS = [
     permissionModes: { manual: ['--approval-mode', 'default'], auto: ['--approval-mode', 'auto-edit'], yolo: ['--approval-mode', 'yolo'] },
     readOnly: ['--approval-mode', 'plan'],
     modelArg: 'flag:--model', detect: 'activity',
+    features: { images: true, mcp: true, subagents: true, plan: true, sandbox: true, webSearch: true, imageGeneration: true },
+    // docs/configuration/model-providers.md of 0.34.0: /model also writes model.name to its settings.
+    modelSwitch: { command: '/model {model}', savesDefault: true },
+    // The Agent Client Protocol: a session is opened and never spoken to. Nothing is recorded.
+    modelList: { args: ['--acp', '--safe-mode', '--chat-recording=false'], format: 'acp', account: true },
     setup: {
       version: ['--version'], latest: { npm: '@qwen-code/qwen-code' },
       install: 'npm install -g @qwen-code/qwen-code@latest', update: 'npm install -g @qwen-code/qwen-code@latest'
@@ -163,7 +175,9 @@ const BUILTINS = [
     provider: 'google', chat: 'antigravity', log: true,
     // Session-only settings (agy --help): nothing is written to ~/.gemini.
     trust: { args: (dir) => ['--settings', JSON.stringify({ trustedWorkspaces: [dir] })], unless: ['--settings'] },
-    modelSwitch: { command: '/model', menu: true, savesDefault: true }, modelList: ['models'],
+    modelSwitch: { command: '/model', menu: true, savesDefault: true }, modelList: { args: ['models'], format: 'lines', account: true }, usage: 'command',
+    // Pasting an image into its terminal interface is on no page of its documentation.
+    features: { images: null, mcp: true, subagents: true, plan: true, sandbox: true, webSearch: true, imageGeneration: true },
     setup: {
       version: ['--version'], latest: null,
       install: { posix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', win32: 'irm https://antigravity.google/cli/install.ps1 | iex' },

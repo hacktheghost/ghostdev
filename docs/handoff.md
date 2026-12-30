@@ -32,11 +32,11 @@ A session whose agent reports that its account ran out shows a notice with *Cont
 
 ## Model of a running session
 
-*Change model…* uses what each CLI documents. Claude Code takes `/model NAME`, and **also keeps it as the default of new sessions**. Codex, Antigravity and opencode open their own picker in the terminal. For the others the entry is disabled and says so. It is refused unless the agent is at its prompt with nothing typed.
+*Change model…* uses what each CLI documents. Claude Code and Qwen Code take `/model NAME`, and **also keep it as the default of new sessions**. Codex, Antigravity and opencode open their own picker in the terminal. For the others the entry is disabled and says so. It is refused unless the agent is at its prompt with nothing typed.
 
 ## Models
 
-Every model field offers the agent's models with context size and the share of the limit already used, marks a model whose limit is reached with its reset, and takes any other name. The list is the CLI's own where it can print one without a prompt; otherwise a table in `server/lib/models.js` with the date it was last checked. `GHOSTDEV_AGENT_MODELS=off` always uses the table.
+Every model field offers the agent's models with context size and the share of the limit already used, marks a model whose limit is reached with its reset, and takes any other name. Under each name is what is known of it: largest answer, images, tools, thinking levels, speed, API price and which limit it draws on ([matrix](qa/agent-parity.md#models-and-what-they-can-do)). The list is the CLI's own where it gives one without a prompt (Claude Code, Codex, Antigravity, opencode, Qwen Code); otherwise a table in `server/lib/model-facts.js` with the date it was last checked. `GHOSTDEV_AGENT_MODELS=off` always uses the table.
 
 ## API
 
