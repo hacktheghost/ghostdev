@@ -5,6 +5,7 @@ const os = require('os');
 const P = require('path');
 const { spawn } = require('child_process');
 const { cached, logLimited } = require('./util');
+const { ownPath } = require('./agent-setup/own-tools');
 
 const fsp = fs.promises;
 
@@ -187,6 +188,32 @@ function whichSync(command, pathVar, { platform = process.platform, pathExt = pr
   return null;
 }
 
+// Every copy of a bare command on `pathVar`, the one that runs first in front.
+async function whichAll(command, pathVar, { platform = process.platform, pathExt = process.env.PATHEXT, isFile = isExecutable } = {}) {
+  const out = [];
+  const dirs = new Set();
+  for (const file of whichCandidates(command, pathVar, { platform, pathExt })) {
+    const dir = pathOf(platform).dirname(file);
+    if (!dirs.has(dir) && await isFile(file)) { dirs.add(dir); out.push(file); }
+  }
+  return out;
+}
+
+// Where installers and version managers put commands, for a login shell that does not say so
+// (docs/research/agent-install.md). Used only when they exist, after everything else.
+const POSIX_FALLBACKS = ['.opencode/bin', '.pi/agent/bin', '.npm-global/bin', '.volta/bin', '.bun/bin', '.asdf/shims', '.local/share/mise/shims',
+  '.local/share/fnm/aliases/default/bin', 'Library/Application Support/fnm/aliases/default/bin'];
+
+// The Node that nvm uses by default: its bin folder, or null.
+async function nvmBin(home) {
+  const root = P.join(home, '.nvm');
+  const want = (await fsp.readFile(P.join(root, 'alias', 'default'), 'utf8').catch(() => '')).trim().replace(/^v/, '');
+  const all = (await fsp.readdir(P.join(root, 'versions', 'node')).catch(() => [])).filter((v) => /^v\d+\.\d+\.\d+$/.test(v))
+    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  const chosen = (/^\d/.test(want) && all.filter((v) => v === 'v' + want || v.startsWith(`v${want}.`)).pop()) || all.pop();
+  return chosen ? P.join(root, 'versions', 'node', chosen, 'bin') : null;
+}
+
 // Windows has no login shell to ask: PATH as the server got it, then the folders where the
 // agents' installers put their commands, when they exist.
 async function windowsPath(env, isDir) {
@@ -197,7 +224,15 @@ async function windowsPath(env, isDir) {
   const extra = [
     W.join(home, '.local', 'bin'),
     appdata && W.join(appdata, 'npm'),
-    localappdata && W.join(localappdata, 'Programs', 'claude')
+    localappdata && W.join(localappdata, 'Programs', 'claude'),
+    // A running server does not see the PATH an installer just wrote to the registry.
+    localappdata && W.join(localappdata, 'Programs', 'OpenAI', 'Codex', 'bin'),
+    localappdata && W.join(localappdata, 'agy', 'bin'),
+    localappdata && W.join(localappdata, 'qwen-code', 'bin'),
+    localappdata && W.join(localappdata, 'Microsoft', 'WinGet', 'Links'),
+    localappdata && W.join(localappdata, 'Volta', 'bin'),
+    W.join(home, '.pi', 'agent', 'bin'),
+    envGet(env, 'ProgramFiles') && W.join(envGet(env, 'ProgramFiles'), 'Kiro-Cli')
   ];
   const dirs = String(envGet(env, 'PATH') || '').split(W.delimiter).map(unquoteWin).filter(isWinAbsolute);
   for (const dir of extra) if (dir && isWinAbsolute(dir) && await isDir(dir)) dirs.push(dir);
@@ -214,7 +249,10 @@ const isDirectory = (dir) => fsp.stat(dir).then((s) => s.isDirectory(), () => fa
 // under the home directory (nvm, bun, ~/.local/bin ...) would be missed.
 function pathResolver(cfg, { platform = process.platform, isDir = isDirectory } = {}) {
   return cached(10 * 60 * 1000, async () => {
-    if (platform === 'win32') return windowsPath(cfg.env, isDir);
+    // What the user installed through ghostdev comes first (agent-setup/own-tools.js).
+    const own = [];
+    for (const dir of ownPath(cfg, platform)) if (await isDir(dir)) own.push(dir);
+    if (platform === 'win32') return own.concat(await windowsPath(cfg.env, isDir)).join(';');
     let login = [];
     if (cfg.loginPath) {
       const shell = /(^|\/)(bash|zsh)$/.test(cfg.env.SHELL || '') ? cfg.env.SHELL : 'bash';
@@ -227,9 +265,11 @@ function pathResolver(cfg, { platform = process.platform, isDir = isDirectory } 
     }
     const home = cfg.env.HOME || os.homedir();
     const defaults = [P.join(home, '.local/bin'), P.join(home, '.claude/local'), '/usr/local/bin', '/usr/bin', '/bin'];
-    const dirs = login.concat(String(cfg.env.PATH || '').split(P.delimiter), defaults);
+    const fallbacks = [];
+    for (const dir of [...POSIX_FALLBACKS.map((d) => P.join(home, d)), await nvmBin(home)]) if (dir && await isDir(dir)) fallbacks.push(dir);
+    const dirs = own.concat(login, String(cfg.env.PATH || '').split(P.delimiter), defaults, fallbacks);
     return [...new Set(dirs.filter((d) => P.isAbsolute(d)))].join(P.delimiter); // never "." or relative entries
   });
 }
 
-module.exports = { run, which, whichSync, killTree, spawnPlan, pathResolver, windowsPath, cleanEnv, SECRET_ENV };
+module.exports = { run, which, whichSync, whichAll, killTree, spawnPlan, pathResolver, windowsPath, cleanEnv, SECRET_ENV };

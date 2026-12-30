@@ -7,15 +7,17 @@
 // - The newest version is asked of the public registry the vendor publishes to, with a plain
 //   GET of the package name: no cookie, no header about this machine, no installed version.
 //   GHOSTDEV_AGENT_UPDATES=off turns the question off.
-// - Nothing is installed from here. prepare() opens a terminal session with the command typed
-//   and leaves the Enter key to the user.
+// - Nothing is installed from here. prepare() (agent-setup/) opens a terminal session with the
+//   command typed and leaves the Enter key to the user.
 const http = require('http');
 const https = require('https');
 const os = require('os');
-const { HttpError } = require('./http');
 const { run } = require('./exec');
-const { cached, logLimited, sleep } = require('./util');
-const { createShellRegistry, interactiveArgv, shellEnv } = require('./shells');
+const { cached, logLimited } = require('./util');
+const { createShellRegistry } = require('./shells');
+const { createAgentSetup } = require('./agent-setup');
+const { startProblem } = require('./agent-setup/classify');
+const { CATALOG } = require('./agent-setup/catalog');
 
 const NPM_REGISTRY = 'https://registry.npmjs.org';
 const INSTALLED_TTL = 5 * 60 * 1000;
@@ -26,7 +28,6 @@ const REGISTRY_TIMEOUT = 5000;
 const REGISTRY_MAX = 512 * 1024;
 const VERSION_RE = /\d+\.\d+(?:\.\d+)+(?:-[0-9A-Za-z.]+)?/;
 const PACKAGE_RE = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
-const ACTIONS = ['install', 'update'];
 
 // 1 when `a` is newer than `b`, -1 when older, 0 when equal or not comparable. Only the
 // numbers count: "2.1.0-beta" and "2.1.0" are the same release here.
@@ -63,7 +64,7 @@ function registryBase(env = {}) {
   return NPM_REGISTRY;
 }
 
-// GET <base>/<package>/latest -> its "version". No redirects, a size cap and a deadline.
+// GET <base>/<package>/latest -> { version, engines }, the Node range or null. No redirects, a size cap and a deadline.
 function npmLatest(base, name, { timeout = REGISTRY_TIMEOUT } = {}) {
   return new Promise((resolve, reject) => {
     if (!PACKAGE_RE.test(name)) return reject(new Error('bad package name'));
@@ -82,9 +83,10 @@ function npmLatest(base, name, { timeout = REGISTRY_TIMEOUT } = {}) {
       res.on('error', (e) => done(reject, e));
       res.on('end', () => {
         try {
-          const version = JSON.parse(Buffer.concat(chunks).toString('utf8')).version;
+          const { version, engines } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
           if (typeof version !== 'string' || parseVersion(version) !== version) throw new Error('registry answer has no version');
-          done(resolve, version);
+          const node = engines && typeof engines.node === 'string' && engines.node.length < 200 ? engines.node : null;
+          done(resolve, { version, engines: node });
         } catch (e) { done(reject, e); }
       });
     });
@@ -92,7 +94,7 @@ function npmLatest(base, name, { timeout = REGISTRY_TIMEOUT } = {}) {
   });
 }
 
-function createAgentVersions({ cfg, agents, resolvePath, terminal, shells = createShellRegistry({ env: cfg.env, resolvePath }), platform = process.platform }) {
+function createAgentVersions({ cfg, agents, resolvePath, terminal, events = null, sessionsOf, shells = createShellRegistry({ env: cfg.env, resolvePath }), platform = process.platform }) {
   const enabled = cfg.env.GHOSTDEV_AGENT_UPDATES !== 'off';
   const base = registryBase(cfg.env);
   const installed = new Map(); // agent id -> cached lookup
@@ -104,15 +106,16 @@ function createAgentVersions({ cfg, agents, resolvePath, terminal, shells = crea
     if (fresh || !installed.has(def.id)) {
       installed.set(def.id, cached(INSTALLED_TTL, async () => {
         const file = await agents.locate(def.command, { fresh });
-        if (!file) return { available: false, version: null };
-        if (!def.setup.version) return { available: true, version: null };
+        if (!file) return { available: false, version: null, path: null, problem: null };
+        if (!def.setup.version) return { available: true, version: null, path: file, problem: null };
         try {
           const env = Object.assign({}, cfg.env, { PATH: await resolvePath() });
           const out = await run(file, def.setup.version, { timeout: VERSION_TIMEOUT, maxBuffer: 64 * 1024, baseEnv: env, cwd: os.tmpdir() });
-          return { available: true, version: out.code === 0 ? parseVersion(out.stdout) || parseVersion(out.stderr) : null };
+          const version = out.code === 0 ? parseVersion(out.stdout) || parseVersion(out.stderr) : null;
+          return { available: true, version, path: file, problem: startProblem(out) };
         } catch (e) {
           logLimited('agent-version-' + def.id, e);
-          return { available: true, version: null };
+          return { available: true, version: null, path: file, problem: startProblem({ error: e }) };
         }
       }));
     }
@@ -120,19 +123,29 @@ function createAgentVersions({ cfg, agents, resolvePath, terminal, shells = crea
   }
 
   // Never throws: a registry that is down means "unknown", and is not asked again for a while.
-  function latestOf(def) {
-    const source = def.setup.latest;
-    if (!enabled || !source || !source.npm) return Promise.resolve(null);
-    const entry = latest.get(source.npm) || { version: null, at: 0, ok: false, pending: null };
-    latest.set(source.npm, entry);
-    if (entry.at && Date.now() - entry.at < (entry.ok ? LATEST_TTL : LATEST_RETRY)) return Promise.resolve(entry.version);
+  function newestOf(name, retry = LATEST_RETRY) {
+    const entry = latest.get(name) || { version: null, engines: null, at: 0, ok: false, pending: null };
+    latest.set(name, entry);
+    if (entry.at && Date.now() - entry.at < (entry.ok ? LATEST_TTL : retry)) return Promise.resolve(entry);
     if (!entry.pending) {
-      entry.pending = npmLatest(base, source.npm).then(
-        (version) => Object.assign(entry, { version, ok: true }),
+      entry.pending = npmLatest(base, name).then(
+        (found) => Object.assign(entry, found, { ok: true }),
         (e) => { logLimited('agent-latest', e); entry.ok = false; }
-      ).then(() => { entry.at = Date.now(); entry.pending = null; return entry.version; });
+      ).then(() => { entry.at = Date.now(); entry.pending = null; return entry; });
     }
     return entry.pending;
+  }
+  async function latestOf(def) {
+    const source = def.setup.latest;
+    return enabled && source && source.npm ? (await newestOf(source.npm)).version : null;
+  }
+  // { ok, engines } of an agent's package: ok is whether the registry answered, null when it is
+  // not asked. Somebody is about to install it, so a failure is not remembered for long.
+  async function engines(def) {
+    const { npm } = CATALOG[def.id] || {};
+    if (!enabled || !npm) return { ok: null, engines: null };
+    const entry = await newestOf(npm, 20 * 1000);
+    return { ok: entry.ok, engines: entry.engines };
   }
 
   // { by, name, since } when the vendor replaced this CLI with another built-in one, else null.
@@ -148,7 +161,7 @@ function createAgentVersions({ cfg, agents, resolvePath, terminal, shells = crea
     const newest = mine.available ? await latestOf(def) : null;
     return {
       id: def.id, name: def.name, command: def.command, available: mine.available,
-      installed: mine.version, latest: newest,
+      installed: mine.version, latest: newest, path: mine.path, problem: mine.problem,
       update: !!(mine.version && newest && compareVersions(newest, mine.version) > 0),
       source: enabled && def.setup.latest && def.setup.latest.npm ? 'npm' : null,
       installCommand: commandFor(def.setup, 'install', platform),
@@ -157,14 +170,12 @@ function createAgentVersions({ cfg, agents, resolvePath, terminal, shells = crea
     };
   }
 
-  async function freeName(id) {
-    const taken = new Set((await terminal.list()).map((s) => s.name));
-    for (let n = 1; n <= 20; n++) {
-      const name = `g-setup-${id}${n > 1 ? '-' + n : ''}`;
-      if (!taken.has(name)) return name;
-    }
-    throw new HttpError(409, 'too many setup terminals are open', { code: 'agentSetup.tooMany', params: {} });
-  }
+  const setup = createAgentSetup({
+    cfg, agents, resolvePath, terminal, shells, events, sessionsOf, engines, platform, ask: enabled,
+    registry: base === NPM_REGISTRY ? null : base,
+    describe: async (def, fresh) => { const mine = await installedOf(def, fresh); return { available: mine.available, installed: mine.version, problem: mine.problem }; },
+    forget: () => { agents.forget(); installed.clear(); }
+  });
 
   return {
     enabled,
@@ -172,30 +183,12 @@ function createAgentVersions({ cfg, agents, resolvePath, terminal, shells = crea
     // { updates, agents: [...] }. `refresh` reads the installed versions again; the registry
     // keeps its own pace whatever the caller asks.
     async view({ refresh = false } = {}) {
+      if (refresh) await setup.refresh();
       return { updates: enabled, agents: await Promise.all(known().map((def) => describe(def, refresh))) };
     },
-
     // Opens a terminal session with the install or update command typed, and stops there.
-    async prepare({ id, action } = {}) {
-      const def = typeof id === 'string' ? known().find((d) => d.id === id) : null;
-      if (!def) throw new HttpError(400, 'unknown agent', { code: 'agent.unknown', params: {} });
-      if (!ACTIONS.includes(action)) throw new HttpError(400, 'action must be install or update', { code: 'agentSetup.action', params: {} });
-      const command = commandFor(def.setup, action, platform);
-      if (!command) throw new HttpError(400, `${def.name} has no ${action} command on this system`, { code: 'agentSetup.noCommand', params: { agent: def.name, action } });
-      const shell = (await shells()).default;
-      const argv = interactiveArgv(shell);
-      const session = await freeName(def.id);
-      await terminal.newSession(session, argv.length > 1 ? argv : [argv[0], '-i'], { cwd: cfg.env.HOME || os.homedir(), env: shellEnv(shell) });
-      try {
-        await sleep(250); // let the shell draw its prompt, so the line is not echoed twice
-        await terminal.send({ s: session, text: command }); // no `enter`: the user runs it
-      } catch (e) {
-        await terminal.kill(session).catch(() => {});
-        throw e;
-      }
-      installed.delete(def.id);
-      return { session, command, action, agent: def.id };
-    }
+    prepare: setup.prepare,
+    setup
   };
 }
 

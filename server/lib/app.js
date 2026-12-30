@@ -160,7 +160,8 @@ function createApp(cfg, version, options = {}) {
   const stats = createStats(cfg, { version, resolvePath, tmuxSocket, touchScroll: tmux.touchScroll });
   registerCore(router.route, { version, tmuxSocket, stats, sessions, events, notices, usage, watching, restore });
   registerFiles(router.route, cfg, { isBlockedAddress: options.isBlockedAddress || isBlockedAddress });
-  const agentVersions = createAgentVersions({ cfg, agents, resolvePath, terminal: tmux });
+  const agentVersions = createAgentVersions({ cfg, agents, resolvePath, terminal: tmux, events,
+    sessionsOf: (id) => launches.all().filter((r) => r.agent === id && r.exitCode === null).map((r) => r.session) });
   registerWork(router.route, { agents, agentVersions, models, projects, workspaces, gitStats, changed: () => { sessions.refresh(); poke(); } });
   accounts.routes(router.route);
   hooks.register(router.route);
@@ -197,6 +198,7 @@ function createApp(cfg, version, options = {}) {
         workspaces.stop();
         fileChanges.stop();
         usage.stop();
+        flushing.push(agentVersions.setup.stop());
         accounts.stop();
         auth.stop();
         events.close();
