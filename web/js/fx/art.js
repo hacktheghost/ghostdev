@@ -4,7 +4,7 @@
 
 export const ART_ITEMS = [
   { id: 'no-workspaces', src: 'img/art/no-workspaces.svg', width: 220, height: 140, raster: { width: 440, height: 248 } },
-  { id: 'no-sessions', src: 'img/art/no-sessions.svg', width: 220, height: 140, raster: null },
+  { id: 'no-sessions', src: 'img/art/no-sessions.svg', width: 220, height: 140, raster: { width: 440, height: 248 } },
   { id: 'inbox-zero', src: 'img/art/inbox-zero.svg', width: 220, height: 140, raster: { width: 440, height: 248 } },
   { id: 'nothing-preview', src: 'img/art/nothing-preview.svg', width: 220, height: 140, raster: { width: 440, height: 293 } },
   { id: 'offline', src: 'img/art/offline.svg', width: 220, height: 140, raster: { width: 440, height: 248 } },
@@ -16,9 +16,9 @@ export const ART_ITEMS = [
   { id: 'browser-empty', src: 'img/art/browser-empty.svg', width: 220, height: 140, raster: null },
   { id: 'agents-empty', src: 'img/art/agents-empty.svg', width: 220, height: 140, raster: { width: 440, height: 248 } },
   { id: 'changes-empty', src: 'img/art/changes-empty.svg', width: 220, height: 140, raster: { width: 440, height: 248 } },
-  { id: 'first-run', src: 'img/art/first-run.svg', width: 220, height: 140, raster: null },
-  { id: 'search-empty', src: 'img/art/search-empty.svg', width: 220, height: 140, raster: null },
-  { id: 'crews-empty', src: 'img/art/crews-empty.svg', width: 220, height: 140, raster: null },
+  { id: 'first-run', src: 'img/art/first-run.svg', width: 220, height: 140, raster: { width: 440, height: 248 } },
+  { id: 'search-empty', src: 'img/art/search-empty.svg', width: 220, height: 140, raster: { width: 440, height: 248 } },
+  { id: 'crews-empty', src: 'img/art/crews-empty.svg', width: 220, height: 140, raster: { width: 440, height: 248 } },
 ];
 
 export const RASTER_ART = [
@@ -30,6 +30,10 @@ export const RASTER_ART = [
   { id: 'chat-empty', label: 'Chat Empty (3D Clay)', width: 440, height: 248, kind: 'card' },
   { id: 'changes-empty', label: 'No Changes (3D Clay)', width: 440, height: 248, kind: 'card' },
   { id: 'agents-empty', label: 'No Agents (3D Clay)', width: 440, height: 248, kind: 'card' },
+  { id: 'first-run', label: 'First Run (3D Clay)', width: 440, height: 248, kind: 'card' },
+  { id: 'no-sessions', label: 'No Sessions (3D Clay)', width: 440, height: 248, kind: 'card' },
+  { id: 'crews-empty', label: 'No Crews (3D Clay)', width: 440, height: 248, kind: 'card' },
+  { id: 'search-empty', label: 'Empty Search (3D Clay)', width: 440, height: 248, kind: 'card' },
   { id: 'ambient-bg', label: 'Ambient Background Plate (2560px)', width: 1280, height: 720, kind: 'wide' },
   { id: 'ghost-expressions', label: 'Ghost Character Sheet (8 Expressions)', width: 800, height: 450, kind: 'wide' },
   { id: 'celebration-glow', label: 'Celebration Glow Texture', width: 640, height: 360, kind: 'wide' },
