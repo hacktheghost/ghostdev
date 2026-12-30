@@ -7,6 +7,9 @@
 //            prompt); parse(result) -> { state: 'in'|'out'|'unknown', label, plan, method }
 //   file     only where there is no such command: the documented credentials file, whose
 //            existence (never its contents) says that something was saved
+//   check    where there is no status command but more than one file's existence can be told:
+//            an async (env, home) -> { state, label, plan, method }. It reads no credential
+//            file; a settings file may be read for the one field that names the auth type
 //   signin   the arguments of the official sign-in. `remote`: for a browser on another
 //            machine; `local`: the browser of the machine the CLI runs on
 //   flow     what the remote sign-in asks of the user: 'code' (type a code on the page),
@@ -18,6 +21,8 @@
 //   home     the documented variable that moves the CLI's whole configuration, sign-in
 //            included: what makes several accounts possible
 const P = require('path');
+const fsp = require('fs').promises;
+const { exists } = require('./util');
 
 const EMAIL = /[^\s@<>()"']+@[^\s@<>()"',]+\.[A-Za-z]{2,}/;
 const clean = (value, max = 120) => (typeof value === 'string' && value.trim() ? value.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, max) : null);
@@ -52,6 +57,34 @@ function kiroStatus({ code, stdout, stderr }) {
   const m = /Logged in with ([^\n(]{1,60})/.exec(text);
   if (code === 0 && m) return answer('in', { label: clean((EMAIL.exec(text) || [])[0]), method: clean(m[1], 60) });
   return /not logged in/i.test(text) ? answer('out') : answer('unknown');
+}
+
+// Qwen Code keeps the sign-in of each of its two account types in a file of its own. Only the
+// existence of that file is ever looked at, never its contents (it holds the tokens).
+const QWEN_SIGNIN_FILES = { 'qwen-oauth': 'oauth_creds.json', 'qwen-subscription': 'subscription_credentials.json' };
+
+// Qwen Code has no status command: its `auth` subcommand was removed, and /doctor (inside the
+// program) only names the configured type, not whether the sign-in is live. So the chosen auth
+// type is read from settings.json — settings, not a credential; only that one field is taken
+// from it and nothing else it holds is kept or passed on — and the sign-in of that type is the
+// existence of its file. The CLI refreshes that file on its own, so a saved one is a working
+// sign-in; a revoked or expired one cannot be told apart without opening it, which is never done.
+async function qwenCheck(env, home) {
+  const dir = env.QWEN_HOME || P.join(home, '.qwen');
+  let type = null;
+  try {
+    const settings = JSON.parse(await fsp.readFile(P.join(dir, 'settings.json'), 'utf8'));
+    const chosen = settings && settings.security && settings.security.auth && settings.security.auth.selectedType;
+    if (typeof chosen === 'string') type = chosen;
+  } catch (e) { /* no settings file, or it cannot be read */ }
+  const name = QWEN_SIGNIN_FILES[type];
+  if (typeof name === 'string') return { state: (await exists(P.join(dir, name))) ? 'in' : 'out', method: type };
+  // No chosen type, or an API-key one (its key lives in the environment, not a file): a saved
+  // account sign-in still shows, by the file it keeps.
+  for (const [kind, file] of Object.entries(QWEN_SIGNIN_FILES)) {
+    if (await exists(P.join(dir, file))) return { state: 'in', method: kind };
+  }
+  return { state: 'unknown' };
 }
 
 const CATALOG = {
@@ -99,7 +132,16 @@ const CATALOG = {
     links: [{ host: 'github.com', path: /^\/login\/(device|oauth\/authorize)\/?$/ }],
     code: /^[A-Z0-9]{4}-[A-Z0-9]{4}$/
   },
-  qwen: { provider: 'Qwen', signin: { remote: [], local: [] }, flow: 'inside', inside: '/auth', signout: null, links: [{ host: 'chat.qwen.ai' }] },
+  // Sign-in is /auth and sign-out /logout, both inside the program (no CLI subcommand). An API
+  // key needs OPENAI_API_KEY together with OPENAI_BASE_URL and OPENAI_MODEL, which the one-key
+  // store does not capture, so no key is offered here. Sources: docs/research/agent-auth.md.
+  qwen: {
+    provider: 'Qwen',
+    check: qwenCheck,
+    signin: { remote: [], local: [] }, flow: 'inside', inside: '/auth', signout: null,
+    links: [{ host: 'chat.qwen.ai' }],
+    home: { env: 'QWEN_HOME' }
+  },
   kiro: {
     provider: 'AWS',
     status: { args: ['whoami'], parse: kiroStatus },
