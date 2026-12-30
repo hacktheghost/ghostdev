@@ -11,6 +11,12 @@ const { localTemp, machineOf, matchGuest, proxmoxProvider, hostStatsSource, crea
 const tmp = fs.mkdtempSync(P.join(os.tmpdir(), 'gd-machine-'));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
+// This machine as createStats reads it: never the real one, which may well be fuller than the node.
+const LOCAL = {
+  cpu: async () => 12, mem: async () => ({ used: 3e9, total: 12e9 }), disk: async () => ({ used: 30e9, total: 100e9 }),
+  load: async () => ({ load: [0.3, 0.2, 0.1], uptime: 7200 }), temp: async () => null
+};
+
 const NODE_STATUS = { cpu: 0.42, memory: { used: 8e9, total: 16e9 }, rootfs: { used: 50e9, total: 100e9 }, loadavg: [1.2, 0.8, 0.5], uptime: 86400, cpuinfo: { temp: 55 } };
 const QEMU = [
   { vmid: 101, name: 'devbox', status: 'running', cpu: 0.2, mem: 2e9, maxmem: 4e9, disk: 10e9, maxdisk: 20e9, uptime: 3600 },
@@ -105,10 +111,10 @@ test('createStats answers one machine model and keeps the old fields', async () 
   const mod = P.join(tmp, 'host.js');
   fs.writeFileSync(mod, 'exports.hostStats = async () => ({ cpu: 99, mem: { used: 8e9, total: 16e9 }, disk: { used: 50e9, total: 100e9 }, node: "pve", load: [1.2, 0.8, 0.5], uptime: 86400, guest: { name: "devbox", vmid: 101, cpu: 20, mem: { used: 2e9, total: 4e9 }, disk: { used: 10e9, total: 20e9 }, uptime: 3600 }, ip: "10.0.0.9" });');
   const cfg = { label: 'devbox', filesEnabled: true, filesRw: true, fetchUrl: false, showPublicIp: false, hostModule: mod, pve: {}, env: {}, tmuxSocketName: null };
-  const stats = createStats(cfg, { version: '3.0.0', resolvePath: async () => '', touchScroll: async () => false });
+  const stats = createStats(cfg, { version: '3.0.0', resolvePath: async () => '', touchScroll: async () => false, local: LOCAL });
   const s = await stats();
   // Old fields still there.
-  assert.ok(s.ct && typeof s.ct.cpu === 'number' && s.ct.mem && s.ct.disk);
+  assert.deepStrictEqual(s.ct, { cpu: 12, mem: { used: 3e9, total: 12e9 }, disk: { used: 30e9, total: 100e9 }, load: [0.3, 0.2, 0.1], uptime: 7200 });
   assert.deepStrictEqual(s.host, { cpu: 99, mem: { used: 8e9, total: 16e9 }, disk: { used: 50e9, total: 100e9 }, node: 'pve', load: [1.2, 0.8, 0.5], uptime: 86400, guest: { name: 'devbox', vmid: 101, cpu: 20, mem: { used: 2e9, total: 4e9 }, disk: { used: 10e9, total: 20e9 }, uptime: 3600 } });
   assert.strictEqual(s.ips.host, '10.0.0.9');
   // The unified model.
@@ -121,10 +127,10 @@ test('createStats answers one machine model and keeps the old fields', async () 
 
 test('without a provider the machine is just this VM, and there is no node', async () => {
   const cfg = { label: 'devbox', filesEnabled: true, filesRw: true, fetchUrl: false, showPublicIp: false, hostModule: null, pve: {}, env: {}, tmuxSocketName: null };
-  const stats = createStats(cfg, { version: '3.0.0', resolvePath: async () => '', touchScroll: async () => false });
+  const stats = createStats(cfg, { version: '3.0.0', resolvePath: async () => '', touchScroll: async () => false, local: LOCAL });
   const s = await stats();
   assert.strictEqual(s.host, undefined);
   assert.strictEqual(s.machine.node, null);
-  assert.strictEqual(s.machine.constraint.scope, 'vm');
-  assert.ok(s.machine.vm.uptime > 0);
+  assert.deepStrictEqual(s.machine.constraint, { scope: 'vm', metric: 'disk', pct: 30 });
+  assert.strictEqual(s.machine.vm.uptime, 7200);
 });

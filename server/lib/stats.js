@@ -236,11 +236,12 @@ function cliVersion(cfg, resolvePath, name) {
   };
 }
 
-function createStats(cfg, { version, resolvePath, tmuxSocket = cfg.tmuxSocketName ?? null, touchScroll = async () => false }) {
+// `local`: how this machine is read; tests give their own.
+function createStats(cfg, { version, resolvePath, tmuxSocket = cfg.tmuxSocketName ?? null, touchScroll = async () => false, local = {} }) {
+  const { cpu = cpuSampler(), mem: memory = localMem, disk: readDisk = localDisk, load = loadAndUptime, temp: readTemp = localTemp } = local;
   const hostSource = hostStatsSource(cfg);
-  const cpu = cpuSampler();
-  const disk = cached(30000, () => localDisk());
-  const temp = cached(30000, () => localTemp());
+  const disk = cached(30000, () => readDisk());
+  const temp = cached(30000, () => readTemp());
   const pubIp = publicIp();
   const claude = cliVersion(cfg, resolvePath, 'claude');
   const antigravity = cliVersion(cfg, resolvePath, 'agy');
@@ -251,7 +252,7 @@ function createStats(cfg, { version, resolvePath, tmuxSocket = cfg.tmuxSocketNam
   return async function stats() {
     const ips = { ct: localIp() };
     if (cfg.showPublicIp) ips.public = pubIp() || '–';
-    const [c, mem, d, lu, heat, host, fine] = await Promise.all([cpu(), localMem(), disk(), loadAndUptime(), temp(), hostSource && hostSource(), touchScroll()]);
+    const [c, mem, d, lu, heat, host, fine] = await Promise.all([cpu(), memory(), disk(), load(), temp(), hostSource && hostSource(), touchScroll()]);
     const ts = Date.now();
     const out = {
       label: cfg.label, version, files: cfg.filesEnabled, filesRw: cfg.filesEnabled && cfg.filesRw, fetchUrl: cfg.fetchUrl,

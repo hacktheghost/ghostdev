@@ -65,14 +65,20 @@ test('a burst of status requests computes it once', async () => {
   assert.ok(replies.every((r) => r.files.length === 1 && r.head === replies[0].head));
 });
 
-test('a result is reused only for a moment', async () => {
+// The module runs in this process: its moment passes when the test says so, however long the
+// requests take on a busy machine.
+test('a result is reused only for a moment', async (t) => {
   const { dir, ws } = project('moment');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   await api.fetch('status', { ws });
   forgetCalls();
   await api.fetch('status', { ws });
   assert.strictEqual(calls(' status '), 0);
   box.write(dir, 'b.txt', 'written by an agent\n');
-  await sleep(300);
+  t.mock.timers.tick(249);
+  assert.strictEqual((await api.fetch('status', { ws })).files.length, 1);
+  assert.strictEqual(calls(' status '), 0);
+  t.mock.timers.tick(1);
   assert.strictEqual((await api.fetch('status', { ws })).files.length, 2);
   assert.strictEqual(calls(' status '), 1);
 });

@@ -26,7 +26,7 @@ fakeCli('codex', 'console.log("codex-cli 0.9.0");');
 fakeCli('gemini', 'console.log("0.74.1");');
 fakeCli('agy', 'console.log("agy 1.6.5");');
 fakeCli('copilot', 'if (process.argv[2] === "version") console.log("GitHub Copilot CLI 1.0.7"); else process.exit(2);');
-fakeCli('qwen', 'setTimeout(() => {}, 30000);'); // never answers: the time limit applies
+fakeCli('qwen', 'setTimeout(() => {}, 120000);'); // never answers: the time limit applies
 fakeCli('pi', 'process.exit(3);');
 
 const packages = {
@@ -113,7 +113,7 @@ test('GET /agents/versions: installed, latest and whether there is an update', a
   const started = Date.now();
   const r = await app.api('GET', '/agents/versions');
   assert.strictEqual(r.status, 200);
-  assert.ok(Date.now() - started < 12000, 'a CLI that hangs does not hold the answer');
+  assert.ok(Date.now() - started < 60000, 'a CLI that hangs does not hold the answer');
   assert.strictEqual(r.json.updates, true);
   const a = byId(r.json);
   assert.ok(!a.shell && !a.fake, 'only agents with a setup are listed');
@@ -154,7 +154,9 @@ test('the registry gets a package name and nothing about the user', async () => 
 });
 
 test('answers are cached: neither the CLIs nor the registry are asked twice', async () => {
-  const calls = () => fs.readFileSync(ran, 'utf8').split('\n').filter(Boolean).length;
+  // `claude` and `agy` are left out: GET /stats asks them for their version too, once, when the
+  // server starts, and on a busy machine that call can come this late.
+  const calls = () => fs.readFileSync(ran, 'utf8').split('\n').filter((line) => line && !/^(claude|agy) /.test(line)).length;
   const before = { cli: calls(), registry: requests.length };
   await app.get('/agents/versions');
   await app.get('/agents/versions');

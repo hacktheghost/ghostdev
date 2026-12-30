@@ -146,6 +146,32 @@ This file only runs with `GHOSTDEV_HOST_BIN` set (it is skipped otherwise, also 
 
 ---
 
+## Third round (2026-12-30): three more files
+
+Same host. "Before" and "after" are 20 runs of one file, four at a time, next to 40 busy loops (load average between 22 and 62 at the end of a set).
+
+### 11. `server/test/git-reads.test.js` — "a result is reused only for a moment"
+
+- **How reproduced:** **16/20 failed.**
+- **Cause (test):** the cache keeps an answer for 250 ms, and the test expected a second read to come from it. On a busy machine more than 250 ms pass between the two reads, and running git again is then what the cache should do. The product was right and is unchanged.
+- **Fix (test):** `setTimeout` is mocked: after 249 ms git is not asked again, after one more it is.
+- **Verification:** **0/20** at the same load.
+
+### 12. `server/test/stats-machine.test.js` — "createStats answers one machine model and keeps the old fields"
+
+- **How reproduced:** 1/20 with 40 busy loops, **5/20** with 100.
+- **Cause (test):** the relayed machine is a fixture with its CPU at 99%, and the "local" one it is compared with was the real machine: at 100% the order changes.
+- **Fix (`server/lib/stats.js`, test):** `createStats` takes its local readings (`cpu`, `mem`, `disk`, `load`, `temp`) as an option; the tests give fixed ones and compare exact values. The defaults are the readings used before.
+- **Verification:** **0/20** with 40 busy loops, **0/20** with 100.
+
+### 13. `server/test/agent-versions.test.js` — "answers are cached: neither the CLIs nor the registry are asked twice"
+
+- **How reproduced:** not by load: 0/20 here, and 0/56 with 60 busy loops, 14 at a time. A cause was found by reading and then forced: `GET /stats` asks `claude` and `agy` for their version once, in the background, when the server starts. If that call is late, it lands between the two counts of the test. With the call held back for 6.5 s the test fails every time (9 calls instead of 8). That this is what failed in the full suite is an inference.
+- **Fix (test):** the count leaves out those two programs' lines, which are not the module's. The stand-in that hangs does so for 120 s and the limit for "does not hold the others" is 60 s, so that a slow machine is not mistaken for a wait.
+- **Verification:** **0/20** at the same load, and 8/8 tests pass with the call held back.
+
+---
+
 ## Full suite check
 
 After the first round: `cd server && node --test` passed with 636 tests, 635 pass, 0 fail, 1 skipped (`terminal-host.test.js`, which needs `GHOSTDEV_HOST_BIN`).
