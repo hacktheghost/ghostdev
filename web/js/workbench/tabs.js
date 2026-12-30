@@ -2,15 +2,17 @@
 import { h, icon, reconcile, setAttr, setClass, setText } from '../core/dom.js';
 import { t } from '../i18n/index.js';
 import { contextTrigger } from '../ui/longpress.js';
+import { agentMark, setMark } from '../agents/index.js';
 
 function createTab(id, api) {
   const lead = h('span', { class: 'tab-lead' }, h('span', { class: 'dot' }));
+  const mark = agentMark(null, 'small');
   const name = h('span', { class: 'tab-name' });
-  const main = h('button', { type: 'button', class: 'tab-main', role: 'tab', id: 'tab-' + id, 'aria-controls': 'content-' + id }, lead, name);
+  const main = h('button', { type: 'button', class: 'tab-main', role: 'tab', id: 'tab-' + id, 'aria-controls': 'content-' + id }, lead, mark, name);
   const more = h('button', { type: 'button', class: 'tab-btn tab-more', tabindex: '-1' }, icon('dots'));
   const close = h('button', { type: 'button', class: 'tab-btn tab-close', tabindex: '-1' }, icon('x'));
   const el = h('div', { class: 'tab', role: 'presentation', dataset: { tab: id } }, main, more, close);
-  const node = { el, lead, name, main, close, more, dot: lead.firstChild, kind: null };
+  const node = { el, lead, mark, name, main, close, more, dot: lead.firstChild, kind: null };
 
   main.addEventListener('click', () => api.activate(id));
   main.addEventListener('dblclick', () => (api.dblclick || api.rename)(id));
@@ -31,6 +33,8 @@ function updateTab(node, id, active, api) {
     node.kind = info.kind + ':' + (info.icon || '');
     node.lead.replaceChildren(info.kind === 'panel' ? icon(info.icon || 'file') : node.dot);
   }
+  node.mark.hidden = !info.agent;
+  if (info.agent) setMark(node.mark, info.agent);
   setClass(node.dot, 'dot st-' + info.state);
   setText(node.name, info.title);
   setAttr(node.main, 'title', info.tooltip);

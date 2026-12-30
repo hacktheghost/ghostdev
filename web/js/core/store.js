@@ -1,5 +1,6 @@
 // The client's copy of the server: sessions, workspaces, projects, agents, notices,
 // usage and machine stats. Views subscribe to topics and repaint what changed.
+import { nameOf } from '../agents/model.js';
 import { createEmitter } from './emitter.js';
 import { readStore, writeStore } from './settings.js';
 import { toMs } from './format.js';
@@ -247,9 +248,7 @@ export function setAgents(list) {
 }
 export function agentName(id) {
   if (!id) return '';
-  const found = data.agents.find((a) => a.id === id);
-  if (found) return found.name;
-  return { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'opencode', shell: 'Shell' }[id] || id;
+  return nameOf(data.agents, id);
 }
 
 // ---- usage, stats, notices, connection ----

@@ -16,6 +16,8 @@ import { showKeybarFor } from '../terminal/keybar.js';
 import * as wb from '../workbench/index.js';
 import * as panels from '../panels/host.js';
 import { agentOf, contextPct, terminalLabel } from '../sessions/labels.js';
+import { agentMark, modelName, onModels } from '../agents/index.js';
+import { noticeBanner, onNotices } from '../agents/handoff.js';
 import strings from './i18n.js';
 import { conversationMarkdown, groupTurns, hasChat, unreadable } from './model.js';
 import { createChatStore } from './store.js';
@@ -99,9 +101,10 @@ function createView(tab) {
       { label: t('chat_showTerminal'), icon: 'terminal', hint: keyLabel('Alt+C'), action: toTerminal },
     ], more);
   });
-  const head = h('header', { class: 'cv-head' }, faceGroup, title, model, h('span', { class: 'spacer' }), usage.el, more);
+  const head = h('header', { class: 'cv-head' }, faceGroup, agentMark(agentIdOf(session)), title, model, h('span', { class: 'spacer' }), usage.el, more);
   const banner = h('div', { class: 'view-banner cv-banner', hidden: true });
-  const el = h('section', { class: 'cv', tabindex: '-1' }, head, banner, thread.el, dock.el, composer.el);
+  const notice = noticeBanner(session);
+  const el = h('section', { class: 'cv', tabindex: '-1' }, head, notice.el, banner, thread.el, dock.el, composer.el);
 
   function paintHead() {
     faceGroup.replaceChildren(face('chat', 'chat_faceChat'), face('terminal', 'chat_faceTerminal'));
@@ -109,7 +112,7 @@ function createView(tab) {
     setAttr(el, 'aria-label', t('chat_with', { agent: agent() }));
     setText(title, chat.state.meta?.title || terminalLabel(session));
     const pct = contextPct(infoOf(session));
-    setText(model, [chat.state.meta?.model, typeof pct === 'number' ? t('chat_ctx', { pct }) : ''].filter(Boolean).join(' · '));
+    setText(model, [modelName(agentIdOf(session), chat.state.meta?.model || infoOf(session)?.usage?.model), typeof pct === 'number' ? t('chat_ctx', { pct }) : ''].filter(Boolean).join(' · '));
     usage.render();
   }
   function paintBanner() {
@@ -129,6 +132,7 @@ function createView(tab) {
   }
   const paint = () => {
     paintHead();
+    notice.render();
     paintBanner();
     dock.render();
     composer.render();
@@ -138,7 +142,7 @@ function createView(tab) {
     if (document.activeElement === el && !composer.el.hidden) view.focus();
   };
   const repaint = () => schedule(paint);
-  const offs = [chat.on(repaint), store.on('sessions', repaint), store.on('agents', repaint), store.on('online', repaint), onLang(() => { head.dataset.lang = ''; repaint(); })];
+  const offs = [chat.on(repaint), store.on('sessions', repaint), store.on('agents', repaint), store.on('online', repaint), onLang(() => { head.dataset.lang = ''; repaint(); }), onModels(repaint), onNotices(repaint)];
 
   // Number keys answer the request shown; any other printable key starts a message.
   el.addEventListener('keydown', (e) => {

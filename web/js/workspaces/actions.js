@@ -3,6 +3,7 @@
 import * as store from '../core/store.js';
 import { get, post } from '../core/api.js';
 import { refresh } from '../core/live.js';
+import { agentMark } from '../agents/index.js';
 import { t } from '../i18n/index.js';
 import { askDialog } from '../ui/dialog.js';
 import { openMenu } from '../ui/menu.js';
@@ -66,7 +67,7 @@ export function terminalItems(workspaceId, groupId) {
   const ordered = [...list].sort((a, b) => (a.id === ws?.agent ? -1 : b.id === ws?.agent ? 1 : a.id === 'shell' ? 1 : b.id === 'shell' ? -1 : 0));
   const items = ordered.map((a) => ({
     label: a.id === 'shell' ? t('shellTerminal') : a.name,
-    icon: a.id === 'shell' ? 'terminal' : 'agent',
+    ...(a.id === 'shell' ? { icon: 'terminal' } : { lead: agentMark(a.id) }),
     action: () => createTerminal(workspaceId, a.id, { groupId }),
   }));
   const own = agents.find((a) => a.id === ws?.agent && a.resumeArgs);

@@ -3,6 +3,7 @@ import * as store from '../core/store.js';
 import { duration } from '../core/format.js';
 import { t } from '../i18n/index.js';
 import { readStore } from '../core/settings.js';
+import { modelName } from '../agents/index.js';
 
 export const displayName = (session) => session.replace(/^g-/, '') || session;
 
@@ -72,6 +73,6 @@ export function sessionTooltip(name, info = store.session(name)) {
   const lines = [sessionLabel(name, info) + ': ' + stateText(info)];
   if (info?.detail) lines.push(info.detail);
   const ctx = contextPct(info);
-  if (ctx !== null) lines.push(t('contextUsed', { pct: ctx }) + (info.usage.model ? ' · ' + info.usage.model : ''));
+  if (ctx !== null) lines.push(t('contextUsed', { pct: ctx }) + (info.usage.model ? ' · ' + modelName(info.agent, info.usage.model) : ''));
   return lines.join('\n');
 }

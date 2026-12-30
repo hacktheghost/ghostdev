@@ -37,6 +37,11 @@ import('../harness/index.js')
   .then(renderTools)
   .catch((error) => console.warn('Agent setup not loaded:', error.message));
 
+// Handing work from one agent to another, reviews and limits.
+import('../agents/handoff.js')
+  .then((module) => module.init())
+  .catch((error) => console.warn('Handoff not loaded:', error.message));
+
 // The chat view of a session (the other face of its terminal tab) is optional too.
 import('../chat/index.js')
   .then((module) => module.init())

@@ -209,10 +209,6 @@ export function composerState(status, pending = 0) {
   return 'unknown';
 }
 
-const commandName = (cmd) => String(cmd || '').trim().split(/[\\/]/).pop().toLowerCase();
 
-/** Whether an agent has a chat view: Claude Code (or hook-reporting), and Antigravity (`agy`). */
-export const hasChat = (agent) => !!agent && (
-  agent.id === 'claude' || agent.detect === 'claude-hooks' ||
-  agent.id === 'antigravity' || /^agy(?:\.exe|\.cmd|\.bat)?$/.test(commandName(agent.command))
-);
+/** Whether an agent has a chat view, as the server says; before it did, only the sure ones. */
+export const hasChat = (agent) => !!agent && (agent.capabilities ? !!agent.capabilities.chat : agent.id === 'claude' || agent.detect === 'claude-hooks');

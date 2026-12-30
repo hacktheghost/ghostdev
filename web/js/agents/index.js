@@ -1,0 +1,96 @@
+// Agents and models as every view shows them: the mark, the name, the model list, the picker.
+import { h, setAttr } from '../core/dom.js';
+import { get } from '../core/api.js';
+import * as store from '../core/store.js';
+import { addStrings, t } from '../i18n/index.js';
+import { combobox } from '../ui/combobox.js';
+import strings from './i18n.js';
+import { can, contextText, markOf, modelName as readable, quotaText } from './model.js';
+
+addStrings(strings);
+
+export const agentById = (id) => store.data.agents.find((a) => a.id === id) || null;
+
+/** The mark of an agent, 16 px. Decorative: its name is always written next to it. */
+export function agentMark(id, extra = '') {
+  const el = h('span', { class: ('ag-mark ' + extra).trim(), 'aria-hidden': 'true' });
+  setMark(el, id);
+  return el;
+}
+/** Points an existing mark at another agent; does nothing when it already shows it. */
+export function setMark(el, id) {
+  const mark = markOf(agentById(id), id);
+  const sig = (mark.img || mark.letters) + mark.color;
+  if (el.dataset.mark === sig) return;
+  el.dataset.mark = sig;
+  el.style.setProperty('--mark', mark.color);
+  el.replaceChildren(mark.img ? h('img', { src: mark.img, alt: '', width: 16, height: 16, draggable: 'false' }) : mark.letters);
+}
+
+/** { ok, text }: whether an agent can do something, and the reason in words when not. */
+export function ability(id, what) {
+  const agent = agentById(id);
+  const { ok, why } = can(agent, what);
+  return { ok, text: ok ? '' : t(why, { agent: store.agentName(id) }) };
+}
+
+// ---- models ----
+
+const lists = new Map();   // agent id -> { at, data }
+const loading = new Map();
+const listeners = new Set();
+const FRESH_MS = 60000;
+export const onModels = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
+
+export async function loadModels(id, { force = false } = {}) {
+  const known = lists.get(id);
+  if (known && !force && Date.now() - known.at < FRESH_MS) return known.data;
+  if (!loading.has(id)) {
+    loading.set(id, get('agents/models', { agent: id }, { timeout: 25000 }).then((data) => {
+      lists.set(id, { at: Date.now(), data });
+      for (const fn of [...listeners]) fn(id);
+      return data;
+    }).catch(() => {
+      lists.set(id, { at: Date.now(), data: known?.data || null });
+      return known?.data || null;
+    }).finally(() => loading.delete(id)));
+  }
+  return loading.get(id);
+}
+/** "GPT-6.2-Sol" for what the agent calls gpt-6.2-sol. Asks for the list the first time. */
+export function modelName(agent, model) {
+  if (!model) return '';
+  if (agent && agent !== 'shell' && !lists.has(agent) && agentById(agent)) loadModels(agent);
+  return readable(model, lists.get(agent)?.data?.models || []);
+}
+
+const hintOf = (m) => {
+  const q = quotaText(m.quota);
+  return [contextText(m.context), q && t(q.key, q.vars)].filter(Boolean).join(' · ');
+};
+
+/**
+ * Turns a text field into the model picker: the agent's models, free text for any other.
+ * `agent()` says whose; call the returned `sync()` when that changes.
+ */
+export function modelPicker(input, { agent, label = t('model'), onPick } = {}) {
+  let options = [];
+  const box = combobox(input, { label, getOptions: () => options, onPick });
+  const note = h('span', { class: 'ag-model-note field-hint', hidden: true });
+  async function sync() {
+    const id = agent();
+    options = [];
+    box.refresh();
+    note.hidden = true;
+    if (!id || !can(agentById(id), 'model').ok) return;
+    const data = await loadModels(id);
+    if (agent() !== id || !data) return;
+    options = data.models.map((m) => ({ value: m.id, text: m.name, hint: hintOf(m) }));
+    note.textContent = !options.length ? t('ag_modelsNone') : data.source === 'cli' ? '' : t('ag_modelsTable', { date: data.verified });
+    note.hidden = !note.textContent;
+    setAttr(input, 'title', note.textContent || null);
+    box.refresh();
+  }
+  sync();
+  return { sync, note };
+}

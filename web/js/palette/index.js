@@ -1,5 +1,6 @@
 // Command palette: workspaces, sessions, projects, panels and commands, recent first.
 import { h, icon, setAttr } from '../core/dom.js';
+import { agentMark } from '../agents/index.js';
 import { readStore, writeStore } from '../core/settings.js';
 import { t } from '../i18n/index.js';
 import { closeThen, createDialog, dialogShowing, openDialog } from '../ui/dialog.js';
@@ -114,6 +115,7 @@ export function openPalette() {
       const lead = item.dot ? h('span', { class: 'dot st-' + item.dot }) : icon(item.icon || 'command');
       const el = h('div', { class: 'palette-item', role: 'option', id: 'po-' + n++, 'aria-selected': 'false' },
         h('span', { class: 'palette-lead' }, lead),
+        item.agent ? agentMark(item.agent, 'small') : null,
         h('span', { class: 'palette-title' }, marked(item.title, row.positions)),
         item.subtitle ? h('span', { class: 'palette-sub', text: item.subtitle }) : null,
         item.hint ? h('kbd', { text: item.hint }) : null);

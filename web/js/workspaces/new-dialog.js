@@ -8,6 +8,8 @@ import { IS_MAC, keyLabel } from '../core/platform.js';
 import { t } from '../i18n/index.js';
 import { createDialog, dialogHead, dialogShowing, openDialog } from '../ui/dialog.js';
 import { combobox } from '../ui/combobox.js';
+import { modelPicker } from '../agents/index.js';
+import { can } from '../agents/model.js';
 import { coarsePointer } from '../terminal/keybar.js';
 import * as wb from '../workbench/index.js';
 import { createWorkspace } from './actions.js';
@@ -123,7 +125,8 @@ export function openNewWorkspace(preset = {}, error = null) {
 
   const gitFields = h('div', { class: 'field-row' }, field(t('baseBranch'), base), field(t('branchName'), branch));
   const pathField = field(t('folderPath'), path, h('span', { class: 'field-hint', text: t('folderPathHint') }));
-  const agentRow = h('div', { class: 'field-row' }, field(t('agent'), agent), field(t('permissions'), permission), field(t('model'), model));
+  const modelField = field(t('model'), model);
+  const agentRow = h('div', { class: 'field-row' }, field(t('agent'), agent), field(t('permissions'), permission), modelField);
   const promptField = field(t('firstPrompt'), prompt, promptHint);
   const fromIssueBtn = !source && issuePicker && hasIssuePicker()
     ? h('button', {
@@ -181,7 +184,8 @@ export function openNewWorkspace(preset = {}, error = null) {
     permission.parentElement.hidden = !modes.length;
     permission.replaceChildren(...['manual', 'auto', 'yolo'].filter((m) => modes.includes(m)).map((m) => option(m, t('perm_' + m), m === state.permission)));
     permissionNote.hidden = !modes.length || permission.value !== 'yolo';
-    model.parentElement.hidden = !(def && (def.modelArg || (def.modelArg === undefined && def.id === 'claude')));
+    modelField.hidden = !can(def, 'model').ok;
+    models.sync();
     promptField.hidden = !def || def.id === 'shell' || def.promptArg === 'none';
     prompt.setAttribute('placeholder', def && def.id !== 'shell' ? t('promptPlaceholder', { agent: def.name }) : '');
   }
@@ -215,6 +219,8 @@ export function openNewWorkspace(preset = {}, error = null) {
     getOptions: () => (refs ? [...(refs.branches || []).map((value) => ({ value, group: t('localBranches') })), ...(refs.remotes || []).map((value) => ({ value, group: t('remoteBranches') }))] : []),
     onPick: () => { baseEdited = true; },
   });
+
+  const models = modelPicker(model, { agent: () => agent.value });
 
   fillProjects();
   fillAgents();
@@ -261,7 +267,7 @@ export function openNewWorkspace(preset = {}, error = null) {
       path: kind === 'dir' ? path.value.trim() : '',
       agent: agent.value,
       permission: def?.permissionModes ? permission.value : undefined,
-      model: model.parentElement.hidden ? '' : model.value.trim(),
+      model: modelField.hidden ? '' : model.value.trim(),
       prompt: promptField.hidden ? '' : prompt.value,
       parentId: state.parentId || undefined,
       ...(keepPrCheckout && prCheckout.fetch ? { fetch: prCheckout.fetch } : {}),

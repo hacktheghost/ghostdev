@@ -121,13 +121,11 @@ test('the composer follows the session, and agents with an adapter have a chat',
   assert.deepEqual([
     { id: 'claude' },
     { id: 'mine', detect: 'claude-hooks' },
-    { id: 'antigravity', detect: 'activity' },
-    { id: 'custom-agy', command: 'agy', detect: 'activity' },
-    { id: 'path-agy', command: '/home/user/.local/bin/agy', detect: 'activity' },
-    { id: 'win-agy', command: 'C:\\Users\\dev\\bin\\agy.exe', detect: 'activity' },
-    { id: 'codex', command: 'codex', detect: 'activity' },
+    { id: 'codex', capabilities: { chat: 'codex' } },
+    { id: 'opencode', capabilities: { chat: null } },
+    { id: 'codex' },
     null,
-  ].map(hasChat), [true, true, true, true, true, true, false, false]);
+  ].map(hasChat), [true, true, true, false, false, false]);
 });
 
 test('cards answer with the keys of the agent’s own dialogs', () => {

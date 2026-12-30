@@ -1,4 +1,5 @@
 // Agents: what is installed, and custom command-line agents added by the user.
+import { ability, agentMark } from '../agents/index.js';
 import { h, iconButton } from '../core/dom.js';
 import * as store from '../core/store.js';
 import { get, post } from '../core/api.js';
@@ -74,13 +75,23 @@ export function openAgents() {
     return s ? h('span', { class: 'field-hint agent-superseded-note', id: supersededId(a), text: t('agentSupersededNote_' + a.id, { name: s.name, date: dayText(s.since, lang()) }) }) : null;
   }
 
+  // What ghostdev can do with it, and what not, with the reason.
+  function abilities(a) {
+    const c = a.capabilities;
+    if (!c) return '';
+    const lacks = ['chat', 'approvals', 'model', 'modelSwitch'].map((what) => ability(a.id, what)).filter((x) => !x.ok).map((x) => x.text);
+    return [t('ag_state_' + c.state), ...lacks].join(' ');
+  }
+
   function renderList() {
     none.hidden = !noAgentInstalled(store.data.agents);
     updatesNote.textContent = t(updatesOn ? 'agentUpdatesOn' : 'agentUpdatesOff');
     list.replaceChildren(...store.data.agents.map((a) => h('li', { class: 'agent' },
+      agentMark(a.id),
       h('span', { class: 'repo-text' },
         h('span', { class: 'repo-name', text: a.name }),
-        h('span', { class: 'repo-path', text: a.id === 'shell' ? t('shellHint') : [a.command, ...(a.args || [])].join(' ') })),
+        h('span', { class: 'repo-path', text: a.id === 'shell' ? t('shellHint') : [a.command, ...(a.args || [])].join(' ') }),
+        a.id === 'shell' || !a.available ? null : h('span', { class: 'field-hint agent-can', text: abilities(a) })),
       a.available ? null : h('span', { class: 'chip warn', text: t('notInstalled') }),
       supersededChip(a),
       ...setupParts(a),

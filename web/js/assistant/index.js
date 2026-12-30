@@ -25,6 +25,8 @@ import { createDock } from '../chat/cards.js';
 import { createComposer, sendAll } from '../chat/composer.js';
 import { messageSend } from '../chat/keys.js';
 import { hasChat } from '../chat/model.js';
+import { modelPicker } from '../agents/index.js';
+import { can } from '../agents/model.js';
 import chatStrings from '../chat/i18n.js';
 import strings from './i18n.js';
 import { createMascot } from './mascot.js';
@@ -729,6 +731,7 @@ function buildSettings() {
   if (!pop || $('ghost-settings')) return;
   const enabled = h('input', { type: 'checkbox', id: 'ghost-set-enabled' });
   const agent = h('select', { id: 'ghost-set-agent' });
+  const model = h('input', { type: 'text', id: 'ghost-set-model', class: 'mono', maxlength: '100', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off' });
   const mode = h('select', { id: 'ghost-set-voice' }, h('option', { value: 'send' }), h('option', { value: 'review' }));
   const speak = h('input', { type: 'checkbox', id: 'ghost-set-speak' });
   const level = h('input', { type: 'checkbox', id: 'ghost-set-level' });
@@ -737,6 +740,7 @@ function buildSettings() {
   const fields = {
     enabled: h('label', { class: 'field check' }, hinted('ghost_setEnabled', 'ghost_setEnabledHint'), enabled),
     agent: h('label', { class: 'field' }, text('ghost_setAgent'), agent),
+    model: h('label', { class: 'field' }, text('model'), model),
     mode: h('label', { class: 'field' }, text('ghost_setVoice'), mode),
     speak: h('label', { class: 'field check' }, hinted('ghost_setSpeak', 'ghost_setSpeakHint'), speak),
     level: h('label', { class: 'field check' }, hinted('ghost_setLevel', 'ghost_setLevelHint'), level),
@@ -744,11 +748,16 @@ function buildSettings() {
   const privacy = h('p', { class: 'field-hint', dataset: { ghostText: 'ghost_setPrivacy' } });
   const missing = h('p', { class: 'note', id: 'ghost-set-missing' });
   const box = h('fieldset', { id: 'ghost-settings', class: 'gh-settings' }, h('legend', { class: 'field-label', dataset: { ghostText: 'ghost_setTitle' } }),
-    fields.enabled, fields.agent, fields.mode, fields.speak, fields.level, missing, privacy);
+    fields.enabled, fields.agent, fields.model, fields.mode, fields.speak, fields.level, missing, privacy);
   (pop.querySelector('#set-agents') || pop.querySelector('details') || pop.lastElementChild).before(box);
 
   enabled.addEventListener('change', () => data.configure({ enabled: enabled.checked }).then(() => { if (!enabled.checked) close(); }, (e) => { fail(e); sync(); }));
-  agent.addEventListener('change', () => data.configure({ agent: agent.value || null }).catch((e) => { fail(e); sync(); }));
+  // A model belongs to its agent: another one starts with its own default.
+  agent.addEventListener('change', () => data.configure({ agent: agent.value || null, model: null }).catch((e) => { fail(e); sync(); }));
+  const modelAgent = () => ghostStatus().agent || ghostStatus().agentUsed;
+  const models = modelPicker(model, { agent: modelAgent });
+  let modelsOf = null;
+  model.addEventListener('blur', () => { if (model.value.trim() !== (ghostStatus().model || '')) data.configure({ model: model.value.trim() || null }).catch((e) => { fail(e); sync(); }); });
   mode.addEventListener('change', () => saveSetting('ghostVoiceMode', mode.value));
   speak.addEventListener('change', () => { saveSetting('ghostSpeak', speak.checked); if (!speak.checked) speaker?.stop(); repaint(); });
   level.addEventListener('change', () => saveSetting('ghostLevel', level.checked));
@@ -768,6 +777,11 @@ function buildSettings() {
     }
     agent.value = s.agent || '';
     agent.disabled = !s.enabled;
+    if (document.activeElement !== model) model.value = s.model || '';
+    model.placeholder = t('modelDefault');
+    model.disabled = !s.enabled;
+    fields.model.hidden = !can(store.data.agents.find((a) => a.id === modelAgent()), 'model').ok;
+    if (modelsOf !== modelAgent()) { modelsOf = modelAgent(); models.sync(); }
     mode.options[0].textContent = t('ghost_setVoiceSend');
     mode.options[1].textContent = t('ghost_setVoiceReview');
     mode.value = prefs.voiceMode;
