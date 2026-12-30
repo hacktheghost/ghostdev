@@ -1,7 +1,7 @@
 'use strict';
 // Context and cost per session, and the usage limits of every service: Claude's from the status
 // line input and from the error that ends a turn, Antigravity's and Codex's from their CLIs,
-// Qwen's from the usage records its CLI keeps and the quota stop a session prints.
+// Qwen's from its /usage screen, the usage records its CLI keeps and the quota stop a session prints.
 const { truncate } = require('./util');
 const { parseLimitHit, claudeLimits, antigravityLimits, codexLimits, qwenLimits } = require('./usage-limits');
 
@@ -73,7 +73,7 @@ function createUsage({ store, events, launches, onSession = () => {}, antigravit
     const cdx = codex ? codexLimits(codex.get()) : [];
     if (cdx.length) out.push(service('codex', 'Codex', cdx, { account: activeOf('codex'), checkedAt: codex.checkedAt() }));
     const qwn = qwen ? qwenLimits(qwen.get()) : [];
-    if (qwn.length) out.push(service('qwen', 'Qwen Code', qwn, { checkedAt: qwen.checkedAt() }));
+    if (qwn.length) out.push(service('qwen', 'Qwen Code', qwn, { account: activeOf('qwen'), checkedAt: qwen.checkedAt() }));
     return out;
   }
 
@@ -81,7 +81,7 @@ function createUsage({ store, events, launches, onSession = () => {}, antigravit
   const get = () => {
     const { fiveHour, sevenDay } = read(activeOf('claude'));
     const q = qwen ? qwen.get() : null;
-    return { fiveHour, sevenDay, antigravity: antigravity ? antigravity.get() : null, qwen: q && (q.windows.length || q.counted || q.hits.length) ? q : null, services: services() };
+    return { fiveHour, sevenDay, antigravity: antigravity ? antigravity.get() : null, qwen: q && (q.plan || q.windows.length || q.counted || q.hits.length) ? q : null, services: services() };
   };
 
   function keep(account, next) {

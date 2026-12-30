@@ -12,6 +12,10 @@ const SEND_KEYS = new Set(('Enter Escape Tab BTab Space BSpace Up Down Left Righ
 // the bracket early, and what followed would be typed, newlines and all.
 const PASTE_UNSAFE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 
+// Sessions ghostdev opens to read a program's own screen (usage-qwen-screen.js). They last seconds
+// and are nobody's work: they are not listed.
+const PROBE_PREFIX = 'gd-probe-';
+
 const stripAnsi = (text) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
 
 function checkName(s) {
@@ -82,4 +86,4 @@ function validateSend({ s, text, keys }) {
  *   pty only (on Linux ttyd attaches): takes over an authenticated websocket upgrade for a session
  */
 
-module.exports = { SESS_RE, SEND_KEYS, PASTE_UNSAFE, stripAnsi, checkName, validateSend };
+module.exports = { SESS_RE, SEND_KEYS, PASTE_UNSAFE, PROBE_PREFIX, stripAnsi, checkName, validateSend };

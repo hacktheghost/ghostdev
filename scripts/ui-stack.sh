@@ -9,8 +9,8 @@
 #
 # Options:
 #   --fake-usage   usage limits for every meter: a Claude record in the state, with the limit
-#                  of one model reached, a stand-in `agy` on PATH, stand-in Qwen usage records
-#                  in the temporary home, and with --fake-clis a stand-in `codex app-server`
+#                  of one model reached, a stand-in `agy` on PATH, a stand-in `qwen` whose
+#                  /usage screen shows a plan (75% used) and Qwen usage records in the temporary home, and with --fake-clis a stand-in `codex app-server`
 #   --fake-host    a stand-in Proxmox node under this VM (GHOSTDEV_HOST_STATS_MODULE): a hot CPU
 #                  to show the trouble colours, with load, uptime, temperature and this guest
 #   --fake-agent   GHOSTDEV_FAKE_AGENT=1: the test suite's stand-in agent is offered
@@ -170,6 +170,12 @@ AGY
     }
     fs.writeFileSync(path.join(dir, `token-usage-${localDate.slice(0, 7)}.jsonl`), lines.join("\n") + "\n");
   ' "$TMP_HOME/.qwen/usage"
+  # Signed in to a plan, whose weekly limit is on the /usage screen of the stand-in `qwen`.
+  if [[ "$FAKE_NPM" -eq 0 && "$NO_CLIS" -eq 0 ]]; then
+    ln -s "$ROOT/server/test/helpers/fake-qwen.js" "$BIN_DIR/qwen"
+    printf '{"security":{"auth":{"selectedType":"qwen-subscription"}}}\n' > "$TMP_HOME/.qwen/settings.json"
+    printf '{}\n' > "$TMP_HOME/.qwen/subscription_credentials.json"
+  fi
 fi
 
 AGENT_UPDATES=""

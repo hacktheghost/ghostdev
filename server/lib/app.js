@@ -24,6 +24,7 @@ const { createUsage } = require('./usage');
 const { createAntigravityUsage } = require('./usage-antigravity');
 const { createCodexUsage } = require('./usage-codex');
 const { createQwenUsage } = require('./usage-qwen');
+const { createQwenScreen, probeTmux } = require('./usage-qwen-screen');
 const { createAccounts } = require('./accounts');
 const { createHooks } = require('./hooks');
 const { createSessions } = require('./sessions');
@@ -107,8 +108,10 @@ function createApp(cfg, version, options = {}) {
     homeEnv: () => accounts.homeEnv('codex'),
     onChange: () => { if (usage) usage.changed(); }
   });
+  const qwenHome = () => accounts.homeEnv('qwen');
+  const qwenScreen = createQwenScreen({ cfg, agents, resolvePath, homeEnv: qwenHome, terminal: tmux.kind === 'tmux' && !options.terminal ? probeTmux(cfg) : tmux });
   const qwenUsage = createQwenUsage({
-    cfg, store, clients: events.clientCount,
+    cfg, store, clients: events.clientCount, readPlan: qwenScreen.read, homeEnv: qwenHome, account: () => accounts.activeOf('qwen'),
     onChange: () => { if (usage) usage.changed(); }
   });
   const accounts = createAccounts({
@@ -120,6 +123,7 @@ function createApp(cfg, version, options = {}) {
   events.on('accounts', ({ agent, state } = {}) => {
     if (state === 'running') return;
     if (agent === 'codex') codexUsage.reset();
+    if (agent === 'qwen') qwenUsage.reset();
     usage.changed();
   });
   const hooks = createHooks({

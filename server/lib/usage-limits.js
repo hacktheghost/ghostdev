@@ -3,11 +3,12 @@
 // Claude Code prints when a limit stops it. Pure.
 //
 //   { id, label, scope: 'window'|'weekly'|'model', model?, bucket?, pct?, windowMins?, resetsAt?,
-//     resetsDay?, seenAt?, family?, state: 'ok'|'near'|'reached', source }
+//     resetsDay?, resetEstimated?, seenAt?, checkedAt?, family?, state: 'ok'|'near'|'reached', source }
 //
 // pct is what the service reported (0-100); null means nobody told: the limit is only known to
 // be reached. resetsAt is in epoch seconds; resetsDay marks one of which only the day is known.
-// seenAt (ms): when a session was stopped by it. family: the models a bucket holds (models.js).
+// seenAt (ms): when a session was stopped by it. checkedAt (ms): when this one was read, where
+// that is not when the rest of the service was. family: the models a bucket holds (models.js).
 const NEAR = 85;
 const WEEK = 7 * 24 * 60;
 
@@ -102,14 +103,24 @@ function codexLimits(buckets) {
 }
 
 // ---- Qwen Code ---------------------------------------------------------------------
-// windows: what its CLI recorded from the service's answers (usage-qwen.js); counted: the
+// plan: the weekly limit its /usage screen shows; windows: what its CLI recorded from the service's answers (usage-qwen.js); counted: the
 // requests and tokens of today read from its local ledger; hits: the quota stops its
 // sessions printed. The counted rows are labelled as counted here, not reported.
-const QWEN_REPORTED = 'qwen-quota-windows', QWEN_COUNTED = 'qwen-counted', QWEN_ERROR = 'qwen-error';
+const QWEN_PLAN = 'qwen-usage-screen', QWEN_REPORTED = 'qwen-quota-windows', QWEN_COUNTED = 'qwen-counted', QWEN_ERROR = 'qwen-error';
 const QWEN_MINUTES = { '5h': 300, '7d': WEEK, daily: 1440, weekly: WEEK, monthly: 30 * 1440 };
 
-function qwenLimits({ windows = [], counted = null, hits = [] } = {}) {
+function qwenLimits({ plan = null, windows = [], counted = null, hits = [] } = {}) {
   const out = [];
+  if (plan) {
+    // A stop on the weekly quota after the reading: reached. The screen says the same week as a
+    // recorded weekly window, and an earlier stop is answered by a later reading.
+    const weekly = (w) => !w.model && (w.window === 'weekly' || w.window === '7d');
+    const stop = hits.find((h) => weekly(h) && h.at > plan.at);
+    out.push(limit({ id: 'qwen:plan', label: windowLabel(WEEK), scope: 'weekly', windowMins: WEEK, pct: plan.pct, resetsAt: plan.resetsAt || (stop && stop.resetsAt) || null,
+      reached: !!stop, source: QWEN_PLAN, checkedAt: plan.at, ...(plan.estimated ? { resetEstimated: true } : {}), ...(stop ? { seenAt: stop.at } : {}) }));
+    windows = windows.filter((w) => !weekly(w));
+    hits = hits.filter((h) => !weekly(h) && !(h.window === null && plan.pct >= 100));
+  }
   for (const w of windows) {
     const minutes = QWEN_MINUTES[w.window] || null;
     const reached = w.status === 'exhausted' || w.status === 'throttled';

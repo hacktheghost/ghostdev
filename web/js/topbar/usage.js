@@ -5,7 +5,7 @@ import * as store from '../core/store.js';
 import { ago, clock, compact, span } from '../core/format.js';
 import { lang, t } from '../i18n/index.js';
 import { serviceMark } from '../ui/service-mark.js';
-import { current, level, mostConstraining, runsOutAt } from './limits-model.js';
+import { current, isStale, level, mostConstraining, runsOutAt } from './limits-model.js';
 
 const WEEK = 7 * 24 * 60;
 export const METERS = [['claude', 'usage'], ['codex', 'usage-codex'], ['antigravity', 'usage-antigravity'], ['qwen', 'usage-qwen']];
@@ -26,6 +26,7 @@ export const moment = (ms, dayOnly) => (dayOnly ? day(ms) : ms - Date.now() > 6 
 
 export function resetText(l) {
   if (!l.resetsAt) return '';
+  if (l.resetEstimated && l.resetsAt > Date.now()) return t('resetsAbout', { time: span(l.resetsAt - Date.now()), at: moment(l.resetsAt) });
   if (l.resetsDay) return t('resetsOn', { at: day(l.resetsAt) });
   return l.resetsAt > Date.now() ? t('resetsIn', { time: span(l.resetsAt - Date.now()), at: moment(l.resetsAt) }) : t('resetsDue');
 }
@@ -66,7 +67,7 @@ function renderMeter(id, button) {
   button.replaceChildren(serviceMark(id, service.name, 'bar'), h('span', { class: 'usage-part ' + level(top) },
     h('span', { class: 'usage-label', text: shortName(top) }), ' ',
     reached ? icon('blocked', 'usage-blocked') : h('span', { class: 'usage-value', text: valueText(top) })));
-  const say = (l) => [`${fullName(l)}: ${valueText(l)}`, resetText(l)].filter(Boolean).join(', ');
+  const say = (l) => [`${fullName(l)}: ${valueText(l)}`, resetText(l), isStale(l) ? t('limitUpdated', { ago: ago(l.checkedAt) }) : ''].filter(Boolean).join(', ');
   const title = t('usageTitleOf', { service: service.name });
   setAttr(button, 'aria-label', `${title}. ${say(top)}`);
   setAttr(button, 'title', `${title}\n${service.limits.map(say).join('\n')}`);
@@ -76,7 +77,7 @@ function renderMeter(id, button) {
 
 function limitRow(l, service) {
   const reached = l.state === 'reached';
-  const runsOut = runsOutAt(l, service.checkedAt);
+  const runsOut = runsOutAt(l, l.checkedAt || service.checkedAt);
   let bar = null;
   if (l.pct !== null) {
     const fill = h('span');
@@ -89,8 +90,9 @@ function limitRow(l, service) {
       h('span', { class: 'limit-value' }, reached ? icon('blocked') : null, reached && l.pct !== null && l.pct < 100 ? `${t('limitReached')} (${l.pct}%)` : valueText(l))),
     bar,
     reset ? h('p', { class: 'muted', text: reset }) : null,
+    l.checkedAt ? h('p', { class: 'muted limit-age', text: t(isStale(l) ? 'limitStale' : 'limitUpdated', { ago: ago(l.checkedAt) }) }) : null,
     runsOut ? h('p', { class: 'limit-pace', text: t('limitPace', { at: moment(runsOut) }) }) : null,
-    reached && (l.source === 'claude-error' || l.source === 'qwen-error') ? h('p', { class: 'muted', text: [l.seenAt ? t('limitSeen', { ago: ago(l.seenAt) }) : '', l.source === 'claude-error' && l.scope === 'model' ? t('limitNoPct') : ''].filter(Boolean).join(' ') }) : null);
+    reached && ['claude-error', 'qwen-error', 'qwen-usage-screen'].includes(l.source) ? h('p', { class: 'muted', text: [l.seenAt ? t('limitSeen', { ago: ago(l.seenAt) }) : '', l.source === 'claude-error' && l.scope === 'model' ? t('limitNoPct') : ''].filter(Boolean).join(' ') }) : null);
 }
 
 const SOURCE = { claude: 'sourceClaude', antigravity: 'sourceAntigravity', codex: 'sourceCodex', qwen: 'sourceQwen' };
@@ -106,8 +108,17 @@ function serviceView(service, several) {
     several ? h('p', { class: 'limit-account' }, h('strong', { text: service.account?.name || t('acc_default') }), service.active ? h('span', { class: 'chip', text: t('acc_inUse') }) : null) : null,
     ...buckets.flatMap((b) => [buckets.length > 1 || b ? h('p', { class: 'limit-bucket', text: b ? bucketName({ bucket: b }) : t('bucketGeneral') }) : null, ...limits.filter((l) => l.bucket === b).map((l) => limitRow(l, service))]),
     ...counted,
+    service.id === 'qwen' ? qwenAccount(service) : null,
     h('p', { class: 'limit-source', text: [t(SOURCE[service.id] || 'sourceOther'), age].filter(Boolean).join(' · ') }),
   ];
+}
+
+// What Qwen Code does not tell: the resets that can be spent, and a plan it could not read.
+const QWEN_ACCOUNT = 'https://chat.qwen.ai/';
+function qwenAccount(service) {
+  const plan = service.limits.some((l) => l.source === 'qwen-usage-screen');
+  return h('p', { class: 'limit-source' }, t(plan ? 'qwenResets' : 'qwenNoPlan'), ' ',
+    h('a', { href: QWEN_ACCOUNT, target: '_blank', rel: 'noopener noreferrer', text: t('qwenAccount') }));
 }
 
 export function renderUsageDetails(id) {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { current, launchWarning, level, mostConstraining, pickServices, runsOutAt } from '../limits-model.js';
+import { current, launchWarning, isStale, level, mostConstraining, pickServices, runsOutAt } from '../limits-model.js';
 
 const HOUR = 3600000;
 const NOW = Date.UTC(2026, 11, 29, 12);
@@ -97,6 +97,21 @@ test('Qwen: a counted row is kept without a percentage, and stands last', () => 
   assert.equal(runsOutAt(counted, NOW, NOW), null);
   // A row with neither a percentage, a count nor a reached mark is nothing.
   assert.deepEqual(pickServices({ services: [{ id: 'qwen', limits: [{ id: 'x', pct: null, state: 'ok' }] }] }), []);
+});
+
+test("Qwen's weekly limit: reported, with its own age; it leads the counted rows and warns when reached", () => {
+  const plan = { id: 'qwen:plan', label: 'Weekly limit', scope: 'weekly', windowMins: 10080, pct: 75, state: 'ok', source: 'qwen-usage-screen', resetsAt: NOW + 160 * HOUR, checkedAt: NOW - 20 * 60000, resetEstimated: true };
+  const counted = { id: 'qwen:today', scope: 'window', pct: null, state: 'ok', count: 14, unit: 'requests', source: 'qwen-counted' };
+  const read = (extra) => pickServices({ services: [{ id: 'qwen', checkedAt: NOW, limits: [counted, { ...plan, ...extra }] }] });
+  const [s] = read();
+  const top = mostConstraining(s.limits);
+  assert.deepEqual([top.id, top.pct, top.checkedAt, top.resetEstimated], ['qwen:plan', 75, NOW - 20 * 60000, true]);
+  assert.equal(isStale(top, NOW), false);
+  assert.equal(isStale(top, NOW + HOUR), true);
+  assert.equal(isStale(s.limits[0], NOW + HOUR), false, 'a row without an age of its own is as old as its service');
+  assert.equal(launchWarning(read(), 'qwen', '', null, NOW), null);
+  assert.equal(launchWarning(read({ pct: 100, state: 'reached' }), 'qwen', 'qwen4-max', null, NOW).kind, 'all');
+  assert.equal(launchWarning(read({ pct: 100, state: 'reached' }), 'qwen', '', null, NOW + 161 * HOUR), null, 'the week is over');
 });
 
 test('Qwen: a quota stop warns before starting any model', () => {

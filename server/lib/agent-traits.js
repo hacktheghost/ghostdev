@@ -16,7 +16,8 @@
 //   modelList    { args, format, input, account }: how to ask it for its models (model-listing.js);
 //                `account` when the answer is what the account in use can start
 //   usage        where ghostdev reads the limits of its account: 'statusline', 'log', 'command',
-//                'file' (records the CLI writes locally, as Qwen Code's ~/.qwen/usage/)
+//                'file' (records the CLI writes locally, as Qwen Code's ~/.qwen/usage/; its plan's limit
+//                comes from its /usage screen, usage-qwen-screen.js)
 //   features     what the CLI itself can do: { images (paste one), mcp, subagents, plan, sandbox,
 //                webSearch, imageGeneration }; null, or no `features`, is not known
 //   screen       { asks, busy, limit, prompt }: how its screen reads where nothing better tells

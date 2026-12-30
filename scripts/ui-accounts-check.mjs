@@ -7,7 +7,8 @@
 // Per width it walks: the first-run offer, the accounts dialog, a sign-in from the button to
 // "signed in" (the address offered must be the one the program printed, and only that), a
 // device code, a second account, an API key (which must not come back in the page or in any
-// answer), the meters with one model's limit reached, their panels, and, when that model is about
+// answer), the meters with one model's limit reached, their panels, Qwen's weekly limit as its
+// /usage screen shows it, and, when that model is about
 // to be started, the warning and the mark in the list of models.
 // Screenshots: PREFIX-<step>-W.png. Exit status 1 when a check or the browser complains.
 import { spawnSync } from 'node:child_process';
@@ -75,7 +76,14 @@ for (const width of widths) {
     '--shot', `${out}-limits`,
     '--key', 'Escape',
     ...(phone ? [] : ['--click', '#usage-antigravity', '--wait', '#usage-antigravity-body .limit', '--sleep', '200', '--shot', `${out}-limits-agy`, '--key', 'Escape',
-      '--click', '#usage-codex', '--wait', '#usage-codex-body .limit', '--sleep', '200', '--shot', `${out}-limits-codex`, '--key', 'Escape']),
+      '--click', '#usage-codex', '--wait', '#usage-codex-body .limit', '--sleep', '200', '--shot', `${out}-limits-codex`, '--key', 'Escape',
+      '--wait', '#usage-qwen .usage-part.mid',
+      '--eval', `'qwenmeter ' + document.querySelector('#usage-qwen').getAttribute('aria-label')`,
+      '--click', '#usage-qwen', '--wait', '#usage-qwen-body [data-limit="qwen:plan"]', '--sleep', '200',
+      '--eval', `'qwen ' + ${text('#usage-qwen-body')}`,
+      '--eval', `'qwenlink ' + document.querySelector('#usage-qwen-body a').href + ' ' + document.querySelector('#usage-qwen-body a').rel`,
+      '--eval', `'fits ' + ${overflow('#usage-qwen-pop')}`,
+      '--shot', `${out}-limits-qwen`, '--key', 'Escape']),
     // ---- the accounts dialog and a sign-in with a pasted code ----
     '--eval', settings, '--wait', card('claude'), '--sleep', '400',
     '--eval', `'before ' + ${text(card('claude'))}`,
@@ -136,6 +144,11 @@ for (const width of widths) {
   const has = (prefix, re) => check(said(prefix).length && said(prefix).every((v) => re.test(v)), `${width}: ${prefix}: ${said(prefix).join(' | ') || 'nothing'} is not ${re}`);
   has('meter', /Fable limit: Reached/);
   has('panel', /Fable limit Reached.*5-hour limit 88%.*Weekly limit 41%/);
+  if (!phone) {
+    has('qwenmeter', /Weekly limit: 75%/);
+    has('qwen', /Weekly limit 75% Resets in 6 ?d.*updated.*Requests today 14 .*Tokens today .*counted here.*Reported by Qwen Code/);
+    has('qwenlink', /^https:\/\/chat\.qwen\.ai\/ noopener noreferrer$/);
+  }
   has('fits', /^true,true,true,true$/);
   has('before', /Not signed in/);
   has('link', /^https:\/\/claude\.ai\/oauth\/authorize\?code=true&client_id=stand-in&response_type=code&redirect_uri=https%3A%2F%2Fplatform\.claude\.com%2Foauth%2Fcode%2Fcallback&scope=user%3Aprofile\+user%3Ainference&state=stand-in-state noopener noreferrer$/);

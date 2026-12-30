@@ -45,7 +45,7 @@ function createTmux(cfg) {
 
   function run(args, options = {}) {
     // -u: without a UTF-8 locale tmux replaces tabs and "❯" with "_".
-    const argv = ['-u', ...socketArgs, ...args];
+    const argv = ['-u', ...(cfg.tmuxArgs || []), ...socketArgs, ...args];
     return new Promise((resolve, reject) => {
       const child = execFile(asUser ? '/usr/sbin/runuser' : 'tmux',
         asUser ? ['-u', cfg.tmuxUser, '--', 'tmux'].concat(argv) : argv,
