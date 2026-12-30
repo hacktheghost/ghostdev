@@ -46,10 +46,13 @@
 // HTTP 400 and above), uncaught exceptions, values of --eval. Exit status: 0 clean, 1 when
 // the browser reported any of those, 2 when the run itself failed (bad arguments, a
 // selector that never appeared, timeout). Chromium and its profile are removed in every case.
-import { spawn, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import cdpLib from '../server/lib/cdp.js';
+
+const { findBrowser, keyEvent, launchBrowser, pressKey } = cdpLib;
 
 // The top bar is in the static HTML: wait until main.js has attached its handlers too.
 const READY = 'html[data-ready="true"] #topbar';
@@ -86,95 +89,12 @@ function parseArgs(argv) {
 }
 
 function findChromium(given) {
-  const names = given ? [given] : ['chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable'];
-  for (const name of names) {
-    if (name.includes('/')) { if (fs.existsSync(name)) return name; continue; }
-    for (const dir of (process.env.PATH || '').split(path.delimiter)) {
-      const file = path.join(dir, name);
-      try { fs.accessSync(file, fs.constants.X_OK); return file; } catch { /* next */ }
-    }
-  }
-  throw new Error(given ? `no browser at ${given}` : 'chromium not found on PATH (set CHROMIUM or pass --chromium)');
-}
-
-// The DevTools protocol over the browser's pipe: JSON messages ended by a NUL byte.
-function connect(child) {
-  const [, , , toBrowser, fromBrowser] = child.stdio;
-  const pending = new Map();
-  const listeners = new Set();
-  let nextId = 1, buffer = Buffer.alloc(0), closed = null;
-  const fail = (error) => {
-    closed = closed || error;
-    for (const { reject } of pending.values()) reject(closed);
-    pending.clear();
-  };
-  fromBrowser.on('data', (chunk) => {
-    buffer = Buffer.concat([buffer, chunk]);
-    for (let end = buffer.indexOf(0); end !== -1; end = buffer.indexOf(0)) {
-      const message = JSON.parse(buffer.subarray(0, end).toString('utf8'));
-      buffer = buffer.subarray(end + 1);
-      if (message.id) {
-        const waiter = pending.get(message.id);
-        pending.delete(message.id);
-        if (!waiter) continue;
-        if (message.error) waiter.reject(new Error(`${waiter.method}: ${message.error.message}`));
-        else waiter.resolve(message.result);
-      } else for (const listener of listeners) listener(message);
-    }
-  });
-  fromBrowser.on('close', () => fail(new Error('Chromium closed the connection')));
-  fromBrowser.on('error', fail);
-  toBrowser.on('error', fail);
-  return {
-    send(method, params = {}, sessionId) {
-      if (closed) return Promise.reject(closed);
-      const id = nextId++;
-      return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject, method });
-        toBrowser.write(JSON.stringify({ id, method, params, sessionId }) + '\0');
-      });
-    },
-    on(listener) { listeners.add(listener); return () => listeners.delete(listener); },
-  };
+  const found = findBrowser({ given });
+  if (!found) throw new Error(given ? `no browser at ${given}` : 'chromium not found on PATH (set CHROMIUM or pass --chromium)');
+  return found;
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const KEYS = {
-  enter: ['Enter', 'Enter', 13, '\r'], escape: ['Escape', 'Escape', 27], esc: ['Escape', 'Escape', 27], tab: ['Tab', 'Tab', 9],
-  backspace: ['Backspace', 'Backspace', 8], delete: ['Delete', 'Delete', 46], space: [' ', 'Space', 32, ' '],
-  arrowup: ['ArrowUp', 'ArrowUp', 38], arrowdown: ['ArrowDown', 'ArrowDown', 40], arrowleft: ['ArrowLeft', 'ArrowLeft', 37], arrowright: ['ArrowRight', 'ArrowRight', 39],
-  home: ['Home', 'Home', 36], end: ['End', 'End', 35], pageup: ['PageUp', 'PageUp', 33], pagedown: ['PageDown', 'PageDown', 34],
-};
-const MODIFIERS = { alt: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, shift: 8 };
-
-// "Alt+C", "Ctrl+Shift+P", "Escape", "F2" -> the parameters of Input.dispatchKeyEvent.
-function keyEvent(combo) {
-  const parts = combo.split('+').map((p) => p.trim()).filter(Boolean);
-  if (combo.endsWith('+') && combo.length > 1) parts.push('+');
-  const name = parts.pop();
-  if (!name) throw new Error(`--key: nothing to press in "${combo}"`);
-  let modifiers = 0;
-  for (const part of parts) {
-    const bit = MODIFIERS[part.toLowerCase()];
-    if (!bit) throw new Error(`--key: unknown modifier "${part}" in "${combo}"`);
-    modifiers |= bit;
-  }
-  const named = KEYS[name.toLowerCase()];
-  const fn = /^f([1-9]|1[0-2])$/i.exec(name);
-  let key, code, vk, text;
-  if (named) [key, code, vk, text] = named;
-  else if (fn) { key = code = 'F' + fn[1]; vk = 111 + Number(fn[1]); }
-  else if ([...name].length === 1) {
-    key = modifiers & 8 ? name.toUpperCase() : name;
-    vk = name.toUpperCase().charCodeAt(0);
-    code = /[a-z]/i.test(name) ? 'Key' + name.toUpperCase() : /\d/.test(name) ? 'Digit' + name : '';
-    text = key;
-  } else throw new Error(`--key: unknown key "${name}"`);
-  // With Ctrl, Alt or Meta held the key types nothing.
-  if (modifiers & 7) text = undefined;
-  return { modifiers, key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, text, unmodifiedText: text };
-}
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
@@ -189,22 +109,14 @@ async function main() {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ui-shot-'));
   const report = { url: opts.url, screenshots: [], consoleErrors: [], failedRequests: [], exceptions: [], evals: [] };
 
-  const child = spawn(binary, [
-    '--headless=new', '--remote-debugging-pipe', '--user-data-dir=' + profile, '--no-first-run', '--no-default-browser-check',
-    '--disable-gpu', '--hide-scrollbars', '--mute-audio', '--disable-extensions', '--disable-background-networking', '--disable-sync',
-    '--disable-component-update', '--password-store=basic', '--force-color-profile=srgb',
-    ...(opts.noSandbox ? ['--no-sandbox'] : []), 'about:blank',
-  ], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], detached: true });
-  let stderr = '';
-  child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-2000); });
-  const exited = new Promise((resolve) => child.on('exit', resolve));
+  const browser = launchBrowser({ binary, profile, noSandbox: opts.noSandbox });
 
   let cleaned = false;
   // Chromium runs in its own process group: one signal takes the helpers with it.
   const cleanup = () => {
     if (cleaned) return;
     cleaned = true;
-    try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ }
+    browser.kill();
     // The helpers may still be writing into the profile for a moment.
     for (let i = 0; i < 20; i++) {
       try { fs.rmSync(profile, { recursive: true, force: true }); break; } catch { execFileSync('sleep', ['0.1']); }
@@ -218,8 +130,12 @@ async function main() {
     timer = setTimeout(() => reject(new Error(`timeout after ${opts.timeout} ms`)), opts.timeout);
   });
   const spawnFailed = new Promise((_, reject) => {
-    child.on('error', (e) => reject(new Error(`cannot start ${binary}: ${e.message}`)));
-    exited.then(() => reject(new Error('Chromium exited' + (stderr.trim() ? ': ' + stderr.trim().split('\n').slice(-3).join(' | ') : ''))));
+    browser.exited.then(() => {
+      const failure = browser.failure();
+      if (failure) return reject(new Error(`cannot start ${binary}: ${failure.message}`));
+      const said = browser.stderr();
+      return reject(new Error('Chromium exited' + (said ? ': ' + said.split('\n').slice(-3).join(' | ') : '')));
+    });
   });
   spawnFailed.catch(() => {});
 
@@ -241,7 +157,7 @@ async function main() {
   return report.consoleErrors.length || report.failedRequests.length || report.exceptions.length ? 1 : 0;
 
   async function run() {
-    const cdp = connect(child);
+    const { cdp } = browser;
     let landed = opts.url;
     for (const [index, width] of opts.widths.entries()) {
       current = `opening the page at ${width} px`;
@@ -319,9 +235,7 @@ async function main() {
         else if (step.do === 'type') await send('Input.insertText', { text: step.value });
         else if (step.do === 'eval') report.evals.push({ width, js: step.value, value: await evaluate(step.value) });
         else if (step.do === 'key') {
-          const event = keyEvent(step.value);
-          await send('Input.dispatchKeyEvent', { type: event.text ? 'keyDown' : 'rawKeyDown', ...event });
-          await send('Input.dispatchKeyEvent', { type: 'keyUp', ...event, text: undefined, unmodifiedText: undefined });
+          await pressKey(send, step.value);
         } else if (step.do === 'hover') {
           const { x, y } = await visible(step.value);
           await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
