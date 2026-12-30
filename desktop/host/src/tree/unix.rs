@@ -250,7 +250,15 @@ mod tests {
         tree.adopt(&*child).unwrap();
         read_until(&mut *reader, "up");
         let pid = child.pid();
-        let list = tree.list();
+        // "up" is written before sh starts sleep: wait for the child rather than race it.
+        let mut list = tree.list();
+        for _ in 0..100 {
+            if list.iter().any(|p| p.ppid == pid && p.image == "sleep") {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            list = tree.list();
+        }
         assert!(list.iter().any(|p| p.pid == pid && p.image == "sh"), "{list:?}");
         assert!(list.iter().any(|p| p.ppid == pid && p.image == "sleep"), "{list:?}");
         assert_eq!(tree.foreground().unwrap().pid, pid); // sh -c runs without job control
