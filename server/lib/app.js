@@ -38,6 +38,7 @@ const { createAuth } = require('./auth');
 // options.inspector: the process inspector (inspector.js) to use instead of this platform's.
 function createApp(cfg, version, options = {}) {
   let baseUrl = options.hookBase || null; // known once the server listens
+  let front = null; // the same, for modules (modules.js)
   const store = createStore(cfg.stateDir);
   const log = createEventLog(cfg.stateDir);
   const events = createEvents(options.events);
@@ -126,7 +127,7 @@ function createApp(cfg, version, options = {}) {
   auth.routes(router.route);
   const modules = loadModules(options.modulesDir || P.join(__dirname, '..', 'modules'),
     { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, gitStats, notices, hooks, hookSettings, terminal: tmux, inspector,
-      quietFinish: quietTurns, keepStopped, auth, agentAuth: createAgentAuth({ launches, workspaces }) });
+      quietFinish: quietTurns, keepStopped, auth, front: () => front, agentAuth: createAgentAuth({ launches, workspaces }) });
 
   let stopping = null;
   return {
@@ -137,7 +138,8 @@ function createApp(cfg, version, options = {}) {
     modules,
     // Parts used by the tests.
     parts: { store, events, workspaces, projects, sessions, launches, tracker, hooks, monitor, tmux, restore },
-    async start(port) {
+    async start(port, gateway = null) {
+      front = { origin: `http://127.0.0.1:${port}`, gateway: !!gateway, cookie: gateway ? gateway.cookie() : '', wsPort: typeof tmux.wsPort === 'function' ? tmux.wsPort : () => tmux.wsPort || 0 };
       baseUrl = options.hookBase || loopbackBase(cfg.bind, port);
       // Both look at what the previous run left, so both begin before any request is served.
       const recovered = workspaces.recover().catch((e) => console.error(`[recover] ${e.stack || e}`));

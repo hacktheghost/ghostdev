@@ -49,6 +49,20 @@ Off by default. What it protects, what stays open and what it does not do: [SECU
 
 Changing the password is step 1 again; it signs every session out, and so does `ghostdev auth logout-all`. `ghostdev auth status` says whether a password is set. No restart is needed for any of the three. To turn the sign-in off: `--auth off` (or remove the variable) and run the installer again.
 
+## Remote access
+
+Off unless `GHOSTDEV_RELAY_URL` is set. Set-up: [remote-access.md](remote-access.md).
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `GHOSTDEV_RELAY_URL` | none | `https://` address of the relay, without a path. `http://` only on this machine |
+| `GHOSTDEV_RELAY_TOKEN` | none | One of the relay's `RELAY_TOKENS`. Not passed to terminals or agents |
+| `GHOSTDEV_RELAY_PAGE_URL` | the relay | Where phones load the page from, when a copy of `relay/shell/` is hosted elsewhere |
+| `GHOSTDEV_RELAY_DEVICE_DAYS` | `30` | A phone that does not connect for this long is unpaired |
+| `GHOSTDEV_RELAY_TARGET` | found by itself | `http://` address of the web app on this machine. Needed when nginx listens elsewhere than `127.0.0.1:7680` |
+
+The relay's own settings are in `relay/relay.env.example`.
+
 ## Agent workspaces
 
 | Variable | Default | Meaning |

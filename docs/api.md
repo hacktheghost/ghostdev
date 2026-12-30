@@ -484,6 +484,18 @@ Web Push to the browser's push service; see [push.md](push.md) for what is sent.
 
 A push is sent for every notice of level `attention` or `error`, and for `info` to the devices that asked, grouped per session. Subscriptions a service reports as gone (`404`, `410`) are deleted. Keys and endpoints are never returned by the API.
 
+## Remote access
+
+Pairing phones through a relay; see [remote-access.md](remote-access.md). Requests that come from a paired phone may only read (`403` `relay.fromPhone`). When it is off the others answer `409` `relay.off`. The event `relay` says that something here changed.
+
+| Endpoint | Body | Notes |
+|---|---|---|
+| `GET /relay` | | `{enabled, relay, page, state, problem, remote, self, pairing, paired, devices}`. `state` is `connecting`, `online` or `refused`; `remote` says that a phone is asking and `self` which; `pairing` is `{id, expires}` or `null`; `paired` the last `{code, device}`; `devices` have `id`, `name`, `created`, `seen`, `connected`. Off: `{enabled: false, problem}` |
+| `POST /relay/pair` | | `{id, link, expires}`: a link for one phone, once, for 10 minutes. Replaces the previous one. `409` `relay.offline` without a connection to the relay |
+| `POST /relay/pair/cancel` | | Ends the code |
+| `POST /relay/revoke` | `{id}` | Unpairs a phone and closes its connections. `404` `relay.notFound` |
+| `POST /relay/rotate` | | New keys for this computer; every phone is unpaired |
+
 ## Timeline
 
 | Endpoint | Query |

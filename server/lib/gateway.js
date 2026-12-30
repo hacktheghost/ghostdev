@@ -200,7 +200,7 @@ function createGateway({ cfg, dispatch, terminal = {}, webRoot, enterKey = '', p
       res.setHeader('Cache-Control', 'no-store');
       sendError(req, res, e);
     }),
-    // For tests: what the cookie must hold.
+    // What the cookie must hold: for requests this server makes to itself (modules/relay.js), and tests.
     cookie: () => `${COOKIE}=${secret}`
   };
 }

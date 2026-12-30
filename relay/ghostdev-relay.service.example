@@ -1,0 +1,27 @@
+# Example. The relay folder in /opt/ghostdev-relay and the settings in /etc/ghostdev-relay.env
+# (relay.env.example; chmod 600). It listens on 127.0.0.1:8787: a proxy in front serves HTTPS.
+[Unit]
+Description=ghostdev relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/node /opt/ghostdev-relay/server.js
+EnvironmentFile=/etc/ghostdev-relay.env
+Environment=RELAY_TRUST_PROXY=1
+DynamicUser=yes
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

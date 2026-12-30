@@ -23,7 +23,7 @@ read_file() { v=$(cat -- "$1"; printf x); v=${v%x}; }
 # Atomically write a status number for the server.
 record() { printf '%s\n' "$2" > "$dir/$1.tmp" && mv -f "$dir/$1.tmp" "$dir/$1"; }
 
-unset GHOSTDEV_BASIC_AUTH GHOSTDEV_TELEGRAM_TOKEN TELEGRAM_BOT_TOKEN GHOSTDEV_PROXMOX_TOKEN_SECRET
+unset GHOSTDEV_BASIC_AUTH GHOSTDEV_TELEGRAM_TOKEN TELEGRAM_BOT_TOKEN GHOSTDEV_PROXMOX_TOKEN_SECRET GHOSTDEV_RELAY_TOKEN
 
 for f in "$dir"/env/*; do
   [ -f "$f" ] || continue

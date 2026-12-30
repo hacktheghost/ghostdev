@@ -67,6 +67,7 @@ The check runs a desktop browser. On a device, try:
 - [ ] **Chat box.** Enter makes a new line, Send sends, the box grows and stays above the keyboard.
 - [ ] **Safe areas in the installed app.** iPhone with a notch or Dynamic Island, upright and on its side: nothing under the status bar, the notch or the home indicator; the status bar text is readable over the top bar.
 - [ ] **Pull and overscroll.** Pulling down at the top of any list, the chat or the terminal never reloads the app or drags the whole page.
+- [ ] **Remote access** ([remote-access.md](remote-access.md)), on iOS and Android over mobile data: scanning the code; pairing inside the Home Screen app; typing in a terminal; locking the phone for a minute and for ten, and coming back; changing from Wi-Fi to mobile data; uploading and downloading a file.
 - [ ] **Push with the app closed**, and that tapping the notification opens the right session ([push.md](push.md)).
 - [ ] **Microphone**: the permission prompt, recognition in your language, and what happens when it is refused ([dictation.md](dictation.md)).
 - [ ] **Paste key**: the clipboard permission prompt on Android and the paste bubble on iOS.
