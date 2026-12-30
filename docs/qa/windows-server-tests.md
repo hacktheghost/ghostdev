@@ -16,7 +16,7 @@ Triage of the first complete run of `cd server && node --test` on Windows: the `
 | Symbolic links: `O_NOFOLLOW` does not exist, and creating a file through a dangling link creates its target | 3 | **Product** | `openNoFollow` (`lib/util.js`), `createNew` (`lib/fsapi.js`), `linkText` (`modules/git/paths.js`) |
 | The path of a pasted image was escaped for a POSIX shell (`C:\\work\\x.png`) | 1 | **Product** | `modules/pastes.js`: as it is, or in double quotes |
 | A prompt longer than a Windows command line (32,767 characters) started a session that ended at once, with no reason | 1 | **Product** | `lib/launch.js` refuses it: 400, `agent.commandTooLong` |
-| Several lines, or a key, sent to a program in the console | 5 | **Open**, see below | Two files keep their tests as `todo` on Windows; the others adapted |
+| Several lines, or a key, sent to a program in the console | 5 | **Product**, fixed but not confirmed, see below | Two files keep their tests as `todo` on Windows; the others adapted |
 | The preview needs the ports of a process, which the server cannot list there | 16 | **Known gap** (501 `preview.unsupported`) | 15 tests skipped with that reason; one entry was the file, cut off |
 | Stand-in programs written as `#!` or `sh` scripts (agent CLIs, `gh`, a recording `git`) | 25 | Test | `test/helpers/programs.js`: Node source behind a small compiled launcher, or a `.cmd` where there is no compiler |
 | Looking for a file named `git` on `PATH` (it is `git.exe`); every test of two files fell with the `before` hook | 25 | Test | `onPath`, `gitOnlyPath` |
@@ -28,6 +28,15 @@ Triage of the first complete run of `cd server && node --test` on Windows: the `
 | File names Windows refuses (`"`, `:`, `*`, bytes that are not UTF-8) | 5 | Test | Names that exist there; the non-UTF-8 one skipped |
 | Links made by a test: the target gets a drive, and git checks links out as text by default | 3 | Test | `core.symlinks` in the sandbox, target read back from the link |
 | `ECONNRESET` instead of a 413 | 2 | Test | The test closed the connection with the body unread. A browser keeps it and gets the answer |
+
+### The run with 776 tests
+
+723 passed, 2 failed, 48 skipped, 3 `todo`. Both failures were in the tests:
+
+| Test | Cause | What was done |
+|---|---|---|
+| `agent-trust.test.js`, end to end: 400 `fs.pathRequired` | The harness copies `process.env` into a plain object, where the variable is `Path`, so `box.env.PATH` was `undefined` and the server had no git. Adding the project failed unnoticed, and the call after it had no project id. The same `PATH` gives the same 400 on Linux | The harness spells it `PATH`; the test checks that the project was added |
+| `assistant.test.js`, "an agent that cannot continue its conversation is started plain": 409 `assistant.agentMissing` | The stand-in agent was `/bin/sh` with a script; the server rightly says it is not installed | A Node script |
 
 ## Also changed in the product
 
@@ -49,11 +58,61 @@ The tests ended after 504 seconds. `node --test` then stayed until the limit of 
 
 ## Open on Windows
 
-**Several lines sent to a session.** A program that asks for bracketed paste did not get the two marks around it (`pastes.test.js`, `terminal-contract.js` case 7), and in Git Bash the first line of three ran by itself (`orch-send.test.js`). For a user this means that a message of several lines may be submitted line by line. The log does not say whether the session host never learns that the program asked, or whether the Windows console drops the marks on their way in. The place to look is `desktop/host/src/screen.rs` and `keys.rs`. Three tests are `todo` on Windows: they run, the summary of the job lists them, and they do not fail it. `pastes.test.js` accepts the text without the marks there. When a screen does not show what a contract test expects, the message now contains the screen.
+**Several lines sent to a session.** Cause found in the sources; the fix is type-checked for Windows and unit-tested on Linux, and has not run on Windows. See "Several lines as one paste" below.
 
 **Ctrl+C, then a line (case 8).** The line typed right after Ctrl+C never appeared in PowerShell. The test now types it again for a few seconds, on the theory that PowerShell discards what was typed while it stops a command. If it still fails, Ctrl+C itself is the suspect, and that is a product bug.
 
 **No preview, no prompt on standard input.** Both are refused with a reason, as before.
+
+## Several lines as one paste
+
+### What the run showed
+
+Case 7 of the contract, a Node program that asks for bracketed paste: `typed "one\\rtwo[201~three\\rfour"`. The whole text arrived, both marks were gone.
+
+### Why
+
+Read in the sources of Windows Terminal, which conhost and ConPTY are built from (tags v1.18, v1.19, v1.21, v1.22 and `main`), and of libuv:
+
+1. **The host does learn that the program asked.** `?2004h` goes through to the terminal side of ConPTY whatever the input mode of the program is: `AdaptDispatch::_ModeParamsHelper`, `XTERM_BracketedPasteMode` returns `!IsConsolePty()` up to v1.21, and from v1.22 output is passed on as it is. `Modes::bracketed_paste`, read from the output, is the right thing to track.
+2. **The marks are dropped on the way in.** `InputStateMachineEngine::ActionCsiDispatch` hands a sequence to the program unchanged only when that has set `ENABLE_VIRTUAL_TERMINAL_INPUT`. Otherwise it translates the ones it knows into keys. `ESC[200~` is not one of them (`_GetGenericVkey`), and nothing is written.
+3. **Node 20 does not set that flag.** Raw mode in its libuv (`src/win/tty.c`) reads key events with `ReadConsoleInputW`. Of the versions looked at, 20.19.2 and 22.12.0 have no terminal input mode and 24.4.0 does (`UV_TTY_MODE_RAW_VT`). A program that sets the flag got its marks before, too.
+
+### The fix
+
+A key event is delivered in either mode. ConPTY accepts one written as `ESC [ Vk;Sc;Uc;Kd;Cs;Rc _` (win32-input-mode, `doc/specs/#4999` in the Windows Terminal repository) and announces that with `?9001h` when it starts. So on Windows, once `?9001h` has been seen, `keys::for_console` writes each character of a mark as such an event: virtual key 0 and the character, the events conhost itself makes for a sequence it passes on. It is applied where a session's input is written, so a paste made in the browser terminal is covered as well as `send`. A console that never says `?9001h` gets the marks as before.
+
+What this does not solve:
+
+- A program that never asks for bracketed paste, PowerShell's line editor among them, still gets one Enter per line. That is the same on Linux.
+- A program that is blocked in a read with terminal input on may get the `ESC` of a mark in a read of its own, with the rest right behind it. A program that takes a lone `ESC` for the Escape key without waiting would be misled. Node waits on the console handle instead and is not affected.
+
+### `orch-send.test.js`
+
+Git Bash is another matter: the MSYS2 runtime does set the flag (`fhandler/console.cc`, `set_input_mode`), so the marks should have reached it before. The likely cause is the test. It pasted as soon as it saw the output of its first command, before the next prompt, and bash has bracketed paste off between the two; the prompt of Git Bash takes a while. The test now waits for the prompt. This is an inference: the log does not contain the screen.
+
+"an escape sequence cannot close the paste early" is the third `todo`. It already passed on Windows, but proves little there: it only checks that a file does not exist after 700 ms. It needs the first test to pass; there is nothing of its own to fix.
+
+### What to look at in the next run
+
+- All three `ok`: take the `todo` off both files, and let `pastes.test.js` ask for the marks on Windows too.
+- Case 7 still prints `typed "one...` without marks: log the first bytes of a session. If they have no `ESC[?9001h`, the console is older than win32-input-mode, and a newer `conpty.dll` with its `OpenConsole.exe` next to the binary is the way out (`portable-pty` loads one if it is there).
+- Case 7 prints the marks as `ESC[0;0;27...` text: the console did not parse the events.
+- Only `orch-send` fails: print the screen and `bind -v | grep bracketed` in that shell.
+
+## What the skipped tests say
+
+48 skipped in the run with 776 tests. Missing on Windows:
+
+| Skipped | Tests | What is missing |
+|---|---|---|
+| `preview.test.js`, and "/proc: the ports the processes below a pid listen on" | 16 | The preview. The session host already answers `ports` on Windows (`GetExtendedTcpTable`) and `host-driver.js` has the call; `lib/inspector.js` does not use it and answers 501 |
+| "/proc: Claude is found in the process tree of a pane" | 1 | Finding Claude Code under another program, in a session ghostdev did not start. On Windows only the name of the program in front counts |
+| "a session closed in tmux while the server was down was closed by the user, not lost in a reboot" | 1 | Not Windows but the session host, on every system: it does not say when it started, so a session closed while the server was down is offered again. Fails on Linux too with `GHOSTDEV_TEST_TERMINAL=host` and the skip removed |
+
+"after a reboot it is not started by itself, and opening it resumes" (`assistant.test.js`) is skipped as a tmux test but is not one: with the skip removed it passes on the session host on Linux. It has not been tried on Windows.
+
+The other 29 are not missing features: 17 cases of the contract on tmux, 2 more tests of tmux itself, 2 of `run-agent.sh`, 5 marked POSIX only, and 3 that need Chromium.
 
 ## Private files
 
