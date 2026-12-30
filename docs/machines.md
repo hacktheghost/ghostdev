@@ -10,7 +10,7 @@ Nothing of this is on until you add a machine or let one in.
 
 Both need a ghostdev with this feature, and the one you sit at must be able to reach the other: same network, a VPN, or a [reverse proxy](reverse-proxy.md#other-machines).
 
-1. On the **other** machine: Settings, **Machines**, **Let another machine in**. It shows a line like `https://dev.example.com/#gd-…`.
+1. On the **other** machine: Settings, Remote access and machines, **Machines**, **Let another machine in**. It shows a line like `https://dev.example.com/#gd-…`.
 2. On **this** one: Settings, Machines, **Add a machine**, and paste the line.
 
 The line works once, for 10 minutes. If the other machine was opened as `localhost`, replace that part with the address this one reaches it at, and keep what follows the `#`.

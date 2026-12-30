@@ -75,6 +75,14 @@ A phone's keyboard edits a text field: it composes words, replaces them (predict
 - The Paste key needs the browser's clipboard permission; where it is refused (or over plain HTTP) it opens a box to paste into by hand.
 - ghostdev turns off autocorrect, capitals, spelling and saved-text suggestions for the terminal's input, but cannot switch off a keyboard's predictions.
 
+## Where things are on a phone
+
+- **Settings** (the "more" menu) fill the screen: the list of sections with a search field, then one section with a way back.
+- **Side panel**: the open panel shows its name, the others their icon. Those that do not fit are in the "..." menu, which lists all of them by name. No row of tabs scrolls sideways without saying so.
+- **Top bar**: the worst of the machine and its host when it is in trouble, and a usage limit once it is reached. The rest is under "more": node status and usage limits.
+
+`scripts/ui-reach-check.mjs` holds these places to it, on phones, tablets and desktops, in the four languages: a control that is cut off, covered, or behind a hidden scrollbar is a failure.
+
 ## The check
 
 ```sh

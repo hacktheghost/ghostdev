@@ -1,5 +1,5 @@
-// The foot of the sidebar: the views that are not a workspace (crews, task board, overview,
-// automations, agent setup). Each button runs a palette command, and shows only when that
+// The foot of the sidebar: the views that are not a workspace (overview, task board,
+// crews, issues, automations, agent setup), by how often they are opened. Each button runs a palette command, and shows only when that
 // command applies, so nothing here leads to an empty place.
 import * as store from '../core/store.js';
 import { $, h, icon } from '../core/dom.js';
@@ -8,10 +8,10 @@ import { COMMANDS } from '../app/commands.js';
 import * as wb from '../workbench/index.js';
 
 const TOOLS = [
-  ['or.crews', 'toolCrews'],
-  ['or.board', 'toolBoard'],
-  ['fg.issues', 'toolIssues'],
   ['in.overview', 'toolOverview'],
+  ['or.board', 'toolBoard'],
+  ['or.crews', 'toolCrews'],
+  ['fg.issues', 'toolIssues'],
   ['or.automations', 'toolAutomations'],
   ['harness.open', 'toolAgentSetup'],
 ];

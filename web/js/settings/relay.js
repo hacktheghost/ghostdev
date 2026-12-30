@@ -7,7 +7,7 @@ import { subscribe } from '../core/live.js';
 import { qrPath } from '../core/qr.js';
 import { onLang, t } from '../i18n/index.js';
 import { askDialog, createDialog, dialogHead, dialogShowing, openDialog } from '../ui/dialog.js';
-import { closePopovers } from '../ui/menu.js';
+import { actionRow, addToSection } from './surface.js';
 import { fail, toast } from '../ui/toast.js';
 
 const POLL_MS = 3000; // the event says it first; this is for when events do not arrive
@@ -125,7 +125,7 @@ export function openRelay() {
   load();
 }
 
-/** Adds the button after `anchor`, in the settings popover. */
-export function initRelay(anchor) {
-  anchor.after(h('button', { type: 'button', class: 'btn wide', id: 'set-relay', 'data-i18n': 'relay', text: t('relay'), onclick: () => { closePopovers(); openRelay(); } }));
+/** Its row in the settings. */
+export function initRelay() {
+  addToSection('remote', actionRow({ id: 'set-relay', title: 'relay', hint: 'set_relayHint', open: openRelay }));
 }

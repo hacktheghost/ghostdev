@@ -87,7 +87,7 @@ for (const width of widths) {
   const run = spawnSync(process.execPath, [join(here, 'ui-shot.mjs'), entry, '--width', width, '--timeout', '120000', '--allow', 'tty/ticket 501', '--allow', 'browser/do 409',
     '--eval', `import('/js/workbench/index.js').then((m) => { m.select(${q(ws.id)}); return m.currentWorkspace()?.name; })`,
     '--eval', `document.querySelector('#right')?.offsetParent ? 'panel open' : (document.querySelector('#right-toggle').click(), 'opened panel')`,
-    '--click', '#panel-tab-agent-browser', '--wait', '.ab-fill .or-state', '--eval', mode('closed'), '--shot', `${out}-empty`,
+    '--click', '#panel-tab-agent-browser || #right-more', '--click-if', '#panel-menu-agent-browser', '--wait', '.ab-fill .or-state', '--eval', mode('closed'), '--shot', `${out}-empty`,
 
     // The agent opens a page and works on it.
     '--eval', does(`open ${url}${phone ? ' --size phone' : ''}`), '--wait', picture, '--eval', tab('Orders'),
@@ -113,7 +113,7 @@ for (const width of widths) {
     ...(!phone && previewOrigin ? ['--click', '.ab-view.is-large .ab-bar > .iconbtn', '--wait', '.menu', '--click', '.menu button', '--wait', '.or-browser-frame', '--sleep', '1500',
       '--eval', `document.querySelector('.or-browser-port').value + ' ' + document.querySelector('.or-browser-pick').disabled`, '--shot', `${out}-pick`] : []),
     ...(phone ? ['--click', '#right-close'] : []),
-    '--eval', `(document.querySelector('#settings-pop').showPopover(), 'settings')`, '--wait', '#ab-settings', '--eval', `(document.querySelector('#ab-settings').scrollIntoView(), 'shown')`, '--sleep', '300', '--shot', `${out}-settings`,
+    '--click', '#settings-button || #more-button', '--click-if', '#more-settings', '--click', '#settings-tab-browser', '--wait', '#ab-settings', '--sleep', '300', '--shot', `${out}-settings`,
   ], { stdio: 'inherit' });
   status = Math.max(status, run.status ?? 2);
   const read = (name) => (existsSync(file(name)) ? readFileSync(file(name), 'utf8') : '');

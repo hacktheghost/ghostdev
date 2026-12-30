@@ -95,6 +95,12 @@ async function page({ width, height, phone }) {
     },
     seen: (selector) => `(() => { const el = document.querySelector(${JSON.stringify(selector)}); const r = el && el.getBoundingClientRect(); return !!r && r.width > 0 && r.height > 0; })()`,
     async click(selector) { await p.until(selector, p.seen(selector)); await p.eval(`document.querySelector(${JSON.stringify(selector)}).click()`); },
+    // A real click where the control is, which fails to do anything if something else is there.
+    async press(selector) {
+      await p.until(selector, p.seen(selector));
+      const { x, y } = await p.eval(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    },
     async shot(name) {
       await sleep(350);
       const { data } = await send('Page.captureScreenshot', { format: 'png' });
@@ -117,10 +123,9 @@ async function main() {
   const computer = await page({ width: 1280, height: 900 });
   await computer.goto(origin);
   await computer.until('the app', READY);
-  // Opened again until the button is there: a terminal that takes the focus as it loads closes
-  // an open popover.
-  await computer.until('the settings, open', "(() => { const p = document.querySelector('#settings-pop'); if (!p.matches(':popover-open')) p.showPopover(); const r = document.querySelector('#set-relay')?.getBoundingClientRect(); return !!r && r.width > 0 && r.height > 0; })()");
-  await computer.eval("document.querySelector('#set-relay').click()");
+  await computer.press('#settings-button');
+  await computer.press('#settings-tab-remote');
+  await computer.press('#set-relay');
   await computer.until('the relay to be connected', "document.querySelector('.relay-state')?.dataset.state === 'online'");
   await computer.click('#relay-pair');
   await computer.until('the code', computer.seen('.relay-qr'));

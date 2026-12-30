@@ -13,11 +13,15 @@
 }
 #right-resize { position: absolute; top: 0; bottom: 0; left: 0; width: 0; }
 .right-head { flex: none; display: flex; align-items: flex-end; gap: 2px; height: var(--tabs); padding: 0 4px 0 8px; border-bottom: 1px solid var(--line); }
-.right-tabs { flex: 1; min-width: 0; display: flex; align-self: stretch; gap: 2px; overflow-x: auto; scrollbar-width: none; }
-.right-tabs::-webkit-scrollbar { display: none; }
-.panel-tab-button { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 9px; border-bottom: 2px solid transparent; border-top: 2px solid transparent; font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.right-tabs { flex: 1; min-width: 0; display: flex; align-self: stretch; gap: 2px; overflow: hidden; }
+.panel-tab-button { position: relative; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 9px; border-bottom: 2px solid transparent; border-top: 2px solid transparent; font-size: 12px; color: var(--text-3); white-space: nowrap; }
 .panel-tab-button:hover { color: var(--text); }
 .panel-tab-button.active { color: var(--text); border-bottom-color: var(--text-2); font-weight: 600; }
+.panel-tab-button > .icon { width: 15px; height: 15px; }
+/* Not every name fits: the open panel keeps its own, the rest are icons (panels/host.js). */
+.is-compact .panel-tab-button:not(.active) { justify-content: center; min-width: 32px; padding: 0 8px; }
+.is-compact .panel-tab-button:not(.active) .panel-tab-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.is-compact .panel-tab-button:not(.active) .tab-badge { position: absolute; top: 2px; right: 1px; min-width: 13px; height: 13px; padding: 0 3px; font-size: 9.5px; line-height: 13px; }
 .tab-badge { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--surface-2); color: var(--text-2); font-size: 10.5px; font-weight: 600; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
 .right-head > .iconbtn { align-self: center; width: calc(var(--tabs) - 6px); height: calc(var(--tabs) - 6px); color: var(--text-3); }
 .right-head > .iconbtn:hover { color: var(--text); }

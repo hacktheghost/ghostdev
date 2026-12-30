@@ -1,4 +1,4 @@
-// Web Push on this device: the switch and the test button in the settings popover, the
+// Web Push on this device: the switch and the test button in the settings, the
 // subscription behind them, and opening the session of a notification that was clicked
 // (the service worker, sw.js, shows them). What is sent and to whom: docs/push.md.
 import { h } from '../core/dom.js';
@@ -149,11 +149,11 @@ function openFromHash() {
   else if (where.startsWith('w:')) open({ workspaceId: id });
 }
 
-/** Adds the controls after `anchor` (a row of the settings popover) and starts listening. */
+/** Adds the controls after `anchor` (a row of the settings) and starts listening. */
 export function initPush(anchor) {
   const input = h('input', { type: 'checkbox', id: 'set-push' });
   const note = h('p', { class: 'field-hint', id: 'push-note', role: 'status', hidden: true });
-  const test = h('button', { type: 'button', class: 'btn wide', id: 'push-test', 'data-i18n': 'pushTest', text: t('pushTest'), hidden: true });
+  const test = h('button', { type: 'button', class: 'btn', id: 'push-test', 'data-i18n': 'pushTest', text: t('pushTest'), hidden: true });
   const row = h('label', { class: 'field check' },
     h('span', {}, h('span', { 'data-i18n': 'pushDevice', text: t('pushDevice') }), h('small', { 'data-i18n': 'pushDeviceHint', text: t('pushDeviceHint') })),
     input);

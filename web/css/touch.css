@@ -9,6 +9,8 @@
   .tab.active .tab-more { width: 40px; height: 40px; margin-right: 0; }
   .topbar-tabs .tablist { height: calc(100% - 2px); }
   .panel-tab-button { padding: 0 12px; }
+  .right-tabs.is-compact .panel-tab-button:not(.active) { min-width: 42px; padding: 0 12px; }
+  .right-tabs.is-compact .panel-tab-button.active { padding: 0 8px; }
   .side-head { min-height: 44px; padding-top: 4px; }
   .side-head .iconbtn { width: 44px; height: 40px; }
   .item.is-project { min-height: 40px; }
@@ -53,6 +55,7 @@
   .ch-tabs .ch-count, .ch-group .ch-count, .ch-counter, .df-pos { font-size: 12px; }
   .tab-main, .panel-tab-button, .seg, .search, .usage, .drag-ghost { font-size: 13px; }
   .tab-badge, .or-row-badge { font-size: 12px; min-width: 20px; height: 20px; line-height: 20px; border-radius: 10px; }
+  .is-compact .panel-tab-button:not(.active) .tab-badge { min-width: 16px; height: 16px; line-height: 16px; }
 }
 @media (pointer: coarse) {
   .brand { min-width: 40px; justify-content: center; }

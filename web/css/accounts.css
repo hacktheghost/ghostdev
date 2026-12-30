@@ -99,10 +99,6 @@
 .acc-end.warn .icon { color: var(--warn); }
 
 @media (max-width: 799px), (pointer: coarse) and (max-height: 500px) and (max-width: 960px) {
-  /* In a phone's bar there is room for one thing about limits: that one has been reached. */
-  .bar .usage.is-reached:not([hidden]) { display: flex; order: 4; height: var(--bar); padding: 0 6px; }
-  .bar .usage.is-reached ~ .usage.is-reached { display: none; }
-  .usage.is-reached .usage-label { max-width: 72px; overflow: hidden; text-overflow: ellipsis; }
   .acc-accounts, .acc-more { padding-left: 0; }
   .acc-resume { margin-left: 0; }
   .acc-flow { right: 8px; top: calc(var(--app-top, 0px) + var(--bar) + env(safe-area-inset-top) + 8px); }

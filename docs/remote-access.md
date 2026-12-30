@@ -52,7 +52,7 @@ Turn on the [built-in sign-in](configuration.md#built-in-sign-in) too if others 
 
 ## 3. Pair a phone
 
-1. On the computer: Settings, Remote access, **Pair a phone**.
+1. On the computer: Settings, Remote access and machines, **Remote access**, **Pair a phone**.
 2. Scan the code with the phone's camera, open the link, give the phone a name and press **Pair**.
 
 The code works once, for 10 minutes. The phone stays paired until you unpair it or it goes 30 days without connecting.

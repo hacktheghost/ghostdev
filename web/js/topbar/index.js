@@ -9,8 +9,11 @@ import { withMachine } from '../machines/index.js';
 import * as wb from '../workbench/index.js';
 import * as panels from '../panels/host.js';
 import { openPalette } from '../palette/index.js';
-import { renderDetails, renderStats } from './status.js';
-import { METERS, hasUsage, renderUsage, renderUsageDetails, usageHint } from './usage.js';
+import { schedule } from '../core/emitter.js';
+import { narrow } from '../terminal/keybar.js';
+import { openSettings } from '../settings/surface.js';
+import { renderDetails, renderStats, renderTrouble } from './status.js';
+import { METERS, renderLimits, renderUsage, renderUsageDetails, usageHint } from './usage.js';
 
 // Popovers open under the button that asked for them, kept inside the window.
 export function anchorPopover(pop, button) {
@@ -34,9 +37,6 @@ function showPopover(popId, anchor) {
   pop.showPopover();
 }
 
-export function openSettings() {
-  showPopover('settings-pop', $('settings-button').offsetParent ? $('settings-button') : $('more-button'));
-}
 export function openInbox() {
   showPopover('inbox-pop', $('inbox-button'));
 }
@@ -44,17 +44,36 @@ export function openStatus() {
   showPopover('status-pop', $('more-button').offsetParent ? $('more-button') : $('brand'));
 }
 
-const SERVICE_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', qwen: 'Qwen Code' };
+// What folds first when the bar runs out of room, until the search field has its own:
+// the host's meters and then this machine's into the trouble chip, the meters of the services
+// into one button, the machine's name into its icon. Measured, not guessed from the width: how
+// much there is depends on the services in use and on the language.
+const FOLDS = ['fit-host', 'fit-stats', 'fit-limits', 'fit-label'];
+const SEARCH_ROOM = 300;
+function fitBar() {
+  const bar = $('topbar');
+  const fits = () => $('search-button').offsetWidth >= SEARCH_ROOM && bar.scrollWidth <= bar.clientWidth;
+  bar.classList.remove(...FOLDS);
+  renderTrouble();
+  if (narrow.matches) return; // the phone's bar has its own arrangement (css/topbar.css)
+  for (const fold of FOLDS) {
+    if (fits()) return;
+    bar.classList.add(fold);
+    renderTrouble();
+  }
+}
+const refit = () => schedule(fitBar);
 
 function moreMenu() {
   openMenu([
-    { label: t('commandPalette'), icon: 'search', action: openPalette },
-    store.data.stats?.files !== false && { label: t('files'), icon: 'folder', action: () => panels.toggle('files') },
-    { label: t('rightPanel'), icon: 'panel', action: () => panels.toggle() },
+    { id: 'more-search', label: t('commandPalette'), icon: 'search', action: openPalette },
+    store.data.stats?.files !== false && { id: 'more-files', label: t('files'), icon: 'folder', action: () => panels.toggle('files') },
+    { id: 'more-panel', label: t('rightPanel'), icon: 'panel', action: () => panels.toggle() },
     '-',
-    { label: t('nodeStatus'), icon: 'info', action: openStatus },
-    ...METERS.map(([id, button]) => hasUsage(id) && { label: t('usageTitleOf', { service: SERVICE_NAMES[id] }), icon: 'gauge', hint: usageHint(id), info: true, action: () => showPopover(button + '-pop', $('more-button')) }),
-    { label: t('settings'), icon: 'settings', action: openSettings },
+    { id: 'more-status', label: t('nodeStatus'), icon: 'info', action: openStatus },
+    usageHint() && { id: 'more-limits', label: t('limitsTitle'), icon: 'gauge', hint: usageHint(), info: true, action: () => showPopover('limits-pop', $('more-button')) },
+    '-',
+    { id: 'more-settings', label: t('settings'), icon: 'settings', action: () => openSettings() },
   ], $('more-button'));
 }
 
@@ -89,22 +108,26 @@ export function relabel() {
   renderDetails();
   renderChrome();
   setText($('search-shortcut'), keyLabel('Mod+K'));
+  refit();
 }
 
 export function init() {
-  wirePopover('status-pop', [$('brand'), $('stats')], renderDetails);
+  wirePopover('status-pop', [$('brand'), $('stats'), $('machine-trouble')], renderDetails);
   for (const [id, button] of METERS) wirePopover(button + '-pop', [$(button)], () => renderUsageDetails(id));
+  wirePopover('limits-pop', [$('limits-button')], () => renderLimits($('limits-body')));
   wirePopover('inbox-pop', [$('inbox-button')]);
-  wirePopover('settings-pop', [$('settings-button')]);
+  $('settings-button').addEventListener('click', () => openSettings());
   $('search-button').addEventListener('click', openPalette);
   $('files-toggle').addEventListener('click', () => panels.toggle('files'));
   $('right-toggle').addEventListener('click', () => panels.toggle());
   $('more-button').addEventListener('click', moreMenu);
   for (const button of $('mode-switch').children) button.addEventListener('click', () => wb.setMode(button.dataset.mode));
   $('offline').addEventListener('click', () => refreshAll());
-  store.on('stats', () => { renderStats(); renderChrome(); });
-  store.on('usage', renderUsage);
-  store.on('online', renderOnline);
+  store.on('stats', () => { renderStats(); renderChrome(); refit(); });
+  store.on('usage', () => { renderUsage(); refit(); });
+  store.on('online', () => { renderOnline(); refit(); });
+  window.addEventListener('resize', refit);
+  narrow.addEventListener('change', refit);
   store.on('workspaces', renderChrome);
   wb.onWorkbench('select', renderChrome);
   wb.onWorkbench('mode', renderChrome);

@@ -14,7 +14,7 @@ import { openMenu } from '../ui/menu.js';
 import { askDialog } from '../ui/dialog.js';
 import { fail, failTexts, toast } from '../ui/toast.js';
 import { narrow, coarsePointer } from '../terminal/keybar.js';
-import { openSettings } from '../topbar/index.js';
+import { openSettings, registerSection } from '../settings/surface.js';
 import { noticeTexts } from '../topbar/inbox.js';
 import { sessionLabel } from '../sessions/labels.js';
 import { openPeek } from '../sessions/peek.js';
@@ -325,7 +325,7 @@ function menuItems() {
       saveSetting('ghostRest', { side: rest.side === 'left' ? 'right' : 'left', y: rest.y });
       place({ animate: true });
     } },
-    { label: t('ghost_settings'), icon: 'settings', action: () => { openSettings(); $('ghost-settings')?.scrollIntoView({ block: 'nearest' }); } },
+    { label: t('ghost_settings'), icon: 'settings', action: () => openSettings('ghost') },
   ];
 }
 
@@ -635,7 +635,7 @@ function renderBanner(state) {
     const known = 'ghost_err_' + s.error.code;
     text = t(known) !== known ? t(known) : t('ghost_failed', { message: s.error.message });
     tone = 'error';
-    action = s.error.code === 'assistant.noAgent' ? null : s.error.code?.startsWith('assistant.agent') ? button(t('ghost_settings'), () => { openSettings(); }) : button(t('ghost_retry'), () => data.open().catch(fail));
+    action = s.error.code === 'assistant.noAgent' ? null : s.error.code?.startsWith('assistant.agent') ? button(t('ghost_settings'), () => openSettings('ghost')) : button(t('ghost_retry'), () => data.open().catch(fail));
   } else if (state === 'error') { text = t('ghost_crashed'); tone = 'error'; action = button(t('ghost_restart'), () => data.restart(false).catch(fail)); }
   else if (s.restartNeeded) { text = t('ghost_restartNeeded'); action = button(t('ghost_restart'), () => data.restart(true).catch(fail)); }
   else if (s.state === 'starting' || pumping && s.state !== 'running') text = t('ghost_starting', { agent: agentName() });
@@ -743,8 +743,6 @@ const repaint = () => schedule(render);
 // ---- settings ------------------------------------------------------------------------
 
 function buildSettings() {
-  const pop = $('settings-pop');
-  if (!pop || $('ghost-settings')) return;
   const enabled = h('input', { type: 'checkbox', id: 'ghost-set-enabled' });
   const agent = h('select', { id: 'ghost-set-agent' });
   const model = h('input', { type: 'text', id: 'ghost-set-model', class: 'mono', maxlength: '100', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off' });
@@ -763,9 +761,9 @@ function buildSettings() {
   };
   const privacy = h('p', { class: 'field-hint', dataset: { ghostText: 'ghost_setPrivacy' } });
   const missing = h('p', { class: 'note', id: 'ghost-set-missing' });
-  const box = h('fieldset', { id: 'ghost-settings', class: 'gh-settings' }, h('legend', { class: 'field-label', dataset: { ghostText: 'ghost_setTitle' } }),
+  const box = h('fieldset', { id: 'ghost-settings', class: 'gh-settings set-group' },
     fields.enabled, fields.agent, fields.model, fields.mode, fields.speak, fields.level, missing, privacy);
-  (pop.querySelector('#set-agents') || pop.querySelector('details') || pop.lastElementChild).before(box);
+  registerSection({ id: 'ghost', title: 'ghost_setTitle', icon: 'ghost', order: 70, build: (body) => body.append(box), when: () => data.ghost.supported });
 
   enabled.addEventListener('change', () => data.configure({ enabled: enabled.checked }).then(() => { if (!enabled.checked) close(); }, (e) => { fail(e); sync(); }));
   // A model belongs to its agent: another one starts with its own default.

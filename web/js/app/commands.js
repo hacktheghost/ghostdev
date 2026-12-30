@@ -13,7 +13,8 @@ import { openNewWorkspace } from '../workspaces/new-dialog.js';
 import { openAddProject, openProjectSettings } from '../workspaces/projects.js';
 import { openAgents } from '../settings/agents.js';
 import { openAccounts } from '../settings/accounts.js';
-import { openInbox, openSettings } from '../topbar/index.js';
+import { openInbox } from '../topbar/index.js';
+import { openSettings } from '../settings/surface.js';
 import { byId, machineName, machineOf } from '../machines/index.js';
 import { openMachines } from '../machines/dialog.js';
 import { windowCommands } from './window-commands.js';
@@ -43,10 +44,10 @@ export const COMMANDS = [
   { id: 'view.search', title: () => t('searchInFiles'), icon: 'search', key: { code: 'KeyF', shift: true }, hint: keyLabel('Alt+Shift+F'), run: () => panels.open('search'), when: () => panels.hasPanel('search') },
   { id: 'view.info', title: () => t('showInfo'), icon: 'info', run: () => panels.open('info') },
   { id: 'sessions.next', title: () => t('peekNextWaiting'), icon: 'eye', key: { code: 'KeyA' }, hint: keyLabel('Alt+A'), run: nextWaiting },
-  { id: 'sessions.all', title: () => t('allSessions'), icon: 'sessions', run: allSessions },
+  { id: 'sessions.all', title: () => t('cmd_sessions'), icon: 'sessions', run: allSessions },
   { id: 'inbox.open', title: () => t('openInbox'), icon: 'inbox', run: openInbox },
-  { id: 'settings.open', title: () => t('openSettings'), icon: 'settings', run: openSettings },
-  { id: 'accounts.manage', title: () => t('acc_manage'), icon: 'agent', run: openAccounts, when: () => store.data.supported },
+  { id: 'settings.open', title: () => t('openSettings'), icon: 'settings', run: () => openSettings() },
+  { id: 'accounts.manage', title: () => t('cmd_accounts'), icon: 'agent', run: openAccounts, when: () => store.data.supported },
   { id: 'agents.manage', title: () => t('manageAgents'), icon: 'agent', run: openAgents, when: () => store.data.supported },
   { id: 'machines.manage', title: () => t('mc_manage'), icon: 'desktop', run: () => openMachines() },
   { id: 'machines.add', title: () => t('mc_add'), icon: 'plus', run: () => openMachines({ add: true }) },
@@ -57,6 +58,20 @@ export const COMMANDS = [
   { id: 'ws.delete', title: () => t('deleteWorkspaceNamed', { name: wb.currentWorkspace().name }), icon: 'trash', run: () => actions.remove(wb.currentKey()), when: () => !!wb.currentWorkspace() },
   ...windowCommands,
 ];
+
+// The heading a command is listed under, by the start of its id; the first that fits. What is
+// new and unknown here goes under "Open".
+const GROUPS = [
+  ['create', /^(workspace\.new|project\.add|terminal\.new|session\.new|or\.(fanout|task|automation|crew\.\w+)|fg\.fromIssue)$/],
+  ['here', /^(ws\.|in\.(activity|checkpoints?|checks|runChecks)$|fg\.pr$|or\.compare$|files\.attach$)/],
+  ['agents', /^(agent\.|chat\.|session\.face|ghost\.)/],
+  ['panels', /^(view\.(panel|files|changes|search|info)$|browser\.)/],
+  ['windows', /^(tab\.|pane\.|win\.|view\.(sidebar|mode)$)/],
+  ['settings', /^(settings|accounts|agents|machines)\./],
+];
+const groupOf = (id) => GROUPS.find(([, fits]) => fits.test(id))?.[0] || 'open';
+// Panels with a command (and a shortcut) of their own are not listed twice.
+const OWN_COMMAND = new Set(['files', 'changes', 'search', 'info', 'agent-browser']);
 
 const keys = (...specs) => specs.map(keyLabel).join('  ');
 export const shortcutList = () => [
@@ -124,9 +139,9 @@ export function paletteItems() {
     { id: 'project:new:' + p.id, group: 'project', title: t('newWorkspaceIn', { name: p.name }), subtitle: [machineName(p.id), t('project')].filter(Boolean).join(' · '), icon: 'plus', run: () => openNewWorkspace({ projectId: p.id }) },
     { id: 'project:settings:' + p.id, group: 'project', title: t('projectSettings', { name: p.name }), subtitle: [machineName(p.id), t('project')].filter(Boolean).join(' · '), icon: 'settings', run: () => openProjectSettings(p.id) },
   ]);
-  const panelItems = panels.panelList().map((p) => ({ id: 'panel:' + p.id, group: 'panel', title: t('showPanelNamed', { name: p.title(t) }), subtitle: t('panel'), icon: p.icon, run: () => panels.open(p.id) }));
-  const commands = COMMANDS.filter((c) => !c.when || c.when()).map((c) => ({ id: 'cmd:' + c.id, group: 'action', title: c.title(), icon: c.icon, hint: c.hint, run: c.run }));
-  return [...workspaceItems(current), ...sessionItems(current), ...projects, ...panelItems, ...commands];
+  const panelItems = panels.panelList().filter((p) => !OWN_COMMAND.has(p.id)).map((p) => ({ id: 'panel:' + p.id, group: 'action', section: 'panels', title: t('showPanelNamed', { name: p.title(t) }), icon: p.icon, run: () => panels.open(p.id) }));
+  const commands = COMMANDS.filter((c) => !c.when || c.when()).map((c) => ({ id: 'cmd:' + c.id, group: 'action', section: groupOf(c.id), title: c.title(), icon: c.icon, hint: c.hint, run: c.run }));
+  return [...workspaceItems(current), ...sessionItems(current), ...projects, ...commands, ...panelItems];
 }
 
 export function init() {

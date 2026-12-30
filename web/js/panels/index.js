@@ -1,4 +1,4 @@
-// Registered panels, in tab order. A panel is
+// Registered panels (the order of their tabs is order.js). A panel is
 //   { id, title(t), icon, where: 'right', badge?(ctx), mount(container, ctx), strings? }
 // and mount returns { update(ctx), destroy() }. To add one: import it here and link its
 // stylesheet (web/css/<id>.css) from index.html.
@@ -60,7 +60,7 @@ import('../forge/index.js')
   .catch((error) => console.warn('Forge browser not loaded:', error.message));
 
 // The browser agents drive (ghostdev browser), live, next to the ports.
-import('../agent-browser/index.js')
+const browser = import('../agent-browser/index.js')
   .then((module) => module.init((panel) => register(panel, (panels.findIndex((p) => p.id === 'preview') + 1) || panels.length)))
   .then(renderTools)
   .catch((error) => console.warn('Agent browser not loaded:', error.message));
@@ -71,6 +71,9 @@ import('../drop/app.js')
   .catch((error) => console.warn('Files for agents not loaded:', error.message));
 
 // Ghost, the assistant that sees every workspace (a floating mascot and its panel).
-import('../assistant/index.js')
+const assistant = import('../assistant/index.js')
   .then((module) => module.init())
   .catch((error) => console.warn('Assistant not loaded:', error.message));
+
+// Settled once the modules that add a section to the settings have added it, or failed to.
+export const settingsWhole = Promise.all([browser, assistant]);

@@ -44,7 +44,7 @@ test('the steps of a sign-in follow what the program printed', () => {
 
 test('every string of this view exists in four languages, and none is left over', () => {
   const js = new URL('../../', import.meta.url);
-  const files = ['settings/accounts.js', 'settings/accounts-flow.js', 'topbar/usage.js', 'topbar/index.js', 'ui/limit-warning.js', 'sidebar/index.js', 'settings/popover.js', 'app/commands.js'];
+  const files = ['settings/accounts.js', 'settings/accounts-flow.js', 'topbar/usage.js', 'topbar/index.js', 'ui/limit-warning.js', 'sidebar/index.js', 'settings/controls.js', 'app/commands.js'];
   const source = files.map((f) => readFileSync(new URL(f, js), 'utf8')).join('\n') + readFileSync(new URL('../index.html', js), 'utf8');
   const used = [...source.matchAll(/['"`](acc_\w*[A-Za-z0-9])['"`]/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(used)].filter((k) => !(k in table)), []);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { level, machineOf, metrics, percent, troubleOf, worstOf } from '../machine-model.js';
+import { level, machineOf, metrics, percent, troubleOf, worstOf, worstTrouble } from '../machine-model.js';
 
 const vm = { cpu: 12, mem: { used: 1, total: 2 }, disk: { used: 1, total: 4 }, label: 'devbox', uptime: 100 };
 const node = { cpu: 90, mem: { used: 1, total: 8 }, disk: { used: 1, total: 8 }, node: 'pve', at: 123 };
@@ -33,6 +33,14 @@ test('a phone shows only what is in trouble, of the VM and the node', () => {
   assert.deepEqual(troubleOf(hot), [['cpu', 88], ['cpu', 90]]);
   assert.equal(worstOf(hot), 90);
   assert.equal(worstOf({ vm, node: null }), 50);
+});
+
+test('the chip says the worst trouble and whose it is', () => {
+  assert.equal(worstTrouble({ vm, node: null }), null);
+  assert.deepEqual(worstTrouble({ vm, node }), { key: 'cpu', pct: 90, scope: 'node' });
+  const hot = { ...vm, cpu: 95 };
+  assert.deepEqual(worstTrouble({ vm: hot, node }), { key: 'cpu', pct: 95, scope: 'vm' });
+  assert.deepEqual(worstTrouble({ vm: hot, node }, 'node'), { key: 'cpu', pct: 90, scope: 'node' }, 'its own meters already say the rest');
 });
 
 test('a stale node is still shown (greyed) but a missing one is not', () => {

@@ -202,6 +202,7 @@ export function init() {
   if (status.mode !== 'password') return;
   onUnauthorized(ended);
   $('auth-box').hidden = false;
+  $('auth-off').hidden = true;
   $('auth-logout').addEventListener('click', () => signOut(false));
   $('auth-logout-all').addEventListener('click', () => signOut(true));
   relabelBox();

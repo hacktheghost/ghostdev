@@ -264,11 +264,13 @@ if (user && password) {
     // The overflow menu exists only on a narrow screen; a wide one has the buttons themselves.
     { name: 'more-menu', steps: ['--eval', `(() => { const b = document.getElementById('more-button'); if (!b.offsetParent) return 'no overflow menu at this width'; b.click(); return 'opened'; })()`, '--sleep', '400'] },
     { name: 'inbox', steps: ['--click', '#inbox-button', '--wait', '#inbox-pop:popover-open', '--sleep', '300'] },
-    { name: 'settings', steps: ['--eval', mod('topbar/index.js', `m.openSettings(); return 'opened';`), '--wait', '#settings-pop:popover-open', '--sleep', '300'] },
-    { name: 'settings-end', steps: ['--eval', mod('topbar/index.js', `m.openSettings(); document.getElementById('push-test')?.closest('.pop'); document.getElementById('set-keys').scrollIntoView({ block: 'center' }); return 'opened';`), '--wait', '#settings-pop:popover-open', '--sleep', '300'] },
+    { name: 'settings', steps: ['--eval', mod('settings/surface.js', `m.openSettings(); return 'opened';`), '--wait', '#settings-dialog[open]', '--sleep', '300'] },
+    ...['general', 'appearance', 'terminal', 'notifications', 'agents', 'limits', 'ghost', 'browser', 'remote', 'files', 'security', 'shortcuts', 'about'].map((id) => (
+      { name: 'settings-' + id, steps: ['--eval', mod('settings/surface.js', `m.openSettings('${id}'); return 'opened';`), '--wait', `#settings-dialog[open] #settings-${id}:not([hidden])`, '--sleep', '300'] })),
+    { name: 'settings-search', steps: ['--eval', mod('settings/surface.js', `m.openSettings(); return 'opened';`), '--click', '#settings-search', '--type', 'no', '--sleep', '300'] },
     { name: 'key-editor', steps: ['--eval', mod('settings/keys.js', `m.openKeyEditor(); return 'opened';`), '--wait', 'dialog#key-editor[open]', '--sleep', '300'] },
     { name: 'agents', steps: ['--eval', mod('settings/agents.js', `m.openAgents(); return 'opened';`), '--wait', 'dialog[open]', '--sleep', '1200'] },
-    { name: 'usage', steps: ['--eval', `document.getElementById('usage-pop').showPopover(); 'opened'`, '--sleep', '300'] },
+    { name: 'usage', steps: ['--eval', `document.getElementById('limits-pop').showPopover(); 'opened'`, '--sleep', '300'] },
     { name: 'status', steps: ['--eval', mod('topbar/index.js', `m.openStatus(); return 'opened';`), '--wait', '#status-pop:popover-open', '--sleep', '300'] },
     { name: 'palette', steps: ['--eval', mod('palette/index.js', `m.openPalette(); return 'opened';`), '--wait', 'dialog[open]', '--type', 'de', '--sleep', '400'] },
     { name: 'sessions', steps: ['--eval', mod('sessions/actions.js', `m.allSessions(); return 'opened';`), '--sleep', '700'] },

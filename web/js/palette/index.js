@@ -18,7 +18,9 @@ export function remember(id) {
 }
 
 let source = () => [];
-// items: { id, group, title, subtitle?, keywords?, dot?, icon?, hint?, urgent?, current?, run }
+// The headings of the actions, in order; an action says which with `section`.
+const SECTIONS = [['create', 'grp_create'], ['open', 'grp_open'], ['here', 'grp_here'], ['agents', 'grp_agents'], ['panels', 'grp_panels'], ['windows', 'grp_windows'], ['settings', 'settings']];
+// items: { id, group, section?, title, subtitle?, keywords?, dot?, icon?, hint?, urgent?, current?, run }
 export const setPaletteSource = (fn) => { source = fn; };
 // Optional modules add entries of their own, whoever provides the main list.
 const extras = [];
@@ -58,7 +60,9 @@ function browse(items) {
   section(t('paletteFailed'), items.filter((x) => x.failed && !x.current));
   section(t('workspaces'), items.filter((x) => x.group === 'workspace' && !x.current).slice(0, 8));
   section(t('sessions'), items.filter((x) => x.group === 'session' && !x.current).slice(0, 8));
-  section(t('paletteActions'), items.filter((x) => x.group === 'action'));
+  const actions = items.filter((x) => x.group === 'action');
+  for (const [id, title] of SECTIONS) section(t(title), actions.filter((x) => x.section === id));
+  section(t('paletteActions'), actions);
   return out;
 }
 

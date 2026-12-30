@@ -27,6 +27,7 @@
 <link rel="stylesheet" href="css/palette.css?v=3.0.0">
 <link rel="stylesheet" href="css/inbox.css?v=3.0.0">
 <link rel="stylesheet" href="css/dialogs.css?v=3.0.0">
+<link rel="stylesheet" href="css/settings.css?v=3.0.0">
 <link rel="stylesheet" href="css/changes.css?v=3.0.0">
 <link rel="stylesheet" href="css/background.css?v=3.0.0">
 <link rel="stylesheet" href="css/drop.css?v=3.0.0">
@@ -101,6 +102,11 @@
     <symbol id="i-win-restore" viewBox="0 0 24 24"><rect x="5" y="9" width="10" height="10" rx="1"/><path d="M9 9V6a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-3"/></symbol>
     <symbol id="i-blocked" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M6.5 17.5l11-11"/></symbol>
     <symbol id="i-desktop" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M9 21h6M12 17v4"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.9 1.8-1.8 0-1.4-1.3-1.6-1.3-2.7 0-.9.7-1.5 1.7-1.5H17a4 4 0 0 0 4-4c0-4.5-4-8-9-8z"/><path d="M7.5 12h.01M9.5 7.8h.01M14.5 7.5h.01"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 10a6 6 0 0 1 12 0c0 5 2 6 2 7H4c0-1 2-2 2-7zM10 20.5h4"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.5-3 8-7.5 9.5-4.5-1.5-7.5-5-7.5-9.500V6z"/></symbol>
+    <symbol id="i-ghost" viewBox="0 0 24 24"><path d="M5 20V11a7 7 0 0 1 14 0v9l-2.3-1.800L14.3 20 12 18.2 9.7 20l-2.4-1.800z"/><path d="M9.7 10.500v1.500M14.3 10.500v1.5"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.500c5 5 5 12 0 17M12 3.500c-5 5-5 12 0 17"/></symbol>
     <symbol id="i-issue" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/></symbol>
   </svg>
 
@@ -117,6 +123,7 @@
     <button type="button" id="usage-codex" class="usage" popovertarget="usage-codex-pop" hidden></button>
     <button type="button" id="usage-antigravity" class="usage" popovertarget="usage-antigravity-pop" hidden></button>
     <button type="button" id="usage-qwen" class="usage" popovertarget="usage-qwen-pop" hidden></button>
+    <button type="button" id="limits-button" class="usage" popovertarget="limits-pop" hidden></button>
     <button type="button" id="stats" class="stats" popovertarget="status-pop" data-i18n-label="nodeStatus">
       <span id="meters-node" class="meters"></span>
       <span id="meters-host" class="meters host" hidden></span>
@@ -129,7 +136,7 @@
     <button type="button" id="inbox-button" class="iconbtn" popovertarget="inbox-pop"><svg class="icon" aria-hidden="true"><use href="#i-inbox"/></svg><span id="inbox-badge" class="badge" hidden></span></button>
     <button type="button" id="files-toggle" class="iconbtn" data-i18n-label="toggleFiles" aria-controls="right" aria-expanded="false" hidden><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg></button>
     <button type="button" id="right-toggle" class="iconbtn" data-i18n-label="toggleRightPanel" aria-controls="right" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-panel"/></svg></button>
-    <button type="button" id="settings-button" class="iconbtn" popovertarget="settings-pop" data-i18n-label="settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
+    <button type="button" id="settings-button" class="iconbtn" aria-haspopup="dialog" data-i18n-label="settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
     <button type="button" id="more-button" class="iconbtn" data-i18n-label="moreMenu" aria-haspopup="menu"><svg class="icon" aria-hidden="true"><use href="#i-dots"/></svg></button>
     <div id="topbar-tabs" class="topbar-tabs"></div>
   </header>
@@ -184,6 +191,7 @@
       <div id="right-resize" class="col-resize" role="separator" aria-orientation="vertical" tabindex="0" data-i18n-label="resizeRight"></div>
       <div class="right-head">
         <div id="right-tabs" class="right-tabs" role="tablist" data-i18n-aria="rightPanel"></div>
+        <button type="button" id="right-more" class="iconbtn" data-i18n-label="allPanels" aria-haspopup="menu" hidden><svg class="icon" aria-hidden="true"><use href="#i-dots"/></svg></button>
         <button type="button" id="right-close" class="iconbtn" data-i18n-label="close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
       </div>
       <div id="right-body" class="right-body"></div>
@@ -217,6 +225,11 @@
     <div id="usage-qwen-body"></div>
   </div>
 
+  <div id="limits-pop" class="pop" popover data-width="340">
+    <h2 data-i18n="limitsTitle"></h2>
+    <div id="limits-body"></div>
+  </div>
+
   <div id="inbox-pop" class="pop inbox-pop" popover data-width="380">
     <div class="pop-head">
       <h2 data-i18n="inbox"></h2>
@@ -230,64 +243,90 @@
     <ul id="inbox-list" class="inbox-list"></ul>
   </div>
 
-  <div id="settings-pop" class="pop" popover data-width="340">
-    <h2 data-i18n="settings"></h2>
-    <label class="field"><span data-i18n="language"></span>
-      <select id="set-lang"><option value="en" lang="en">English</option><option value="es" lang="es">Español</option><option value="pt" lang="pt">Português</option><option value="fr" lang="fr">Français</option></select>
-    </label>
-    <label class="field"><span data-i18n="fontSize"></span>
-      <select id="set-font"><option value="11">11</option><option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="15">15</option><option value="16">16</option><option value="18">18</option><option value="20">20</option></select>
-    </label>
-    <label class="field"><span data-i18n="win_defaultLayout"></span>
-      <select id="set-layout"><option value="auto" data-i18n="win_layoutLast"></option><option value="tiles" data-i18n="win_tiles"></option><option value="windows" data-i18n="win_windows"></option></select>
-    </label>
-    <label class="field"><span><span data-i18n="fxLevel"></span><small data-i18n="fxLevelHint"></small></span>
-      <select id="set-fx"><option value="full" data-i18n="fxFull"></option><option value="subtle" data-i18n="fxSubtle"></option><option value="off" data-i18n="fxOff"></option></select>
-    </label>
-    <fieldset class="bg-picker">
-      <legend class="field-label" data-i18n="background"></legend>
-      <div id="set-bg" class="bg-options"></div>
-      <p id="bg-credit" class="field-hint"></p>
-      <label class="bg-slider"><span data-i18n="bgTranslucency"></span><output id="out-translucency" for="set-translucency"></output><input type="range" id="set-translucency" min="0" max="100" step="5"></label>
-      <label class="bg-slider"><span data-i18n="bgDim"></span><output id="out-dim" for="set-dim"></output><input type="range" id="set-dim" min="0" max="100" step="5"></label>
-      <p id="glass-note" class="field-hint" role="status"></p>
-      <button type="button" class="btn" id="glass-reset" data-i18n="bgReset"></button>
-    </fieldset>
-    <label class="field check"><span data-i18n="notifications"></span><input type="checkbox" id="set-notif"></label>
-    <p class="note" id="notif-note" hidden></p>
-    <label class="field check"><span data-i18n="sound"></span><input type="checkbox" id="set-sound"></label>
-    <label class="field check"><span data-i18n="notifFinished"></span><input type="checkbox" id="set-notif-finished"></label>
-    <label class="field check"><span data-i18n="keybar"></span><input type="checkbox" id="set-keybar"></label>
-    <button type="button" class="btn wide" id="set-keys" data-i18n="key_edit"></button>
-    <label class="field check"><span data-i18n="haptics"></span><input type="checkbox" id="set-haptics"></label>
-    <label class="field check"><span data-i18n="showHidden"></span><input type="checkbox" id="set-hidden"></label>
-    <label class="field check"><span><span data-i18n="passCtrlK"></span><small data-i18n="passCtrlKHint"></small></span><input type="checkbox" id="set-ctrlk"></label>
-    <button type="button" class="btn wide" id="set-accounts" data-i18n="acc_manage"></button>
-    <button type="button" class="btn wide" id="set-agents" data-i18n="manageAgents"></button>
-    <div id="auth-box" class="auth-box" hidden>
-      <p id="auth-who" class="field-hint"></p>
-      <p id="auth-warning" class="note" role="alert" hidden></p>
-      <div class="auth-actions">
-        <button type="button" class="btn" id="auth-logout" data-i18n="auth_signOut"></button>
-        <button type="button" class="btn" id="auth-logout-all" data-i18n="auth_signOutAll"></button>
+  <dialog id="settings-dialog" class="settings" aria-labelledby="settings-title" data-page="list">
+    <div class="dialog-head">
+      <button type="button" id="settings-back" class="iconbtn" data-i18n-label="set_back" hidden><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg></button>
+      <h2 id="settings-title" data-i18n="settings"></h2>
+      <button type="button" id="settings-close" class="iconbtn" data-i18n-label="close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="set-frame">
+      <div class="set-side">
+        <input type="search" id="settings-search" data-i18n-placeholder="set_search" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <div id="settings-nav" class="set-nav" role="tablist" aria-orientation="vertical" data-i18n-aria="settings"></div>
+      </div>
+      <div id="settings-body" class="set-body">
+        <p id="settings-none" class="muted pad" data-i18n="noMatches" hidden></p>
+        <section id="settings-general">
+          <label class="field"><span data-i18n="language"></span>
+            <select id="set-lang"><option value="en" lang="en">English</option><option value="es" lang="es">Español</option><option value="pt" lang="pt">Português</option><option value="fr" lang="fr">Français</option></select>
+          </label>
+          <label class="field"><span data-i18n="win_defaultLayout"></span>
+            <select id="set-layout"><option value="auto" data-i18n="win_layoutLast"></option><option value="tiles" data-i18n="win_tiles"></option><option value="windows" data-i18n="win_windows"></option></select>
+          </label>
+        </section>
+        <section id="settings-appearance">
+          <label class="field"><span><span data-i18n="fxLevel"></span><small data-i18n="fxLevelHint"></small></span>
+            <select id="set-fx"><option value="full" data-i18n="fxFull"></option><option value="subtle" data-i18n="fxSubtle"></option><option value="off" data-i18n="fxOff"></option></select>
+          </label>
+          <fieldset class="bg-picker">
+            <legend class="field-label" data-i18n="background"></legend>
+            <div id="set-bg" class="bg-options"></div>
+            <p id="bg-credit" class="field-hint"></p>
+            <label class="bg-slider"><span data-i18n="bgTranslucency"></span><output id="out-translucency" for="set-translucency"></output><input type="range" id="set-translucency" min="0" max="100" step="5"></label>
+            <label class="bg-slider"><span data-i18n="bgDim"></span><output id="out-dim" for="set-dim"></output><input type="range" id="set-dim" min="0" max="100" step="5"></label>
+            <p id="glass-note" class="field-hint" role="status"></p>
+            <button type="button" class="btn" id="glass-reset" data-i18n="bgReset"></button>
+          </fieldset>
+        </section>
+        <section id="settings-terminal">
+          <label class="field"><span data-i18n="fontSize"></span>
+            <select id="set-font"><option value="11">11</option><option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="15">15</option><option value="16">16</option><option value="18">18</option><option value="20">20</option></select>
+          </label>
+          <label class="field check"><span data-i18n="keybar"></span><input type="checkbox" id="set-keybar"></label>
+          <button type="button" class="btn" id="set-keys" data-i18n="key_edit"></button>
+          <label class="field check"><span data-i18n="haptics"></span><input type="checkbox" id="set-haptics"></label>
+          <label class="field check"><span><span data-i18n="passCtrlK"></span><small data-i18n="passCtrlKHint"></small></span><input type="checkbox" id="set-ctrlk"></label>
+        </section>
+        <section id="settings-notifications">
+          <label class="field check"><span data-i18n="notifications"></span><input type="checkbox" id="set-notif"></label>
+          <p class="note" id="notif-note" hidden></p>
+          <label class="field check"><span data-i18n="sound"></span><input type="checkbox" id="set-sound"></label>
+          <label class="field check"><span data-i18n="notifFinished"></span><input type="checkbox" id="set-notif-finished"></label>
+        </section>
+        <section id="settings-files">
+          <label class="field check"><span data-i18n="showHidden"></span><input type="checkbox" id="set-hidden"></label>
+        </section>
+        <section id="settings-security">
+          <p id="auth-off" class="field-hint" data-i18n="set_authOff"></p>
+          <div id="auth-box" class="auth-box" hidden>
+            <p id="auth-who" class="field-hint"></p>
+            <p id="auth-warning" class="note" role="alert" hidden></p>
+            <div class="auth-actions">
+              <button type="button" class="btn" id="auth-logout" data-i18n="auth_signOut"></button>
+              <button type="button" class="btn" id="auth-logout-all" data-i18n="auth_signOutAll"></button>
+            </div>
+          </div>
+        </section>
+        <section id="settings-shortcuts">
+          <dl class="shortcuts" id="shortcut-list"></dl>
+        </section>
+        <section id="settings-about">
+          <dl id="about-list" class="shortcuts"></dl>
+          <fieldset class="set-group">
+            <legend class="field-label" data-i18n="legend"></legend>
+            <ul class="legend">
+              <li><span class="dot st-busy"></span><span data-i18n="legendBusy"></span></li>
+              <li><span class="dot st-input"></span><span data-i18n="legendInput"></span></li>
+              <li><span class="dot st-perms"></span><span data-i18n="legendPerms"></span></li>
+              <li><span class="dot st-done"></span><span data-i18n="legendDone"></span></li>
+              <li><span class="dot st-error"></span><span data-i18n="legendError"></span></li>
+              <li><span class="dot st-shell"></span><span data-i18n="legendShell"></span></li>
+            </ul>
+          </fieldset>
+        </section>
       </div>
     </div>
-    <details>
-      <summary data-i18n="legend"></summary>
-      <ul class="legend">
-        <li><span class="dot st-busy"></span><span data-i18n="legendBusy"></span></li>
-        <li><span class="dot st-input"></span><span data-i18n="legendInput"></span></li>
-        <li><span class="dot st-perms"></span><span data-i18n="legendPerms"></span></li>
-        <li><span class="dot st-done"></span><span data-i18n="legendDone"></span></li>
-        <li><span class="dot st-error"></span><span data-i18n="legendError"></span></li>
-        <li><span class="dot st-shell"></span><span data-i18n="legendShell"></span></li>
-      </ul>
-    </details>
-    <details>
-      <summary data-i18n="shortcuts"></summary>
-      <dl class="shortcuts" id="shortcut-list"></dl>
-    </details>
-  </div>
+  </dialog>
 
   <div id="restore-notice" class="restore-notice" popover="manual" role="status"></div>
   <div id="toasts" class="toasts" popover="manual"></div>

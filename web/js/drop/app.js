@@ -13,6 +13,9 @@ import * as store from '../core/store.js';
 import * as wb from '../workbench/index.js';
 import { attachTo, clip, dropZone, frameOf, limits, pickFor, sayError } from './index.js';
 import { answer, init as initRequests, offers, openAll, requests } from './requests.js';
+import { addToSection, onShown } from '../settings/surface.js';
+import { bytes } from '../core/format.js';
+import { h, setText } from '../core/dom.js';
 
 // Files dropped on a workspace are for its agent; without one they are kept in the workspace.
 function rowZone(row) {
@@ -35,7 +38,7 @@ export function init() {
   setAttach(() => { if (wb.activeSession()) attachTo(wb.activeSession()); });
   COMMANDS.push(
     { id: 'files.attach', title: () => t('drop_cmdAttach'), icon: clip(), run: () => attachTo(wb.activeSession()), when: () => !!wb.activeSession() && limits.enabled },
-    { id: 'files.requests', title: () => t('drop_all'), icon: 'inbox', run: openAll, when: () => requests().length + offers().length > 0 },
+    { id: 'files.requests', title: () => t('cmd_requests'), icon: 'inbox', run: openAll, when: () => requests().length + offers().length > 0 },
   );
   noticeTexts.push((n) => {
     if (n.code !== 'files.request' && n.code !== 'files.offer') return null;
@@ -50,5 +53,8 @@ export function init() {
     return true;
   });
   failTexts.push((e) => (/^drops\./.test(e?.data?.code || '') ? sayError(e) : null));
+  const note = h('p', { class: 'field-hint', id: 'set-drop-limits' });
+  addToSection('files', note);
+  onShown('files', () => setText(note, limits.enabled ? t('drop_setting', { folder: limits.folder, max: bytes(limits.file), total: bytes(limits.total) }) : t('drop_e_off')));
   initRequests({ onRendered: (fn) => wb.onWorkbench('rendered', fn) });
 }

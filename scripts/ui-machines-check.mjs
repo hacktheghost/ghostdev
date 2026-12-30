@@ -95,6 +95,12 @@ async function page({ width, height, phone }) {
     },
     seen: (selector) => `(() => { const el = document.querySelector(${JSON.stringify(selector)}); const r = el && el.getBoundingClientRect(); return !!r && r.width > 0 && r.height > 0; })()`,
     async click(selector) { await p.until(selector, p.seen(selector)); await p.eval(`document.querySelector(${JSON.stringify(selector)}).click()`); },
+    // A real click where the control is, which fails to do anything if something else is there.
+    async press(selector) {
+      await p.until(selector, p.seen(selector));
+      const { x, y } = await p.eval(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    },
     async shot(name) {
       await sleep(350);
       const { data } = await send('Page.captureScreenshot', { format: 'png' });
@@ -174,8 +180,9 @@ exec '${process.execPath}' '${path.join(root, 'server', 'test', 'fake-agent.js')
   await home.goto(origin);
   await home.until('the app', READY);
   expect('nothing about machines before there is one', await home.eval("document.querySelector('#side-machines').hidden"));
-  await home.until('the settings, open', "(() => { const p = document.querySelector('#settings-pop'); if (!p.matches(':popover-open')) p.showPopover(); const r = document.querySelector('#set-machines')?.getBoundingClientRect(); return !!r && r.width > 0; })()");
-  await home.eval("document.querySelector('#set-machines').click()");
+  await home.press('#settings-button');
+  await home.press('#settings-tab-remote');
+  await home.press('#set-machines');
   await home.click('#mc-add');
   await home.eval(`(() => { const el = document.querySelector('#mc-address'); el.value = ${JSON.stringify(line.replace(there, plug.url))}; el.dispatchEvent(new Event('input')); })()`);
   await home.click('#mc-submit');

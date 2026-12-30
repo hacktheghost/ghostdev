@@ -27,7 +27,9 @@
 //   --wait SEL         until SEL is in the page and visible. The first --wait before any
 //                      other step replaces the wait after loading (default: the top bar
 //                      once the app has wired itself, html[data-ready="true"] #topbar)
-//   --click SEL        wait for SEL, then click its centre
+//   --click SEL        wait for SEL, then click its centre. "A || B": whichever is there first,
+//                      for a control that is somewhere else at another width
+//   --click-if SEL     the same if SEL is visible now, else nothing
 //   --hover SEL        wait for SEL, then move the pointer to its centre
 //   --swipe X1,Y1,X2,Y2[,MS[,HOLD[,REST]]]
 //                      a finger put down at X1,Y1, dragged to X2,Y2 over MS ms (default 300)
@@ -66,7 +68,7 @@ const { findBrowser, keyEvent, launchBrowser, pressKey } = cdpLib;
 
 // The top bar is in the static HTML: wait until main.js has attached its handlers too.
 const READY = 'html[data-ready="true"] #topbar';
-const STEP_FLAGS = new Set(['wait', 'click', 'hover', 'swipe', 'compose', 'key', 'type', 'eval', 'sleep', 'shot', 'drag', 'drop', 'files']);
+const STEP_FLAGS = new Set(['wait', 'click', 'click-if', 'hover', 'swipe', 'compose', 'key', 'type', 'eval', 'sleep', 'shot', 'drag', 'drop', 'files']);
 const VALUE_FLAGS = new Set(['width', 'height', 'out', 'timeout', 'chromium', 'allow']);
 const BOOL_FLAGS = new Set(['full', 'no-sandbox', 'reduced-motion', 'help', 'touch']);
 
@@ -280,10 +282,19 @@ async function main() {
         } else if (step.do === 'files') {
           const { result } = await send('Runtime.evaluate', { expression: '[...document.querySelectorAll("input[type=file]")].pop()' });
           await send('DOM.setFileInputFiles', { files: step.value.split('|').map((f) => path.resolve(f)), objectId: result.objectId });
-        } else if (step.do === 'click') {
-          await visible(step.value);
-          await evaluate(`document.querySelector(${JSON.stringify(step.value)}).scrollIntoView({ block: 'nearest', inline: 'nearest' })`);
-          const { x, y } = await visible(step.value);
+        } else if (step.do === 'click' || step.do === 'click-if') {
+          const options = step.value.split(' || ');
+          let target = null;
+          for (;;) {
+            target = await evaluate(`${JSON.stringify(options)}.find((s) => { const el = document.querySelector(s); const r = el && el.getBoundingClientRect(); return r && r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; }) || null`)
+              .catch((e) => { if (/SyntaxError|not a valid selector/.test(e.message)) throw e; return null; });
+            if (target || step.do === 'click-if') break;
+            if (stopped) throw new Error('stopped');
+            await sleep(100);
+          }
+          if (!target) continue;
+          await evaluate(`document.querySelector(${JSON.stringify(target)}).scrollIntoView({ block: 'nearest', inline: 'nearest' })`);
+          const { x, y } = await visible(target);
           await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
           await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
           await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });

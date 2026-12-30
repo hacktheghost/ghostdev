@@ -5,7 +5,8 @@ import { get, post } from '../core/api.js';
 import { ago } from '../core/format.js';
 import { onLang, t } from '../i18n/index.js';
 import { askDialog, createDialog, dialogHead, dialogShowing, openDialog } from '../ui/dialog.js';
-import { closePopovers, openMenu } from '../ui/menu.js';
+import { openMenu } from '../ui/menu.js';
+import { actionRow, addToSection } from '../settings/surface.js';
 import { copyWithToast } from '../ui/clipboard.js';
 import { fail, failTexts, toast } from '../ui/toast.js';
 import { leftText } from '../settings/relay.js';
@@ -188,7 +189,7 @@ export function openMachines({ add = false } = {}) {
   get('machines', null, { timeout: 8000 }).then(load).then(() => { render(); if (add && !current()?.remote) showForm(true); }, (e) => { dialog.close(); fail(e); });
 }
 
-/** Adds the button after `anchor`, in the settings popover. */
-export function initMachines(anchor) {
-  anchor.after(h('button', { type: 'button', class: 'btn wide', id: 'set-machines', 'data-i18n': 'mc_title', text: t('mc_title'), onclick: () => { closePopovers(); openMachines(); } }));
+/** Its row in the settings. */
+export function initMachines() {
+  addToSection('remote', actionRow({ id: 'set-machines', title: 'mc_title', hint: 'set_machinesHint', open: () => openMachines() }));
 }

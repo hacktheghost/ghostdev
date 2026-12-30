@@ -742,6 +742,7 @@ function tabMenu(id, ...at) {
     loose && { label: t('rename'), icon: 'edit', action: () => renameTab(id) },
     terminal && { label: t('peek'), icon: 'eye', action: () => actions.peek(tab.session) },
     terminal && attachItem(tab.session),
+    '-',
     ...tabMenuItems.map((item) => item(tab)),
     '-',
     wideEnough && { label: t('splitRight'), icon: 'split-right', hint: keyLabel('Alt+Backslash'), action: () => split('right', { tabId: id }) },

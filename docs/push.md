@@ -13,7 +13,7 @@ There is no account, no third-party SDK and no dependency. Encryption (RFC 8291,
 
 ## Turning it on
 
-Settings → **Push notifications on this device**. The browser asks for permission; after that **Send a test push** sends one to this device. Each browser or installed app is a device of its own and is turned on separately. Turning the switch off removes the subscription from the browser and from the server.
+Settings → Notifications → **Push notifications on this device**. The browser asks for permission; after that **Send a test push** sends one to this device. Each browser or installed app is a device of its own and is turned on separately. Turning the switch off removes the subscription from the browser and from the server.
 
 The switch reports why push is unavailable: no HTTPS, a browser without push, notifications blocked for the site, or push turned off on the server.
 

@@ -3,6 +3,7 @@ export default {
   drop_files: ['Attached files', 'Archivos adjuntos', 'Arquivos anexados', 'Fichiers joints'],
   drop_attach: ['Attach files', 'Adjuntar archivos', 'Anexar arquivos', 'Joindre des fichiers'],
   drop_cmdAttach: ['Attach files to this terminal', 'Adjuntar archivos a esta terminal', 'Anexar arquivos a este terminal', 'Joindre des fichiers à ce terminal'],
+  drop_setting: ['What you give to agents is kept in {folder}: up to {max} per file, {total} at once. The server sets these limits.', 'Lo que das a los agentes se guarda en {folder}: hasta {max} por archivo, {total} a la vez. Estos límites los fija el servidor.', 'O que você entrega aos agentes fica em {folder}: até {max} por arquivo, {total} de uma vez. O servidor define esses limites.', 'Ce que vous donnez aux agents est gardé dans {folder} : jusqu’à {max} par fichier, {total} à la fois. Le serveur fixe ces limites.'],
   drop_andMore: ['{name} and {n} more', '{name} y {n} más', '{name} e mais {n}', '{name} et {n} autres'],
   drop_limit: ['Up to {max} per file', 'Hasta {max} por archivo', 'Até {max} por arquivo', 'Jusqu’à {max} par fichier'],
   // while dragging

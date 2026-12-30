@@ -78,7 +78,7 @@ The picture is a stream of JPEG images. Its quality and pace follow the connecti
 
 ## Where pages may go
 
-Settings, **Agent browser**:
+Settings > **Agent browser**:
 
 | Mode | Pages may reach |
 |---|---|

@@ -11,6 +11,7 @@ const WEEK = 7 * 24 * 60;
 export const METERS = [['claude', 'usage'], ['codex', 'usage-codex'], ['antigravity', 'usage-antigravity'], ['qwen', 'usage-qwen']];
 
 const servicesOf = (id) => (store.data.usage?.services || []).filter((s) => s.id === id);
+const NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', qwen: 'Qwen Code' };
 // The bar speaks of the account in use; the panel of every account something is known of.
 const inUse = (id) => {
   const s = servicesOf(id).find((x) => x.active);
@@ -49,25 +50,48 @@ const valueText = (l) => (l.state === 'reached' ? t('limitReached') : l.pct !== 
 const bucketName = (l) => (l.bucket === 'Gemini models' ? t('bucketGemini') : l.bucket === 'Claude and GPT models' ? t('bucketOther') : l.bucket);
 const fullName = (l) => [bucketName(l), limitName(l)].filter(Boolean).join(', ');
 
-// "Fable: reached", for the menu that stands in for the meters on a narrow screen.
-export function usageHint(id) {
-  const top = mostConstraining(inUse(id)?.limits || []);
-  return top ? `${shortName(top)} ${valueText(top)}` : '';
+// Of every service in use, the limit that will stop you first: what one button says for all.
+function topOfAll() {
+  const all = METERS.map(([id]) => inUse(id)).filter(Boolean);
+  const top = mostConstraining(all.flatMap((service) => service.limits.map((l) => ({ ...l, service }))));
+  return top && { service: top.service, top, all };
+}
+// "Claude Fable reached", for the menu of a narrow screen.
+export function usageHint() {
+  const found = topOfAll();
+  return found ? `${found.service.name} ${shortName(found.top)} ${valueText(found.top)}` : '';
 }
 
 // ---- the bar ------------------------------------------------------------------
+
+const say = (l) => [`${fullName(l)}: ${valueText(l)}`, resetText(l), isStale(l) ? t('limitUpdated', { ago: ago(l.checkedAt) }) : ''].filter(Boolean).join(', ');
+
+function fillMeter(button, service, top) {
+  const reached = top.state === 'reached';
+  button.classList.toggle('is-reached', reached);
+  button.replaceChildren(serviceMark(service.id, service.name, 'bar'), h('span', { class: 'usage-part ' + level(top) },
+    h('span', { class: 'usage-label', text: shortName(top) }), ' ',
+    reached ? icon('blocked', 'usage-blocked') : h('span', { class: 'usage-value', text: valueText(top) })));
+}
+
+// One button for every service, where the bar has no room for a meter each (topbar/index.js).
+function renderAll(button) {
+  const found = topOfAll();
+  button.hidden = !found;
+  if (!found) return;
+  const { service, top, all } = found;
+  fillMeter(button, service, top);
+  if (all.length > 1) button.append(h('span', { class: 'usage-more', 'aria-hidden': 'true', text: '+' + (all.length - 1) }));
+  setAttr(button, 'aria-label', `${t('limitsTitle')}. ${service.name}, ${say(top)}`);
+  setAttr(button, 'title', [t('limitsTitle'), ...all.map((s) => `${s.name}: ${say(mostConstraining(s.limits))}`)].join('\n'));
+}
 
 function renderMeter(id, button) {
   const service = inUse(id);
   button.hidden = !service;
   if (!service) return;
   const top = mostConstraining(service.limits);
-  const reached = top.state === 'reached';
-  button.classList.toggle('is-reached', reached);
-  button.replaceChildren(serviceMark(id, service.name, 'bar'), h('span', { class: 'usage-part ' + level(top) },
-    h('span', { class: 'usage-label', text: shortName(top) }), ' ',
-    reached ? icon('blocked', 'usage-blocked') : h('span', { class: 'usage-value', text: valueText(top) })));
-  const say = (l) => [`${fullName(l)}: ${valueText(l)}`, resetText(l), isStale(l) ? t('limitUpdated', { ago: ago(l.checkedAt) }) : ''].filter(Boolean).join(', ');
+  fillMeter(button, service, top);
   const title = t('usageTitleOf', { service: service.name });
   setAttr(button, 'aria-label', `${title}. ${say(top)}`);
   setAttr(button, 'title', `${title}\n${service.limits.map(say).join('\n')}`);
@@ -121,17 +145,24 @@ function qwenAccount(service) {
     h('a', { href: QWEN_ACCOUNT, target: '_blank', rel: 'noopener noreferrer', text: t('qwenAccount') }));
 }
 
-export function renderUsageDetails(id) {
-  const body = $(`${METERS.find(([service]) => service === id)[1]}-body`);
-  if (!body) return;
+function detailsOf(id) {
   const list = servicesOf(id).sort((a, b) => b.active - a.active);
   const views = list.flatMap((s) => serviceView(s, list.length > 1)).filter(Boolean);
-  if (!views.length) {
-    body.replaceChildren(h('p', { class: 'muted', text: t(id === 'claude' ? 'noUsage' : 'noUsageOf') }));
-    return;
-  }
+  if (!views.length) return null;
   const hint = id === 'claude' && !list.some((s) => current(s.limits).some((l) => l.scope === 'model'));
-  body.replaceChildren(...views, ...(hint ? [h('p', { class: 'limit-source', text: t('limitModelHint') })] : []));
+  return [...views, ...(hint ? [h('p', { class: 'limit-source', text: t('limitModelHint') })] : [])];
+}
+export function renderUsageDetails(id) {
+  const body = $(`${METERS.find(([service]) => service === id)[1]}-body`);
+  body?.replaceChildren(...(detailsOf(id) || [h('p', { class: 'muted', text: t(id === 'claude' ? 'noUsage' : 'noUsageOf') })]));
+}
+
+/** Every service with something to tell, one after the other: the bar's one button, and the settings. */
+export function renderLimits(body) {
+  const parts = METERS.map(([id]) => [id, detailsOf(id)]).filter(([, views]) => views);
+  if (!parts.length) { body.replaceChildren(h('p', { class: 'muted', text: t('limitsNone') })); return; }
+  body.replaceChildren(...parts.map(([id, views]) => h('section', { class: 'limits-service', 'data-service': id },
+    h('h3', { class: 'limits-name' }, serviceMark(id, NAMES[id], 'bar'), h('span', { text: NAMES[id] })), ...views)));
 }
 
 export function renderUsage() {
@@ -141,4 +172,6 @@ export function renderUsage() {
     renderMeter(id, button);
     if ($(buttonId + '-pop')?.matches(':popover-open')) renderUsageDetails(id);
   }
+  renderAll($('limits-button'));
+  if ($('limits-pop').matches(':popover-open')) renderLimits($('limits-body'));
 }

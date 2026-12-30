@@ -26,7 +26,7 @@ import * as shell from './app/shell.js';
 import * as attention from './app/attention.js';
 import * as restore from './app/restore.js';
 import * as commands from './app/commands.js';
-import * as settingsPop from './settings/popover.js';
+import * as controls from './settings/controls.js';
 import { initSetupCard } from './settings/setup-card.js';
 import { onShortcut } from './app/keys.js';
 import { remember } from './palette/index.js';
@@ -88,7 +88,7 @@ sideTools.init({ onNavigate: shell.closeDrawer });
 inbox.init();
 panels.init({ onChange: () => topbar.renderChrome() });
 topbar.init();
-settingsPop.init({ shortcutList: commands.shortcutList, onFontSize: () => wb.applyFontSize() });
+controls.init({ shortcutList: commands.shortcutList, onFontSize: () => wb.applyFontSize() });
 attention.init();
 restore.init();
 auth.init();
@@ -126,7 +126,7 @@ onLang(() => {
   panels.relabel();
   inbox.renderBadge();
   restore.relabel();
-  settingsPop.syncSettings();
+  controls.syncSettings();
 });
 
 store.on('agents', () => topbar.renderChrome());

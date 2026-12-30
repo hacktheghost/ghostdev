@@ -41,7 +41,7 @@ const check = (ok, what) => { if (!ok) problems.push(what); };
 const post = (path, body) => `fetch('/api${path}', { method: 'POST', headers: { 'X-Ghostdev': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(${JSON.stringify(body)}) }).then((r) => r.status)`;
 // Answers the sign-in that is open; a second one of the same agent has a name of its own.
 const answer = (id, line) => `fetch('/api/accounts').then((r) => r.json()).then((j) => fetch('/api/sessions/send', { method: 'POST', headers: { 'X-Ghostdev': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ s: j.agents.find((a) => a.id === '${id}').flow, text: '${line}', enter: true }) })).then((r) => r.status)`;
-const settings = `document.querySelector('#set-accounts').click()`;
+const settings = ['--click', '#settings-button || #more-button', '--click-if', '#more-settings', '--click', '#settings-tab-agents', '--click', '#set-accounts'];
 const card = (id) => `.acc-card[data-agent="${id}"]`;
 const text = (sel) => `(document.querySelector(${JSON.stringify(sel)})?.innerText || '').replace(/\\s+/g, ' ').trim()`;
 // Nothing may stick out of a phone's screen.
@@ -63,16 +63,17 @@ for (const width of widths) {
   await api('GET', '/usage'); // the meters of agy and codex are read when somebody looks
 
   const phone = Number(width) <= 480;
-  const meter = phone ? '#usage' : '#usage-codex';
+  // A phone has one button for the limits of every service.
+  const claude = phone ? { button: '#limits-button', pop: '#limits-pop', body: '#limits-body' } : { button: '#usage', pop: '#usage-pop', body: '#usage-body' };
   const run = spawnSync(process.execPath, [join(here, 'ui-shot.mjs'), entry, '--width', width, '--timeout', '120000', '--allow', 'tty/ticket 501', '--allow', 'chat/steps.* 404',
     // ---- limits ----
-    '--wait', '#topbar', '--wait', '#usage.is-reached', '--sleep', '2500',
-    '--eval', `'meter ' + document.querySelector('#usage').getAttribute('aria-label')`,
-    ...(phone ? [] : ['--wait', meter]),
+    '--wait', '#topbar', '--wait', `${claude.button}.is-reached`, '--sleep', '2500',
+    '--eval', `'meter ' + document.querySelector('${claude.button}').getAttribute('aria-label')`,
+    ...(phone ? [] : ['--wait', '#usage-codex']),
     '--shot', `${out}-bar`,
-    '--click', '#usage', '--wait', '#usage-body .limit.reached', '--sleep', '300',
-    '--eval', `'panel ' + ${text('#usage-body')}`,
-    '--eval', `'fits ' + ${overflow('#usage-pop')}`,
+    '--click', claude.button, '--wait', `${claude.body} .limit.reached`, '--sleep', '300',
+    '--eval', `'panel ' + ${text(claude.body)}`,
+    '--eval', `'fits ' + ${overflow(claude.pop)}`,
     '--shot', `${out}-limits`,
     '--key', 'Escape',
     ...(phone ? [] : ['--click', '#usage-antigravity', '--wait', '#usage-antigravity-body .limit', '--sleep', '200', '--shot', `${out}-limits-agy`, '--key', 'Escape',
@@ -85,7 +86,7 @@ for (const width of widths) {
       '--eval', `'fits ' + ${overflow('#usage-qwen-pop')}`,
       '--shot', `${out}-limits-qwen`, '--key', 'Escape']),
     // ---- the accounts dialog and a sign-in with a pasted code ----
-    '--eval', settings, '--wait', card('claude'), '--sleep', '400',
+    ...settings, '--wait', card('claude'), '--sleep', '400',
     '--eval', `'before ' + ${text(card('claude'))}`,
     '--eval', `'fits ' + ${overflow('#accounts-dialog')}`,
     '--shot', `${out}-dialog`,
@@ -98,7 +99,7 @@ for (const width of widths) {
     '--wait', '.acc-end.ok', '--sleep', '200', '--shot', `${out}-signedin`,
     '--click', '.acc-flow-head .iconbtn:last-child',
     // ---- a device code ----
-    '--eval', settings, '--wait', `${card('claude')} [data-act="signout"]`,
+    ...settings, '--wait', `${card('claude')} [data-act="signout"]`,
     '--eval', `'after ' + ${text(card('claude'))}`,
     '--click', `${card('codex')} [data-act="signin"]`, '--wait', '#acc-signin-dialog',
     '--eval', `(document.querySelector('#acc-signin-dialog input[value="remote"]').click(), 'mode remote')`,
@@ -110,7 +111,7 @@ for (const width of widths) {
     '--click', '.acc-flow-head .iconbtn:last-child',
     // ---- a second account and an API key ----
     '--eval', post('/accounts/add', { id: 'claude', name: 'Work' }),
-    '--eval', settings, '--wait', `${card('claude')} .acc-account:nth-child(2)`,
+    ...settings, '--wait', `${card('claude')} .acc-account:nth-child(2)`,
     '--eval', `(document.querySelector('${card('claude')} .acc-key').open = true, document.querySelector('${card('claude')} .acc-key input').focus(), 'form open')`,
     '--sleep', '200', '--shot', `${out}-key`,
     '--type', KEY, '--click', `${card('claude')} .acc-key-form button`, '--wait', `${card('claude')} [data-account="api-key"]`, '--sleep', '300',

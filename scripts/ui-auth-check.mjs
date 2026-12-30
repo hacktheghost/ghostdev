@@ -39,8 +39,8 @@ for (const [method, path] of [['GET', '/sessions'], ['GET', '/workspaces'], ['GE
 const SCREEN = 'dialog.login[open] #login-user';
 // The app, wired, and no sign-in screen over it (an ended session leaves the old page ready).
 const READY = 'html[data-ready="true"]:not(:has(dialog.login[open])) #topbar';
-// On a phone the settings are behind the "more" menu: open the panel itself.
-const OPEN_SETTINGS = "document.querySelector('#settings-pop').showPopover()";
+// As a person does: the button in the bar, or on a phone the "more" menu; then the section.
+const OPEN_SECURITY = ['--click', '#settings-button || #more-button', '--click-if', '#more-settings', '--click', '#settings-tab-security'];
 const fill = (id, text) => ['--eval', `document.querySelector('#${id}').value = ''`, '--click', `#${id}`, '--type', text];
 const report = `(async () => ({
   ready: document.documentElement.dataset.ready || null,
@@ -67,15 +67,14 @@ const run = spawnSync(process.execPath, [join(here, 'ui-shot.mjs'), entry, '--wi
   '--click', '.login-reveal', '--eval', report, '--click', '.login-reveal',
   ...fill('login-password', password), '--key', 'Enter',
   '--wait', READY, '--eval', report, '--shot', `${out}-app`,
-  '--eval', OPEN_SETTINGS, '--wait', '#auth-box:not([hidden]) #auth-logout', '--eval', report, '--shot', `${out}-settings`, '--key', 'Escape',
+  ...OPEN_SECURITY, '--wait', '#auth-box:not([hidden]) #auth-logout', '--eval', report, '--shot', `${out}-settings`, '--key', 'Escape',
   // The session ends without this page knowing: the next thing it asks the server tells it.
   '--eval', "fetch('api/auth/logout', { method: 'POST', headers: { 'X-Ghostdev': '1' } }).then((r) => r.status)",
   '--eval', "import('./js/core/live.js').then((live) => live.refresh('sessions')).then(() => 'asked')",
   '--wait', 'dialog.login[open] .login-notice:not([hidden])', '--eval', report, '--shot', `${out}-expired`,
   ...fill('login-user', user), ...fill('login-password', password), '--key', 'Enter',
   '--wait', READY, '--eval', report,
-  // The settings are long: the button is brought into view, as a person scrolls to it.
-  '--eval', OPEN_SETTINGS, '--eval', "document.querySelector('#auth-logout').scrollIntoView({ block: 'center' })", '--sleep', '300', '--click', '#auth-logout',
+  ...OPEN_SECURITY, '--click', '#auth-logout',
   '--wait', SCREEN, '--eval', report, '--shot', `${out}-out`,
 ], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 process.stderr.write(run.stderr || '');

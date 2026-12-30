@@ -80,7 +80,7 @@ In Docker, uncomment the 7690 port mapping in `docker-compose.yml` and set `GHOS
 ![The preview browser next to a terminal](qa/img/preview-browser-1440.png)
 
 1. Start a dev server in a terminal of the workspace (`npm run dev`, `python -m http.server 8000`, …). It does not have to be reachable from outside: listening on `localhost` is enough.
-2. Open the right panel, **Ports**. The port appears within a few seconds, with the command that owns it.
+2. Open the side panel, **Ports** (the plug). The port appears within a few seconds, with the command that owns it.
 3. **Preview** opens the browser as a tab next to the terminal (in a split when there is room, in a window in windows mode, full screen on a phone). **New tab** opens the same page in a browser tab instead.
 
 The bar of the browser:

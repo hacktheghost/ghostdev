@@ -80,7 +80,7 @@ const shown = (sel) => `!!document.querySelector(${JSON.stringify(sel)})`;
 const run = spawnSync(process.execPath, [join(here, 'ui-shot.mjs'), entry, '--width', widths, '--timeout', '90000', '--allow', 'tty/ticket 501',
   '--eval', select,
   '--eval', `document.querySelector('#right')?.offsetParent ? 'panel open' : (document.querySelector('#right-toggle').click(), 'opened panel')`,
-  '--click', '#panel-tab-preview', '--wait', '.or-port', '--shot', `${out}-ports`,
+  '--click', '#panel-tab-preview || #right-more', '--click-if', '#panel-menu-preview', '--wait', '.or-port', '--shot', `${out}-ports`,
   '--click', '.or-port .btn.primary', '--wait', '.or-browser-frame', '--sleep', '1500',
   '--eval', `document.querySelector('.or-browser-frame').src.replace(/gdp_ticket=.*/, 'gdp_ticket=…')`,
   '--eval', `[document.querySelector('.or-browser-port').value, document.querySelector('.or-browser-path').value].join(' ')`,

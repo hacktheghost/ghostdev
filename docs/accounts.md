@@ -1,6 +1,6 @@
 # Accounts and usage limits
 
-Settings > **AI accounts** shows, for every agent CLI, whether you are signed in and as whom, and lets you sign in, sign out, add accounts or use an API key.
+Settings > Agents and accounts > **AI accounts** shows, for every agent CLI, whether you are signed in and as whom, and lets you sign in, sign out, add accounts or use an API key.
 
 ## Signing in
 

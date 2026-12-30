@@ -1,4 +1,6 @@
-// The settings popover: language, terminal font, alerts (push in push.js), key bar, files, shortcuts.
+// The first sections of the settings (their markup is in index.html) and what their controls do:
+// general, appearance, terminal, notifications (push in push.js), accounts, limits, files,
+// security, shortcuts and about. The dialog around them is surface.js.
 import { $, h } from '../core/dom.js';
 import { settings, saveSetting } from '../core/settings.js';
 import { lang, setLang, t } from '../i18n/index.js';
@@ -11,7 +13,10 @@ import { openAccounts } from './accounts.js';
 import { initPush, syncPush } from './push.js';
 import { initRelay } from './relay.js';
 import { initMachines } from '../machines/dialog.js';
-import { closePopovers } from '../ui/menu.js';
+import { actionRow, addToSection, initSurface, leaveSettings, registerSection } from './surface.js';
+import { renderLimits } from '../topbar/usage.js';
+import { settingsWhole } from '../panels/index.js';
+import * as store from '../core/store.js';
 import { BACKGROUNDS, contrastForced, currentBackground, dimming, glassState, reducedByDefault, translucency } from '../core/background.js';
 import { effectiveFxLevel } from '../fx/index.js';
 import { IS_MAC } from '../core/platform.js';
@@ -51,7 +56,14 @@ function syncGlass() {
   $('glass-reset').disabled = settings.translucency === null && !settings.backgroundDim;
 }
 
+function syncAbout() {
+  const s = store.data.stats || {};
+  const rows = [['appVersion', s.version], ['claudeVersion', s.claudeVersion], ['antigravityVersion', s.antigravityVersion]].filter((r) => r[1]);
+  $('about-list').replaceChildren(...rows.flatMap(([key, value]) => [h('dt', { text: t(key) }), h('dd', { text: value })]));
+}
+
 export function syncSettings() {
+  syncAbout();
   syncBackgrounds();
   syncGlass();
   $('set-lang').value = lang();
@@ -79,7 +91,24 @@ export function syncSettings() {
 
 export function init({ shortcutList, onFontSize }) {
   shortcuts = shortcutList;
-  $('settings-pop').addEventListener('toggle', (e) => { if (e.newState === 'open') syncSettings(); });
+  const supported = () => store.data.supported;
+  registerSection({ id: 'general', title: 'set_general', icon: 'settings', order: 10 });
+  registerSection({ id: 'appearance', title: 'set_appearance', icon: 'palette', order: 20 });
+  registerSection({ id: 'terminal', title: 'set_terminal', icon: 'terminal', order: 30 });
+  registerSection({ id: 'notifications', title: 'set_notifications', icon: 'bell', order: 40 });
+  registerSection({ id: 'agents', title: 'set_agents', icon: 'agent', order: 50, when: supported });
+  registerSection({ id: 'limits', title: 'set_limits', icon: 'gauge', order: 60, when: supported,
+    build: (body) => body.append(h('div', { id: 'set-limits', 'data-names': 'Claude Codex Antigravity Qwen Code' })), shown: () => renderLimits($('set-limits')) });
+  registerSection({ id: 'remote', title: 'set_remote', icon: 'desktop', order: 90 });
+  registerSection({ id: 'files', title: 'set_files', icon: 'folder', order: 100 });
+  registerSection({ id: 'security', title: 'set_security', icon: 'shield', order: 110 });
+  registerSection({ id: 'shortcuts', title: 'shortcuts', icon: 'keyboard', order: 120 });
+  registerSection({ id: 'about', title: 'set_about', icon: 'info', order: 130 });
+  addToSection('agents',
+    actionRow({ id: 'set-accounts', title: 'acc_manage', hint: 'set_accountsHint', open: openAccounts }),
+    actionRow({ id: 'set-agents', title: 'set_installed', hint: 'set_installedHint', open: openAgents }));
+  initSurface({ onOpen: syncSettings, loading: settingsWhole });
+  store.on('usage', () => { if ($('set-limits').offsetParent) renderLimits($('set-limits')); });
   $('set-lang').addEventListener('change', (e) => setLang(e.target.value));
   $('set-font').addEventListener('change', (e) => { saveSetting('fontSize', Number(e.target.value)); onFontSize(); });
   $('set-notif').addEventListener('change', async (e) => {
@@ -93,7 +122,7 @@ export function init({ shortcutList, onFontSize }) {
   });
   $('set-notif-finished').addEventListener('change', (e) => saveSetting('notifyFinished', e.target.checked));
   $('set-keybar').addEventListener('change', (e) => { saveSetting('keybar', e.target.checked); updateKeybar(); syncSettings(); });
-  $('set-keys').addEventListener('click', () => { closePopovers(); openKeyEditor(); });
+  $('set-keys').addEventListener('click', () => { leaveSettings(openKeyEditor); });
   $('set-haptics').addEventListener('change', (e) => { saveSetting('haptics', e.target.checked); tick(20); });
   $('set-hidden').addEventListener('change', (e) => saveSetting('showHidden', e.target.checked));
   $('set-ctrlk').addEventListener('change', (e) => saveSetting('passCtrlK', e.target.checked));
@@ -108,9 +137,7 @@ export function init({ shortcutList, onFontSize }) {
     saveSetting('backgroundDim', 0);
     syncGlass();
   });
-  $('set-accounts').addEventListener('click', () => { closePopovers(); openAccounts(); });
-  $('set-agents').addEventListener('click', () => { closePopovers(); openAgents(); });
   initPush($('set-notif-finished').closest('label'));
-  initRelay($('set-agents'));
-  initMachines($('set-agents'));
+  initRelay();
+  initMachines();
 }

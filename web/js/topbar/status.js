@@ -1,10 +1,11 @@
 // One machine: the meters in the top bar (this VM, and the node beside it) and the details
-// popover with both. On a phone the bar shows only what is in trouble; the rest is in the panel.
+// popover with both. Where the
+// bar has no room for the meters it shows only the worst that is in trouble; the rest is in the panel.
 import { $, h, setAttr, setText } from '../core/dom.js';
 import * as store from '../core/store.js';
 import { ago, bytes, duration } from '../core/format.js';
 import { t } from '../i18n/index.js';
-import { level, machineOf, metrics, percent, troubleOf, worstOf } from './machine-model.js';
+import { level, machineOf, metrics, percent, troubleOf, worstOf, worstTrouble } from './machine-model.js';
 
 function meter([key, pct]) {
   const fill = h('span');
@@ -32,22 +33,25 @@ export function renderStats() {
   if (node) meters($('meters-host'), node, t('host'), node.stale);
   setAttr($('stats'), 'data-level', level(worstOf(m)) || 'ok');
   setAttr($('stats'), 'aria-label', t('nodeStatus') + ': ' + metrics(m.vm).map(([k, v]) => t(k) + ' ' + v + '%').join(', '));
-  renderTrouble(m);
+  renderTrouble();
   if ($('status-pop').matches(':popover-open')) renderDetails();
 }
 
-// A phone sees the worst thing in trouble in the bar (one chip, so the workspace name keeps
-// its touch target); every metric in trouble, and the rest, is in the panel.
-function renderTrouble(m) {
+// One chip for the worst thing in trouble; every metric in trouble, and the rest, is in the
+// panel. While this machine's own meters are in the bar it speaks of the host alone.
+export function renderTrouble() {
   const el = $('machine-trouble');
-  if (!el) return;
-  const trouble = troubleOf(m);
-  el.hidden = !trouble.length;
-  if (!trouble.length) { el.replaceChildren(); return; }
-  const [key, pct] = trouble.reduce((a, b) => (b[1] > a[1] ? b : a));
+  const m = machineOf(store.data.stats);
+  const only = $('topbar').classList.contains('fit-host') && !$('topbar').classList.contains('fit-stats') ? 'node' : undefined;
+  const worst = m && worstTrouble(m, only);
+  el.hidden = !worst;
+  if (!worst) { el.replaceChildren(); return; }
+  const { key, pct, scope } = worst;
   el.replaceChildren(h('span', { class: 'machine-chip ' + level(pct) },
-    h('span', { class: 'machine-chip-label', text: t(key) }), h('span', { class: 'machine-chip-value', text: pct + '%' })));
-  setAttr(el, 'aria-label', t('nodeStatus') + ': ' + trouble.map(([k, v]) => t(k) + ' ' + v + '%').join(', '));
+    h('span', { class: 'machine-chip-label', text: (scope === 'node' ? t('host') + ' ' : '') + t(key) }), h('span', { class: 'machine-chip-value', text: pct + '%' })));
+  const said = t('nodeStatus') + ': ' + troubleOf(m).map(([k, v]) => t(k) + ' ' + v + '%').join(', ');
+  setAttr(el, 'aria-label', said);
+  setAttr(el, 'title', said);
 }
 
 export function renderDetails() {

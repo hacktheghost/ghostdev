@@ -2,7 +2,7 @@
 export default {
   // ---- views and actions ----
   or_crTitle: ['Crews', 'Equipos', 'Equipes', 'Équipes'],
-  or_crCmdCrews: ['Crews and missions', 'Equipos y misiones', 'Equipes e missões', 'Équipes et missions'],
+  or_crCmdCrews: ['Open crews and missions', 'Abrir equipos y misiones', 'Abrir equipes e missões', 'Ouvrir les équipes et missions'],
   or_crCmdOffice: ['Open the latest running mission', 'Abrir la última misión en curso', 'Abrir a última missão em andamento', 'Ouvrir la dernière mission en cours'],
   or_crMissions: ['Missions', 'Misiones', 'Missões', 'Missions'],
   or_crNew: ['New crew', 'Nuevo equipo', 'Nova equipe', 'Nouvelle équipe'],

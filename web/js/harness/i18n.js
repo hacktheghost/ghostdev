@@ -3,7 +3,7 @@
 export default {
   hn_title: ['Agent setup', 'Configuración de agentes', 'Configuração dos agentes', 'Configuration des agents'],
   hn_tabTitle: ['Agent setup · {name}', 'Agentes · {name}', 'Agentes · {name}', 'Agents · {name}'],
-  hn_command: ['Agent setup (rules, skills, hooks, MCP)', 'Configuración de agentes (reglas, skills, hooks, MCP)', 'Configuração dos agentes (regras, skills, hooks, MCP)', 'Configuration des agents (règles, skills, hooks, MCP)'],
+  hn_command: ['Open agent setup (rules, skills, hooks, MCP)', 'Abrir la configuración de agentes (reglas, skills, hooks, MCP)', 'Abrir a configuração dos agentes (regras, skills, hooks, MCP)', 'Ouvrir la configuration des agents (règles, skills, hooks, MCP)'],
   hn_project: ['Project', 'Proyecto', 'Projeto', 'Projet'],
   hn_new: ['New', 'Nuevo', 'Novo', 'Nouveau'],
   hn_refresh: ['Refresh', 'Actualizar', 'Atualizar', 'Actualiser'],

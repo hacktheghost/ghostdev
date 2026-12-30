@@ -140,10 +140,9 @@ const poses = shot('poses', [
   '--eval', `import('/js/core/settings.js').then((m) => { m.saveSetting('ghostRest', null); return 'rest position forgotten'; })`,
   '--eval', poll(`document.querySelector('#ghost-fab').dataset.side === 'right'`, 'the button is back on the right'),
   // Its section in the settings.
-  '--eval', `import('/js/topbar/index.js').then((m) => { m.openSettings(); return 'settings opened'; })`,
+  '--click', '#settings-button || #more-button', '--click-if', '#more-settings', '--click', '#settings-tab-ghost',
   '--wait', '#ghost-settings',
   '--eval', must(`document.querySelector('#ghost-set-enabled').checked && document.querySelector('#ghost-set-agent').value === 'claude' && !document.querySelector('#ghost-set-voice').closest('.field').hidden`, 'the settings have Ghost, its agent and what happens after speaking'),
-  '--eval', `document.querySelector('#ghost-settings').scrollIntoView({ block: 'center' }); 'settings scrolled to Ghost'`,
   '--shot', `${out}-settings`,
   '--key', 'Escape',
   '--sleep', '300',

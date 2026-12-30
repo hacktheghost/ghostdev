@@ -53,7 +53,7 @@ function position(args) {
 }
 
 /*
- * Items: {label, icon? | lead? (an element), action, hint?, info? (the hint is no key), danger?, disabled?, checked?} or '-'.
+ * Items: {id?, label, icon? | lead? (an element), action, hint?, info? (the hint is no key), danger?, disabled?, checked?} or '-'.
  * `onSelect` and `onClick` are accepted as aliases of `action`.
  */
 export function openMenu(items, ...at) {
@@ -71,6 +71,7 @@ export function openMenu(items, ...at) {
     const checkable = item.checked !== undefined;
     el.append(h('button', {
       type: 'button',
+      id: item.id,
       role: checkable ? 'menuitemradio' : 'menuitem',
       'aria-checked': checkable ? String(!!item.checked) : null,
       class: item.danger ? 'danger' : '',
@@ -99,7 +100,8 @@ export function openMenu(items, ...at) {
   (modal || document.body).append(el);
   el.showPopover();
   const { x, y, anchor } = position(at);
-  const box = el.getBoundingClientRect();
+  el.style.left = '0'; // measured with the whole width at its disposal
+  const box = { width: el.offsetWidth, height: el.offsetHeight }; // not the rectangle: the opening animation scales it
   let top = y;
   if (anchor && y + box.height > window.innerHeight - 4) top = anchor.top - box.height - 2;
   el.style.left = Math.max(4, Math.min(x, window.innerWidth - box.width - 4)) + 'px';

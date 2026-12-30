@@ -129,7 +129,7 @@ for (const px of [60, 200, 400]) {
 }
 {
   const read = `({ keys: [...document.querySelectorAll('#keybar .key')].map((b) => b.dataset.key), rows: new Set([...document.querySelectorAll('#keybar .key')].map((b) => Math.round(b.getBoundingClientRect().y))).size })`;
-  const preset = (name) => js(`import('/js/settings/keys.js').then((m) => { m.openKeyEditor(); document.querySelector('[data-preset="${name}"]').click(); document.querySelector('dialog').close(); return 1; })`);
+  const preset = (name) => js(`import('/js/settings/keys.js').then((m) => { m.openKeyEditor(); document.querySelector('[data-preset="${name}"]').click(); document.querySelector('#key-editor').close(); return 1; })`);
   const [first, vim, tmuxKeys] = drive('keys', ['--eval', read, '--eval', preset('vim'), '--sleep', '100', '--eval', read, '--eval', preset('tmux'), '--sleep', '100', '--eval', read, '--eval', `D.length = 0; 1`, ...key('ctrl-b'), '--sleep', '100']);
   check(first.rows === 2 && vim.rows === 2 && tmuxKeys.rows === 2 && vim.keys.includes('colon') && tmuxKeys.keys[0] === 'ctrl-b', 'the presets change the key bar and fit two rows');
 }

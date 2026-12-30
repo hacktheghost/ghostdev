@@ -2,7 +2,7 @@
 
 ghostdev shows which version of each built-in agent CLI is installed, whether a newer one has been published, and opens a terminal with the vendor's install or update command typed. It never installs or updates anything by itself.
 
-Where: **Settings > Manage agents**. Each built-in agent shows its installed version, an "Update available" notice when the registry has a newer one, and an **Install** or **Update** button. On a machine where no agent CLI is found, the empty sidebar offers **Install an agent**, which opens the same dialog.
+Where: **Settings > Agents and accounts > Installed agents**. Each built-in agent shows its installed version, an "Update available" notice when the registry has a newer one, and an **Install** or **Update** button. On a machine where no agent CLI is found, the empty sidebar offers **Install an agent**, which opens the same dialog.
 
 ## What happens when you press Install or Update
 

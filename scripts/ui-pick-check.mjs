@@ -81,10 +81,8 @@ const pickState = `JSON.stringify({ bar: document.querySelector('.or-pick').hidd
 const run = spawnSync(process.execPath, [join(here, 'ui-shot.mjs'), entry, '--width', widths, '--timeout', '120000', '--allow', 'tty/ticket 501', '--allow', 'chat/steps.* 404',
   '--eval', select,
   '--eval', `document.querySelector('#right')?.offsetParent ? 'panel open' : (document.querySelector('#right-toggle').click(), 'opened panel')`,
-  // The tab list scrolls sideways (overflow-x, hidden scrollbar): with every panel registered the
-  // preview tab can sit past the clip, where a click at its centre lands on the header instead.
-  // Activate it through its own handler, which does not depend on it being on screen.
-  '--wait', '#panel-tab-preview', '--eval', `document.querySelector('#panel-tab-preview').click()`, '--wait', '.or-port',
+  // The tab, or where it does not fit the menu of all panels.
+  '--click', '#panel-tab-preview || #right-more', '--click-if', '#panel-menu-preview', '--wait', '.or-port',
   '--click', '.or-port .btn.primary', '--wait', '.or-browser-frame', '--sleep', '1500',
   // The page has been posting forged picks all along: without the mode on, nothing listens.
   '--eval', pickState,

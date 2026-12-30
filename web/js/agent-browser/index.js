@@ -54,7 +54,7 @@ export function init(register) {
   document.head.append(h('link', { rel: 'stylesheet', href: 'css/agent-browser.css?v=3.0.0' }));
   register(panel);
   buildSettings();
-  COMMANDS.push({ id: 'browser.open', title: () => t('ab_title'), icon: 'or-globe', run: () => host.open('agent-browser'), when: () => store.data.supported });
+  COMMANDS.push({ id: 'browser.open', title: () => t('showPanelNamed', { name: t('ab_title') }), icon: 'or-globe', run: () => host.open('agent-browser'), when: () => store.data.supported });
   failTexts.push((e) => { const said = errorKey(e, has); return said ? t(said.key, said.vars) : null; });
   subscribe('browser', (d) => { news.set(d.ws, d); host.render(); });
   store.on('removed', (d) => news.delete(d?.id || d));

@@ -1,6 +1,6 @@
 // The right panel: tabs for the registered panels, mounted on first use and updated when
 // the selected workspace changes. Docked on wide screens, an overlay or sheet below.
-import { $, h, reconcile, setAttr, setClass, setText } from '../core/dom.js';
+import { $, h, icon, reconcile, setAttr, setClass, setText } from '../core/dom.js';
 import * as store from '../core/store.js';
 import { settings, saveSetting } from '../core/settings.js';
 import { schedule } from '../core/emitter.js';
@@ -8,6 +8,8 @@ import { lang, t } from '../i18n/index.js';
 import { coarsePointer, narrow } from '../terminal/keybar.js';
 import * as wb from '../workbench/index.js';
 import { panels, ready } from './index.js';
+import { moved, ordered } from './order.js';
+import { openMenu } from '../ui/menu.js';
 import { createCtx, panelWorkspace } from './ctx.js';
 import { machineOf } from '../machines/ids.js';
 
@@ -24,7 +26,11 @@ let listeners = () => {};
 
 // The panels that work on a workspace of another machine; the rest would show this one's.
 const ELSEWHERE = new Set(['changes', 'search', 'info']);
-const available = () => panels.filter((p) => p.where === 'right' && (!machineOf(wb.currentKey()) || ELSEWHERE.has(p.id)) && (p.id !== 'files' || store.data.stats?.files !== false));
+const offered = () => panels.filter((p) => p.where === 'right' && (!machineOf(wb.currentKey()) || ELSEWHERE.has(p.id)) && (p.id !== 'files' || store.data.stats?.files !== false));
+const available = () => {
+  const list = offered();
+  return ordered(list.map((p) => p.id), settings.panelOrder).map((id) => list.find((p) => p.id === id));
+};
 export const panelList = available;
 export const hasPanel = (id) => available().some((p) => p.id === id);
 
@@ -111,24 +117,63 @@ function contextSignature() {
   return JSON.stringify([rest, store.project(ws.projectId), lang()]);
 }
 
+const badgeOf = (p) => (p.badge ? guard(p, 'badge', () => p.badge(createCtx(p.id, hostApi))) : null);
+
+// Names while they all fit. If not, only the open panel keeps its name, and the "more" button
+// lists every panel by name; what still does not fit is only there, never the open one.
+function fitTabs() {
+  if (aside.hidden) return;
+  const tabs = [...tablist.children];
+  const more = $('right-more');
+  const fits = () => tablist.scrollWidth <= tablist.clientWidth;
+  tablist.classList.remove('is-compact');
+  more.hidden = true;
+  for (const tab of tabs) tab.hidden = false;
+  if (fits()) return;
+  tablist.classList.add('is-compact');
+  more.hidden = false;
+  for (const tab of tabs.reverse()) {
+    if (fits()) return;
+    if (tab.getAttribute('aria-selected') !== 'true') tab.hidden = true;
+  }
+}
+
+function panelMenu(anchor) {
+  const current = activeId();
+  openMenu(available().map((p) => ({ id: 'panel-menu-' + p.id, label: titleOf(p), checked: p.id === current, hint: String(badgeOf(p) || ''), info: true, action: () => open(p.id) })), anchor);
+}
+
+function orderMenu(id, event) {
+  const ids = available().map((p) => p.id);
+  const move = (by) => { saveSetting('panelOrder', moved(ids, id, by)); render(); };
+  openMenu([
+    ids[0] !== id && { label: t('moveLeft'), icon: 'left', action: () => move(-1) },
+    ids[ids.length - 1] !== id && { label: t('moveRight'), icon: 'right', action: () => move(1) },
+    settings.panelOrder && '-',
+    settings.panelOrder && { label: t('panelsReset'), icon: 'restore', action: () => { saveSetting('panelOrder', null); render(); } },
+  ], event);
+}
+
 function renderTabs() {
   const list = available();
   const current = activeId();
   reconcile(tablist, list, (p) => p.id, (p) => {
-    const label = h('span', {});
+    const label = h('span', { class: 'panel-tab-name' });
     const badge = h('span', { class: 'tab-badge', hidden: true });
-    const el = h('button', { type: 'button', role: 'tab', class: 'panel-tab-button', id: 'panel-tab-' + p.id, 'aria-controls': 'panel-' + p.id, onclick: () => open(p.id) }, label, badge);
+    const el = h('button', { type: 'button', role: 'tab', class: 'panel-tab-button', id: 'panel-tab-' + p.id, 'aria-controls': 'panel-' + p.id, onclick: () => open(p.id), oncontextmenu: (e) => orderMenu(p.id, e) }, icon(p.icon), label, badge);
     return { el, label, badge };
   }, (node, p) => {
     setText(node.label, titleOf(p));
+    setAttr(node.el, 'title', titleOf(p));
     const selected = p.id === current;
     setAttr(node.el, 'aria-selected', selected ? 'true' : 'false');
     setAttr(node.el, 'tabindex', selected ? '0' : '-1');
     setClass(node.el, 'panel-tab-button' + (selected ? ' active' : ''));
-    const count = p.badge ? guard(p, 'badge', () => p.badge(createCtx(p.id, hostApi))) : null;
+    const count = badgeOf(p);
     node.badge.hidden = !count;
     setText(node.badge, count > 99 ? '99+' : count || '');
   });
+  fitTabs();
 }
 
 function renderNow(focusPanel) {
@@ -204,13 +249,15 @@ export function init({ onChange }) {
     const next = e.key === 'ArrowRight' ? tabs[(i + 1) % tabs.length] : e.key === 'ArrowLeft' ? tabs[(i - 1 + tabs.length) % tabs.length] : e.key === 'Home' ? tabs[0] : e.key === 'End' ? tabs[tabs.length - 1] : null;
     if (!next) return;
     e.preventDefault();
-    next.focus();
     next.click();
+    schedule(() => next.focus({ preventScroll: true })); // once it is back from the menu
   });
   aside.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !e.defaultPrevented && !e.target.closest('textarea, input, dialog')) { e.preventDefault(); close(); }
   });
   $('right-close').addEventListener('click', close);
+  $('right-more').addEventListener('click', (e) => panelMenu(e.currentTarget));
+  new ResizeObserver(() => schedule(fitTabs)).observe(aside);
   wb.onWorkbench('select', () => render());
   store.on('workspaces', () => render());
   store.on('projects', () => render());

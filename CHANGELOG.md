@@ -41,6 +41,10 @@ ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-t
 
 ### Changed
 
+- Settings are a dialog with sections, a search field and a page per section on phones, instead of one long popover. The command palette opens a section or a single setting by name. A module adds a section with one `registerSection` call (`web/js/settings/surface.js`).
+- The side panel's tabs have icons and never scroll out of sight: when the names do not fit, the open panel keeps its name, and a menu lists all of them. The order is fixed, and a right click changes it.
+- The top bar folds what does not fit, in order: the host's meters, this machine's meters (one trouble indicator for both), the service meters (one button with the limit that will stop you first, and a panel with all), the machine's name. The search field keeps 300 px.
+- The command palette groups its actions, and their names start with a verb. See [docs/design/ia-audit.md](docs/design/ia-audit.md).
 - The backend moved from `stats/` to `server/` (installed in `/opt/ghostdev-server/`) and keeps state in `~/.ghostdev`.
 - An agent that finishes a turn no longer counts as needing you: its notice is `session.finished` with level `info`, and the Telegram bridge announces it only with `GHOSTDEV_TELEGRAM_NOTIFY_FINISHED=true`. Permission requests and questions stay `attention`, failures `error`.
 - Node.js 20 or newer is required.

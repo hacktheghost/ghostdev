@@ -15,12 +15,13 @@ export function machineOf(s) {
 
 // The metrics in trouble (mid or high), of the VM and the node: what a phone shows in the bar.
 export function troubleOf(m) {
-  const out = [];
-  for (const n of [m.vm, m.node]) {
-    if (!n) continue;
-    for (const [key, pct] of metrics(n)) if (level(pct)) out.push([key, pct]);
-  }
-  return out;
+  return [m.vm, m.node].filter(Boolean).flatMap((n) => metrics(n).filter(([, pct]) => level(pct)));
+}
+// The worst of them, and whose it is: { key, pct, scope: 'vm' | 'node' }, or null while all is
+// calm. `only` 'node' leaves this VM out: its own meters are in the bar.
+export function worstTrouble(m, only) {
+  const of = (scope, n) => (n && (!only || only === scope) ? metrics(n).map(([key, pct]) => ({ key, pct, scope })) : []);
+  return [...of('vm', m.vm), ...of('node', m.node)].filter((x) => level(x.pct)).reduce((a, b) => (!a || b.pct > a.pct ? b : a), null);
 }
 
 export const worstOf = (m) => Math.max(0, ...[m.vm, m.node].filter(Boolean).flatMap((n) => metrics(n).map(([, pct]) => pct || 0)));

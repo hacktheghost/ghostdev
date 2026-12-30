@@ -63,7 +63,7 @@ Tests: `server/test/assistant.test.js`.
 - **The button.** Bottom right on a desktop; on a phone, above the key bar and the safe area. Tap or click opens the panel; drag moves it along either edge (it docks at the nearer one and remembers where); hold it to talk without opening anything. A badge counts what waits for the user in every session, plus Ghost's own requests. `Alt`+`J` opens and closes the panel, and the command palette has "Ghost: open the assistant", "Ghost: talk" and "Ghost: what needs me?".
 - **The panel.** A sheet at the side on a desktop, the whole screen on a phone. From the top: what Ghost is doing; what waits for the user in other sessions, each with "Go there"; Ghost's requests with Allow and Don't allow; the conversation; quick questions ("What needs me?", "Status of everything", "Start a task…", which puts the start of a sentence in the message box); the message box. `Escape` closes it.
 - **The menu.** New conversation, restart, stop, Ghost's terminal, move the button to the other side, settings.
-- **Settings**, under "Ghost, the assistant": on or off, the agent, what happens after speaking, reading replies aloud, the microphone level.
+- **Settings > Ghost, the assistant**: on or off, the agent, what happens after speaking, reading replies aloud, the microphone level.
 
 ### The mascot
 
