@@ -66,6 +66,7 @@ Only with `GHOSTDEV_AUTH=password` ([SECURITY.md](SECURITY.md#built-in-sign-in))
   "filesRw": true,            // explorer enabled and writable
   "fetchUrl": true,           // "From URL" downloads enabled (GHOSTDEV_FETCH_URL)
   "tmuxSocket": "default",    // tmux socket name in use, or null when GHOSTDEV_TERMINAL=host
+  "touchScroll": true,        // tmux has the bindings that scroll one line per report (config/tmux.conf); false with another terminal backend
   "ct": {                     // the machine ghostdev runs on
     "cpu": 12,                // percent
     "mem":  { "used": 0, "total": 0 },   // bytes

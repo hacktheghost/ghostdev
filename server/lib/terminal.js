@@ -73,6 +73,9 @@ function validateSend({ s, text, keys }) {
  * @property {() => Promise<number|null>} [serverStarted]
  *   tmux only: when the server that holds the sessions started (epoch seconds), null when none
  *   runs. lib/restore.js tells a reboot from a session that was closed by it.
+ * @property {() => Promise<boolean>} [touchScroll]
+ *   tmux only: its key bindings scroll a history line by line for the page's touch scrolling
+ *   (config/tmux.conf); reported by /stats
  * @property {(req: object, socket: object, head: Buffer, target: { name: string, shell?: string }) => void} [upgrade]
  *   pty only (on Linux ttyd attaches): takes over an authenticated websocket upgrade for a session
  */

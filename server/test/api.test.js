@@ -85,6 +85,7 @@ test('healthz and stats', async () => {
   assert.strictEqual(s.label, 'testnode');
   assert.strictEqual(s.version, VERSION);
   assert.strictEqual(s.tmuxSocket, expectedSocket);
+  assert.strictEqual(s.touchScroll, false); // this HOME has no tmux.conf
   assert.strictEqual(s.filesRw, true);
   assert.strictEqual(s.ct.load.length, 3);
   assert.ok(s.ct.uptime > 0 && s.ct.disk.total > 0 && s.ct.mem.total > 0);

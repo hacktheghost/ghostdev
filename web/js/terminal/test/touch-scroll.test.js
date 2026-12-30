@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const js = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const load = (path) => import('data:text/javascript,' + encodeURIComponent(readFileSync(join(js, path), 'utf8')));
-const { carry, createKinetic, SLOP, GLIDE_MS, WHEEL_LINES } = await load('terminal/touch-scroll.js');
+const { carry, createKinetic, SLOP, GLIDE_MS } = await load('terminal/touch-scroll.js');
 
 const CELL = 17;
 // A clock and a frame queue driven by hand: frames run when the test says time has passed.
@@ -33,10 +33,10 @@ function rig() {
 test('carry gives whole units and keeps the remainder', () => {
   const c = carry();
   assert.deepEqual([c.take(0.4), c.take(0.4), c.take(0.4), c.take(-1.5)], [0, 0, 1, -1]);
-  const wheel = carry(WHEEL_LINES);
+  const wheel = carry(3);
   let ticks = 0;
   for (let i = 0; i < 30; i++) ticks += wheel.take(1);
-  assert.equal(ticks, 30 / WHEEL_LINES);
+  assert.equal(ticks, 10);
 });
 
 test('a slow drag moves one line per cell of finger travel, either way', () => {

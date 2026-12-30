@@ -117,7 +117,7 @@ function createApp(cfg, version, options = {}) {
 
   const restore = createRestore({ cfg, store, events, launches, tmux, workspaces, agents, notices, keepStopped: keepStopped.of });
   const tmuxSocket = tmux.kind === 'tmux' ? (tmux.socketName || cfg.tmuxSocketName || 'default') : null;
-  const stats = createStats(cfg, { version, resolvePath, tmuxSocket });
+  const stats = createStats(cfg, { version, resolvePath, tmuxSocket, touchScroll: tmux.touchScroll });
   registerCore(router.route, { version, tmuxSocket, stats, sessions, events, notices, usage, watching, restore });
   registerFiles(router.route, cfg, { isBlockedAddress: options.isBlockedAddress || isBlockedAddress });
   const agentVersions = createAgentVersions({ cfg, agents, resolvePath, terminal: tmux });

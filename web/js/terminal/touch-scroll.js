@@ -17,13 +17,6 @@ const SAMPLE_MS = 100;
 const REST_MS = 70;
 
 /**
- * Wheel reports for programs that own the mouse (tmux, vim): they scroll a number of lines per
- * report that the page cannot ask for. tmux's copy mode takes 5, most full-screen programs 3.
- * Three keeps the first at least as fast as the finger and the second exact.
- */
-export const WHEEL_LINES = 3;
-
-/**
  * Whole units out of a stream of fractions: `take(1.4)` → 1, then `take(1.4)` → 1, then 2.
  * `per` is how many of the input make one unit.
  */
