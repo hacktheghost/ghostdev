@@ -9,6 +9,9 @@ import { patchTerm } from './patches.js';
 import { syncSize } from './size-sync.js';
 import { watchTerminal } from '../drop/index.js';
 import { machineOf } from '../machines/ids.js';
+import { get } from '../core/api.js';
+import { t } from '../i18n/index.js';
+import { createLink } from './reconnect.js';
 
 export const MAX_LIVE_TERMINALS = 12;
 
@@ -29,6 +32,61 @@ export function createContentLayer(root, hooks) {
   const items = new Map();
   let clock = 0;
   onBackground(() => { for (const item of items.values()) if (item.kind === 'terminal') glass(item); });
+  // Back in view or back on the network: terminals that lost their connection try at once.
+  const wake = () => { for (const item of items.values()) item.link?.wake(); };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+  window.addEventListener('pageshow', wake);
+  window.addEventListener('online', wake);
+
+  // Whether the server still has the terminal's session. A loose session that never attached
+  // is not listed yet: attaching is what creates it.
+  async function probe(item) {
+    let list;
+    try { list = await get('sessions', null, { timeout: 8000 }); } catch (e) { return 'unreachable'; }
+    const name = item.getSession();
+    const names = (Array.isArray(list) ? list : list?.sessions || []).map((s) => s.name);
+    return names.includes(name) || (!item.attached && !name.startsWith('gw-')) ? 'here' : 'gone';
+  }
+
+  // The frame again, from nothing. The element is replaced rather than given a new src, which
+  // would add a history entry.
+  function reload(item) {
+    if (items.get(item.tabId) !== item) return;
+    const fresh = item.el.cloneNode();
+    fresh.src = frameUrl(item.getSession());
+    fresh.addEventListener('load', () => hookFrame(item));
+    item.el.replaceWith(fresh);
+    item.el = fresh;
+    item.glass = item.solid = undefined;
+    item.socket = null;
+  }
+
+  // What the terminal says about its connection, with a button a finger can reach: drawn in
+  // the frame itself, over the screen it speaks of.
+  function notice(item, state) {
+    item.el.dataset.link = state;
+    let doc;
+    try { doc = item.el.contentDocument; } catch (e) { return; }
+    if (!doc?.body) return;
+    doc.getElementById('gd-link')?.remove();
+    if (state === 'ok') return;
+    const box = doc.createElement('div');
+    box.id = 'gd-link';
+    box.setAttribute('role', 'status');
+    box.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:10px;max-width:calc(100% - 24px);padding:8px 12px;border-radius:10px;background:rgba(22,25,34,.94);color:#E6E9F0;font:13px/1.35 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.45)';
+    const text = doc.createElement('span');
+    text.textContent = t(state === 'offline' ? 'linkOffline' : state === 'ended' ? 'linkEnded' : 'linkReconnecting');
+    box.append(text);
+    if (state !== 'reconnecting') {
+      const button = doc.createElement('button');
+      button.type = 'button';
+      button.textContent = t(state === 'ended' ? 'linkStart' : 'retry');
+      button.style.cssText = 'flex:none;min-height:36px;padding:0 14px;border:0;border-radius:8px;background:#F4E3A1;color:#16130a;font:600 13px system-ui,sans-serif;cursor:pointer';
+      button.addEventListener('click', () => item.link.retry());
+      box.append(button);
+    }
+    doc.body.append(box);
+  }
 
   // A see-through terminal draws no background of its own: the element behind it carries the
   // tint (.content), and xterm renders its text for a clear canvas. Changes apply live.
@@ -56,6 +114,7 @@ export function createContentLayer(root, hooks) {
     if (item) return item;
     const frame = h('iframe', { class: 'content terminal', title, src: frameUrl(getSession()), allow: 'clipboard-read; clipboard-write', id: 'content-' + tabId });
     item = { tabId, kind: 'terminal', el: frame, getSession, shownAt: ++clock, visible: false, rect: '' };
+    item.link = createLink({ probe: () => probe(item), hidden: () => document.hidden, say: (state) => notice(item, state), reload: () => reload(item) });
     frame.addEventListener('load', () => hookFrame(item));
     items.set(tabId, item);
     root.append(frame);
@@ -68,7 +127,9 @@ export function createContentLayer(root, hooks) {
       win = item.el.contentWindow;
       win.document.addEventListener('keydown', hooks.key, true);
     } catch (e) {
-      return; // not same origin (a proxy error page, for instance)
+      // Not same origin: the browser's own page for a server it could not reach.
+      item.link.lost(() => reload(item));
+      return;
     }
     win.document.addEventListener('keydown', hooks.stickyKey, true);
     win.document.addEventListener('beforeinput', hooks.stickyInput, true);
@@ -97,6 +158,15 @@ export function createContentLayer(root, hooks) {
         if (next.searchParams.has('arg')) next.searchParams.set('arg', item.getSession());
         super(next.href, protocols);
         item.socket = this;
+        // ttyd's own socket (the page of another machine's terminal reconnects by itself).
+        this.ttyd = /\/ws$/.test(next.pathname) && !next.searchParams.has('t');
+        if (this.ttyd) {
+          super.addEventListener('open', () => { item.attached = true; item.link.opened(); });
+          // A socket that never opened closes as well.
+          super.addEventListener('close', () => {
+            if (item.socket === this) item.link.lost(() => (this.again ? this.again() : reload(item)));
+          });
+        }
         // ttyd sets its options, the theme among them, when the server sends them (message
         // type '2') after every connect: see-through is applied again after that.
         const prefs = (e) => {
@@ -112,6 +182,14 @@ export function createContentLayer(root, hooks) {
           setTimeout(() => { item.opening = false; item.held = null; }, 0);
         });
       }
+      // ttyd stops reconnecting by itself after an error, and then waits for the Enter key. It
+      // is not told of errors, and hears of a close only when it is time to connect again: as
+      // a close it answers by reconnecting at once.
+      addEventListener(type, fn, options) {
+        if (!this.ttyd || (type !== 'error' && type !== 'close')) return super.addEventListener(type, fn, options);
+        if (type === 'close') this.again = () => fn.call(this, { code: 1006, reason: '', wasClean: false, target: this });
+        return undefined;
+      }
     };
     // ttyd creates its xterm only after fetching a token, which is later than the load event.
     let tries = 300;
@@ -123,6 +201,8 @@ export function createContentLayer(root, hooks) {
         patchTerm({ term, win, isWatched: () => hooks.isWatched(item.tabId) });
         hooks.ready(item.tabId);
       } else if (tries-- > 0) setTimeout(whenTerm, 100);
+      // A page without a terminal (the proxy's answer while the server restarts).
+      else if (!item.link.waiting) item.link.lost(() => reload(item));
     };
     whenTerm();
   }
@@ -175,6 +255,7 @@ export function createContentLayer(root, hooks) {
     if (!item) return;
     items.delete(tabId);
     item.size?.stop();
+    item.link?.stop();
     try { item.instance?.destroy?.(); } catch (e) { console.error(e); }
     item.el.remove();
   }
@@ -228,13 +309,7 @@ export function createContentLayer(root, hooks) {
         term.options.fontSize = settings.fontSize;
         item.size.request();
       } else {
-        // Replace the element rather than setting src, which would add a history entry.
-        const fresh = item.el.cloneNode();
-        fresh.src = frameUrl(item.getSession());
-        fresh.addEventListener('load', () => hookFrame(item));
-        item.el.replaceWith(fresh);
-        item.el = fresh;
-        item.glass = item.solid = undefined;
+        reload(item);
       }
     }
   }

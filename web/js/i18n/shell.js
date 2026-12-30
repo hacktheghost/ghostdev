@@ -296,6 +296,10 @@ export default {
   // ---- terminals ----
   copyOffer: ['The terminal copied some text. Press Copy to put it on your clipboard.', 'La terminal copió un texto. Pulsa Copiar para ponerlo en el portapapeles.', 'O terminal copiou um texto. Toque em Copiar para colocá-lo na área de transferência.', 'Le terminal a copié du texte. Appuyez sur Copier pour le placer dans le presse-papiers.'],
   paste: ['Paste', 'Pegar', 'Colar', 'Coller'],
+  linkReconnecting: ['Reconnecting…', 'Reconectando…', 'Reconectando…', 'Reconnexion…'],
+  linkOffline: ['No connection to the server. Trying again by itself.', 'Sin conexión con el servidor. Se reintenta solo.', 'Sem ligação ao servidor. Tenta de novo sozinho.', 'Pas de connexion au serveur. Nouvel essai automatique.'],
+  linkEnded: ['This session has ended.', 'Esta sesión ha terminado.', 'Esta sessão terminou.', 'Cette session est terminée.'],
+  linkStart: ['Start it again', 'Iniciarla de nuevo', 'Iniciá-la de novo', 'La relancer'],
   keyboardToggle: ['Show or hide the keyboard', 'Mostrar u ocultar el teclado', 'Mostrar ou ocultar o teclado', 'Afficher ou masquer le clavier'],
   selectAll: ['Select all', 'Seleccionar todo', 'Selecionar tudo', 'Tout sélectionner'],
   term_selection: ['Selected text', 'Texto seleccionado', 'Texto selecionado', 'Texte sélectionné'],
