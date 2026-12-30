@@ -93,6 +93,18 @@ A browser of the workspace's own on the server, which the user sees live and can
 
 A blocked address, a stale reference, a wait that ran out and a browser the user is driving all end with exit status 5 and say what to do.
 
+## Databases
+
+The databases the user connected and lets agents use. See [database-panel.md](database-panel.md).
+
+| Command | Effect |
+|---|---|
+| `ghostdev db list` | Their names, and where writes are allowed |
+| `ghostdev db schema <NAME> [TABLE]` | The tables, or the columns and indexes of one |
+| `ghostdev db query <NAME> <SQL> [--max N] [--write]` | Run one statement (`-` reads stdin). Read only without `--write`, which works only where the user allowed writes. 100 rows by default |
+
+A refused write, a failed connection and an exceeded limit end with exit status 5.
+
 ## Not for agents: the sign-in password
 
 `ghostdev auth set-password`, `ghostdev auth logout-all` and `ghostdev auth status` are for whoever runs the server. They work on the state directory with the server's own code and need neither a workspace nor a running server; see [configuration.md](configuration.md#built-in-sign-in). They are not among the commands agents may run without asking.

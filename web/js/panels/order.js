@@ -1,6 +1,6 @@
 // The order of the panel tabs: the user's, and for what they never moved the default one, which
 // does not depend on which panel happened to load first.
-const DEFAULT = ['changes', 'files', 'search', 'preview', 'agent-browser', 'messages', 'info'];
+const DEFAULT = ['changes', 'files', 'search', 'preview', 'agent-browser', 'database', 'messages', 'info'];
 
 export function ordered(ids, chosen) {
   const wanted = Array.isArray(chosen) ? chosen : [];

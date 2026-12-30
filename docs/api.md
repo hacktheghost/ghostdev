@@ -492,6 +492,25 @@ The browser of a workspace, for the panel that shows it ([agent-browser.md](agen
 
 `viewer` comes from the `hello` of an open stream, so only a panel that is showing the browser can drive it. Changes are also announced on `/events` as `browser` `{ ws, running, control, acting, last }`.
 
+## Databases
+
+For the Database panel ([database-panel.md](database-panel.md)). Agent tokens are refused here (403 `db.agent`). A password is taken, never returned.
+
+| Endpoint | Query or body | Returns |
+|---|---|---|
+| `GET /db` | `ws` | `{ off, scope, engines, connections, limits }`. `scope` is `project` or `workspace`; an engine is `{ available, via, version?, reason? }`; a connection has `hasPassword` |
+| `GET /db/files` | `ws` | `{ files }`: SQLite files found in the workspace |
+| `POST /db/save` | `{ ws, id?, name, engine, writes?, agents? }` with `file`, or `host`, `port?`, `database`, `user`, `password?`, `tls?` | The connection. `engine` is `sqlite`, `postgres` or `mysql`; `tls` is `prefer`, `require`, `verify` or `disable`. Without `password` the stored one stays; 409 `db.passwordAgain` when `host`, `port`, `user` or `tls` changed |
+| `POST /db/test` | The same | `{ ok }`; nothing is saved |
+| `POST /db/remove` | `{ ws, id }` | `{ ok }` |
+| `POST /db/tables` | `{ ws, id }` | `{ tables: [{ schema, name, kind }], truncated }` |
+| `POST /db/table` | `{ ws, id, schema?, name }` | `{ columns, indexes }` |
+| `POST /db/rows` | `{ ws, id, schema?, name, order?: [{ column, desc }], offset?, limit? }` | A result; `limit` is 100, at most 500 |
+| `POST /db/query` | `{ ws, id, sql }` | A result: `{ columns: [{ name, type, num }], rows, truncated, changes, ms }`. A cell is `null`, text, a number, `{ text, size }` when cut, or `{ blob, size }` in hexadecimal |
+| `POST /db/export` | `{ ws, id, sql }` or a table as in `/db/rows` | `{ csv, rows, truncated }`; always read only |
+
+Closing the request ends the statement. Refusals have codes `db.*`: among them 400 `db.sql` (the database's own message), 409 `db.readOnly`, `db.auth`, `db.connect`, `db.tls`, `db.tooLarge`, 429 `db.busy`, 501 `db.engine`, 504 `db.timeout`. Changes to the connections are announced on `/events` as `database` `{ scope }`.
+
 ## Fan-out, tasks, messages
 
 | Endpoint | Query or body |
@@ -682,6 +701,7 @@ Used by the [`ghostdev` command](agent-cli.md). They need `X-Ghostdev-Agent: <to
 | `/agent/crew` | `/agent/crew/delegate`, `/spawn`, `/report`, `/say` |
 | `/agent/plugins` | |
 | `/agent/checks`, `/agent/checks/run` | `/agent/checks/run` |
+| `/agent/db` | `/agent/db/schema` (`{ name, table? }`), `/agent/db/query` (`{ name, sql, max?, write? }`) |
 | `/agent/browser/status` | `/agent/browser/open`, `/snapshot`, `/click`, `/type`, `/press`, `/select`, `/hover`, `/scroll`, `/wait`, `/back`, `/forward`, `/reload`, `/resize`, `/tabs`, `/tab`, `/close`, `/console`, `/network`, `/screenshot`, `/eval` |
 
 ### Ghost, the assistant

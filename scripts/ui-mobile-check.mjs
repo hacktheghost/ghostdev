@@ -284,6 +284,8 @@ if (user && password) {
     { name: 'files', steps: ['--eval', select, '--eval', panel('files'), '--wait', '#right:not([hidden]) .files-list', '--sleep', '700'] },
     { name: 'changes', steps: ['--eval', select, '--eval', panel('changes'), '--wait', '#right:not([hidden]) #panel-changes', '--sleep', '1000'] },
     { name: 'search', steps: ['--eval', select, '--eval', panel('search'), '--wait', '#right:not([hidden]) #panel-search input', '--click', '#panel-search input', '--type', 'greet', '--sleep', '1200'] },
+    { name: 'database', steps: ['--eval', select, '--eval', panel('database'), '--wait', '#right:not([hidden]) .db-first', '--sleep', '300'] },
+    { name: 'database-connection', steps: ['--eval', select, '--eval', panel('database'), '--click', '.db-first', '--wait', '#db-dialog[open]', '--sleep', '300'] },
     { name: 'info', steps: ['--eval', select, '--eval', panel('info'), '--wait', '#right:not([hidden]) #panel-info', '--sleep', '600'] },
     { name: 'diff', steps: ['--eval', select, '--eval', panel('changes'), '--wait', '#right:not([hidden]) .ch-row.ch-file', '--click', '.ch-row.ch-file', '--wait', '.df-scroll', '--sleep', '900'] },
     { name: 'preview', steps: ['--eval', select, '--eval', panel('preview'), '--wait', '#right:not([hidden]) #panel-preview', '--sleep', '800'] },

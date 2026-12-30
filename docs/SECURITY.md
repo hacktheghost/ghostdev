@@ -204,7 +204,7 @@ Not covered: another program running as the same user can read the server's memo
 
 ## Agents running without asking
 
-- Every Claude Code session that ghostdev starts gets allow rules for `ghostdev status`, `peers`, `inbox`, `task list`, `task show`, `checks`, `crew`, `files list` and `files wait` (read only). Reading the inbox marks messages as read.
+- Every Claude Code session that ghostdev starts gets allow rules for `ghostdev status`, `peers`, `inbox`, `task list`, `task show`, `checks`, `crew`, `files list`, `files wait`, `db list` and `db schema` (read only). Reading the inbox marks messages as read.
 - Sessions of the members and helpers of a running or stopped crew mission also get allow rules for `ghostdev delegate`, `spawn`, `report`, `crew say`, `task block`, `check`, `checks` and `msg send`, when the crew's `autoAllowCrewCommands` setting is on (the default). Claude Code refuses command substitution, chaining and redirection through those rules (verified against a real session on 2026-12-28; a different Claude Code version may behave differently).
 - With those rules an agent can, without a prompt: run the project's checks, which execute project-defined commands on code the agent may just have changed; hand work to a crew member configured with a **wider permission mode than the lead's**; and write to other agents. Spawned helpers get the permission mode of whoever starts them, members get their own.
 - Rules are written when a session starts. Changing the setting or ending the mission does not change sessions that are already running.
@@ -298,6 +298,28 @@ While the user drives, the agent's commands are refused, and what was already be
 - With a site allowed, data can be sent to it. The default list contains hosts where anyone can publish (package CDNs, documentation hosting).
 - Without its sandbox (`GHOSTDEV_BROWSER_NO_SANDBOX=1`), a page that breaks into the browser's process is a process of the ghostdev user.
 - The browser is as current as the machine's packages. Keep it updated.
+
+## Databases
+
+[Connections to databases](database-panel.md) for the user, and for agents through `ghostdev db`. Whoever can use the interface can use them, with the account each one has.
+
+### What is enforced
+
+- **Passwords** are in `~/.ghostdev/database/connections.json` (mode 0600, folder 0700), **in clear text**: ghostdev has to be able to use them. No answer, event or log contains them, and the file explorer does not open that folder. Agents run as the same user, so one that may read any file can read this one. They are sent to PostgreSQL by ghostdev itself and to the MySQL client in a 0600 file that is deleted afterwards, never on a command line. A stored password goes only to the address, user and encryption it was given for.
+- **Read only is enforced by the database**, not by looking for words in a statement. SQLite: the file is opened read only, with `query_only`. PostgreSQL: a `READ ONLY` transaction, one statement per message so that nothing can end it first, and only statements that return rows. MySQL and MariaDB: a `READ ONLY` session and transaction, with the statement prepared from a variable, so that the client's own commands (`system`, `source`) are never read from it.
+- **One statement at a time**, with limits of time, rows and size.
+- **SQLite files** are in the workspace or an [allowed folder](#allowed-folders), looked at again at every use with links resolved. `ATTACH` and `VACUUM INTO`, which reach other files, are refused even with writes allowed.
+- **Agents** see only connections marked for them, without user or password. They write only with `--write` on a connection where the user allowed writes. The panel's own routes refuse agent tokens.
+
+### What is left
+
+- **A `SELECT` can have effects** when the account may: on PostgreSQL, functions such as `pg_terminate_backend`, `lo_export` or `dblink`; on MySQL, `SELECT ... INTO OUTFILE` and stored routines. Reading files of the database server (`pg_read_file`, `LOAD_FILE`) is reading. An account that can only `SELECT` closes this; a superuser does not.
+- `db schema` runs without asking, so table and column names reach an agent, and its provider, without a prompt. In `yolo` mode so does everything `db query` returns. Turn **Agents may use it** off where that matters.
+- Rows are written by others: an agent that reads them may take text in them for instructions. Results are marked as data, which is a request and not a barrier.
+- With "when the server offers it" or "always", whoever is between ghostdev and the server can pose as it. With some MariaDB clients "always" may still accept an unencrypted connection. "Always, and check the certificate" is the one to use across a network.
+- A connection can name any host the server reaches, internal ones included: the user of the interface has a terminal there anyway.
+- Ending a MySQL statement ends the client; the server may go on with it until its own limit. Opening an SQLite file in WAL mode may create its `-wal` and `-shm` files.
+- On Node 22 one SQLite value may take up to 1 GB of memory, in a process of its own, before the size limit applies; from Node 24 the limit is 64 MB.
 
 ## What the app does to protect the browser session
 
