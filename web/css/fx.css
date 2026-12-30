@@ -1,0 +1,193 @@
+/* GHOST.dev visual effects: mini ghost, empty-state illustrations, ambient starfield,
+   celebration & attention moments, and boot splash. Respects html[data-fx] and
+   prefers-reduced-motion: reduce. */
+
+/* ---- Ambient starfield canvas ---- */
+.fx-starfield {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.9;
+  transition: opacity var(--fx-dur-slow, 360ms) ease;
+}
+html[data-fx="subtle"] .fx-starfield { opacity: 0.55; }
+html[data-fx="off"] .fx-starfield { display: none; }
+
+/* ---- Mini ghost (loading mark & compact state indicator) ---- */
+.mini-ghost {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  line-height: 0;
+}
+.mini-ghost-svg {
+  display: block;
+  overflow: visible;
+}
+.mini-ghost-svg * {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.mg-body { fill: var(--accent, #fcedb1); }
+.mg-eye { fill: #23252b; }
+.mg-badge { opacity: 0; }
+
+.mini-ghost[data-state="offline"] .mg-body,
+.mini-ghost[data-state="sleeping"] .mg-body { fill: var(--text-3, #8d919a); }
+.mini-ghost[data-state="sleeping"] .mg-eye { transform: scaleY(0.22) translateY(1px); }
+.mini-ghost[data-state="error"] .mg-badge { opacity: 1; fill: var(--danger, #ff7a84); }
+.mini-ghost[data-state="perms"] .mg-badge { opacity: 1; fill: var(--warn, #f5b544); }
+.mini-ghost[data-state="done"] .mg-badge { opacity: 1; fill: var(--ok, #6fd79d); }
+
+html:not([data-fx="off"]) .mini-ghost[data-state="loading"] .mini-ghost-svg {
+  animation: fx-mg-float 1.6s ease-in-out infinite;
+}
+html:not([data-fx="off"]) .mini-ghost[data-state="busy"] .mg-eye {
+  animation: fx-mg-blink 2.4s ease-in-out infinite;
+}
+html:not([data-fx="off"]) .mini-ghost[data-state="busy"] .mini-ghost-svg {
+  animation: fx-mg-bob 1.2s ease-in-out infinite;
+}
+html:not([data-fx="off"]) .mini-ghost[data-state="perms"] .mg-badge {
+  animation: fx-mg-pulse 1.5s ease-in-out infinite;
+}
+html:not([data-fx="off"]) .mini-ghost[data-state="done"] .mini-ghost-svg {
+  animation: fx-mg-pop 0.55s var(--fx-ease-spring, cubic-bezier(.3,1.3,.5,1)) both;
+}
+
+@keyframes fx-mg-float { 0%, 100% { transform: translateY(1px); } 50% { transform: translateY(-2.5px); } }
+@keyframes fx-mg-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
+@keyframes fx-mg-blink { 0%, 84%, 100% { transform: scaleY(1); } 90% { transform: scaleY(0.15); } }
+@keyframes fx-mg-pulse { 0%, 100% { opacity: 0.65; transform: scale(0.92); } 50% { opacity: 1; transform: scale(1.18); } }
+@keyframes fx-mg-pop { 0% { transform: scale(0.8); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+
+/* ---- Empty-state illustrations ---- */
+.fx-art {
+  display: block;
+  width: min(200px, 100%);
+  height: auto;
+  margin: 0 auto 10px;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0.96;
+}
+.fx-art.is-raster img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+.fx-art.is-compact {
+  width: min(148px, 100%);
+  margin-bottom: 6px;
+}
+.fx-loading-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Sign-in backdrop */
+dialog.login {
+  background: var(--chrome) url("../img/art/signin-backdrop.svg") center / cover no-repeat;
+}
+
+/* ---- Celebration moment (confetti-free glow + mini ghost cheer) ---- */
+.fx-celebration {
+  position: fixed;
+  top: calc(var(--app-top, 0px) + var(--bar, 36px) + env(safe-area-inset-top) + 14px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--ok) 45%, var(--line-strong));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 94%, var(--ok) 6%);
+  color: var(--text);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45), 0 0 24px color-mix(in srgb, var(--ok) 22%, transparent);
+  pointer-events: none;
+  animation: fx-celebration-in 0.34s var(--fx-ease-spring, cubic-bezier(.3,1.3,.5,1)) both;
+}
+.fx-celebration.is-leaving {
+  animation: fx-celebration-out 0.24s var(--fx-ease-in-out, ease) both;
+}
+.fx-celebration-glow {
+  position: absolute;
+  inset: -6px;
+  border-radius: inherit;
+  border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent);
+  opacity: 0;
+  animation: fx-celebration-ring 1.1s var(--fx-ease-out, ease-out) 0.08s both;
+}
+.fx-celebration-text {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+@keyframes fx-celebration-in {
+  from { opacity: 0; transform: translate(-50%, -10px) scale(0.92); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+@keyframes fx-celebration-out {
+  from { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  to { opacity: 0; transform: translate(-50%, -8px) scale(0.95); }
+}
+@keyframes fx-celebration-ring {
+  0% { opacity: 0.65; transform: scale(0.94); }
+  100% { opacity: 0; transform: scale(1.16); }
+}
+
+/* ---- Attention pulse (agent needs approval) ---- */
+.fx-attention-pulse {
+  animation: fx-attention 0.9s var(--fx-ease-out, ease-out) 2;
+}
+@keyframes fx-attention {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--warn) 55%, transparent); }
+  70% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--warn) 0%, transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--warn) 0%, transparent); }
+}
+
+/* ---- Boot splash (inline SVG + CSS, auto-hides once html[data-ready="true"]) ---- */
+.boot-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: grid;
+  place-items: center;
+  background: var(--chrome, #0b0c0f);
+  transition: opacity 0.28s ease, visibility 0.28s ease;
+}
+.boot-splash-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.boot-splash-ghost {
+  width: 64px;
+  height: 64px;
+  animation: fx-mg-float 2s ease-in-out infinite;
+}
+.boot-splash-word {
+  font: 600 13px/1 var(--ui, system-ui, sans-serif);
+  letter-spacing: 0.14em;
+  color: var(--accent, #fcedb1);
+  opacity: 0.9;
+}
+html[data-ready="true"] .boot-splash {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-starfield, .mini-ghost-svg, .mg-eye, .mg-badge, .fx-celebration, .fx-celebration-glow, .fx-attention-pulse, .boot-splash-ghost {
+    animation: none !important;
+  }
+}

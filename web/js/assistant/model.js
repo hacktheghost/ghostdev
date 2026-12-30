@@ -3,7 +3,10 @@
 // and where the floating button may rest. Pure: runs under node (test/model.test.js).
 
 /** Every pose of the mascot. The interface exposes the current one as data-state. */
-export const STATES = ['idle', 'listening', 'thinking', 'speaking', 'needs-you', 'error', 'offline', 'asleep'];
+export const STATES = [
+  'idle', 'listening', 'thinking', 'speaking', 'needs-you', 'error', 'offline', 'asleep',
+  'celebrating', 'working', 'sleeping', 'confused', 'waving',
+];
 
 /** How long a reply that just arrived keeps the mascot "speaking" when nothing is read aloud. */
 export const SPEAK_MS = 2600;
