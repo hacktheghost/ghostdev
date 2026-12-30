@@ -85,6 +85,17 @@ const HELP = `usage: ghostdev <command> [options]
   browser eval <JS>               only when the user has allowed it in the settings
   browser status                  is there a browser, where may it go, who is driving
 
+  a page or a document for the user to look at in ghostdev, to comment on and to share:
+  artifact publish <PATH> [--title T] [--id ID]
+                                  HTML, Markdown, an image, plain text, or a folder with
+                                  index.html. The same path again (or --id) makes a new
+                                  version. A page loads only what is published with it:
+                                  nothing from other sites, no requests
+  artifact list                   what this workspace has published
+  artifact show <id>              one with its versions
+  artifact comments <id>          what the user says about it; marks it read
+  artifact remove <id>            with every version, comment and link
+
   for Ghost, the assistant, only (any other session is refused):
   assistant overview              every project, workspace and session with its state, what
                                   waits for the user, the newest notices
@@ -122,9 +133,9 @@ exit status: 0 ok, 1 server error, 2 usage, 3 not authorised or not in a workspa
 const EXIT = { SERVER: 1, USAGE: 2, AUTH: 3, MISSING: 4, CONFLICT: 5, RATE: 6, UNREACHABLE: 7, DECLINED: 8, WAITING: 9 };
 const BOOLEANS = new Set(['json', 'help', 'unread', 'peek', 'mine', 'gate', 'from-base', 'uncommitted', 'force',
   'new', 'interactive', 'all', 'double', 'right', 'accept', 'append', 'submit', 'full', 'optional', 'wait', 'no-wait']);
-const VALUES = new Set(['body', 'depends', 'status', 'title', 'agent', 'model', 'task', 'timeout', 'name', 'lines', 'reason', 'ref', 'size', 'max']);
+const VALUES = new Set(['body', 'depends', 'status', 'title', 'agent', 'model', 'task', 'timeout', 'name', 'lines', 'reason', 'ref', 'size', 'max', 'id']);
 const MULTI = new Set(['file']);
-const COMMANDS = ['status', 'peers', 'task', 'msg', 'inbox', 'notify', 'crew', 'delegate', 'spawn', 'report', 'check', 'checks', 'browser', 'assistant', 'files'];
+const COMMANDS = ['status', 'peers', 'task', 'msg', 'inbox', 'notify', 'crew', 'delegate', 'spawn', 'report', 'check', 'checks', 'browser', 'assistant', 'files', 'artifact'];
 const STDIN_CAP = 64 * 1024;
 const SLOW_MS = 120000;       // starting an agent, or finishing a task that has checks
 const CHECK_WAIT_S = 540;     // under the ten minutes an agent's shell tool allows
@@ -610,6 +621,58 @@ async function files(api, [action, ...words], flags) {
   }
 }
 
+// ---- artifacts ---------------------------------------------------------------
+
+const artifactLine = (a) => `${a.id}  v${a.latest}  ${a.kind.padEnd(8)} ${line(a.title)}  (${line(a.source)})${a.unread ? `  [${a.unread} new comment(s)]` : ''}${a.shared ? '  [shared by link]' : ''}`;
+
+async function artifact(api, [action, ...words], flags) {
+  const id = () => { only(words, 1); return need(words[0], 'the artifact id'); };
+  switch (action) {
+    case 'publish': {
+      only(words, 1);
+      const path = need(words[0], 'the file or folder');
+      const r = await api.post('/agent/artifacts/publish', { path: P.resolve(path), title: flags.title, id: flags.id }, SLOW_MS);
+      return [r, () => {
+        out(r.unchanged ? `nothing changed: artifact ${r.id} "${line(r.title)}" stays at version ${r.version}` : `published artifact ${r.id} "${line(r.title)}", version ${r.version}: the user sees it in the Artifacts panel`);
+        if (r.skipped) out(`${r.skipped} hidden file(s), link(s) or node_modules left out`);
+        for (const w of r.warnings) out(`warning: ${line(w)}`);
+        if (r.unread) out(`${r.unread} comment(s) of the user not read yet: ghostdev artifact comments ${r.id}`);
+      }];
+    }
+    case 'list': {
+      only(words, 0);
+      const r = await api.get('/agent/artifacts');
+      return [r, () => out(r.artifacts.length ? r.artifacts.map(artifactLine).join('\n') : 'no artifacts')];
+    }
+    case 'show': {
+      const r = await api.get(`/agent/artifacts/get?id=${encodeURIComponent(id())}`);
+      return [r, () => {
+        out(artifactLine(r));
+        for (const v of r.versions) out(`  version ${v.n}  ${new Date(v.at).toISOString().slice(0, 16).replace('T', ' ')}Z  ${v.files} file(s), ${v.size} bytes`);
+        out(`${r.comments} comment(s), ${r.unread} new`);
+      }];
+    }
+    case 'comments': {
+      const r = await api.get(`/agent/artifacts/comments?id=${encodeURIComponent(id())}`);
+      return [r, () => {
+        if (!r.comments.length) return out('no comments');
+        out(`"${line(r.title)}"  (${line(r.source)}), now at version ${r.latest}`);
+        for (const c of r.comments) {
+          out(`${new Date(c.at).toISOString().slice(0, 16).replace('T', ' ')}Z  the user, on version ${c.version}${c.new ? '  (new)' : ''}`);
+          out(indent(c.text));
+        }
+      }];
+    }
+    case 'remove': {
+      const which = id();
+      const r = await api.post('/agent/artifacts/remove', { id: which });
+      return [r, () => out(`removed artifact ${which}`)];
+    }
+    default:
+      throw usage(action ? `unknown artifact command "${action}"` : 'which artifact command?');
+  }
+}
+
 // ---- the browser -------------------------------------------------------------
 
 const BROWSER_MS = 100000;     // starting it and loading a slow page
@@ -765,6 +828,8 @@ async function run(api, [command, ...words], flags) {
       return files(api, words, flags);
     case 'assistant':
       return assistant(api, words, flags);
+    case 'artifact':
+      return artifact(api, words, flags);
     case 'crew': {
       if (words[0] === 'say') {
         const rest = words.slice(1);

@@ -16,6 +16,7 @@ const { readConfig: previewConfig } = require('../modules/preview/listener');
 
 const fsp = fs.promises;
 const COOKIE = 'gd_local';
+const ARTIFACT_PAGES = '/api/artifacts/page/';
 const DAY = 24 * 3600;
 
 // `frames`: the preview origin, which the preview panel shows in a frame.
@@ -84,10 +85,12 @@ function createGateway({ cfg, dispatch, terminal = {}, webRoot, enterKey = '', p
   const uiCsp = cspUi(preview && !preview.error ? preview.origin.origin : '');
   const refuse = (status, message, code) => new HttpError(status, message, { code, params: {} });
 
+  const misnamed = (req) => (hosts().includes(String(req.headers.host || '').toLowerCase()) ? null : refuse(421, 'this server only answers on its loopback address', 'gateway.host'));
   // Why a request is not from our own page or a program of this machine; null when it is.
   function foreign(req) {
     const allowed = hosts();
-    if (!allowed.includes(String(req.headers.host || '').toLowerCase())) return refuse(421, 'this server only answers on its loopback address', 'gateway.host');
+    const wrong = misnamed(req);
+    if (wrong) return wrong;
     const { origin } = req.headers;
     return origin !== undefined && !allowed.some((h) => origin === `http://${h}`) ? refuse(403, 'requests from another origin are refused', 'gateway.origin') : null;
   }
@@ -154,6 +157,14 @@ function createGateway({ cfg, dispatch, terminal = {}, webRoot, enterKey = '', p
     const csp = path === '/api' || path.startsWith('/api/') ? CSP_API
       : path === '/tty' || path.startsWith('/tty/') || path.startsWith('/term/') ? cspTerminal(typeof terminal.wsPort === 'function' ? terminal.wsPort() : terminal.wsPort) : uiCsp;
     common(res, csp);
+
+    // Pages of agents, by the secret in their address. They run in an origin of their own, so
+    // what they load comes without our cookie and with "Origin: null" (modules/artifacts.js).
+    if (path.startsWith(ARTIFACT_PAGES) && (req.method === 'GET' || req.method === 'HEAD')) {
+      const other = misnamed(req);
+      if (other) throw other;
+      return api(req, res, req.url.slice(4));
+    }
 
     // 1. A name that resolves here but is not ours is DNS rebinding; a page of another site
     // that calls us says so in Origin.

@@ -62,6 +62,8 @@ With Authentik, Authelia, oauth2-proxy or Cloudflare Access, protect the whole h
 - websockets are forwarded,
 - request body limits and timeouts allow your uploads. CDNs and tunnels may impose their own limits.
 
+[Share links](artifacts.md#share-links) of artifacts, if you turn them on, meet the provider's login too. To let people without an account open them, exempt exactly the path `/api/artifacts/page/`.
+
 Notifications and clipboard access in the browser only work over HTTPS (or on `localhost`).
 
 ## Other machines

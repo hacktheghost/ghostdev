@@ -172,7 +172,7 @@ Status: **yes**, **partial**, **no**, **unknown** (no source found; not the same
 | Voice dictation | yes (the browser's Web Speech API, not metered; `docs/dictation.md`) | yes [O-README] | yes (metered: 10 or 500 minutes a month) [D-PRICING] |
 | Plugins or marketplace | no | yes (1,728 plugins listed) [O-PLUG] | yes (skills, MCP servers, community panels, themes) [D-STORE] |
 | Database panel | no | unknown | yes (PostgreSQL, MySQL, SQLite) [D-CANVAS] |
-| Shared pages made by agents (artifacts) | no | partial (the CLI can "share HTML/Markdown artifacts") [O-CLI] | yes (versions, comments, publish by link) [D-LLMS] |
+| Shared pages made by agents (artifacts) | yes (HTML, Markdown, text, pictures and folders; versions, comments the agent reads, read-only links with an expiry, off by default and only as reachable as the server; no comments from visitors or on a place in the page; `docs/artifacts.md`; seen with a stand-in agent only) | partial (the CLI can "share HTML/Markdown artifacts") [O-CLI] | yes (versions, comments, publish by link) [D-LLMS] |
 | Host statistics (CPU, memory, disk) | yes (also Proxmox) | unknown | unknown |
 | Interface languages | yes: English, Spanish, Portuguese, French | partial: a language setting exists; the list was not read [O-SET] | partial: site and docs in English and Spanish; the app's language list was not read [D-LLMS] |
 
@@ -223,7 +223,7 @@ What a competitor has and ghostdev does not. Effort: S (days), M (one to three w
 | 13 | **Voice dictation** | [O-README], [D-PRICING] | Faster prompts, mostly on a phone | S to M | frontend |
 | 14 | **Plugins or a marketplace** (themes, panels, skills, MCP servers) | [O-PLUG], [D-STORE] | Community extensions; installing skills and MCP servers in a click fits the harness manager | L | frontend, backend |
 | 15 | **Updates for the agent CLIs** and installing an agent during onboarding | [O-INSTALL], [D-UPD], [D-START] | Less setup; state rules stay in step with the agent version | S to M | backend |
-| 16 | **Artifacts**: pages and documents made by agents, with versions and a share link | [D-LLMS], [O-CLI] | Results for people who do not read diffs | M | backend, frontend |
+| 16 | **Artifacts**: pages and documents made by agents, with versions and a share link | [D-LLMS], [O-CLI] | Results for people who do not read diffs. Now built ([artifacts.md](../artifacts.md)); a link that works for people outside your network needs a server they can reach | M | backend, frontend |
 
 ## ghostdev advantages worth reinforcing
 

@@ -58,6 +58,7 @@ Read [docs/SECURITY.md](docs/SECURITY.md) before running agents unattended: appr
 | Continue with another agent, reviews between agents, models | UI + API | [handoff.md](docs/handoff.md) |
 | Task board, agent messages | UI + API, agent CLI | [workspaces.md](docs/workspaces.md#task-board) |
 | Files for agents: drop, paste or pick them anywhere; agents can ask for them | UI + API, agent CLI. Seen working with a stand-in agent and desktop Chromium. Not run: real phones, the Windows app | [files-drop.md](docs/files-drop.md) |
+| Artifacts: pages and documents agents publish, with versions, comments and share links (off by default) | UI + API, agent CLI. Seen working with a stand-in agent and desktop Chromium. Not run: real agents, phones, nginx with the new rules | [artifacts.md](docs/artifacts.md) |
 | Automations | UI + API | [workspaces.md](docs/workspaces.md#automations), [automation-triggers.md](docs/automation-triggers.md) |
 | Preview of dev servers, with an element picker that sends a selector and HTML excerpt to the agent | UI + API, off by default | [workspaces.md](docs/workspaces.md#preview) |
 | Agent browser: a real browser per workspace that agents drive with `ghostdev browser`, shown live in the workspace, with take-over by mouse, touch and keyboard | UI + API, agent CLI. Needs Chromium, Chrome or Edge on the server. Seen working on Linux with Chromium. Not run: a real agent, a real phone, Windows, macOS | [agent-browser.md](docs/agent-browser.md) |

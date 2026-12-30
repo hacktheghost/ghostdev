@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { moved, ordered } from '../order.js';
 
 test('the default order does not depend on what loaded first', () => {
-  assert.deepEqual(ordered(['info', 'messages', 'agent-browser', 'files', 'changes', 'preview', 'search'], null), ['changes', 'files', 'search', 'preview', 'agent-browser', 'messages', 'info']);
+  assert.deepEqual(ordered(['info', 'messages', 'artifacts', 'agent-browser', 'files', 'changes', 'preview', 'search'], null), ['changes', 'files', 'search', 'preview', 'agent-browser', 'artifacts', 'messages', 'info']);
   assert.deepEqual(ordered(['new-one', 'files'], null), ['files', 'new-one']);
 });
 
