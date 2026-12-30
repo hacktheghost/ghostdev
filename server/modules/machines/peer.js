@@ -10,6 +10,7 @@
 const crypto = require('crypto');
 const http = require('http');
 const { accept, connect } = require('../relay/ws');
+const { attachTtyd, withToken: tokenFor } = require('../shared/attach-tty');
 const S = require('./shared');
 
 const CODE_MS = 10 * 60 * 1000;
@@ -198,19 +199,9 @@ function createPeer({ app, vault, version, fail, changed, now, codeMs = CODE_MS 
       const { url, ticket } = await app.terminal.ticket(front.origin);
       return connect(`${url}${url.includes('?') ? '&' : '?'}arg=${encodeURIComponent(session)}&t=${encodeURIComponent(ticket)}`, { headers: { origin: front.origin }, maxMessage: 4 * 1024 * 1024 });
     }
-    const port = Number(app.cfg.env.GHOSTDEV_TTYD_PORT) || 7681;
-    const basic = app.cfg.env.GHOSTDEV_BASIC_AUTH ? Buffer.from(app.cfg.env.GHOSTDEV_BASIC_AUTH).toString('base64') : '';
-    return connect(`ws://127.0.0.1:${port}/tty/ws?arg=${encodeURIComponent(session)}`, {
-      protocols: ['tty'], maxMessage: 4 * 1024 * 1024,
-      headers: Object.assign({ origin: `http://127.0.0.1:${port}` }, basic ? { authorization: `Basic ${basic}` } : {})
-    });
+    return attachTtyd(app.cfg.env, session);
   }
-  // The page does not know ttyd's password and must not: its first message gets it here.
-  function withToken(data) {
-    const basic = app.cfg.env.GHOSTDEV_BASIC_AUTH;
-    if (!basic || app.terminal.ticket) return data;
-    try { return Buffer.from(JSON.stringify(Object.assign(JSON.parse(data.toString()), { AuthToken: Buffer.from(basic).toString('base64') }))); } catch (e) { return data; }
-  }
+  const withToken = (data) => (app.terminal.ticket ? data : tokenFor(app.cfg.env, data));
 
   async function terminal(req, socket, head, query) {
     const grant = grantOf(req);

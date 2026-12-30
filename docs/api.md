@@ -44,11 +44,18 @@ Only with `GHOSTDEV_AUTH=password` ([SECURITY.md](SECURITY.md#built-in-sign-in))
 
 | Route | |
 |---|---|
-| `GET /auth/status` | `{ mode, authenticated }`; with the sign-in on also `configured` (a password is set), `proxiedTerminal`, and for a signed-in browser `user` and `expires` |
+| `GET /auth/status` | `{ mode, authenticated }`; with the sign-in on also `configured` (a password is set), `proxiedTerminal`, and for a signed-in browser `user`, `expires`, `role` (`owner`, `editor`, `viewer`) and `routes`, the routes the role may use (`null` for the owner) |
 | `POST /auth/login` | `{ user, password }`. Sets the session cookie (`gd_session`, or `__Host-gd_session` over https) and answers `{ ok, user, expires }`. `401 auth.invalid` for a wrong user or password alike, `429 auth.throttled` with `Retry-After` and `retryAfter` after too many attempts, `503 auth.notConfigured` when no password is set, `404 auth.off` when the sign-in is off |
 | `POST /auth/logout` | Ends the session of the cookie and clears it. Never an error |
-| `POST /auth/logout-all` | Ends every session. Needs a session |
-| `GET /auth/check` | `204` when the browser is signed in or the sign-in is off, else `401`; no body. For nginx's `auth_request` in front of the terminal |
+| `POST /auth/logout-all` | Ends every session; for anybody but the owner, only their own. Needs a session |
+| `GET /auth/check` | `204` for the owner or when the sign-in is off, `403` for other people, else `401`; no body. For nginx's `auth_request` in front of the terminal |
+| `POST /auth/invite`, `POST /auth/accept` | `{ token }`: who an invitation is for. `{ token, password }`: uses it up and signs in. No session needed |
+| `GET /people` | Owner. The people, their roles, projects and whether they are signed in |
+| `POST /people/invite`, `/people/update`, `/people/signout`, `/people/remove` | Owner. Invite (the answer has the token, once), change role or projects, end sessions, remove |
+| `GET /people/audit` | Owner. Who did what, newest first |
+| `POST /shared/ticket` | `{ s }` -> `{ url, ticket, readOnly }`: a terminal for somebody who is not the owner. `501 shared.noTerminal` with the session host |
+
+For an editor or a viewer every route may also answer `403 auth.role` (`role`, `needs`) or `403 auth.notShared`. The least role of each route is in `server/lib/access.js`; see [sharing.md](sharing.md).
 
 ## Status
 

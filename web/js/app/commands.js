@@ -1,6 +1,7 @@
 // Every action with a name: the palette lists them, shortcuts run them, Settings shows them.
 import * as store from '../core/store.js';
 import { t } from '../i18n/index.js';
+import { atLeast, commandAllowed } from '../core/role.js';
 import { copyWithToast } from '../ui/clipboard.js';
 import { keyLabel } from '../core/platform.js';
 import * as wb from '../workbench/index.js';
@@ -58,6 +59,9 @@ export const COMMANDS = [
   { id: 'ws.delete', title: () => t('deleteWorkspaceNamed', { name: wb.currentWorkspace().name }), icon: 'trash', run: () => actions.remove(wb.currentKey()), when: () => !!wb.currentWorkspace() },
   ...windowCommands,
 ];
+
+/** Whether a command applies now, and to whoever is signed in. */
+export const applies = (command) => commandAllowed(command.id) && (!command.when || command.when());
 
 // The heading a command is listed under, by the start of its id; the first that fits. What is
 // new and unknown here goes under "Open".
@@ -136,11 +140,11 @@ function sessionItems(current) {
 export function paletteItems() {
   const current = wb.currentKey();
   const projects = store.allProjects().filter((p) => !machineOf(p.id) || byId(machineOf(p.id))?.state === 'online').flatMap((p) => [
-    { id: 'project:new:' + p.id, group: 'project', title: t('newWorkspaceIn', { name: p.name }), subtitle: [machineName(p.id), t('project')].filter(Boolean).join(' · '), icon: 'plus', run: () => openNewWorkspace({ projectId: p.id }) },
-    { id: 'project:settings:' + p.id, group: 'project', title: t('projectSettings', { name: p.name }), subtitle: [machineName(p.id), t('project')].filter(Boolean).join(' · '), icon: 'settings', run: () => openProjectSettings(p.id) },
-  ]);
+    atLeast('editor') && { id: 'project:new:' + p.id, group: 'project', title: t('newWorkspaceIn', { name: p.name }), subtitle: [machineName(p.id), t('project')].filter(Boolean).join(' · '), icon: 'plus', run: () => openNewWorkspace({ projectId: p.id }) },
+    atLeast('owner') && { id: 'project:settings:' + p.id, group: 'project', title: t('projectSettings', { name: p.name }), subtitle: [machineName(p.id), t('project')].filter(Boolean).join(' · '), icon: 'settings', run: () => openProjectSettings(p.id) },
+  ].filter(Boolean));
   const panelItems = panels.panelList().filter((p) => !OWN_COMMAND.has(p.id)).map((p) => ({ id: 'panel:' + p.id, group: 'action', section: 'panels', title: t('showPanelNamed', { name: p.title(t) }), icon: p.icon, run: () => panels.open(p.id) }));
-  const commands = COMMANDS.filter((c) => !c.when || c.when()).map((c) => ({ id: 'cmd:' + c.id, group: 'action', section: groupOf(c.id), title: c.title(), icon: c.icon, hint: c.hint, run: c.run }));
+  const commands = COMMANDS.filter(applies).map((c) => ({ id: 'cmd:' + c.id, group: 'action', section: groupOf(c.id), title: c.title(), icon: c.icon, hint: c.hint, run: c.run }));
   return [...workspaceItems(current), ...sessionItems(current), ...projects, ...commands, ...panelItems];
 }
 

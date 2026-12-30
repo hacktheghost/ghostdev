@@ -68,6 +68,12 @@ check "the installer says how to set the password" grep -q 'ghostdev auth set-pa
 check "re-run remembers the sign-in and changes nothing" unchanged
 check "sign-in off again" install_ --auth off
 check "the site is what it was before" cmp -s "$site" "$tmp/site.off"
+shared_tty() { # to the line that is only "}": a template has ${...} in it
+  local site; site="$(sed -n '/location = \/api\/shared\/tty {/,/^ *}$/p' "$1")"
+  [[ "$site" == *'proxy_set_header Upgrade $http_upgrade;'* && "$site" == *'/shared/tty;'* ]]
+}
+check "the terminals of shared projects reach the server, not ttyd" shared_tty "$site"
+check "in the Docker image too" shared_tty "$repo/docker/nginx.conf.tmpl"
 docker_placeholders() { grep -qF 'location ^~ /tty {${TTY_AUTH}' "$repo/docker/nginx.conf.tmpl" && grep -qF '}${AUTH_LOCATION}' "$repo/docker/nginx.conf.tmpl" \
   && grep -qF 'auth_request /_ghostdev_auth;' "$repo/docker/entrypoint.sh" && grep -qF '/auth/check;' "$repo/docker/entrypoint.sh"; }
 check "the Docker image wires the same question" docker_placeholders

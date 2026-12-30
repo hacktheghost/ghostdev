@@ -14,6 +14,7 @@ import { addPaletteSource } from '../palette/index.js';
 import { closeThen, openDialog, wireDialog } from '../ui/dialog.js';
 import { coarsePointer, narrow } from '../terminal/keybar.js';
 import { matcher } from './search.js';
+import { sectionAllowed } from '../core/role.js';
 
 const sections = [];
 const scrolls = new Map(); // section -> where it was left
@@ -26,7 +27,7 @@ let whole = null; // while modules that add sections are loading: settles when t
 const dialog = () => $('settings-dialog');
 const search = () => $('settings-search');
 const query = () => search().value.trim();
-const usable = () => sections.filter((s) => !s.when || s.when());
+const usable = () => sections.filter((s) => sectionAllowed(s.id) && (!s.when || s.when()));
 const isOpen = () => !!dialog()?.open;
 
 export function registerSection({ id, title, icon: mark, order = 100, build, shown, when }) {

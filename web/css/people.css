@@ -1,0 +1,33 @@
+/* Settings > People, the role in the top bar, and what a role does not use (js/core/role.js).
+   Leaving a button out protects nothing: the server refuses (server/lib/access.js). */
+.role-badge { flex: none; height: 24px; padding: 0 9px; border: 1px solid var(--line-strong); border-radius: 12px; color: var(--text-2); font-size: 12px; white-space: nowrap; }
+.role-badge:hover { color: var(--text); }
+@media (max-width: 799px), (pointer: coarse) and (max-width: 999px) { .role-badge { order: 5; } }
+.pp { display: flex; flex-direction: column; gap: 12px; }
+.pp-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.pp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
+.pp-row:first-child { border-top: 0; }
+.pp-who { display: flex; flex: 1 1 200px; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; overflow-wrap: anywhere; }
+.pp-who .field-hint { flex-basis: 100%; margin: 0; }
+.pp-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.pp-form { display: flex; flex-direction: column; gap: 12px; }
+.pp-form input[type="text"], .pp-form select { width: 100%; min-width: 0; height: max(var(--hit), 32px); padding: 0 8px; background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--radius); }
+.pp-form p { margin: 0; }
+.pp-projects { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; border: 0; max-height: 180px; overflow-y: auto; }
+.pp-check { display: flex; align-items: center; gap: 8px; min-height: max(var(--hit), 28px); }
+.pp-warning { display: flex; flex-direction: column; gap: 6px; }
+.pp-warning[hidden] { display: none; }
+.pp-form .pp-warning p { color: var(--warn); }
+.pp-audit h4 { margin: 0 0 4px; font-size: 13px; }
+.pp-audit-list { max-height: 260px; margin: 8px 0 0; padding: 0; overflow-y: auto; list-style: none; font-size: 12px; }
+.pp-audit-list li { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 4px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.pp-audit-list time { color: var(--text-2); }
+.pp-audit-list .is-refused code { color: var(--danger); }
+
+html:not([data-role="owner"]) :is([data-needs="owner"], #stats, #usage, #usage-codex, #usage-antigravity, #usage-qwen, #limits-button, #machine-trouble,
+  #side-add-project, #side-sessions, #side-machines, #side-empty-project, #side-empty-agents, #side-empty-install, #side-empty-accounts,
+  #files-url, .files-scope .segmented-buttons, .set-action:has(#set-roots), #set-drop-limits, .field:has(#set-push), .cv-attach),
+html[data-role="viewer"] :is([data-needs="editor"], #side-new-workspace, #side-empty-workspace, .item-add, .group-add, #keybar,
+  .ch-fetch, .ch-footer, .ch-act, .ch-banner-actions, .df-stage, .df-hh-btn, .rv-send, .mg-actions, .mg-picks,
+  .cv-composer, .or-compose, .or-task-menu) { display: none !important; }
+html[data-role="viewer"] .ch-branch { pointer-events: none; }

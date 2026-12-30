@@ -12,6 +12,7 @@ import { moved, ordered } from './order.js';
 import { openMenu } from '../ui/menu.js';
 import { createCtx, panelWorkspace } from './ctx.js';
 import { machineOf } from '../machines/ids.js';
+import { panelAllowed } from '../core/role.js';
 
 const WIDE = window.matchMedia('(min-width: 1280px)');
 
@@ -26,7 +27,7 @@ let listeners = () => {};
 
 // The panels that work on a workspace of another machine; the rest would show this one's.
 const ELSEWHERE = new Set(['changes', 'search', 'info']);
-const offered = () => panels.filter((p) => p.where === 'right' && (!machineOf(wb.currentKey()) || ELSEWHERE.has(p.id)) && (p.id !== 'files' || store.data.stats?.files !== false));
+const offered = () => panels.filter((p) => p.where === 'right' && panelAllowed(p.id) && (!machineOf(wb.currentKey()) || ELSEWHERE.has(p.id)) && (p.id !== 'files' || store.data.stats?.files !== false));
 const available = () => {
   const list = offered();
   return ordered(list.map((p) => p.id), settings.panelOrder).map((id) => list.find((p) => p.id === id));

@@ -4,6 +4,8 @@
 #
 #   ghostdev-ttyd                  start ttyd
 #   ghostdev-ttyd session [NAME]   what each browser tab runs (ttyd appends ?arg= values)
+#   ghostdev-ttyd session NAME view   the same session, read-only: what the server asks for when
+#                                  a Viewer watches a workspace (server/lib/shared-tty.js)
 #
 # Environment: GHOSTDEV_TTYD_PORT (7681), GHOSTDEV_BASIC_AUTH (user:pass),
 # GHOSTDEV_CHECK_ORIGIN (true), GHOSTDEV_SHELL (tmux new -A -s),
@@ -48,7 +50,7 @@ tmux_socket() {
 
 if [ "${1:-}" = "session" ]; then
   name="${2:-main}"
-  # Only the first ?arg= is used and it must look like a session name. ttyd passes URL
+  # The first ?arg= must look like a session name, and the only other one is "view". ttyd passes URL
   # arguments straight to the command, so without this a crafted link could append one.
   if ! [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$ ]]; then
     echo "ghostdev: invalid session name" >&2
@@ -65,10 +67,25 @@ if [ "${1:-}" = "session" ]; then
       *)   tmux+=(-L "$sock") ;;
     esac
   fi
+  if [ -n "${3:-}" ] && { [ "$3" != view ] || [[ $name != gw-* ]]; }; then
+    echo "ghostdev: only workspace sessions can be watched" >&2
+    sleep 5
+    exit 1
+  fi
   if [[ $name == gw-* ]]; then
     # A plain shell under a workspace name would pose as that workspace's agent, so attach
     # or stop. "=" asks tmux for this exact name, not a prefix of another one.
     if "${tmux[@]}" has-session -t "=$name" 2>/dev/null; then
+      if [ "${3:-}" = view ]; then
+        # With "detach-on-destroy off" in the user's tmux.conf, the end of this session would show
+        # whoever watches it the next one, which may not be theirs to see.
+        if "${tmux[@]}" set-option -t "=$name:" detach-on-destroy on; then
+          exec "${tmux[@]}" attach-session -r -t "=$name"
+        fi
+        echo "ghostdev: workspace session '$name' cannot be watched" >&2
+        sleep 5
+        exit 1
+      fi
       exec "${tmux[@]}" attach-session -t "=$name"
     fi
     echo "ghostdev: workspace session '$name' is not running" >&2

@@ -63,10 +63,10 @@ function workspaceView(ws, ctx) {
   note.addEventListener('blur', save);
 
   const list = h('ul', { class: 'term-list' });
-  const newTerminal = h('button', { type: 'button', class: 'btn', 'aria-haspopup': 'menu', onclick: () => terminalMenu(ws.id, newTerminal) }, icon('plus'), h('span', { text: t('newTerminal') }));
-  const archiveButton = h('button', { type: 'button', class: 'btn', onclick: () => archive(ws.id) }, icon('archive'), h('span', { text: t('archiveWorkspace') }));
-  const restoreButton = h('button', { type: 'button', class: 'btn', onclick: () => restore(ws.id) }, icon('restore'), h('span', { text: t('restore') }));
-  const deleteButton = h('button', { type: 'button', class: 'btn danger', onclick: () => remove(ws.id) }, icon('trash'), h('span', { text: t(ws.kind && ws.kind !== 'worktree' ? 'forgetWorkspace' : 'deleteWorkspace') }));
+  const newTerminal = h('button', { 'data-needs': 'editor', type: 'button', class: 'btn', 'aria-haspopup': 'menu', onclick: () => terminalMenu(ws.id, newTerminal) }, icon('plus'), h('span', { text: t('newTerminal') }));
+  const archiveButton = h('button', { 'data-needs': 'editor', type: 'button', class: 'btn', onclick: () => archive(ws.id) }, icon('archive'), h('span', { text: t('archiveWorkspace') }));
+  const restoreButton = h('button', { 'data-needs': 'editor', type: 'button', class: 'btn', onclick: () => restore(ws.id) }, icon('restore'), h('span', { text: t('restore') }));
+  const deleteButton = h('button', { 'data-needs': 'editor', type: 'button', class: 'btn danger', onclick: () => remove(ws.id) }, icon('trash'), h('span', { text: t(ws.kind && ws.kind !== 'worktree' ? 'forgetWorkspace' : 'deleteWorkspace') }));
 
   const el = h('div', { class: 'info' },
     h('div', { class: 'info-head' }, nameEl, renameButton),
@@ -148,7 +148,7 @@ function sessionView() {
   const label = h('span', {});
   const facts = { session: fact(t('tmuxSession'), 'code'), folder: fact(t('folderPath'), 'code'), command: fact(t('command'), 'code'), active: fact(t('lastActive')), context: fact(t('context')) };
   const peekButton = h('button', { type: 'button', class: 'btn', onclick: () => peek(current) }, icon('eye'), h('span', { text: t('peek') }));
-  const killButton = h('button', { type: 'button', class: 'btn danger', onclick: () => killSession(current) }, icon('trash'), h('span', { text: t('killSession') }));
+  const killButton = h('button', { 'data-needs': 'editor', type: 'button', class: 'btn danger', onclick: () => killSession(current) }, icon('trash'), h('span', { text: t('killSession') }));
   const hint = h('p', { class: 'muted', text: t('infoSessionsHint') });
   const details = h('div', {},
     h('div', { class: 'info-head' }, nameEl, renameButton),

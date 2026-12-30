@@ -109,6 +109,16 @@ const HELP = `usage: ghostdev <command> [options]
                                   never an argument. Signs every session out
   auth logout-all                 sign every session out
   auth status                     whether a password is set, and for which user
+  auth people                     who else may sign in, with their role and projects
+  auth invite NAME --role editor|viewer --project NAME[,NAME] [--hours N]
+                                  a link that lets one person choose a password, once. A viewer
+                                  only reads; an editor has terminals, and with them everything
+                                  the user of the server can do
+  auth role NAME editor|viewer [--project NAME[,NAME]]
+                                  change it; NAME signs in again
+  auth sign-out NAME              end every session of NAME
+  auth revoke NAME                remove NAME and end their sessions
+  auth audit                      who changed what, the newest last
 
   --json    machine-readable output (every command)
   --help    this text
@@ -834,7 +844,7 @@ async function run(api, [command, ...words], flags) {
 async function auth(argv) {
   const flags = {}, words = [];
   for (let i = 0; i < argv.length; i++) {
-    const m = /^--(user|file|state-dir)(?:=([\s\S]*))?$/.exec(argv[i]);
+    const m = /^--(user|file|state-dir|role|project|hours)(?:=([\s\S]*))?$/.exec(argv[i]);
     if (!m) {
       if (/^--/.test(argv[i])) throw usage(`unknown option ${argv[i]}`);
       words.push(argv[i]);

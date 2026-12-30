@@ -2,7 +2,7 @@
 // Core routes: health, stats, events, notices, usage, tmux sessions and the file explorer.
 const { HttpError, readJson } = require('./http');
 const fsapi = require('./fsapi');
-const { resolveShown, resolveShownDir } = require('./roots');
+const { allows, extraRoots, onlyFolders, resolveShown, resolveShownDir } = require('./roots');
 const { fetchToDir } = require('./fetchurl');
 const { createShellRegistry } = require('./shells');
 
@@ -24,7 +24,9 @@ function registerCore(route, { version, tmuxSocket = null, stats, sessions, even
   route('GET', '/events', async (req, res) => {
     if (usage.watch) usage.watch();
     const initial = [['sessions', await sessions.list()], ['usage', usage.get()]];
-    events.attach(req, res, initial);
+    // Somebody the server is shared with never gets the whole stream: without a view, none.
+    const partial = req.person && req.person.role !== 'owner';
+    events.attach(req, res, initial, partial ? req.eventFor || (() => undefined) : null);
   });
 
   route('GET', '/sessions', () => sessions.list());
@@ -43,19 +45,27 @@ function registerCore(route, { version, tmuxSocket = null, stats, sessions, even
 }
 
 // All confined to the allowed folders (roots.js), symlinks included.
+// Somebody the server is shared with gets a configuration that allows the shared folders only.
 function registerFiles(route, cfg, { isBlockedAddress, reveal }) {
+  const cfgOf = (req) => (req.person && req.person.role !== 'owner' ? Object.assign(onlyFolders(cfg, req.folders || []), { filesRw: cfg.filesRw && req.person.role === 'editor' }) : cfg);
   const guard = (write, handler) => (req, res, query) => {
     if (!cfg.filesEnabled) throw new HttpError(403, 'file explorer disabled', { code: 'files.disabled', params: {} });
     if (write && !cfg.filesRw) throw new HttpError(403, 'read-only mode', { code: 'files.readOnly', params: {} });
     return handler(req, res, query);
   };
-  const json = (path, operation, cap) => route('POST', path, guard(true, async (req) => operation(cfg, await readJson(req, cap))));
+  const json = (path, operation, cap) => route('POST', path, guard(true, async (req) => operation(cfgOf(req), await readJson(req, cap))));
 
-  route('GET', '/fs/list', guard(false, (req, res, query) => fsapi.list(cfg, query.get('path'))));
-  route('GET', '/fs/read', guard(false, async (req, res, query) => { await fsapi.read(cfg, req, res, query); }));
+  route('GET', '/fs/list', guard(false, (req, res, query) => {
+    const own = cfgOf(req);
+    // The top holds what is not shared too: said to be empty, and where it is, which is what the
+    // explorer needs to find the shared folders below it.
+    if (own.only && !query.get('path') && !allows(own, own.filesRoot)) return { root: own.filesRoot, roots: extraRoots(own), path: '', atRoot: true, rw: false, entries: [] };
+    return fsapi.list(own, query.get('path'));
+  }));
+  route('GET', '/fs/read', guard(false, async (req, res, query) => { await fsapi.read(cfgOf(req), req, res, query); }));
   // Desktop application: { path } -> { ticket } for the shell, which opens the system's file manager.
   route('POST', '/fs/reveal', guard(false, async (req) => reveal.issue(await resolveShown(cfg, (await readJson(req)).path))));
-  route('PUT', '/fs/upload', guard(true, (req, res, query) => fsapi.upload(cfg, req, query)));
+  route('PUT', '/fs/upload', guard(true, (req, res, query) => fsapi.upload(cfgOf(req), req, query)));
   json('/fs/save', fsapi.save, SAVE_BODY);
   json('/fs/create', fsapi.create);
   json('/fs/mkdir', fsapi.mkdir);

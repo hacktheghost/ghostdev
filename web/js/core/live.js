@@ -3,6 +3,7 @@
 import { get } from './api.js';
 import { createEmitter } from './emitter.js';
 import * as store from './store.js';
+import { isOwner } from './role.js';
 
 // Events forwarded to panels, including those of feature modules.
 export const bus = createEmitter();
@@ -95,6 +96,7 @@ function reschedule(name) {
 async function run(name) {
   const loop = loops[name];
   if (loop.v3 && !store.data.supported) return;
+  if (name === 'usage' && !isOwner()) return; // the limits are of the owner's accounts
   try {
     await loop.run();
     if (loop.health) store.setOnline(true);

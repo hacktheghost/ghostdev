@@ -40,6 +40,8 @@ const { loadModules, createFlags, createNeeds } = require('./modules');
 const { createAgentAuth } = require('./agent-access');
 const { isBlockedAddress } = require('./fetchurl');
 const { createAuth } = require('./auth');
+const { createAccess } = require('./access');
+const { registerSharedTty } = require('./shared-tty');
 const { createUpgrades } = require('./upgrades');
 
 // options: isBlockedAddress (SSRF policy), modulesDir, hookBase, events (limits): for tests.
@@ -53,7 +55,8 @@ function createApp(cfg, version, options = {}) {
   const log = createEventLog(cfg.stateDir);
   const events = createEvents(options.events);
   const auth = createAuth({ cfg, now: options.authNow });
-  const router = createRouter({ gate: auth.gate });
+  let access = null; // who may do what needs the projects and workspaces, made below
+  const router = createRouter({ gate: auth.gate, authorize: (...asked) => access.authorize(...asked) });
   const upgrades = createUpgrades();
   const resolvePath = pathResolver(cfg);
   const notices = createNotices({ log, events });
@@ -81,6 +84,8 @@ function createApp(cfg, version, options = {}) {
   const workspaces = createWorkspaces({ cfg, store, events, git, projects, agents, launcher, launches, tmux, notices });
   const gitStats = createGitStats({ git, lookup: workspaces.gitTarget, onChange: workspaces.gitRefreshed, clients: events.clientCount });
   workspaces.attachStats(gitStats);
+  access = createAccess({ cfg, projects, workspaces });
+  auth.provideProjects((id) => { const found = projects.get(id); return found && { name: found.name, shareable: access.shareable(found) }; });
   const fileChanges = createChanges(events, { exists: workspaces.has });
 
   const announce = ({ name, workspaceId, level, phrase, code, state, detail }) => {
@@ -190,9 +195,10 @@ function createApp(cfg, version, options = {}) {
   accounts.routes(router.route);
   hooks.register(router.route);
   auth.routes(router.route);
+  const sharedTty = registerSharedTty(router.route, { cfg, auth, access, sessions, terminal: tmux, upgrades, now: options.authNow });
   const modules = loadModules(options.modulesDir || P.join(__dirname, '..', 'modules'),
     { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models, gitStats, notices, hooks, hookSettings, terminal: tmux, inspector,
-      quietFinish: quietTurns, succeeded, keepStopped, needsUser, auth, upgrades, reveal, front: () => front, agentAuth: createAgentAuth({ launches, workspaces }) });
+      quietFinish: quietTurns, succeeded, keepStopped, needsUser, auth, access, upgrades, reveal, front: () => front, agentAuth: createAgentAuth({ launches, workspaces }) });
 
   let stopping = null;
   return {
@@ -226,6 +232,7 @@ function createApp(cfg, version, options = {}) {
         usage.stop();
         flushing.push(agentVersions.setup.stop());
         accounts.stop();
+        sharedTty.stop();
         auth.stop();
         events.close();
         if (tmux.close) tmux.close();

@@ -1,14 +1,18 @@
 'use strict';
 /*
- * Built-in sign-in, off unless GHOSTDEV_AUTH=password. One user and one password:
+ * Built-in sign-in, off unless GHOSTDEV_AUTH=password. One Owner with one password, and the
+ * people the Owner shares the server with (people.js):
  *
- *   <state>/auth.json           user, scrypt parameters, salt and hash, and an epoch that
+ *   <state>/auth.json           the Owner: user, scrypt parameters, salt and hash, and an epoch that
  *                               changes with every new password (0600)
  *   <state>/auth-sessions.json  SHA-256 of each session token, never the token (0600)
+ *   <state>/auth-people-sessions.json  the same for the sessions of everybody else. A file of its
+ *                               own: a version from before roles would take them for the Owner's
  *   <state>/auth-local.token    what programs of this machine and user send instead of a
  *                               session (the Telegram bridge); made at every start (0600)
  *
- * The router asks gate() before every route. Design and limits: docs/SECURITY.md,
+ * The router asks gate() before every route: it says who it is (req.person), and access.js what
+ * that person may do. Design and limits: docs/SECURITY.md,
  * "Built-in sign-in".
  */
 const fs = require('fs');
@@ -18,11 +22,17 @@ const P = require('path');
 const crypto = require('crypto');
 const { HttpError, readJson } = require('./http');
 const { isLocal } = require('./hooks');
-const { renameRetrySync } = require('./util');
+const People = require('./people');
+const audit = require('./audit');
+const peopleCli = require('./people-cli');
+const { routesFor } = require('./access');
+
+const { writePrivate } = People;
 
 const MODES = ['off', 'password'];
 const FILE = 'auth.json';
 const SESSIONS_FILE = 'auth-sessions.json';
+const PEOPLE_SESSIONS_FILE = 'auth-people-sessions.json';
 const LOCAL_FILE = 'auth-local.token';
 const LOCAL_HEADER = 'x-ghostdev-local';
 const COOKIE = 'gd_session';
@@ -41,7 +51,12 @@ const FORGET_AFTER = HOUR;          // a quiet address starts again
 const MAX_ADDRESSES = 5000;
 const GLOBAL_WINDOW = 60 * 1000, GLOBAL_FAILURES = 60; // failures of all addresses together
 const MAX_HASHING = 4;              // sign-in attempts being hashed at once
-const MAX_SESSIONS = 50;
+const MAX_SESSIONS = 50;            // of the Owner
+const MAX_PERSON_SESSIONS = 10;     // of each other person: they never push the Owner's out
+// Failures against one user name, from any address. Bounded low, because it also holds up the
+// person it protects; an address they signed in from before is not held up by it.
+const USER_FREE_ATTEMPTS = 10, USER_MAX_WAIT = 60 * 1000;
+const MAX_KNOWN = 1000;
 const SWEEP_MS = 15 * 1000;
 const SEEN_WRITE_MS = 60 * 1000;
 
@@ -96,30 +111,30 @@ function checkPassword(password) {
   return password;
 }
 
-// Replace `file` in one step, private from its first byte.
-function writePrivate(file, text) {
-  fs.mkdirSync(P.dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  try {
-    fs.writeFileSync(tmp, text, { mode: 0o600, flag: 'wx' });
-    fs.chmodSync(tmp, 0o600); // whatever the umask
-    renameRetrySync(tmp, file);
-  } catch (e) {
-    try { fs.unlinkSync(tmp); } catch (e2) { /* never made */ }
-    throw e;
-  }
+// A stored hash as it is used, or null when it is not whole or its cost is not sane.
+function readHash(s) {
+  if (!s || typeof s !== 'object') return null;
+  const salt = Buffer.from(String(s.salt || ''), 'base64'), hash = Buffer.from(String(s.hash || ''), 'base64');
+  const sane = Number.isInteger(s.N) && s.N >= 1 << 14 && s.N <= 1 << 20 && (s.N & (s.N - 1)) === 0 &&
+    Number.isInteger(s.r) && s.r >= 1 && s.r <= 32 && Number.isInteger(s.p) && s.p >= 1 && s.p <= 16;
+  if (!sane || salt.length < 16 || hash.length < 32) return null;
+  return { params: { N: s.N, r: s.r, p: s.p, keylen: hash.length }, salt, hash };
 }
 
 function readCredentials(stateDir) {
   let data;
   try { data = JSON.parse(fs.readFileSync(P.join(stateDir, FILE), 'utf8')); } catch (e) { return null; }
-  const s = data && data.scrypt;
-  if (!s || typeof data.user !== 'string' || typeof data.epoch !== 'string' || !data.epoch) return null;
-  const salt = Buffer.from(String(s.salt || ''), 'base64'), hash = Buffer.from(String(s.hash || ''), 'base64');
-  const sane = Number.isInteger(s.N) && s.N >= 1 << 14 && s.N <= 1 << 20 && (s.N & (s.N - 1)) === 0 &&
-    Number.isInteger(s.r) && s.r >= 1 && s.r <= 32 && Number.isInteger(s.p) && s.p >= 1 && s.p <= 16;
-  if (!sane || salt.length < 16 || hash.length < 32) return null;
-  return { user: data.user, epoch: data.epoch, changed: Number(data.changed) || 0, params: { N: s.N, r: s.r, p: s.p, keylen: hash.length }, salt, hash };
+  if (!data || typeof data.user !== 'string' || typeof data.epoch !== 'string' || !data.epoch) return null;
+  const stored = readHash(data.scrypt);
+  return stored && { user: data.user, epoch: data.epoch, changed: Number(data.changed) || 0, ...stored };
+}
+
+// What is kept of a password: { N, r, p, salt, hash }.
+async function hashPassword(password, scrypt = {}) {
+  const params = Object.assign({}, SCRYPT, scrypt);
+  const salt = crypto.randomBytes(16);
+  const hash = await scryptHash(password, salt, params);
+  return { N: params.N, r: params.r, p: params.p, salt: salt.toString('base64'), hash: hash.toString('base64') };
 }
 
 // Store a new password. Every session made under the old one ends: the epoch changes.
@@ -127,12 +142,11 @@ function readCredentials(stateDir) {
 async function setPassword(stateDir, { user, password, scrypt = {} }) {
   checkUser(user);
   checkPassword(password);
-  const params = Object.assign({}, SCRYPT, scrypt);
-  const salt = crypto.randomBytes(16);
-  const hash = await scryptHash(password, salt, params);
+  if (People.readPeople(stateDir).people.some((p) => People.sameName(p.user, user))) throw new Error(`"${user}" is somebody this server is shared with: the owner needs another name`);
+  const kept = await hashPassword(password, scrypt);
   writePrivate(P.join(stateDir, FILE), JSON.stringify({
     version: 1, user, changed: Date.now(), epoch: crypto.randomBytes(12).toString('base64url'),
-    scrypt: { N: params.N, r: params.r, p: params.p, salt: salt.toString('base64'), hash: hash.toString('base64') }
+    scrypt: kept
   }, null, 2) + '\n');
   return { user, file: P.join(stateDir, FILE) };
 }
@@ -197,9 +211,12 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
   const settings = cfg.auth || authConfig({});
   const enabled = settings.mode === 'password';
   const stateDir = cfg.stateDir;
-  const sessions = new Map();   // sha256 hex of the token -> { created, seen, expires }
+  const sessions = new Map();   // sha256 hex of the token -> { created, seen, expires, person?, epoch? } (person: not the Owner)
   const streams = new Map();    // the same key -> responses still open for that session
   const attempts = new Map();   // address -> { fails, until, last }
+  const userAttempts = new Map(); // the same by user name
+  const knownFrom = new Set();  // "name address": signed in from there since this server started
+  let people = { people: [], invites: [] }, peopleStamp = '';
   const listeners = new Set();  // told when sessions end: (keys | null for all)
   let globalFails = [];
   let hashing = 0;
@@ -208,13 +225,34 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
   let dirty = false, lastWrite = 0;
   let localToken = '';
   let timer = null;
+  let projectOf = null;
 
-  // ---- credentials, read again when the file changes (the CLI writes it) ----
+  // ---- credentials, read again when the files change (the CLI writes them) ----
+  function stampOf(name) {
+    try { const st = fs.statSync(P.join(stateDir, name)); return `${st.mtimeMs}:${st.size}:${st.ino}`; } catch (e) { return ''; }
+  }
+  // Somebody removed, signed out, or with another role: their sessions end here.
+  function readPeopleAgain() {
+    const stamp = stampOf(People.FILE);
+    if (stamp === peopleStamp) return;
+    peopleStamp = stamp;
+    people = People.readPeople(stateDir);
+    let ended = false;
+    for (const [key, s] of [...sessions]) if (s.person && !personOf(s)) ended = end(key) || ended;
+    if (ended) persist(true);
+  }
+  // Who a session belongs to, as they are now: null when that person is gone or was changed.
+  const OWNER = () => ({ id: '', user: creds ? creds.user : '', role: 'owner', projects: [] });
+  function personOf(s) {
+    if (!s.person) return OWNER();
+    const p = people.people.find((x) => x.id === s.person);
+    return p && p.epoch === s.epoch ? { id: p.id, user: p.user, role: p.role, projects: p.projects } : null;
+  }
   function credentials() {
     if (now() - credsChecked < 1000 && credsChecked) return creds;
     credsChecked = now();
-    let stamp = '';
-    try { const st = fs.statSync(P.join(stateDir, FILE)); stamp = `${st.mtimeMs}:${st.size}:${st.ino}`; } catch (e) { /* none */ }
+    readPeopleAgain();
+    const stamp = stampOf(FILE);
     if (stamp === credsStamp) return creds;
     credsStamp = stamp;
     creds = stamp ? readCredentials(stateDir) : null;
@@ -233,17 +271,24 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
     if (!force && now() - lastWrite < SEEN_WRITE_MS) { dirty = true; return; }
     dirty = false;
     lastWrite = now();
-    const out = {};
-    for (const [key, s] of sessions) out[key] = s;
-    try { writePrivate(P.join(stateDir, SESSIONS_FILE), JSON.stringify({ epoch, sessions: out })); } catch (e) { log(`[auth] cannot save sessions: ${e.message}`); }
+    const out = {}, others = {};
+    for (const [key, s] of sessions) (s.person ? others : out)[key] = s;
+    try {
+      writePrivate(P.join(stateDir, SESSIONS_FILE), JSON.stringify({ epoch, sessions: out }));
+      if (Object.keys(others).length || fs.existsSync(P.join(stateDir, PEOPLE_SESSIONS_FILE))) writePrivate(P.join(stateDir, PEOPLE_SESSIONS_FILE), JSON.stringify({ epoch, sessions: others }));
+    } catch (e) { log(`[auth] cannot save sessions: ${e.message}`); }
   }
 
-  function load() {
+  function load(name, others) {
     let data;
-    try { data = JSON.parse(fs.readFileSync(P.join(stateDir, SESSIONS_FILE), 'utf8')); } catch (e) { return; }
+    try { data = JSON.parse(fs.readFileSync(P.join(stateDir, name), 'utf8')); } catch (e) { return; }
     if (!data || data.epoch !== epoch || !data.sessions || typeof data.sessions !== 'object') return;
     for (const [key, s] of Object.entries(data.sessions)) {
-      if (/^[0-9a-f]{64}$/.test(key) && s && Number(s.expires) > now()) sessions.set(key, { created: Number(s.created) || 0, seen: Number(s.seen) || 0, expires: Number(s.expires) });
+      if (!/^[0-9a-f]{64}$/.test(key) || !s || !(Number(s.expires) > now())) continue;
+      // Whose it is must be said in the one file and not in the other.
+      if (others !== (typeof s.person === 'string' && !!s.person) || (!others && s.person !== undefined)) continue;
+      const session = Object.assign({ created: Number(s.created) || 0, seen: Number(s.seen) || 0, expires: Number(s.expires) }, others ? { person: s.person, epoch: String(s.epoch || '') } : {});
+      if (personOf(session)) sessions.set(key, session);
     }
   }
 
@@ -260,9 +305,9 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
     for (const fn of listeners) { try { fn(keys); } catch (e) { log(`[auth] listener: ${e.message}`); } }
   }
 
-  function end(key) {
+  function end(key, keep) {
     if (!sessions.delete(key)) return false;
-    closeStreams(key);
+    closeStreams(key, keep);
     tell([key]);
     return true;
   }
@@ -288,7 +333,7 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
         const key = sha(token).toString('hex');
         const s = sessions.get(key);
         if (!s) continue;
-        if (!alive(s)) { end(key); persist(true); continue; }
+        if (!alive(s) || !personOf(s)) { end(key); persist(true); continue; }
         return key;
       }
     }
@@ -304,47 +349,59 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
   // Both names, so a browser that got one over http and one over https forgets both.
   const clearCookies = () => [`${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`, `${SECURE_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure`];
 
-  // A new session: { key, session, token }.
-  function mint() {
+  // A new session: { key, session, token }. `person`: whose, when not the Owner's.
+  function mint(person = null) {
     // The token is made here and nowhere else: nothing a browser sends is ever adopted as one.
     const token = crypto.randomBytes(32).toString('base64url');
     const key = sha(token).toString('hex');
-    if (sessions.size >= MAX_SESSIONS) {
-      const oldest = [...sessions].sort((a, b) => a[1].seen - b[1].seen)[0];
-      if (oldest) end(oldest[0]);
-    }
-    const session = { created: now(), seen: now(), expires: now() + settings.sessionMs };
+    const own = [...sessions].filter(([, s]) => (s.person || '') === (person ? person.id : ''));
+    if (own.length >= (person ? MAX_PERSON_SESSIONS : MAX_SESSIONS)) end(own.sort((a, b) => a[1].seen - b[1].seen)[0][0]);
+    const session = Object.assign({ created: now(), seen: now(), expires: now() + settings.sessionMs }, person ? { person: person.id, epoch: person.epoch } : {});
     sessions.set(key, session);
     persist(true);
     return { key, session, token };
   }
-  function open(req) {
-    const { key, session, token } = mint();
+  function open(req, person) {
+    const { key, session, token } = mint(person);
     return { key, session, cookie: cookieLine(req, token, settings.sessionMs) };
   }
 
   // ---- attempts ----
-  function waitFor(address) {
+  const nameKey = (user) => String(user).slice(0, MAX_USER).toLowerCase();
+  function waitFor(address, user = null) {
     globalFails = globalFails.filter((at) => at > now() - GLOBAL_WINDOW);
     const a = attempts.get(address);
     if (a && a.last + FORGET_AFTER <= now() && a.until <= now()) attempts.delete(address);
     const own = a && a.until > now() ? a.until - now() : 0;
     const all = globalFails.length >= GLOBAL_FAILURES ? globalFails[0] + GLOBAL_WINDOW - now() : 0;
-    return Math.max(own, all);
+    // The same whether the name exists or not.
+    const u = user !== null && !knownFrom.has(`${nameKey(user)} ${address}`) ? userAttempts.get(nameKey(user)) : null;
+    return Math.max(own, all, u && u.until > now() ? u.until - now() : 0);
   }
 
-  function failed(address) {
-    globalFails.push(now());
-    if (!attempts.has(address) && attempts.size >= MAX_ADDRESSES) {
-      for (const [key, a] of attempts) if (a.until <= now() && a.last + FORGET_AFTER <= now()) attempts.delete(key);
-      // Still full of addresses that are waiting: the rest share one count.
-      if (attempts.size >= MAX_ADDRESSES) address = 'overflow';
+  function count(map, key, free, max) {
+    if (!map.has(key) && map.size >= MAX_ADDRESSES) {
+      for (const [k, a] of map) if (a.until <= now() && a.last + FORGET_AFTER <= now()) map.delete(k);
+      // Still full of those that are waiting: the rest share one count.
+      if (map.size >= MAX_ADDRESSES) key = 'overflow';
     }
-    const a = attempts.get(address) || { fails: 0, until: 0, last: 0 };
+    let a = map.get(key) || { fails: 0, until: 0, last: 0 };
+    if (a.last && a.last + FORGET_AFTER <= now()) a = { fails: 0, until: 0, last: 0 };
     a.fails += 1;
     a.last = now();
-    if (a.fails >= FREE_ATTEMPTS) a.until = now() + Math.min(MAX_WAIT, FIRST_WAIT * 2 ** Math.min(20, a.fails - FREE_ATTEMPTS));
-    attempts.set(address, a);
+    if (a.fails >= free) a.until = now() + Math.min(max, FIRST_WAIT * 2 ** Math.min(20, a.fails - free));
+    map.set(key, a);
+  }
+  function failed(address, user = null) {
+    globalFails.push(now());
+    count(attempts, address, FREE_ATTEMPTS, MAX_WAIT);
+    if (user !== null) count(userAttempts, nameKey(user), USER_FREE_ATTEMPTS, USER_MAX_WAIT);
+  }
+  function succeeded(address, user) {
+    attempts.delete(address);
+    userAttempts.delete(nameKey(user));
+    if (knownFrom.size >= MAX_KNOWN) knownFrom.delete(knownFrom.values().next().value);
+    knownFrom.add(`${nameKey(user)} ${address}`);
   }
 
   const throttled = (ms) => refuse(429, 'too many attempts: wait before trying again', 'auth.throttled', { retryAfter: Math.ceil(ms / 1000), params: { seconds: Math.ceil(ms / 1000) } });
@@ -358,31 +415,117 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
     if (!known) throw refuse(503, 'no password has been set: run "ghostdev auth set-password" on the server', 'auth.notConfigured');
     if (hashing >= MAX_HASHING) { res.setHeader('Retry-After', '2'); throw throttled(2000); }
     const user = typeof body.user === 'string' ? body.user : '';
+    const held = (ms) => { res.setHeader('Retry-After', String(Math.ceil(ms / 1000))); return throttled(ms); };
+    wait = waitFor(address, user);
+    if (wait > 0) throw held(wait);
+    // Somebody else than the Owner; a name nobody has is checked against the Owner's hash, so that
+    // it takes as long and fails the same way.
+    const person = people.people.find((p) => same(p.user, user)) || null;
+    const stored = (person && readHash(person.scrypt)) || known;
     const password = typeof body.password === 'string' && body.password.length <= MAX_PASSWORD ? body.password : '';
     hashing += 1;
     let hash;
-    try { hash = await scryptHash(password, known.salt, known.params); } finally { hashing -= 1; }
+    try { hash = await scryptHash(password, stored.salt, stored.params); } finally { hashing -= 1; }
     // Both are always compared, and the answer is the same whichever was wrong.
-    const userOk = same(user, known.user);
-    const passwordOk = hash.length === known.hash.length && crypto.timingSafeEqual(hash, known.hash);
+    const ownerOk = same(user, known.user);
+    const userOk = ownerOk ? stored === known : !!person && stored !== known;
+    const passwordOk = hash.length === stored.hash.length && crypto.timingSafeEqual(hash, stored.hash);
     // Others may have failed while this one was being hashed.
-    wait = waitFor(address);
-    if (wait > 0) { res.setHeader('Retry-After', String(Math.ceil(wait / 1000))); throw throttled(wait); }
-    if (!(userOk && passwordOk) || !password) {
-      failed(address);
+    wait = waitFor(address, user);
+    if (wait > 0) throw held(wait);
+    // What was checked may have been replaced meanwhile: a new password, a role, a removal.
+    credsChecked = 0;
+    const current = credentials();
+    const still = person ? people.people.some((p) => p.id === person.id && p.epoch === person.epoch) : !!current && current.epoch === known.epoch;
+    if (!(userOk && passwordOk && still) || !password) {
+      failed(address, user);
       throw refuse(401, 'wrong user or password', 'auth.invalid');
     }
-    attempts.delete(address);
+    succeeded(address, user);
+    return enter(req, res, person);
+  }
+
+  function enter(req, res, person, action = 'POST /auth/login') {
     // Whatever session this browser came with is not carried over.
     const before = sessionKey(req);
     if (before) end(before);
-    const opened = open(req);
+    const opened = open(req, person);
     res.setHeader('Set-Cookie', opened.cookie);
-    return { ok: true, user: known.user, expires: opened.session.expires };
+    const who = personOf(opened.session);
+    note(who, action, 200);
+    return { ok: true, user: who.user, role: who.role, expires: opened.session.expires };
+  }
+
+  // ---- people: what the Owner does with them ----
+  // The files are read again at once: what was changed here holds for the very next request.
+  function changedPeople() { peopleStamp = '-'; readPeopleAgain(); }
+  const manage = (fn) => async (req) => {
+    if (!enabled) throw refuse(409, 'people need the built-in sign-in (GHOSTDEV_AUTH=password)', 'people.off');
+    const body = await readJson(req);
+    try { return fn(body); } catch (e) {
+      if (e.status) throw refuse(e.status, e.message, e.code, { params: e.params });
+      throw e;
+    } finally { changedPeople(); }
+  };
+  function sharedProjects(ids) {
+    const known = projectOf || (() => null);
+    for (const id of Array.isArray(ids) ? ids : []) {
+      const found = known(id);
+      if (!found) throw People.sorry('no such project', 'project.notFound', 404);
+      if (!found.shareable) throw People.sorry(`"${found.name}" holds the folder with ghostdev's own keys, so it cannot be shared`, 'people.notShareable', 409, { name: found.name });
+    }
+    return ids;
+  }
+  const personView = (p) => ({
+    id: p.id, user: p.user, role: p.role, projects: p.projects, created: p.created || 0,
+    sessions: [...sessions.values()].filter((s) => s.person === p.id && alive(s)).length,
+    seen: Math.max(0, ...[...sessions.values()].filter((s) => s.person === p.id).map((s) => s.seen))
+  });
+  const inviteView = (i) => ({ id: i.id, user: i.user, role: i.role, projects: i.projects, created: i.created || 0, expires: i.expires });
+
+  // The invitation somebody opens. Failures count like wrong passwords.
+  async function invited(req, res) {
+    if (!enabled) throw refuse(404, 'sign-in is off', 'auth.off');
+    const address = clientAddress(req, settings.proxyHops);
+    const wait = waitFor(address);
+    if (wait > 0) { req.resume(); res.setHeader('Retry-After', String(Math.ceil(wait / 1000))); throw throttled(wait); }
+    const body = await readJson(req);
+    credentials();
+    const found = People.findInvite(people, body.token, now());
+    if (!creds || !found) {
+      failed(address);
+      throw refuse(410, 'this invitation was used, cancelled or is too old', 'people.badInvite');
+    }
+    return { body, found, address };
+  }
+  async function acceptInvite(req, res) {
+    const { body, address } = await invited(req, res);
+    try { checkPassword(body.password); } catch (e) { throw refuse(400, e.message, 'people.password', { params: { min: MIN_PASSWORD } }); }
+    if (hashing >= MAX_HASHING) { res.setHeader('Retry-After', '2'); throw throttled(2000); }
+    hashing += 1;
+    let kept, person;
+    try { kept = await hashPassword(body.password); } finally { hashing -= 1; }
+    try { person = People.accept(stateDir, { token: body.token, scrypt: kept, owner: creds ? creds.user : '', now: now() }); } catch (e) {
+      if (e.status) throw refuse(e.status, e.message, e.code, { params: e.params });
+      throw e;
+    } finally { changedPeople(); }
+    succeeded(address, person.user);
+    return enter(req, res, person, 'POST /auth/accept');
+  }
+
+  // ---- who did what ----
+  function note(person, action, status, what = {}) {
+    try { audit.append(stateDir, Object.assign({ at: now(), user: person.user, role: person.role, action, status }, what)); } catch (e) { log(`[auth] cannot write the list of actions: ${e.message}`); }
+  }
+  function noteWhenDone(req, res, path) {
+    if (!res || req.method === 'GET' || req.method === 'HEAD' || audit.QUIET.has(path) || OPEN.has(path)) return;
+    const { method } = req, person = req.person;
+    const query = new URLSearchParams(String(req.url).split('?')[1] || '');
+    res.once('close', () => note(person, `${method} ${path}`, res.statusCode, audit.about(req.jsonBody, query)));
   }
 
   // ---- the gate ----
-  const OPEN = new Set(['/healthz', '/auth/status', '/auth/login', '/auth/logout', '/auth/check']);
+  const OPEN = new Set(['/healthz', '/auth/status', '/auth/login', '/auth/logout', '/auth/check', '/auth/invite', '/auth/accept']);
 
   function localCaller(req) {
     const sent = req.headers[LOCAL_HEADER];
@@ -401,14 +544,31 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
     if (!enabled || OPEN.has(path)) return;
     // Routes that check a secret of their own: agents' session tokens, hook tokens, webhooks.
     if (match && (match.options.agent || match.options.hook)) return;
-    if (localCaller(req)) { req.authLocal = true; return; }
+    if (localCaller(req)) {
+      req.authLocal = true;
+      req.person = { id: '', user: '(this machine)', role: 'owner', projects: [] };
+      if (match) noteWhenDone(req, res, path);
+      return;
+    }
     const key = sessionKey(req);
     if (!key) throw refuse(401, 'sign in first', 'auth.required');
     const s = sessions.get(key);
     s.seen = now();
     persist(false);
     req.authSession = key;
+    req.person = personOf(s);
     if (res) track(key, res);
+    if (match) noteWhenDone(req, res, path);
+  }
+
+  // Whether this request may reach ttyd: the answer of GET /auth/check.
+  function terminalStatus(req) {
+    const key = enabled && sessionKey(req);
+    return !enabled ? 204 : !key ? 401 : sessions.get(key).person ? 403 : 204;
+  }
+  // For what only the Owner opens and no route decides: ttyd behind nginx, the gateway's terminal.
+  function ownerOnly(req) {
+    if (enabled && !(req.person && req.person.role === 'owner')) throw refuse(403, 'only the owner opens this', 'auth.role', { params: { needs: 'owner' } });
   }
 
   // ---- routes ----
@@ -420,7 +580,7 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
       const s = key && sessions.get(key);
       // Behind nginx the terminal is nginx's to protect: the page checks that it does.
       return Object.assign({ mode: settings.mode, configured: !!known, authenticated: !!s, proxiedTerminal: !cfg.webRoot },
-        s ? { user: known.user, expires: Math.min(s.expires, s.seen + settings.idleMs) } : {});
+        s ? { user: personOf(s).user, role: personOf(s).role, routes: routesFor(personOf(s).role), expires: Math.min(s.expires, s.seen + settings.idleMs) } : {});
     });
     route('POST', '/auth/login', async (req, res) => {
       if (!enabled) throw refuse(404, 'sign-in is off', 'auth.off');
@@ -433,19 +593,50 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
       if (enabled) res.setHeader('Set-Cookie', clearCookies());
       return { ok: true };
     });
-    // Gated like any other route: only someone signed in ends everybody's sessions.
+    // Gated like any other route: the Owner ends everybody's sessions, anybody else their own.
     route('POST', '/auth/logout-all', (req, res) => {
       req.resume();
-      const ended = endAll(res);
+      const person = req.person && req.person.role !== 'owner' ? req.person.id : null;
+      if (person) {
+        const mine = [...sessions].filter(([, s]) => s.person === person).map(([key]) => key);
+        for (const key of mine) end(key, res);
+        persist(true);
+      }
+      const ended = person ? 1 : endAll(res);
       if (enabled) res.setHeader('Set-Cookie', clearCookies());
       return { ok: true, ended };
     });
-    // For nginx's auth_request in front of what this server does not serve (the terminal).
+    // For nginx's auth_request in front of what this server does not serve (the terminal). ttyd
+    // gives a shell to whoever reaches it, so that is the Owner alone: everybody else's
+    // terminals go through this server, which decides what they may do there (shared-tty.js).
     route('GET', '/auth/check', (req, res) => {
-      const ok = !enabled || !!sessionKey(req);
-      res.writeHead(ok ? 204 : 401, { 'Cache-Control': 'no-store', 'Content-Length': 0 });
+      res.writeHead(terminalStatus(req), { 'Cache-Control': 'no-store', 'Content-Length': 0 });
       res.end();
     });
+    // Who an invitation is for, and taking it: both need its token, which only the link has.
+    route('POST', '/auth/invite', async (req, res) => {
+      const { found } = await invited(req, res);
+      return { user: found.user, role: found.role, expires: found.expires, minPassword: MIN_PASSWORD };
+    });
+    route('POST', '/auth/accept', acceptInvite);
+
+    // The Owner's (access.js).
+    route('GET', '/people', () => {
+      credentials();
+      return {
+        enabled, owner: creds ? { user: creds.user } : null,
+        people: enabled ? people.people.map(personView) : [], invites: enabled ? people.invites.filter((i) => i.expires > now()).map(inviteView) : []
+      };
+    });
+    route('POST', '/people/invite', manage(({ user, role, projects, hours }) => {
+      try { checkUser(user); } catch (e) { throw People.sorry(e.message, 'people.user'); }
+      const { invite, token } = People.invite(stateDir, { user, role, projects: sharedProjects(projects), hours, owner: creds ? creds.user : '', now: now() });
+      return { invite: inviteView(invite), token };
+    }));
+    route('POST', '/people/update', manage(({ id, role, projects }) => personView(People.change(stateDir, id, { role, projects: projects === undefined ? undefined : sharedProjects(projects) }))));
+    route('POST', '/people/signout', manage(({ id }) => { People.signOut(stateDir, id); return { ok: true }; }));
+    route('POST', '/people/remove', manage(({ id }) => { People.remove(stateDir, id); return { ok: true }; }));
+    route('GET', '/people/audit', (req, res, query) => (enabled ? audit.list(stateDir, query.get('limit')) : []));
   }
 
   function sweep() {
@@ -453,14 +644,15 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
     let ended = false;
     for (const [key, s] of sessions) if (!alive(s)) ended = end(key) || ended;
     if (ended || dirty) persist(ended);
-    for (const [key, a] of attempts) if (a.until <= now() && a.last + FORGET_AFTER <= now()) attempts.delete(key);
+    for (const map of [attempts, userAttempts]) for (const [key, a] of map) if (a.until <= now() && a.last + FORGET_AFTER <= now()) map.delete(key);
   }
 
   function start() {
     if (!enabled) return;
     creds = readCredentials(stateDir);
     credentials();
-    load();
+    load(SESSIONS_FILE, false);
+    load(PEOPLE_SESSIONS_FILE, true);
     localToken = crypto.randomBytes(32).toString('base64url');
     try { writePrivate(P.join(stateDir, LOCAL_FILE), localToken + '\n'); } catch (e) { localToken = ''; log(`[auth] cannot write ${LOCAL_FILE}: ${e.message}`); }
     if (!creds) log('[auth] GHOSTDEV_AUTH=password but no password is set: nobody can sign in. Run: ghostdev auth set-password');
@@ -473,7 +665,15 @@ function createAuth({ cfg, now = Date.now, log = (line) => console.error(line) }
     enabled,
     mode: settings.mode,
     gate,
+    ownerOnly,
+    terminalStatus,
     routes,
+    // Who a session belongs to now, or null: { id, user, role, projects }.
+    personOf: (key) => (sessions.has(key) && alive(sessions.get(key)) ? personOf(sessions.get(key)) : null),
+    // The session the cookies of a request carry (an upgrade request, which no gate has seen).
+    sessionKey,
+    // fn(id) -> { name, shareable } | null: the projects that can be shared (app.js).
+    provideProjects: (fn) => { projectOf = fn; },
     // The session of a request the gate let through ('' when sign-in is off or the caller is local).
     sessionOf: (req) => (enabled && req.authSession) || '',
     isAlive: (key) => alive(sessions.get(key)),
@@ -552,6 +752,7 @@ async function cli(words, flags = {}, io = {}) {
   const fail = (message) => Object.assign(new Error(message), { usage: true });
   const stateDir = P.resolve(flags['state-dir'] || env.GHOSTDEV_STATE_DIR || P.join(env.HOME || os.homedir(), '.ghostdev'));
   const action = words[0];
+  if (peopleCli.ACTIONS.includes(action)) return peopleCli.run({ words, flags, stateDir, owner: readCredentials(stateDir), checkUser });
   if (words.length > 1) throw fail('the password is never given as an argument: it is typed, piped in, or read from --file');
   if (action === 'set-password') {
     const current = readCredentials(stateDir);
@@ -579,7 +780,7 @@ async function cli(words, flags = {}, io = {}) {
     const current = readCredentials(stateDir);
     return current ? `user "${current.user}", password set ${new Date(current.changed).toISOString()} (${P.join(stateDir, FILE)})\n` : `no password is set in ${stateDir}\n`;
   }
-  throw fail('usage: ghostdev auth set-password [--user NAME] [--file PATH] [--state-dir DIR] | logout-all | status');
+  throw fail('usage: ghostdev auth set-password [--user NAME] [--file PATH] [--state-dir DIR] | logout-all | status | people | invite | role | sign-out | revoke | audit');
 }
 
 function checkUserFor(fail, user) {

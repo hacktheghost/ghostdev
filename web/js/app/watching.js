@@ -3,6 +3,7 @@
 // and focused. One id per tab; the server forgets a report after 45 s.
 import { apiUrl, post } from '../core/api.js';
 import { lookedAt } from '../core/status.js';
+import { isOwner } from '../core/role.js';
 import * as wb from '../workbench/index.js';
 import { machineOf, watching } from '../machines/index.js';
 
@@ -14,7 +15,7 @@ export const onScreen = () => lookedAt(wb.visibleSessions(), { hidden: document.
 let sent = '[]';
 let sentAt = 0;
 let busy = false;
-let unsupported = false;
+let unsupported = false; // or not for this person: the notifications are the owner's
 let seen = '[]';
 let changed = () => {};
 
@@ -52,6 +53,7 @@ function leave() {
 /** `onChange` runs whenever what is on screen changes. */
 export function init(onChange) {
   changed = onChange;
+  unsupported = !isOwner();
   const soon = () => setTimeout(sync, 0); // after the focus has moved
   document.addEventListener('visibilitychange', sync);
   window.addEventListener('focus', soon);

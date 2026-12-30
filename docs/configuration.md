@@ -47,7 +47,7 @@ Off by default. What it protects, what stays open and what it does not do: [SECU
 2. Turn it on. Native install: `sudo ./install/install.sh --auth password`, which writes `GHOSTDEV_AUTH=password` to `/etc/ghostdev.env`, renders the nginx site again so that the terminal asks the server first, and restarts the server. Docker: `GHOSTDEV_AUTH=password` in `.env`, then `docker compose up -d`. Setting the variable and restarting only the server protects the API and **not the terminal**: the nginx site must be rendered again.
 3. Serve it over HTTPS, and set `GHOSTDEV_PUBLIC_ORIGIN=https://...` so that the cookie is `Secure` whatever the proxy reports.
 
-Changing the password is step 1 again; it signs every session out, and so does `ghostdev auth logout-all`. `ghostdev auth status` says whether a password is set. No restart is needed for any of the three. To turn the sign-in off: `--auth off` (or remove the variable) and run the installer again.
+Changing the password is step 1 again; it signs every session out, and so does `ghostdev auth logout-all`. `ghostdev auth status` says whether a password is set. No restart is needed for any of the three. Other people, with roles: [sharing.md](sharing.md). To turn the sign-in off: `--auth off` (or remove the variable) and run the installer again.
 
 ## Remote access
 

@@ -1,5 +1,6 @@
 // Context menu and popover housekeeping.
 import { h, icon } from '../core/dom.js';
+import { atLeast } from '../core/role.js';
 
 let menu = null;
 
@@ -53,13 +54,14 @@ function position(args) {
 }
 
 /*
- * Items: {id?, label, icon? | lead? (an element), action, hint?, info? (the hint is no key), danger?, disabled?, checked?} or '-'.
+ * Items: {id?, label, icon? | lead? (an element), action, hint?, info? (the hint is no key), danger?, disabled?, checked?,
+ * needs?: 'editor' | 'owner' (left out for anybody below)} or '-'.
  * `onSelect` and `onClick` are accepted as aliases of `action`.
  */
 export function openMenu(items, ...at) {
   closeMenu();
   closePopovers();
-  const list = items.filter(Boolean);
+  const list = items.filter((item) => item && atLeast(item.needs));
   const el = h('div', { class: 'menu', role: 'menu', popover: 'manual' });
   let separator = false;
   for (const item of list) {

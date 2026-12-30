@@ -56,6 +56,23 @@ check "gw- ignores GHOSTDEV_SHELL" [ "$rc" -ne 0 ]
 check "gw- existing session: attaches" attached gw-abcd1234-12
 check "gw- existing session: survives the detach" has gw-abcd1234-12
 
+# Watching (the second argument "view"): read-only, and the end of the session ends it.
+T set-option -g detach-on-destroy off
+T2 new-session -d -x 80 -y 24 "env -u TMUX GHOSTDEV_TMUX_SOCKET='$sock' '$launcher' session gw-abcd1234-12 view"
+readonly_client() { for _ in $(seq 50); do [ "$(T list-clients -t '=gw-abcd1234-12' -F '#{client_readonly}' 2>/dev/null)" = 1 ] && return 0; command sleep 0.1; done; return 1; }
+check "view: attached read-only" readonly_client
+check "view: the end of the session does not show another one" [ "$(T show-options -v -t '=gw-abcd1234-12:' detach-on-destroy)" = on ]
+T2 kill-server >/dev/null 2>&1
+T set-option -g detach-on-destroy on
+run_args() { out="$(env PATH="$tmp/bin:$PATH" "$launcher" session "$@" 2>&1 </dev/null)"; rc=$?; }
+run_args gw-abcd1234-1 view
+check "view: a session that does not run is not created" [ "$rc" -ne 0 ]
+run_args mine view
+check "view: only workspace sessions" grep -q "only workspace sessions" <<<"$out"
+check "view: and nothing was created" bash -c "! tmux -S '$sock' has-session -t '=mine' 2>/dev/null"
+run_args gw-abcd1234-12 rw
+check "any other second argument is refused" [ "$rc" -ne 0 ]
+
 check "other name: created and attached" attached plain
 check "other name: the session exists" has plain
 check "existing other name: attaches again" attached plain

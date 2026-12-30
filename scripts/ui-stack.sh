@@ -28,7 +28,8 @@
 #   --open         no entry key: any local program may open the address, any number of
 #                  times (several ui-shot runs against one stack)
 #   --auth         the built-in sign-in on (GHOSTDEV_AUTH=password), with a password made here:
-#                  UI_STACK_USER and UI_STACK_PASSWORD say what to type
+#                  UI_STACK_USER and UI_STACK_PASSWORD say what to type. With --ttyd the proxy
+#                  asks the server before /tty, as nginx does
 #   --relay        a relay of its own (relay/server.js) on a free loopback port, and remote access
 #                  through it (UI_STACK_RELAY, and UI_STACK_RELAY_PID to take it down)
 #   --host-terminal  terminals of the session host instead of tmux: needs GHOSTDEV_HOST_BIN
@@ -364,11 +365,13 @@ if [[ "$TTYD" -eq 1 ]]; then
     "$ROOT/config/ghostdev-ttyd" >"$WORK/ttyd.log" 2>&1 &
   TTYD_PID=$!
   PROXY_PORT="$(free_port)"
-  node "$ROOT/scripts/ui-tty-proxy.mjs" "$PROXY_PORT" "$PORT" "$TTYD_PORT" >"$WORK/proxy.log" 2>&1 &
+  node "$ROOT/scripts/ui-tty-proxy.mjs" "$PROXY_PORT" "$PORT" "$TTYD_PORT" $([[ "$AUTH" -eq 0 ]] || echo auth) >"$WORK/proxy.log" 2>&1 &
   PROXY_PID=$!
   ORIGIN="http://127.0.0.1:${PROXY_PORT}"
   for _ in $(seq 100); do
-    node -e 'fetch(process.argv[1] + "/tty/").then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))' "$ORIGIN" && break
+    # ttyd itself, and then the proxy, which refuses (401) with the sign-in on.
+    node -e 'const [ttyd, front] = process.argv.slice(1); fetch(ttyd + "/tty/").then((r) => (r.ok ? fetch(front + "/tty/") : r)).then((r) => process.exit(r.ok || r.status === 401 ? 0 : 1), () => process.exit(1))' \
+      "http://127.0.0.1:$TTYD_PORT" "$ORIGIN" && break
     sleep 0.1
   done
 fi

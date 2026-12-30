@@ -38,33 +38,47 @@ function sendError(req, res, err) {
   sendJson(res, status, { error: message, code, params: {} });
 }
 
-function readJson(req, cap = SMALL_BODY) {
+const tooLarge = () => new HttpError(413, 'body too large', { code: 'request.tooLarge', params: {} });
+
+function readBody(req, cap) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
-    const tooBig = () => { chunks.length = 0; reject(new HttpError(413, 'body too large', { code: 'request.tooLarge', params: {} })); };
+    const tooBig = () => { chunks.length = 0; reject(tooLarge()); };
     if (Number(req.headers['content-length']) > cap) { req.resume(); return tooBig(); }
     req.on('data', (c) => {
       if (size > cap) return; // drain the rest
       size += c.length;
       if (size > cap) tooBig(); else chunks.push(c);
     });
-    req.on('end', () => {
-      try {
-        const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('not an object');
-        resolve(body);
-      } catch (e) { reject(new HttpError(400, 'invalid JSON', { code: 'request.invalidJson', params: {} })); }
-    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
     req.on('close', () => { if (!req.complete) reject(new HttpError(400, 'request aborted', { code: 'request.aborted', params: {} })); });
   });
 }
 
+// Read the body before its handler does, which then finds it in readJson(): access.js looks at
+// the very text the handler acts on.
+async function bufferBody(req, cap) {
+  if (!req.bodyRead) req.bodyRead = await readBody(req, cap);
+}
+
+async function readJson(req, cap = SMALL_BODY) {
+  const raw = req.bodyRead || await readBody(req, cap);
+  if (raw.length > cap) throw tooLarge();
+  let body;
+  try { body = JSON.parse(raw.toString('utf8')); } catch (e) { body = null; }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'invalid JSON', { code: 'request.invalidJson', params: {} });
+  req.jsonBody = body; // what the request was about, for the list of who did what (auth.js)
+  return body;
+}
+
 const METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE', 'PATCH']);
 
 // options.gate(req, res, path, match): asked before every route; throws to refuse (lib/auth.js).
-function createRouter({ gate = null } = {}) {
+// options.authorize(req, method, path, query): asked before the handler of a browser route whether
+// this person may; throws to refuse, or returns what the answer goes through (lib/access.js).
+function createRouter({ gate = null, authorize = null } = {}) {
   const table = new Map(); // path -> Map(method -> { handler, options })
 
   // options.hook: machine-to-machine endpoint, exempt from the X-Ghostdev header.
@@ -100,7 +114,9 @@ function createRouter({ gate = null } = {}) {
       throw new HttpError(405, 'method not allowed', { code: 'request.method', params: {} });
     }
     if (match.options.agent) req.agent = match.options.agent(req); // throws unless the token is good
-    const result = await match.handler(req, res, query);
+    const shape = authorize && !match.options.agent && !match.options.hook ? await authorize(req, reading ? 'GET' : req.method, path, query) : null;
+    let result = await match.handler(req, res, query);
+    if (shape && result !== undefined) result = shape(result);
     if (result !== undefined && !res.headersSent && !res.writableEnded) sendJson(res, 200, result);
   }
 
@@ -111,4 +127,4 @@ function createRouter({ gate = null } = {}) {
   return { route, dispatch, routes };
 }
 
-module.exports = { HttpError, sendJson, sendError, readJson, createRouter, SMALL_BODY };
+module.exports = { HttpError, sendJson, sendError, readJson, bufferBody, createRouter, SMALL_BODY };

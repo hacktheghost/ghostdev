@@ -1,6 +1,7 @@
 // One stored layout per workspace, plus one shared by loose sessions ("sessions"): the pane
 // tree, the floating windows, and which of the two is shown. The first run of ghostdev 3
 // turns the ghostdev 2 tab bar into the sessions layout.
+import { isOwner } from '../core/role.js';
 import { readStore, writeStore, settings } from '../core/settings.js';
 import { nodeId, makeLayout, sanitize, tabOrder } from '../layout/tree.js';
 import * as W from '../layout/windows.js';
@@ -42,6 +43,8 @@ function fromV2() {
 }
 
 export function loadLayout(key) {
+  // Loose terminals are the owner's; what this browser remembers of them stays as it is.
+  if (key === SESSIONS && !isOwner()) return { ...makeLayout(), tabs: new Map(), closed: new Set(), mode: defaultMode(), win: W.makeWindows() };
   const raw = readStore(PREFIX + key);
   if (raw && typeof raw === 'object') {
     const tabs = new Map();
@@ -68,7 +71,7 @@ export function loadLayout(key) {
 }
 
 export function saveLayout(key, layout) {
-  if (key.startsWith('tmp-')) return;
+  if (key.startsWith('tmp-') || (key === SESSIONS && !isOwner())) return;
   // Panel tabs hold live mount functions; they are not restored after a reload.
   const tabs = {};
   for (const [id, tab] of layout.tabs) if (tab.kind === 'terminal') tabs[id] = { kind: 'terminal', session: tab.session, name: tab.name, agent: tab.agent };
@@ -95,6 +98,7 @@ export const dropLayout = (key) => writeStore(PREFIX + key, undefined);
 
 // Forget layouts of workspaces that no longer exist.
 export function pruneLayouts(ids) {
+  if (!isOwner()) return; // the others exist, and are not shared
   try {
     for (const name of Object.keys(localStorage)) {
       if (!name.startsWith(PREFIX)) continue;

@@ -44,10 +44,10 @@ export function checksView(root, projectId, { preferred } = {}) {
 
   const project = () => store.project(projectId);
   const title = h('h2', { class: 'in-h' });
-  const add = button(t('in_addCheck'), () => edit(null), { icon: 'plus' });
+  const add = button(t('in_addCheck'), () => edit(null), { icon: 'plus', needs: 'owner' });
   const head = h('header', { class: 'in-head' }, h('div', { class: 'in-title' }, title), h('div', { class: 'in-actions' }, add));
   const pick = h('select', { 'aria-label': t('in_runIn'), onchange: () => choose(pick.value) });
-  const all = button(t('in_runAll'), () => run(null), { icon: 'refresh' });
+  const all = button(t('in_runAll'), () => run(null), { icon: 'refresh', needs: 'editor' });
   const bar = h('div', { class: 'in-bar' }, h('label', { class: 'in-pick' }, h('span', { class: 'muted', text: t('in_runIn') }), pick), h('span', { class: 'spacer' }), all);
   const list = h('ul', { class: 'in-checks', 'aria-label': t('in_checks') });
   const feedback = h('input', { type: 'checkbox', onchange: () => setFeedback(feedback.checked) });
@@ -180,8 +180,8 @@ export function checksView(root, projectId, { preferred } = {}) {
     const whenText = h('span', { class: 'muted in-check-when' });
     const command = h('code', { class: 'in-command' });
     const meta = h('p', { class: 'in-runmeta muted' });
-    const runBtn = button(t('in_run'), () => run(node.check), { kind: 'in-small' });
-    const stopBtn = button(t('cancel'), () => cancel(node.pending), { kind: 'in-small danger' });
+    const runBtn = button(t('in_run'), () => run(node.check), { kind: 'in-small', needs: 'editor' });
+    const stopBtn = button(t('cancel'), () => cancel(node.pending), { kind: 'in-small danger', needs: 'editor' });
     const outputBtn = button(t('in_output'), () => toggle(node.check, 'output'), { kind: 'in-small toggle' });
     const historyBtn = button(t('in_history'), () => toggle(node.check, 'history'), { kind: 'in-small toggle' });
     const menu = iconButton('dots', t('in_checkMenu', { name: check.name }), () => openMenu([
@@ -189,6 +189,7 @@ export function checksView(root, projectId, { preferred } = {}) {
       { label: t('del'), icon: 'trash', danger: true, action: () => remove(node.check) },
     ], menu));
     menu.setAttribute('aria-haspopup', 'menu');
+    menu.dataset.needs = 'owner';
     const outputNotes = h('div', { class: 'in-outnotes' });
     const pre = h('pre', { tabindex: '0' });
     const output = h('div', { class: 'in-output', hidden: true }, outputNotes, pre);
@@ -338,7 +339,7 @@ export function checksView(root, projectId, { preferred } = {}) {
     all.disabled = !selected;
     if (!has) {
       list.replaceChildren(h('li', { class: 'in-state' }, h('p', { text: t('in_noChecks') }), h('p', { class: 'muted', text: t('in_noChecksHint') }),
-        h('div', { class: 'in-state-actions' }, button(t('in_addCheck'), () => edit(null), { kind: 'primary', icon: 'plus' }))));
+        h('div', { class: 'in-state-actions' }, button(t('in_addCheck'), () => edit(null), { kind: 'primary', icon: 'plus', needs: 'owner' }))));
       list.dataset.empty = '1';
     } else {
       if (list.dataset.empty) { list.replaceChildren(); delete list.dataset.empty; }

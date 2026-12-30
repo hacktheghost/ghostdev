@@ -3,7 +3,8 @@
  * The terminal page of the gateway: one xterm.js attached to a session of the terminal host.
  * It keeps the contract the interface has with ttyd's page (web/js/terminal/frames.js):
  * the URL tty/?arg=<session>&fontSize=<n> (term/?machine=<id>&arg= for one of another machine,
- * which this server passes on: docs/machines.md); `window.term` is the xterm instance, with fit();
+ * which this server passes on: docs/machines.md; term/?shared=1&arg= for somebody the server is
+ * shared with: docs/sharing.md); `window.term` is the xterm instance, with fit();
  * the socket is made with `window.WebSocket`, looked up at each connect, on a URL carrying
  * `arg`; a binary message whose first byte is "2" carries preferences.
  *
@@ -21,6 +22,8 @@
   var fontSize = parseInt(query.get('fontSize'), 10);
   var shell = query.get('shell') || '';
   var machine = query.get('machine') || '';
+  var shared = !machine && query.get('shared') === '1';
+  var relayed = !!machine || shared; // the socket is this server's own, which passes it on
   var encoder = new TextEncoder(), decoder = new TextDecoder();
 
   var options = { cursorBlink: true, allowProposedApi: true, scrollback: 10000,
@@ -126,7 +129,7 @@
 
   function attach(url, ticket) {
     // Another machine's socket is on this page's own origin, and comes as a relative address.
-    if (machine) url = new URL(url, location.href).href.replace(/^http/, 'ws');
+    if (relayed) url = new URL(url, location.href).href.replace(/^http/, 'ws');
     var address = url + (url.indexOf('?') < 0 ? '?' : '&') + 'arg=' + encodeURIComponent(session) + '&t=' + encodeURIComponent(ticket) +
       (shell ? '&shell=' + encodeURIComponent(shell) : '');
     // The interface replaces the constructor to follow renamed sessions: look it up each time.
@@ -135,7 +138,7 @@
     socket = ws;
     ws.addEventListener('open', function () {
       // Another machine is only there once something of it arrives: this server opens first.
-      if (!machine) attached();
+      if (!relayed) attached();
       ws.send(size());
       term.focus();
     });
@@ -144,13 +147,17 @@
   }
 
   function connect() {
-    fetch(machine ? '../api/machines/ticket' : '../api/tty/ticket', { method: 'POST', headers: { 'X-Ghostdev': '1' }, credentials: 'same-origin',
-      body: machine ? JSON.stringify({ machine: machine }) : undefined }).then(function (response) {
-      if (response.status === 501) return say(machine ? 'terminals of other machines do not open through the relay yet' : 'this server has no terminal host', 'no-host');
+    fetch(machine ? '../api/machines/ticket' : shared ? '../api/shared/ticket' : '../api/tty/ticket', { method: 'POST', headers: { 'X-Ghostdev': '1' }, credentials: 'same-origin',
+      body: machine ? JSON.stringify({ machine: machine }) : shared ? JSON.stringify({ s: session }) : undefined }).then(function (response) {
+      if (response.status === 501) return say(machine ? 'terminals of other machines do not open through the relay yet' : shared ? 'terminals of this server open for its owner only' : 'this server has no terminal host', 'no-host');
       if (response.status === 404 && machine) return say('that machine was removed', 'denied');
-      if (response.status === 401 || response.status === 403) return say('not allowed: open ghostdev from its own window', 'denied');
+      if (response.status === 401 || response.status === 403) return say(shared ? 'this terminal is not shared with you' : 'not allowed: open ghostdev from its own window', 'denied');
       if (!response.ok) return retry();
-      return response.json().then(function (body) { attach(body.url, body.ticket); });
+      return response.json().then(function (body) {
+        // Said here so that keys are not offered; the server drops them whatever this page does.
+        if (shared) { term.options.disableStdin = !!body.readOnly; document.documentElement.dataset.readonly = String(!!body.readOnly); }
+        attach(body.url, body.ticket);
+      });
     }).catch(retry);
   }
 

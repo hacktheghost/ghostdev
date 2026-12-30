@@ -8,6 +8,7 @@ import { openMenu } from '../ui/menu.js';
 import { fail, toast } from '../ui/toast.js';
 import * as wb from '../workbench/index.js';
 import { changeTask, deleteTask, loadTasks, on, projectTasks, status as loadState, tasks } from './data.js';
+import { atLeast } from '../core/role.js';
 import { STATUSES, columnsOf, moveRefusal, neighbourStatus, unfinishedDeps } from './model.js';
 import { createEditor } from './editor.js';
 import { completeAnyway, isCheckRefusal } from './checkgate.js';
@@ -128,7 +129,7 @@ function boardView(root, projectId) {
   const title = h('h2', { class: 'or-title', text: t('or_tasks') });
   const projects = h('select', { class: 'or-project', 'aria-label': t('project') });
   const filter = h('input', { type: 'search', class: 'or-filter', placeholder: t('or_filterTasks'), 'aria-label': t('or_filterTasks') });
-  const create = button(t('or_newTask'), () => openEditor(null), { kind: 'primary', icon: 'plus' });
+  const create = button(t('or_newTask'), () => openEditor(null), { kind: 'primary', icon: 'plus', needs: 'editor' });
   const head = h('header', { class: 'or-head' },
     h('div', { class: 'or-head-row' }, title, projects),
     h('div', { class: 'or-head-tools' }, filter, create));
@@ -205,12 +206,12 @@ function boardView(root, projectId) {
     openMenu([
       { label: t('open'), icon: 'edit', action: () => openEditor(id) },
       assignee && { label: t('or_openAssignee', { name: assignee.name }), icon: 'terminal', action: () => wb.select(assignee.id) },
-      canGoToCrew(task) && { label: t('or_crAssignToCrew'), icon: 'or-crew', action: () => assign({ task, projectId: task.project }) },
-      missionOf(task) && { label: t('or_crOpenMission'), icon: 'or-crew', action: () => openOffice(missionOf(task).id) },
-      { header: t('or_moveTo') },
-      ...STATUSES.map((s) => ({ label: t('or_st_' + s), checked: task.status === s, action: () => move(id, s) })),
+      canGoToCrew(task) && { needs: 'owner', label: t('or_crAssignToCrew'), icon: 'or-crew', action: () => assign({ task, projectId: task.project }) },
+      missionOf(task) && { needs: 'owner', label: t('or_crOpenMission'), icon: 'or-crew', action: () => openOffice(missionOf(task).id) },
+      { needs: 'editor', header: t('or_moveTo') },
+      ...STATUSES.map((s) => ({ needs: 'editor', label: t('or_st_' + s), checked: task.status === s, action: () => move(id, s) })),
       '-',
-      { label: t('or_deleteTask'), icon: 'trash', danger: true, action: async () => { if (await removeTask(tasks.get(id)) && editor?.id === id) closeEditor(false); } },
+      { needs: 'editor', label: t('or_deleteTask'), icon: 'trash', danger: true, action: async () => { if (await removeTask(tasks.get(id)) && editor?.id === id) closeEditor(false); } },
     ], anchor);
   }
 
@@ -312,6 +313,7 @@ function boardView(root, projectId) {
     const at = grid[task.status].indexOf(id);
     const focus = (next) => { if (next) { column = tasks.get(next).status; render(); cards.get(next).main.focus(); } };
     if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      if (!atLeast('editor')) return;
       const next = neighbourStatus(task.status, e.key === 'ArrowLeft' ? -1 : 1);
       if (next) move(id, next);
     } else if (e.key === 'F10' && e.shiftKey) cardMenu(id, cards.get(id).menu);
@@ -325,7 +327,7 @@ function boardView(root, projectId) {
       let s = neighbourStatus(task.status, step);
       while (s && !grid[s].length) s = neighbourStatus(s, step);
       if (s) focus(grid[s][Math.min(at, grid[s].length - 1)]);
-    } else if (e.key === 'Delete') removeTask(task);
+    } else if (e.key === 'Delete' && atLeast('editor')) removeTask(task);
     else if (e.key === 'm' || e.key === 'ContextMenu') cardMenu(id, cards.get(id).menu);
     else return;
     e.preventDefault();
@@ -334,7 +336,7 @@ function boardView(root, projectId) {
 
   // ---- drag (mouse and pen; a finger scrolls, and moves cards from their menu) ----
   function startDrag(e, id, el) {
-    if (e.button !== 0 || e.pointerType === 'touch' || e.target.closest('.or-task-menu, .or-task-review')) return;
+    if (!atLeast('editor') || e.button !== 0 || e.pointerType === 'touch' || e.target.closest('.or-task-menu, .or-task-review')) return;
     const origin = { x: e.clientX, y: e.clientY };
     const box = el.getBoundingClientRect();
     let ghost = null;
@@ -403,7 +405,7 @@ function boardView(root, projectId) {
     if (!project && store.data.loaded.projects) blocked = [t('or_projectGone'), 'empty', []];
     else if (!state.loaded && state.error) blocked = [state.error.message, 'error', [button(t('git_retry'), () => loadTasks())]];
     else if (!state.loaded) blocked = [t('git_loading'), 'loading', []];
-    else if (!all.length) blocked = [t('or_boardEmpty'), 'empty', [button(t('or_newTask'), () => openEditor(null), { kind: 'primary', icon: 'plus' })]];
+    else if (!all.length) blocked = [t('or_boardEmpty'), 'empty', [button(t('or_newTask'), () => openEditor(null), { kind: 'primary', icon: 'plus', needs: 'editor' })]];
     fill.hidden = !blocked;
     if (blocked) {
       const key = blocked[0] + blocked[1];

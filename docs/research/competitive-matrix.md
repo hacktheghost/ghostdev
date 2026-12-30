@@ -194,8 +194,8 @@ Status: **yes**, **partial**, **no**, **unknown** (no source found; not the same
 | Hosted compute sold by the vendor | no | no ("Orca does not sell managed VPS hosting") [O-WAYS] | yes ($29 a month) [D-PRICING] |
 | Headless server mode | yes (the only mode) | yes (`orca serve`, beta) [O-RS] | unknown |
 | Docker image | partial (present, not built or tested for 3.0; `README.md:14`) | unknown | unknown |
-| Authentication built in | no (optional basic auth; `README.md:28`) | yes (pairing links; optional sign-in) [O-RS], [O-MDM] | yes (account required) [D-START] |
-| Sharing with other people, with roles | no | partial (bots have "Who can ask" settings; team servers) [O-BOTSEC], [O-WAYS] | yes (Editor and Viewer) [D-SHARE] |
+| Authentication built in | yes, off by default (`GHOSTDEV_AUTH=password`; passwords only, no single sign-on or second factor; [SECURITY.md](../SECURITY.md#built-in-sign-in)) | yes (pairing links; optional sign-in) [O-RS], [O-MDM] | yes (account required) [D-START] |
+| Sharing with other people, with roles | partial (Owner, Editor and Viewer per project; the Viewer is enforced on the server, an Editor has the server user's shell; no shared terminals with the Windows session host; [sharing.md](../sharing.md)) | partial (bots have "Who can ask" settings; team servers) [O-BOTSEC], [O-WAYS] | yes (Editor and Viewer) [D-SHARE] |
 | Enterprise policy (MDM) | no | yes [O-MDM] | unknown (an organization can disable telemetry) [D-PRIV] |
 | Works without any account or vendor service | yes | partial (local use yes; connectors need Orca Cloud) [O-MDM], [O-BOTSEC] | no [D-START] |
 | Telemetry | none documented; the only documented outside request is the public IP lookup, which can be turned off (`README.md:118`) | yes, optional, with opt-out [O-TEL] | yes; the opt-out was not read [D-LOCAL] |
@@ -217,7 +217,7 @@ What a competitor has and ghostdev does not. Effort: S (days), M (one to three w
 | 7 | **Sessions that survive a reboot**: restore layout and resume each agent's conversation | [O-RESTORE], [D-TERM]; `README.md:150`. ghostdev already stores `resumeArgs` per agent (`server/lib/agents.js`) | Nothing is lost on a restart of the host or container | M | backend |
 | 8 | **Embedded browser with element picker**, and browser tools for agents | [O-BROWSER], [O-README], [D-BROWSER] | Front-end work: point at an element, the agent gets selector and HTML; agents verify their own UI changes | L | frontend, desktop |
 | 9 | **Several machines**: SSH targets, paired servers, WSL hosts, a VM per workspace | [O-WAYS], [O-WSL], [D-COMP] | One interface for a laptop, a server and a cloud machine. Paired servers are now built ([machines.md](../machines.md)); SSH targets, machines through the relay, moving a workspace and a VM per workspace are still missing | L | backend |
-| 10 | **Built-in authentication and sharing with roles** | [O-RS], [D-SHARE]; `README.md:28` | Safe use beyond localhost without a reverse proxy; inviting a reviewer | M | backend |
+| 10 | **Built-in authentication and sharing with roles** | [O-RS], [D-SHARE]; `README.md:28` | Safe use beyond localhost without a reverse proxy; inviting a reviewer. Both are now built ([sharing.md](../sharing.md)); HTTPS still needs a proxy, Editors are not isolated from each other, and there are no shared terminals on Windows | M | backend |
 | 11 | **Connectors and triggers**: Slack, Discord, GitHub and Linear mentions; automations started by a webhook, a pull request or a failed check | [O-CONN], [O-README] | Agents are reached from the team's chat; automations react to the repository | M | backend |
 | 12 | **Code editor and merge tools**: Monaco, project search and replace, three-way conflict view, image diff | [O-DIFF], [O-README], [D-EDITOR] | Small fixes and conflicts are handled without another editor | M | frontend |
 | 13 | **Voice dictation** | [O-README], [D-PRICING] | Faster prompts, mostly on a phone | S to M | frontend |
