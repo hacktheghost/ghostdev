@@ -2,17 +2,17 @@
 // The facts come from the server (GET /agents: `provider`, `capabilities`); only names, marks
 // and colours live here. This is the single place to change how an agent looks.
 
-// Per CLI: a file to show (`img`), or two letters while there is none.
+// Per CLI: a file to show (`img`, the same as in ui/service-mark.js), or its letters without one.
 export const MARKS = {
   claude: { img: 'brand/services/claude.svg', letters: 'Cl', color: '#d97757' },
   antigravity: { img: 'brand/services/antigravity.svg', letters: 'Ag', color: '#5b9cf5' },
-  codex: { letters: 'Cx', color: '#74c7a5' },
-  gemini: { letters: 'Ge', color: '#8ab4f8' },
-  opencode: { letters: 'Oc', color: '#c9b8a8' },
-  copilot: { letters: 'Co', color: '#a5a2f0' },
-  qwen: { letters: 'Qw', color: '#a78bfa' },
-  kiro: { letters: 'Ki', color: '#c084fc' },
-  pi: { letters: 'Pi', color: '#94a3b8' },
+  codex: { img: 'brand/services/openai.svg', letters: 'Cx', color: '#74c7a5' },
+  gemini: { img: 'brand/services/gemini.svg', letters: 'Ge', color: '#8ab4f8' },
+  opencode: { img: 'brand/services/opencode.svg', letters: 'Oc', color: '#c9b8a8' },
+  copilot: { img: 'brand/services/github.svg', letters: 'Co', color: '#a5a2f0' },
+  qwen: { img: 'brand/services/qwen.svg', letters: 'Qw', color: '#a78bfa' },
+  kiro: { img: 'brand/services/kiro.svg', letters: 'Ki', color: '#c084fc' },
+  pi: { img: 'brand/services/pi.svg', letters: 'Pi', color: '#94a3b8' },
   shell: { letters: '>_', color: '#8d919a' },
 };
 const NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity CLI', opencode: 'opencode', copilot: 'GitHub Copilot CLI', qwen: 'Qwen Code', kiro: 'Kiro CLI', pi: 'Pi', shell: 'Shell' };

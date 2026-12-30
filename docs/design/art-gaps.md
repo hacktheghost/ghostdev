@@ -71,21 +71,11 @@ the SVG fallback is `220×140` (wide heroes `640×360`). Every prompt ends with 
 | README / docs hero | UI screenshots | a clay hero banner | `readme-hero` | raster 1280×640 | P3 | A matte 3D-clay butter-yellow ghost floating beside a frosted glowing terminal with orbital rings and sparse stars on `#0F1117`, wide banner crop; zero text, zero logos. |
 | Crew role portraits | 96 portraits, mixed accent colours (see `web/assets/crew/CREDITS.md`) | unify to butter/charcoal clay | recolour the non-butter families to the house palette | WebP 256×256 | P3 | Recolour each role portrait to the matte 3D-clay butter-yellow (`#FCEDB1`) and charcoal (`#0F1117`) house palette with mint/slate accents, keeping each role's pose and prop; zero text, zero logos. |
 
-## Service marks still shown as letters
+## Service marks
 
-`web/js/ui/service-mark.js` has official marks for **claude, antigravity, codex (OpenAI blossom),
-opencode**; these are letters: **gemini `Ge`, copilot `Co`, qwen `Qw`, kiro `Ki`, pi `Pi`** (and any
-unknown id falls back to its first two letters). Per [brand-assets.md](../brand-assets.md) a mark
-is only shipped when the vendor's terms clearly allow this use; no such terms were found for these
-five (Qwen checked 2026-12-29, see [research/qwen-usage.md](../research/qwen-usage.md)), so they
-stay letters in a neutral box beside the name.
-
-A **parallel, inconsistent system**: `web/js/agents/model.js markOf()` only has images for claude
-and antigravity; **codex `Cx` and opencode `Oc` are letters there**, even though they have official
-marks in `service-mark.js`. So Codex/OpenCode show a real mark in the accounts/usage panels but
-letters in the sidebar tree, tabs, handoff choices and chat (everywhere `agentMark()` is used).
-**Fix (no new art):** make `agentMark()` draw from `service-mark.js` so the same official mark appears
-everywhere, letters only where no mark is licensed.
+Done: every built-in agent has its official mark, the same in the accounts and usage panels
+(`web/js/ui/service-mark.js`) and wherever `agentMark()` is used. Sources and terms:
+[brand-assets.md](../brand-assets.md). Letters remain for the shell and for custom agents.
 
 ## Other consistency notes
 
