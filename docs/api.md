@@ -650,7 +650,7 @@ Other ghostdev servers used from this one; see [machines.md](machines.md). Chang
 | `POST /machines/allow/cancel` | | Ends the code |
 | `POST /machines/revoke` | `{id}` | Ends the access of one of `allowed` and closes what it has open |
 | any `/machines/call?machine=ID&call=/PATH&...` | as for that route | One request to that machine's API. `501` `machine.unsupported` (not shared, or its version lacks it), `503` `machine.offline` or `machine.busy`, `504` `machine.timeout`, `502` `machine.refused` or `machine.badAnswer` |
-| `POST /machines/ticket` | `{machine}` | `{url, ticket}` for the websocket `/machines/tty?arg=SESSION&t=TICKET`; once, 30 seconds. `501` `machine.throughRelay` from a phone |
+| `POST /machines/ticket` | `{machine}` | `{url, ticket, echo}` for the websocket `/machines/tty?arg=SESSION&t=TICKET`; once, 30 seconds. `echo`: a message that is only `?` is sent back by this server, so the page can tell a dead connection. `501` `machine.throughRelay` from a phone |
 
 Between servers, with the header `X-Ghostdev-Machine: TOKEN`, and `404` while nobody is let in: `POST /peer/pair` (`{code, uid, name}`), `GET /peer/hello`, `POST /peer/leave`, any `/peer/call?call=/PATH`, and the websocket `/peer/tty?s=SESSION`. Their answers carry `X-Ghostdev-Peer`.
 

@@ -11,9 +11,10 @@ import { syncSize } from './size-sync.js';
 import { watchTerminal } from '../drop/index.js';
 import { machineOf } from '../machines/ids.js';
 import { isOwner } from '../core/role.js';
-import { get } from '../core/api.js';
+import { get, request } from '../core/api.js';
 import { t } from '../i18n/index.js';
 import { createLink } from './reconnect.js';
+import { createPulse } from './pulse.js';
 
 export const MAX_LIVE_TERMINALS = 12;
 
@@ -36,10 +37,16 @@ export function createContentLayer(root, hooks) {
   let clock = 0;
   for (const on of [onBackground, onTheme]) on(() => { for (const item of items.values()) if (item.kind === 'terminal') glass(item); });
   // Back in view or back on the network: terminals that lost their connection try at once.
-  const wake = () => { for (const item of items.values()) item.link?.wake(); };
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+  // One that did not hear of a loss may have lost it all the same: pulse.js finds out.
+  const each = (fn) => { for (const item of items.values()) if (item.kind === 'terminal') fn(item); };
+  const wake = () => each((item) => { item.link.wake(); item.pulse.back(); });
+  const away = () => each((item) => item.pulse.away());
+  const otherNetwork = () => each((item) => { item.link.wake(); item.pulse.suspect(); });
+  document.addEventListener('visibilitychange', () => (document.hidden ? away() : wake()));
+  window.addEventListener('pagehide', away);
   window.addEventListener('pageshow', wake);
-  window.addEventListener('online', wake);
+  window.addEventListener('online', otherNetwork);
+  navigator.connection?.addEventListener?.('change', otherNetwork);
 
   // Whether the server still has the terminal's session. A loose session that never attached
   // is not listed yet: attaching is what creates it.
@@ -55,6 +62,16 @@ export function createContentLayer(root, hooks) {
     return 'gone';
   }
 
+  // Open by its own account, and carrying nothing. Its close event would come much later, so it
+  // is not waited for; a closed socket hands over no more messages either.
+  function drop(item) {
+    const socket = item.socket;
+    if (!socket?.ttyd || items.get(item.tabId) !== item) return;
+    item.socket = null;
+    try { socket.close(); } catch (e) { /* closed */ }
+    item.link.lost(() => (socket.again ? socket.again() : reload(item)));
+  }
+
   // The frame again, from nothing. The element is replaced rather than given a new src, which
   // would add a history entry.
   function reload(item) {
@@ -66,6 +83,7 @@ export function createContentLayer(root, hooks) {
     item.el = fresh;
     item.look = item.base = item.painted = undefined;
     item.socket = null;
+    item.pulse.stop();
   }
 
   // What the terminal says about its connection, with a button a finger can reach: drawn in
@@ -134,6 +152,11 @@ export function createContentLayer(root, hooks) {
     const frame = h('iframe', { class: 'content terminal', title, src: frameUrl(getSession()), allow: 'clipboard-read; clipboard-write', id: 'content-' + tabId });
     item = { tabId, kind: 'terminal', el: frame, getSession, shownAt: ++clock, visible: false, rect: '' };
     item.link = createLink({ probe: (asked) => probe(item, asked), hidden: () => document.hidden, say: (state) => notice(item, state), reload: () => reload(item) });
+    item.pulse = createPulse({
+      ask: () => request('sessions/redraw', { method: 'POST', body: { s: item.getSession() }, timeout: 5000 }),
+      ready: () => item.visible && !document.hidden && !!item.socket?.ttyd && item.socket.readyState === 1,
+      dead: () => drop(item),
+    });
     frame.addEventListener('load', () => hookFrame(item));
     items.set(tabId, item);
     root.append(frame);
@@ -180,10 +203,18 @@ export function createContentLayer(root, hooks) {
         // ttyd's own socket (the page of another machine's terminal reconnects by itself).
         this.ttyd = /\/ws$/.test(next.pathname) && !next.searchParams.has('t');
         if (this.ttyd) {
-          super.addEventListener('open', () => { item.attached = true; item.link.opened(); });
+          super.addEventListener('open', () => {
+            if (item.socket !== this) return;
+            item.attached = true;
+            item.pulse.stop();
+            item.link.opened();
+          });
+          super.addEventListener('message', () => { if (item.socket === this) item.pulse.heard(); });
           // A socket that never opened closes as well.
           super.addEventListener('close', () => {
-            if (item.socket === this) item.link.lost(() => (this.again ? this.again() : reload(item)));
+            if (item.socket !== this) return;
+            item.pulse.stop();
+            item.link.lost(() => (this.again ? this.again() : reload(item)));
           });
         }
         // ttyd sets its options, the theme among them, when the server sends them (message
@@ -200,6 +231,11 @@ export function createContentLayer(root, hooks) {
           item.opening = true;
           setTimeout(() => { item.opening = false; item.held = null; }, 0);
         });
+      }
+      send(data) {
+        super.send(data);
+        // ttyd's message type '0': keys. A size (or the greeting) says nothing about an answer.
+        if (this.ttyd && typeof data !== 'string' && new Uint8Array(data.buffer || data, data.byteOffset || 0, 1)[0] === 0x30) item.pulse.typed();
       }
       // ttyd stops reconnecting by itself after an error, and then waits for the Enter key. It
       // is not told of errors, and hears of a close only when it is time to connect again: as
@@ -267,6 +303,7 @@ export function createContentLayer(root, hooks) {
     if (!on) return;
     item.shownAt = ++clock;
     item.size?.shown();
+    item.pulse?.look();
   }
 
   function remove(tabId) {
@@ -275,6 +312,7 @@ export function createContentLayer(root, hooks) {
     items.delete(tabId);
     item.size?.stop();
     item.link?.stop();
+    item.pulse?.stop();
     try { item.instance?.destroy?.(); } catch (e) { console.error(e); }
     item.el.remove();
   }

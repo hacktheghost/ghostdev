@@ -5,7 +5,7 @@
 //   scripts/ui-stack.sh --ttyd --open -- node scripts/ui-reconnect-check.mjs
 //
 // It fails when a terminal asks for the Enter key ("Press ⏎ to Reconnect"), when what is typed
-// after a loss does not reach tmux, when something is tried while the page is hidden, when a
+// after a loss does not reach tmux, when a connection that died without a word is not noticed, when something is tried while the page is hidden, when a
 // server that is away is not said to be, when a session that ended is started again without
 // being asked, and on an uncaught exception in the page.
 // Exit status: 0 clean, 1 findings, 2 the run itself failed.
@@ -128,7 +128,7 @@ try {
       const word = 'mark' + (++mark);
       await type(name, word);
       await sleep(150);
-      if (tmux('capture-pane', '-p', '-t', `=${name}:`).includes(word)) return true;
+      if (has(name) && tmux('capture-pane', '-p', '-t', `=${name}:`).includes(word)) return true;
     }
     return false;
   };
@@ -159,7 +159,40 @@ try {
     else pass(`shown again: ${name} came back by itself`);
   }
 
-  // 3. The server is away for a while.
+  // 3. The connection dies without a word: it stays open and carries nothing, either way.
+  const settled = async (name) => { for (const end = Date.now() + 20000; Date.now() < end; await sleep(100)) if (await page.evaluate(`${page.frame(name)}?.contentWindow.term?.buffer.active.length > 0`).catch(() => false)) return; };
+  const sockets = (name) => page.evaluate(`${page.frame(name)}.contentWindow.gdSockets || 0`);
+  const count = (name) => page.evaluate(`(() => { const w = ${page.frame(name)}.contentWindow; if (w.gdSockets !== undefined) { w.gdSockets = 0; return; } w.gdSockets = 0; const N = w.WebSocket; w.WebSocket = class extends N { constructor(...a) { super(...a); w.gdSockets++; } }; })()`);
+  await page.show('one');
+  await settled('one');
+  await count('one');
+  await proxy('stall');
+  await type('one', 'into the void');
+  await sleep(2000);
+  if (await sockets('one')) fail('stalled: the connection was not cut off at all, this checks nothing');
+  if (!await reaches('one', 15000) || await asked('one')) fail('stalled, typing: one did not come back'); else pass('stalled, typing: one came back by itself');
+  // The other one was not in view, and nobody typed there: found out when it is shown.
+  await page.show('two');
+  if (!await reaches('two', 15000) || await asked('two')) fail('stalled, typing in the other: two did not come back'); else pass('stalled, out of view: two came back by itself');
+  // Away for longer than AWAY (web/js/terminal/pulse.js), then back; nothing is typed.
+  const comes = async (what, name) => {
+    await count(name);
+    await proxy('stall');
+    await what();
+    let back = false;
+    for (const end = Date.now() + 12000; !back && Date.now() < end; await sleep(200)) back = await sockets(name) > 0;
+    return back && await reaches(name, 5000) && !await asked(name);
+  };
+  if (await comes(async () => { await hide(true); await sleep(10500); await hide(false); }, 'two')) pass('stalled, back after a while: noticed without typing'); else fail('stalled, back after a while: not noticed');
+  if (await comes(() => page.evaluate("window.dispatchEvent(new Event('online'))"), 'two')) pass('stalled, another network: noticed without typing'); else fail('stalled, another network: not noticed');
+  // A live one is left alone, whatever gives rise to doubt.
+  await count('two');
+  await page.evaluate("window.dispatchEvent(new Event('online'))");
+  await hide(true); await sleep(10500); await hide(false);
+  await sleep(9000);
+  if (await sockets('two') || !await reaches('two', 2000)) fail('alive: a working connection was given up'); else pass('alive: a working connection is left alone');
+
+  // 4. The server is away for a while.
   await proxy('down');
   let said = null;
   for (const end = Date.now() + 15000; Date.now() < end; await sleep(200)) { said = await state('one'); if (said.link === 'offline') break; }
@@ -171,7 +204,7 @@ try {
     if (!back || now.asks || now.link !== 'ok') fail(`back: ${name} ${JSON.stringify(now)}`); else pass(`back: ${name} came back by itself`);
   }
 
-  // 4. A session that ended is not started again by reconnecting.
+  // 5. A session that ended is not started again by reconnecting.
   tmux('kill-session', '-t', '=two');
   let ended;
   for (const end = Date.now() + 15000; Date.now() < end; await sleep(200)) { ended = await state('two'); if (process.env.DEBUG_LINK) console.log(Date.now() % 100000, JSON.stringify(ended), has('two')); if (ended.gone || ended.link === 'ended') break; }

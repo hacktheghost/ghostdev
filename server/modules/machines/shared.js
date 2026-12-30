@@ -56,8 +56,14 @@ function eventReader(onEvent, max = 8 * 1024 * 1024) {
 // Two websockets as one: messages both ways, waiting for the slower end, and one close.
 const HIGH = 1024 * 1024;
 const PING_MS = 25 * 1000, SILENT_MS = 70 * 1000;
+// The page (web/term/term.js) asks whether its connection still carries anything, which no
+// websocket ping tells it: this byte alone, sent back from here. No message for a terminal is
+// like it: those begin with their type, "0" to "2", or are the JSON of the size.
+const isEcho = (data) => data.length === 1 && (typeof data === 'string' ? data : String.fromCharCode(data[0])) === '?';
+// `a` is the end nearer to the page.
 function join(a, b, { first = null } = {}) {
   const forward = (from, to, change) => from.on('message', (data) => {
+    if (from === a && isEcho(data)) { a.send(data); return; }
     if (change) { data = change(data); change = null; }
     to.send(data);
     if (to.buffered <= HIGH) return;
@@ -87,4 +93,4 @@ const sha = (text) => crypto.createHash('sha256').update(String(text)).digest();
 const sameText = (a, b) => crypto.timingSafeEqual(sha(a), sha(b));
 const cleanName = (name, fallback) => (typeof name === 'string' ? name.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim() : '').slice(0, 40).trim() || fallback;
 
-module.exports = { PROTOCOL, OLDEST, TOKEN_HEADER, MARK, EVENTS, sharedPath, REQUEST_HEADERS, RESPONSE_HEADERS, pick, eventReader, join, sha, sameText, cleanName };
+module.exports = { PROTOCOL, OLDEST, TOKEN_HEADER, MARK, EVENTS, sharedPath, REQUEST_HEADERS, RESPONSE_HEADERS, pick, eventReader, join, isEcho, sha, sameText, cleanName };

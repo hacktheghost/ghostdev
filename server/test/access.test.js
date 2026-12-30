@@ -385,6 +385,11 @@ test('a real terminal: an editor types, a viewer only watches, and it ends with 
     const v = await openAs(viewer, '&arg=rw&readOnly=false&role=owner');
     assert.strictEqual(v.readOnly, true);
     await waitFor(() => v.text.includes('seen-by-all'), { what: 'the viewer\'s screen' });
+    // The page's question whether the connection lives is answered here, and goes no further.
+    for (const t of [e, v]) {
+      t.conn.send('?');
+      await waitFor(() => t.text.includes('?'), { what: 'the echo' });
+    }
     // Typing, tmux keys, and a frame made to look like a size.
     for (const data of ['0echo x > typed-by-viewer\r', Buffer.from('0echo x > typed-by-viewer\r'), '0\u0002:run-shell "touch typed-by-viewer"\r', '0\u0002(', '0\u0002d', '1{"columns":90,"rows":25}0echo x > typed-by-viewer\r']) v.conn.send(data);
     e.conn.send('0echo after-the-viewer > second\r');
