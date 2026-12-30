@@ -60,7 +60,7 @@ function createApp(cfg, version, options = {}) {
   const quietFinish = (name, workspaceId) => watching.has(name) || quietTurns.of(workspaceId);
   const git = createGit(cfg);
   const tmux = options.terminal ? options.terminal(cfg) : (cfg.env.GHOSTDEV_TERMINAL === 'host' ? createHostDriver(cfg) : createTmux(cfg));
-  const inspector = options.inspector || createInspector();
+  const inspector = options.inspector || createInspector({ terminal: tmux });
   const hookSettings = createHookSettings({ cfg, baseUrl: () => baseUrl });
   const launches = createLaunches({ cfg, store, hookSettings });
   launches.hold(); // until start() has seen which sessions a reboot took

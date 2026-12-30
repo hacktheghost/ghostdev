@@ -194,7 +194,7 @@ Check: `server/test/shells.test.js` with fake lookups per platform; encoded comm
 
 ### T1.6 `inspector.js`
 
-`createInspector({ platform, terminal })` → `{ hasClaude(pane), prune(pids), listeningPorts(pids, opts) }`. The `/proc` code of `procs.js` and `modules/preview/ports.js` moves behind it unchanged; `procs.js` keeps `isClaudeArgv`. `createSessions` receives it from `app.js`. With a backend of kind `host`, `hasClaude` uses the image names of `terminal.tree()` (`claude.exe`, `claude`), and `listeningPorts` rejects 501 `preview.unsupported` until phase 5.
+`createInspector({ platform, terminal })` → `{ hasClaude(pane), prune(pids), listeningPorts(pids, opts) }`. The `/proc` code of `procs.js` and `modules/preview/ports.js` moves behind it unchanged; `procs.js` keeps `isClaudeArgv`. `createSessions` receives it from `app.js`. With a backend of kind `host`, `hasClaude` uses the image names of `terminal.tree()` (`claude.exe`, `claude`), and `listeningPorts(sessions, opts)`, with a Map of session name to pids, asks `terminal.ports()`.
 
 ### T1.7 `bin/ghostdev-hook`
 
@@ -421,7 +421,7 @@ The outline:
 ## 9. Not in this plan
 
 - Linux moving to the host (ADR P6); macOS and Linux desktop packages; arm64.
-- Previews, the Telegram bridge and the Proxmox provider on Windows.
+- The Telegram bridge and the Proxmox provider on Windows.
 - Reaching the Windows instance from another device; connecting the app to a remote server.
 - Porting any server part to Rust (ADR section 9 gives the rule).
 - Persisting sessions or scrollback across a reboot.

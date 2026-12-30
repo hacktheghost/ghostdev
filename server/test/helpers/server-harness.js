@@ -211,6 +211,12 @@ function createHarness(prefix = 'gdws-') {
     child.kill('SIGKILL');
     setTimeout(resolve, 5000).unref();
   }))).then(() => hosts.clear());
+  // A driver of the session host the servers of this harness run on, started if need be. The
+  // caller closes it.
+  async function hostDriver() {
+    await hostFor(env);
+    return createHostDriver({ env, stateDir: env.GHOSTDEV_STATE_DIR });
+  }
   const terminal = {
     has: async (name) => {
       if (HOST_BACKEND) return viaHost((driver) => driver.has(name));
@@ -257,7 +263,7 @@ function createHarness(prefix = 'gdws-') {
     await rmTree(tmp);
   }
 
-  return { tmp, env, root: dirs.root, outside: dirs.outside, home: dirs.home, fakeDir: dirs.fake, boot, repo, git, tmux, terminal, fakeReport, request, cleanup };
+  return { tmp, env, root: dirs.root, outside: dirs.outside, home: dirs.home, fakeDir: dirs.fake, boot, repo, git, tmux, terminal, hostDriver, fakeReport, request, cleanup };
 }
 
 module.exports = { createHarness, waitFor, FAKE_AGENT };
