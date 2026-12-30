@@ -34,7 +34,7 @@ process.stdin.on('data', (c) => { prompt += c; }).on('end', () => {
 });
 `;
 
-function harness({ sessions = [], env = {}, reply } = {}) {
+function harness({ sessions = [], env = {}, reply, server } = {}) {
   const dir = tmp();
   const bin = P.join(dir, 'claude');
   fs.writeFileSync(bin, FAKE_CLAUDE, { mode: 0o755 });
@@ -48,7 +48,9 @@ function harness({ sessions = [], env = {}, reply } = {}) {
   const fakeFetch = async (url, init = {}) => {
     if (url.startsWith('http://127.0.0.1:')) {
       const path = url.replace(/^http:\/\/[^/]+/, '');
-      calls.push({ method: 'stats ' + path, body: init.body && JSON.parse(init.body), headers: init.headers });
+      calls.push({ method: 'stats ' + path, body: Buffer.isBuffer(init.body) ? init.body : init.body && JSON.parse(init.body), headers: init.headers });
+      const own = server && server(path, init);
+      if (own) return respond(own, own.status || 200);
       if (path === '/sessions') return respond(sessions);
       if (path.startsWith('/sessions/peek')) return respond({ text: 'Do you want to proceed? <y>' });
       return respond({ ok: true });
@@ -64,7 +66,7 @@ function harness({ sessions = [], env = {}, reply } = {}) {
     return respond({ ok: true, result: { message_id: calls.length } });
   };
   const bot = B.createBot(cfg, {
-    fetch: fakeFetch, log: (m) => logs.push(m), killGraceMs: 200, sleep: () => new Promise((r) => setImmediate(r)),
+    fetch: fakeFetch, log: (m) => logs.push(m), killGraceMs: 200, albumMs: 20, sleep: () => new Promise((r) => setImmediate(r)),
     env: { PATH: process.env.PATH, TELEGRAM_BOT_TOKEN: TOKEN, GHOSTDEV_PROXMOX_TOKEN_SECRET: 'x', KEEP: '1' }
   });
   let id = 0;
@@ -361,6 +363,94 @@ test('notifications carry buttons that only answer the announced prompt', async 
   sessions[0].since += 5000;                        // a different prompt is on screen now
   await h.feed(press(esc.callback_data));
   assert.strictEqual(sends().length, 1);
+});
+
+// ---- files an agent asks for ----
+const ASK = { id: 'ab12cd34ef', session: 'gd-web-1', what: 'The <sales> export', accept: ['.csv', 'image/*'], max: 2, expires: Date.now() + 3600000 };
+function asking({ requests = [ASK], finish, env = {}, reply } = {}) {
+  const h = harness({ env: { GHOSTDEV_TELEGRAM_CHAT_IDS: '42', GHOSTDEV_TELEGRAM_APP_URL: 'https://dev.example/', ...env }, reply, server: (path, init) => {
+    if (path === '/drops') return { requests };
+    if (path === '/drops/begin') return { id: 'd1' };
+    if (path === '/drops/finish') return finish ? finish(JSON.parse(init.body)) : { files: [{ name: 'photo.jpg' }] };
+    return null;
+  } });
+  const told = async () => { await h.bot.notifyOnce(); return h.bot.state.asks[ASK.id].messages[42]; };
+  const answer = (to, extra) => h.message(undefined, { reply_to_message: { message_id: to }, ...extra });
+  const drops = () => h.calls.filter((c) => /^stats \/drops\/./.test(c.method));
+  return { ...h, told, answer, drops };
+}
+
+test('a file request is told once, with who, what, the kinds and a link', async () => {
+  const h = asking();
+  await h.told();
+  await h.bot.notifyOnce();
+  assert.strictEqual(h.sent().length, 1);
+  const [text] = h.sent();
+  for (const part of ['gd-web-1', 'The &lt;sales&gt; export', '.csv, image/*', 'At most 2 files', 'https://dev.example/#open=s%3Agd-web-1']) assert.ok(text.includes(part), part + ' in ' + text);
+  // Remembered over a restart: not told again.
+  const saved = B.loadState(h.cfg.stateFile);
+  assert.deepStrictEqual(saved.asks, h.bot.state.asks);
+});
+
+test('a photo sent as the answer goes to the request and not to Claude', async () => {
+  const h = asking();
+  const id = await h.told();
+  await h.feed(h.answer(id, { photo: [{ file_id: 's' }, { file_id: 'l', file_size: 3 }], caption: 'from June' }));
+  assert.deepStrictEqual(h.drops().map((c) => c.method), ['stats /drops/begin', 'stats /drops/chunk?id=d1&n=0&at=0', 'stats /drops/finish']);
+  assert.deepStrictEqual(h.drops()[0].body, { request: ASK.id, items: [{ path: 'photo.jpg', size: 3 }] });
+  assert.strictEqual(String(h.drops()[1].body), 'img');
+  assert.strictEqual(h.drops()[1].headers['X-Ghostdev'], '1');
+  assert.deepStrictEqual(h.drops()[2].body, { id: 'd1', note: 'from June' });
+  assert.match(h.sent().at(-1), /Given to gd-web-1: photo\.jpg/);
+  assert.strictEqual(h.runs().length, 0);
+  // Text as an answer is no prompt either; a file that answers nothing still is one.
+  await h.feed(h.answer(id, { text: 'which one?' }));
+  assert.strictEqual(h.runs().length, 0);
+  assert.match(h.sent().at(-1), /Reply to that message/);
+  await h.feed(h.message(undefined, { photo: [{ file_id: 'l' }] }));
+  assert.strictEqual(h.runs().length, 1);
+});
+
+test('an album is one answer', async () => {
+  const h = asking();
+  const id = await h.told();
+  const one = (name) => h.answer(id, { media_group_id: 'g', document: { file_id: name, file_name: name } });
+  await h.feed(one('a.csv'), one('b.csv'));
+  await waitFor(() => /Given/.test(h.sent().at(-1)));
+  assert.deepStrictEqual(h.drops()[0].body.items.map((i) => i.path), ['a.csv', 'b.csv']);
+  assert.strictEqual(h.drops().filter((c) => c.method.endsWith('/begin')).length, 1);
+});
+
+test('what cannot be given is said, with the link: too large for a bot, the wrong kind, decided already', async () => {
+  const link = /https:\/\/dev\.example\/#open=/;
+  let error = { status: 409, code: 'drops.notAccepted', error: 'x' };
+  const h = asking({ finish: () => error, reply: (method, body) => (method === 'getFile' && body.file_id === 'huge' ? { ok: false, error_code: 400, description: 'Bad Request: file is too big' } : null) });
+  const id = await h.told();
+  await h.feed(h.answer(id, { document: { file_id: 'd', file_name: 'big.csv', file_size: 21 * 1024 * 1024 } }));
+  assert.match(h.sent().at(-1), /20 MB/); assert.match(h.sent().at(-1), link);
+  assert.ok(!h.calls.some((c) => c.method === 'getFile'));
+  await h.feed(h.answer(id, { document: { file_id: 'huge', file_name: 'big.csv' } }));
+  assert.match(h.sent().at(-1), /20 MB/); assert.match(h.sent().at(-1), link);
+  assert.strictEqual(h.drops().length, 0);
+  await h.feed(h.answer(id, { document: { file_id: 'd', file_name: 'a.pdf' } }));
+  assert.match(h.sent().at(-1), /not the kind of file asked for/); assert.match(h.sent().at(-1), link);
+  assert.strictEqual(h.drops().at(-1).method, 'stats /drops/cancel');
+  error = { status: 409, code: 'drops.decided', error: 'x' };
+  await h.feed(h.answer(id, { document: { file_id: 'd', file_name: 'a.csv' } }));
+  assert.match(h.sent().at(-1), /no longer waiting/);
+});
+
+test('only an allowed sender can answer a request, and a waiting session is not announced twice', async () => {
+  const h = asking();
+  const id = await h.told();
+  await h.feed({ message: { ...h.answer(id, { photo: [{ file_id: 'l' }] }).message, chat: { id: 7, type: 'private' }, from: { id: 7 } } });
+  assert.strictEqual(h.drops().length, 0);
+  const sessions = [{ name: 'gd-web-1', claude: 'busy', since: Date.now() - 120000 }];
+  const two = harness({ sessions });
+  await two.bot.notifyOnce();
+  Object.assign(sessions[0], { claude: 'input', attention: 'needs-you', waitingFor: 'files', since: Date.now() });
+  await two.bot.notifyOnce(); await two.bot.notifyOnce();
+  assert.strictEqual(two.sent().length, 0);
 });
 
 test('the token never reaches the log', async () => {

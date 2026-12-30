@@ -61,6 +61,14 @@ Edited messages are ignored.
 
 Set `GHOSTDEV_TELEGRAM_NOTIFY=true` to get a message when a web terminal session needs you (a permission request or a question) or stops with an error. A turn that simply finishes is not announced unless you also set `GHOSTDEV_TELEGRAM_NOTIFY_FINISHED=true`; even then, not for crew members reporting to another agent, nor for a session that is open on your screen. The bot asks the backend every 10 seconds. It notifies when a session that had been working for at least `GHOSTDEV_TELEGRAM_NOTIFY_AFTER_SEC` seconds (default 60) is in one of those states and still is at the next check. The message includes the last lines of the screen and goes to every allowed chat.
 
+**Files an agent asks for.** With the same setting on, a request made with `ghostdev files request` ([files-drop.md](files-drop.md)) is sent to you too: which session asks, what for, the kinds it accepts, and a link to the app if `GHOSTDEV_TELEGRAM_APP_URL` is set (the address you open ghostdev at; the bot cannot know it).
+
+- **Reply to that message** with a photo or a document and the agent gets it. The caption goes along as a note, and an album counts as one answer. The file goes through the server's own API, with its checks and limits (`GHOSTDEV_DROP_MAX_MB` and the others), and is not run as a prompt.
+- Telegram does not let a bot download more than 20 MB. For a larger file the bot says so, with the link.
+- A photo arrives as Telegram's JPEG. Send it as a file to keep the original.
+- A file of another kind than asked for, or more files than asked for, is refused. "Send anyway" and declining are only in the app.
+- Whoever may give the bot orders may answer. The text of the request is the agent's: do not send a password because it asks for one.
+
 Permission notifications have buttons `1`, `2`, `3` and `Esc` that type that key into the session. **Pressing one can approve a command**, so read the excerpt, or use Peek. A button works once, and only while the same prompt is still waiting.
 
 State detection is heuristic ([claude-status.md](claude-status.md)).

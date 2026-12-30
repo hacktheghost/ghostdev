@@ -42,7 +42,8 @@ An agent that needs a file shows a card, with its name, the workspace, what it n
 
 - over its terminal, or above its message box in the chat;
 - in Ghost's panel;
-- as a notice in the inbox, under "Needs you", and as a push notification.
+- as a notice in the inbox, under "Needs you", and as a push notification;
+- in Telegram, if its notifications are on: reply to the message with the file ([telegram-bridge.md](telegram-bridge.md#notifications)).
 
 The session shows **Waits for files** until you answer.
 

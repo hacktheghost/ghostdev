@@ -20,6 +20,7 @@ const P = require('path');
 const { spawn } = require('child_process');
 const { StringDecoder } = require('string_decoder');
 const { createOutboxWatcher, privateChatIds } = require('./outbox');
+const { createFileRequests } = require('./requests');
 
 const CHUNK = 4000;                        // Telegram's limit is 4096
 const MAX_CHUNKS = 8;                      // longer replies are also attached as a file
@@ -74,6 +75,15 @@ const STR = {
     sent: 'Sent.',
     stale: 'That prompt is no longer waiting.',
     sendFailed: 'Could not send.',
+    askTitle: (n) => `📎 ${n} asks you for files`,
+    askAccept: (l) => `Accepted: ${l}`,
+    askMax: (n) => (n === 1 ? 'One file at most.' : `At most ${n} files.`),
+    askHow: 'Reply to that message with the photo or document (a caption goes along as a note). Send a picture as a file to keep it as it is.',
+    inApp: (url) => (url ? `In the app: ${url}` : 'You can also answer in the app.'),
+    askGiven: (n, f) => `✅ Given to ${n}: ${f}`,
+    askWrong: (l) => `Not given: that is not the kind of file asked for (${l}).`,
+    askClosed: 'That request is no longer waiting. Nothing was given.',
+    askFailed: (e) => `Could not give the file: ${e}`,
     help: [
       'ghostdev-telegram: Claude Code on this machine, from Telegram.',
       '',
@@ -126,6 +136,15 @@ const STR = {
     sent: 'Enviado.',
     stale: 'Ese aviso ya no está esperando respuesta.',
     sendFailed: 'No se pudo enviar.',
+    askTitle: (n) => `📎 ${n} te pide archivos`,
+    askAccept: (l) => `Acepta: ${l}`,
+    askMax: (n) => (n === 1 ? 'Un archivo como máximo.' : `${n} archivos como máximo.`),
+    askHow: 'Responde a ese mensaje con la foto o el documento (el texto que lo acompaña va como nota). Envía una imagen como archivo para conservarla tal cual.',
+    inApp: (url) => (url ? `En la aplicación: ${url}` : 'También puedes responder en la aplicación.'),
+    askGiven: (n, f) => `✅ Entregado a ${n}: ${f}`,
+    askWrong: (l) => `No se entregó: no es el tipo de archivo que pidió (${l}).`,
+    askClosed: 'Esa petición ya no está esperando. No se entregó nada.',
+    askFailed: (e) => `No se pudo entregar el archivo: ${e}`,
     help: [
       'ghostdev-telegram: Claude Code en esta máquina, desde Telegram.',
       '',
@@ -164,6 +183,11 @@ function loadConfig(env, home = os.homedir()) {
   let filesRoot;
   try { filesRoot = fs.realpathSync(rawRoot); } catch (e) { filesRoot = P.resolve(rawRoot); }
   const maxFileMb = Math.min(positive('GHOSTDEV_TELEGRAM_MAX_FILE_MB', 20), 50);
+  let appUrl = (env.GHOSTDEV_TELEGRAM_APP_URL || '').trim().replace(/[#?].*$/, '').replace(/\/+$/, '');
+  if (appUrl && !/^https?:\/\/[^\s/]+/i.test(appUrl)) {
+    warnings.push('GHOSTDEV_TELEGRAM_APP_URL is not a web address, messages carry no link');
+    appUrl = '';
+  }
   const agentNotify = !['false', 'off', '0'].includes(
     String(env.GHOSTDEV_TELEGRAM_AGENT_NOTIFY === undefined ? 'true' : env.GHOSTDEV_TELEGRAM_AGENT_NOTIFY).trim().toLowerCase()
   );
@@ -187,6 +211,7 @@ function loadConfig(env, home = os.homedir()) {
     stateFile: env.GHOSTDEV_TELEGRAM_STATE || P.join(home, '.ghostdev-telegram.json'),
     lang: (env.GHOSTDEV_TELEGRAM_LANG || 'en').toLowerCase().startsWith('es') ? 'es' : 'en',
     statsUrl: `http://127.0.0.1:${env.GHOSTDEV_STATS_PORT || 9090}`,
+    appUrl,
     notify: env.GHOSTDEV_TELEGRAM_NOTIFY === 'true',
     notifyFinished: env.GHOSTDEV_TELEGRAM_NOTIFY_FINISHED === 'true',
     notifyAfterMs: positive('GHOSTDEV_TELEGRAM_NOTIFY_AFTER_SEC', 60) * 1000,
@@ -217,6 +242,8 @@ function loadState(file, log = () => {}) {
     if (j.chats && typeof j.chats === 'object') state.chats = j.chats;
     if (Array.isArray(j.queue)) state.queue = j.queue.filter(job);
     if (job(j.running)) state.running = j.running;
+    const ask = (a) => a && typeof a.session === 'string' && Array.isArray(a.accept) && Number.isFinite(a.expires) && a.messages && typeof a.messages === 'object';
+    if (j.asks && typeof j.asks === 'object') state.asks = Object.fromEntries(Object.entries(j.asks).filter(([, a]) => ask(a)));
   } catch (e) {
     log(`state file ${file} is corrupt, moved to ${file}.corrupt`);
     try { fs.renameSync(file, file + '.corrupt'); } catch (err) { log(err.message); }
@@ -660,42 +687,55 @@ function createBot(cfg, deps = {}) {
     if (!fs.lstatSync(dir).isDirectory()) throw new Error(`${INBOX} is a link, not a folder`);
     return dir;
   }
-  async function saveAttachment(chatId, file, name) {
+  async function download(file) {
     const info = await api('getFile', { file_id: file.file_id });
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), 120000);
-    let data;
     try {
       const res = await fetchFn(`${apiBase}/file/bot${cfg.token}/${info.file_path}`, { signal: abort.signal });
       if (!res.ok) throw new Error('http ' + res.status);
-      data = Buffer.from(await res.arrayBuffer());
+      return { data: Buffer.from(await res.arrayBuffer()), path: info.file_path };
     } finally { clearTimeout(timer); }
+  }
+  async function saveAttachment(chatId, file, name) {
+    const { data, path } = await download(file);
     // Inside the working directory, so Claude may read it in the default permission mode.
     const dir = inboxDir(chatState(chatId).workdir);
     try { fs.writeFileSync(P.join(dir, '.gitignore'), '*\n', { flag: 'wx' }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
     pruneInbox(dir);
-    const dest = P.join(dir, `${Date.now()}-${safeFileName(name || info.file_path)}`);
+    const dest = P.join(dir, `${Date.now()}-${safeFileName(name || path)}`);
     fs.writeFileSync(dest, data, { mode: 0o600, flag: 'wx' });
     return dest;
   }
 
   // ---- Web terminal sessions (stats service) ----
-  async function stats(path, body) {
+  const stats = (path, body) => server(body ? 'POST' : 'GET', path, body);
+  // body: an object as JSON, or the bytes of a file.
+  async function server(method, path, body) {
+    const bytes = Buffer.isBuffer(body);
     const abort = new AbortController();
-    const timer = setTimeout(() => abort.abort(), 5000);
+    const timer = setTimeout(() => abort.abort(), path.startsWith('/drops/') ? 120000 : 5000);
     try {
       // With the server's own sign-in on (GHOSTDEV_AUTH=password), programs of this machine
       // and user show the token it leaves in its state directory instead of a session.
       const headers = {};
       try { headers['X-Ghostdev-Local'] = fs.readFileSync(P.join(cfg.stateDir, 'auth-local.token'), 'utf8').trim(); } catch (e) { /* sign-in is off */ }
       const res = await fetchFn(cfg.statsUrl + path, body
-        ? { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json', 'X-Ghostdev': '1' }, body: JSON.stringify(body), signal: abort.signal }
+        ? { method, headers: { ...headers, 'Content-Type': bytes ? 'application/octet-stream' : 'application/json', 'X-Ghostdev': '1' }, body: bytes ? body : JSON.stringify(body), signal: abort.signal }
         : { headers, signal: abort.signal });
       const j = await res.json();
-      if (!res.ok) throw Object.assign(new Error(j.error || 'http ' + res.status), { status: res.status });
+      if (!res.ok) throw Object.assign(new Error(j.error || 'http ' + res.status), { status: res.status, code: j.code });
       return j;
     } finally { clearTimeout(timer); }
   }
+
+  const requests = createFileRequests({
+    cfg, S, state, save, server, sendHtml, sendText, escapeHtml, albumMs: deps.albumMs,
+    log, maxBytes: MAX_ATTACHMENT,
+    download: async (file) => { try { return (await download(file)).data; } catch (e) { throw Object.assign(e, { message: redact(e.message) }); } },
+    tooBig: (e) => e instanceof TgError && /too big/i.test(e.message),
+    enqueue: (job) => { handlers = handlers.then(job).catch((e) => log('handle error: ' + e.message)); }
+  });
 
   async function peek(name, lines) {
     const j = await stats(`/sessions/peek?s=${encodeURIComponent(name)}&lines=${lines}`);
@@ -751,7 +791,11 @@ function createBot(cfg, deps = {}) {
       return;
     }
     statsFailing = false;
-    for (const s of notifyStep(tracker, list, Date.now(), cfg.notifyAfterMs, { finished: cfg.notifyFinished })) await announce(s);
+    for (const s of notifyStep(tracker, list, Date.now(), cfg.notifyAfterMs, { finished: cfg.notifyFinished })) {
+      if (s.waitingFor !== 'files') await announce(s); // the request itself is told below
+    }
+    // 404: a server without it; 403: files are off or read-only there.
+    try { await requests.announce((await stats('/drops')).requests || []); } catch (e) { if (![403, 404].includes(e.status)) log('file requests: ' + e.message); }
   }
 
   // Inline button presses. A key is only sent if the prompt that was announced is still on
@@ -850,12 +894,14 @@ function createBot(cfg, deps = {}) {
     }
     if (typeof msg.text === 'string' && msg.text.trim()) {
       const command = parseCommand(msg.text, botName);
+      if (!command && await requests.answer(chatId, msg)) return undefined; // not a prompt for Claude
       if (!command) return enqueue(chatId, msg.text.trim());
       return command.cmd ? handleCommand(chatId, command.cmd, command.arg) : undefined;
     }
     const photo = msg.photo && msg.photo[msg.photo.length - 1];   // largest size is last
     const file = msg.document || photo;
     if (!file) return sendText(chatId, S.unsupported);
+    if (await requests.answer(chatId, msg, file, msg.document ? msg.document.file_name || 'file' : 'photo.jpg')) return undefined;
     if (file.file_size > MAX_ATTACHMENT) return sendText(chatId, S.tooBig);
     let path;
     try {
@@ -946,6 +992,7 @@ function createBot(cfg, deps = {}) {
 
   async function stop() {
     stopping = true;
+    requests.stop();
     if (pollAbort) pollAbort.abort();
     if (current) terminate(current);
     await outbox.stop();
