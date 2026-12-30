@@ -28,6 +28,7 @@ When the proxy is on another machine and nginx therefore listens on the network,
 | Agent routes (`/api/agent/...`) | A secret token per session, accepted only from this machine and only while its workspace is not archived |
 | Claude Code hooks and status line | Another per-session token, accepted only from this machine |
 | A phone through the relay | Its own key, paired with a one-time code ([below](#remote-access-through-a-relay)) |
+| Another machine (`/api/peer/...`) | A token for that pair, got with a one-time code ([below](#other-machines)) |
 | Preview port | A single-use ticket, then a cookie for one workspace and port |
 
 **Any local process can call the browser routes**, including processes of other users on the machine and the agents themselves. Basic auth and the proxy's login do not apply to the server port (9090). Do not run the native install on a shared multi-user host. The built-in sign-in does apply to that port: with it, a process of another user needs a session like anyone else, while processes of the same user can read the local token (see below).
@@ -122,6 +123,18 @@ Off unless `GHOSTDEV_RELAY_URL` is set. ghostdev then keeps an outbound connecti
 - `GHOSTDEV_RELAY_TOKEN` only lets ghostdev use the relay. It does not open anything on the computer.
 - The cryptographic code uses the platform's primitives and passes published vectors, but has had no outside review.
 
+## Other machines
+
+Off until the user adds a machine or lets one in. Guide: [machines.md](machines.md). Threats and reasons: [ADR 0003](adr/0003-machines.md).
+
+- **A machine that is let in has a shell here**, like an SSH key. Each one raises a notice, is listed in the settings, and loses its access and open terminals the moment it is removed.
+- Pairing takes a one-time code (100 bits, 10 minutes, 10 wrong tries). After it, a token per pair: stored in `<state>/machines/` (0600) by the side that uses it, and only as a SHA-256 by the side that is used. Tokens are not in answers, events or logs.
+- The access goes one way, and not on: `/machines`, `/peer`, `/auth`, `/relay` and `/accounts` are not reachable from another machine. **A shell is.** Someone with a shell on a machine that has machines of its own can read their tokens, so use one as the centre.
+- What a machine answers is data for this one: its cookies, redirects and policies are dropped, and a document from it runs nothing.
+- `/api/peer/` must be exempt from a proxy's login, and is from ghostdev's basic auth. Until a code is made or a machine is let in, it answers `404`.
+- With `GHOSTDEV_AUTH=password`, "sign everybody out" and a new password end the access of every machine. Without a sign-in, whoever can open ghostdev, local processes included, can let a machine in.
+- Over plain `http` the token travels readable. ghostdev asks before it does that.
+
 ## Built-in sign-in
 
 Off by default (`GHOSTDEV_AUTH=off`): nothing below exists then, no route asks for anything new and no file is written. `GHOSTDEV_AUTH=password` turns it on; any other value stops the server at start instead of leaving it open. Setting it up: [configuration.md](configuration.md#built-in-sign-in).
@@ -151,6 +164,7 @@ With the sign-in on, the router asks for the session before it says anything abo
 | `POST /hooks/claude`, `POST /hooks/statusline` | Called by Claude Code inside a session, which has no browser cookie. Each checks a per-session secret (`X-Ghostdev-Hook`) and is accepted only from this machine |
 | `/agent/*` (the `ghostdev` command of agents) | Called from inside workspace sessions. Each checks the per-session token (`X-Ghostdev-Agent`), only from this machine and only while the workspace is not archived; see [Agent tokens](#agent-tokens) |
 | `POST /automations/webhook` | Called by outside systems (GitHub), which cannot sign in. It checks the automation's own 32-byte secret or signature on every request; see [Incoming webhooks](#incoming-webhooks) |
+| `/peer/*` | Called by other ghostdev servers, which have no browser cookie. `404` until one is let in; then each request needs that machine's token, and pairing the one-time code. See [Other machines](#other-machines) |
 | Any route, from this machine, with the header `X-Ghostdev-Local` | Programs of this machine and user that are not browsers: the Telegram bridge. The token is 32 random bytes made at every start, in `<state>/auth-local.token` (0600), removed at stop. It is accepted only on a connection from this machine that carries no forwarding header, and nginx always adds one, so it is worth nothing from outside |
 | The files of the interface (HTML, scripts, styles, pictures) | They are the same for everybody and are published with the source; the sign-in screen is made of them. Nothing of the machine is in them |
 

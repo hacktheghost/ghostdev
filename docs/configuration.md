@@ -63,6 +63,10 @@ Off unless `GHOSTDEV_RELAY_URL` is set. Set-up: [remote-access.md](remote-access
 
 The relay's own settings are in `relay/relay.env.example`.
 
+## Machines
+
+Using other ghostdev servers from this one has no variables: it is off until a machine is added or let in, in Settings, Machines ([machines.md](machines.md)). Pairings are in `<state>/machines/machines.json`. A machine that is used by others opens its terminals at `GHOSTDEV_TTYD_PORT` with `GHOSTDEV_BASIC_AUTH`, so the server needs the same values as ttyd; the installer and the Docker image see to it.
+
 ## Agent workspaces
 
 | Variable | Default | Meaning |

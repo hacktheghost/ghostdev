@@ -2,12 +2,12 @@
 // Several machines in a browser: two throwaway stacks play two computers. The first one adds
 // the second, opens a terminal there and types into it; the second goes away and comes back.
 //
-//   scripts/ui-stack.sh --open --demo --ttyd --fake-agent -- node scripts/ui-machines-check.mjs [--out PREFIX]
+//   scripts/ui-stack.sh --open --demo --ttyd --fake-agent --fake-clis -- node scripts/ui-machines-check.mjs [--out PREFIX]
 //
 // The second stack ("attic") is started here. Between the two there is a plug that can be
 // pulled. At 1440 px and then at 390 px with touch. Screenshots:
-//   PREFIX-code.png, -added.png, -new.png, -terminal.png, -changes.png, -inbox.png, -down.png,
-//   -settings-down.png, -local.png, -back.png, -phone-*.png, -removed.png
+//   PREFIX-code.png, -added.png, -new.png, -terminal.png, -changes.png, -inbox.png, -chat.png,
+//   -down.png, -settings-down.png, -local.png, -back.png, -phone-*.png, -removed.png
 // This is desktop Chromium on one computer: real networks, https and Safari are not covered.
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -17,7 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const { UI_STACK_ORIGIN: origin, UI_STACK_TTYD: ttyd } = process.env;
-if (!origin || ttyd !== '1') { console.error('ui-machines-check: run it through scripts/ui-stack.sh --open --demo --ttyd --fake-agent -- ...'); process.exit(2); }
+if (!origin || ttyd !== '1') { console.error('ui-machines-check: run it through scripts/ui-stack.sh --open --demo --ttyd --fake-agent --fake-clis -- ...'); process.exit(2); }
 const args = process.argv.slice(2);
 const out = args.includes('--out') ? args[args.indexOf('--out') + 1] : path.join(os.tmpdir(), 'ghostdev-machines');
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -132,14 +132,22 @@ async function createPlug(port) {
   return { url: `http://127.0.0.1:${server.address().port}`, pull() { on = false; for (const s of [...sockets]) s.destroy(); }, back() { on = true; } };
 }
 const startAttic = () => new Promise((resolve, reject) => {
-  attic = spawn(path.join(root, 'scripts', 'ui-stack.sh'), ['--open', '--demo', '--ttyd', '--fake-agent', '--label', 'attic'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  attic = spawn(path.join(root, 'scripts', 'ui-stack.sh'), ['--open', '--demo', '--ttyd', '--fake-agent', '--fake-clis', '--label', 'attic'], { stdio: ['ignore', 'pipe', 'inherit'] });
   let said = '';
-  attic.stdout.on('data', (d) => { said += d; const m = /^ORIGIN: (\S+)$/m.exec(said); if (m) resolve(m[1]); });
+  attic.stdout.on('data', (d) => { said += d; const m = /^ORIGIN: (\S+)$[^]*^WORK: (\S+)$/m.exec(said); if (m) resolve(m.slice(1)); });
   attic.on('exit', (code) => reject(new Error(`the second stack stopped (${code})`)));
 });
 
 async function main() {
-  const there = await startAttic();
+  const [there, work] = await startAttic();
+  // The stand-in for Claude Code there: hooks and a transcript, no model behind it.
+  fs.writeFileSync(path.join(work, 'bin', 'claude'), `#!/bin/sh
+case "$1" in --version|-v) echo "2.1.0 (Claude Code)"; exit 0;; esac
+settings=""
+while [ $# -gt 0 ]; do case "$1" in --settings) settings="$2"; shift;; esac; shift; done
+export GHOSTDEV_FAKE_TRANSCRIPT=1 GHOSTDEV_FAKE_REPLY='The attic says hello.'
+exec '${process.execPath}' '${path.join(root, 'server', 'test', 'fake-agent.js')}' --agent \${settings:+--settings "$settings"}
+`, { mode: 0o755 });
   const plug = await createPlug(Number(new URL(there).port));
   const api = async (base, call, body) => { const r = await fetch(`${base}/api/${call}`, body ? { method: 'POST', headers: { 'X-Ghostdev': '1', 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); if (!r.ok) throw new Error(`${call}: ${await r.text()}`); return r.json(); };
   await api(there, 'projects/add', { path: 'demo' });
@@ -185,14 +193,24 @@ async function main() {
   await home.until('a terminal of the other machine', `document.querySelector('iframe.terminal[src^="term/?machine="]') && ${terminalText}.trim().length > 0`, 60000);
   const [ws] = await api(there, 'workspaces');
   expect('the workspace is on the other machine and nowhere else', ws?.name === 'Fix the till' && (await api(origin, 'workspaces')).every((w) => w.name !== 'Fix the till'));
+  // A short prompt: bash paints a prompt of several rows over the last output when the pane
+  // grows, which it does here whenever the desktop takes the session back from the phone.
+  await home.eval(type("PS1='$ '\r"));
   await home.eval(type('echo remote-$((40+2))\r'));
   await home.until('what was typed', `${terminalText}.includes('remote-42')`);
   expect('a terminal of the other machine answers what is typed here', true);
   await home.eval(type('clear; stty size; pwd\r'));
   await home.until('the size and the folder there', `/^\\d+ \\d+$/m.test(${terminalText}) && ${terminalText}.includes('fix-the-till')`);
-  const size = await home.eval(`(() => { const t = ${FRAME}.contentWindow.term; return [t.rows, t.cols]; })()`);
-  const [rows, cols] = (/^(\d+) (\d+)$/m.exec(await home.eval(terminalText)) || []).slice(1).map(Number);
-  expect('it has the size of the pane here', cols === size[1] && Math.abs(rows - size[0]) <= 1, `${rows} ${cols} for ${size}`);
+  // Asked again while the page settles; the status line of tmux takes one row.
+  let asked = '', size = [];
+  for (let i = 0; i < 20; i++) {
+    await home.eval(type('clear; stty size\r'));
+    await sleep(500);
+    size = await home.eval(`(() => { const t = ${FRAME}.contentWindow.term; return [t.rows - 1, t.cols]; })()`);
+    asked = (/^\d+ \d+$/m.exec(await home.eval(terminalText)) || [''])[0];
+    if (asked === size.join(' ')) break;
+  }
+  expect('it has the size of the pane here', asked === size.join(' '), `${asked} for ${size.join(' ')}`);
   await home.eval(type('echo changed >> README.md\r'));
   await home.shot('terminal');
   await home.eval("import('/js/panels/host.js').then((m) => m.open('changes'))");
@@ -207,6 +225,21 @@ async function main() {
   await home.shot('inbox');
   expect('the inbox says what failed there, and where', true);
   await home.eval("document.querySelector('#inbox-pop').hidePopover()");
+
+  // ---- the chat of an agent there ----
+  await api(there, 'workspaces/create', { projectId: ws.projectId, name: 'Talk', agent: 'claude' });
+  const talk = `[...document.querySelectorAll('#machine-tree .is-workspace')].find((el) => el.textContent.includes('Talk'))`;
+  await home.until('its agent, ready', `(() => { const el = ${talk}; if (!el) return false; el.click(); return ${terminalText}.includes('fake>'); })()`, 45000);
+  // Its record exists once it has answered something.
+  await home.eval(type('say hello\r'));
+  await home.until('its first answer', `${talk}.textContent.includes('Finished')`);
+  await home.until('the chat', "(() => { const input = [...document.querySelectorAll('.cv-input')].find((el) => el.offsetParent); if (input) return true; [...document.querySelectorAll('.cv-switch')].find((b) => b.offsetParent)?.click(); return false; })()");
+  await home.eval("(() => { const i = [...document.querySelectorAll('.cv-input')].find((el) => el.offsetParent); i.value = 'hello from here'; i.dispatchEvent(new Event('input', { bubbles: true })); [...document.querySelectorAll('.cv-send')].find((el) => el.offsetParent).click(); })()");
+  await home.until('the answer in the chat', "(() => { const all = [...document.querySelectorAll('.cv-thread, .cv-list, .cv')].map((el) => el.textContent).join(' '); return all.includes('hello from here') && all.split('hello from here').pop().includes('The attic says hello.'); })()");
+  await home.shot('chat');
+  expect('the chat sends to an agent there and shows its answer', true);
+  await home.eval("[...document.querySelectorAll('#machine-tree .is-workspace')].find((el) => el.textContent.includes('Fix the till')).click()");
+  await home.until('the terminal again', `${terminalText}.includes('README.md')`);
 
   // ---- the phone, while everything is up ----
   const phone = await page({ width: 390, height: 844, phone: true });

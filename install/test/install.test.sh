@@ -33,6 +33,15 @@ check "the API gets a policy that runs nothing" api_csp "$site"
 check "the terminal page keeps only the framing rule" tty_csp "$site"
 same_csp() { diff <(sed -n '/^map \$uri \$ghostdev_csp/,/^}/p' "$repo/install/nginx-ghostdev.conf.tmpl") <(sed -n '/^map \$uri \$ghostdev_csp/,/^}/p' "$repo/docker/nginx.conf.tmpl"); }
 check "the Docker template has the same policies" same_csp
+# A location with a proxy_set_header of its own inherits none: without X-Forwarded-For a request
+# from outside would look local to the server, and without Host no websocket is accepted.
+says_who_asks() { awk '/^ +location /{name=$0; own=who=host=0} /proxy_set_header/{own=1} /proxy_set_header X-Forwarded-For/{who=1} /proxy_set_header Host/{host=1}
+  /^    }/{if (own && !(who && host)) {print name; bad=1} own=0} END{exit bad}' "$1"; }
+check "every location says who asks" says_who_asks "$site"
+check "and in the Docker template" says_who_asks "$repo/docker/nginx.conf.tmpl"
+peer_door() { sed -n '/location ^~ \/api\/peer\/ {/,/^    }/p' "$1" > "$tmp/peer" && grep -qx ' *auth_basic off;' "$tmp/peer" && grep -qE 'proxy_pass http://127\.0\.0\.1:[^/]+/peer/;' "$tmp/peer"; }
+check "other machines reach /peer/ and nothing else" peer_door "$site"
+check "and in the Docker template" peer_door "$repo/docker/nginx.conf.tmpl"
 check "one server block without previews" servers 1
 check "without previews the app frames only itself" grep -qF "frame-src 'self'; object-src" "$site"
 check "the app origin proxies no preview" absent api/preview "$site"

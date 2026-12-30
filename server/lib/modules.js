@@ -146,7 +146,7 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
       run(cmd, args, { cwd, timeout, maxBuffer, input, env, baseEnv: cfg.env }),
     // The terminal backend: panePids() -> Map of session name -> pids of its panes.
     // ticket(origin) -> { url, ticket } opens a terminal websocket; null where ttyd serves them.
-    terminal: { panePids: () => terminal.panePids(), ticket: typeof terminal.ticket === 'function' ? (origin) => terminal.ticket(origin) : null },
+    terminal: { panePids: () => terminal.panePids(), ticket: terminal && typeof terminal.ticket === 'function' ? (origin) => terminal.ticket(origin) : null },
     // listeningPorts(pids, { exclude }): the TCP ports the processes below `pids` listen on,
     // [{ port, pid, command, address, host }]. Rejects with 501 where that cannot be told.
     inspector: {
