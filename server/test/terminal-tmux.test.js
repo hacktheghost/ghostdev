@@ -59,3 +59,15 @@ test('tmux: nothing is sent to a pane the user is scrolling, and send leaves cop
   await backend.send({ s: 'one', text: 'echo yes' });
   assert.strictEqual(tmux('display-message', '-p', '-t', pane, '#{pane_in_mode}').trim(), '0');
 });
+
+test('tmux: redraw answers the attached clients and leaves the size alone', { skip: noTmux }, async (t) => {
+  const { backend, tmux, cleanup } = make();
+  t.after(cleanup);
+  await backend.newSession('one', SHELL, { cwd: os.tmpdir() });
+  const size = () => tmux('display-message', '-p', '-t', '=one:', '#{window_width}x#{window_height}').trim();
+  const before = size();
+  assert.deepStrictEqual(await backend.redraw('one'), { ok: true, clients: [] });
+  assert.strictEqual(size(), before);
+  assert.deepStrictEqual(await backend.redraw('nothing'), { ok: true, clients: [] });
+  await assert.rejects(backend.redraw('-x'), (e) => e.status === 400);
+});

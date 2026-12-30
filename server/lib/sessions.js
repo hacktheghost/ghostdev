@@ -199,6 +199,8 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
     // Judge again. tmux is not asked more than once a second, however often hooks arrive.
     refresh: () => snapshot.invalidate(),
     peek: (s, lines) => tmux.peek(s, lines),
+    // Only tmux keeps a screen of its own that a page can fall out of step with.
+    redraw: async (s) => (tmux.redraw ? tmux.redraw(s) : { ok: true, clients: [] }),
     async kill(s) {
       const result = await tmux.kill(s);
       hooks.drop(s);

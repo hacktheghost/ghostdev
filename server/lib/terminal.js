@@ -69,6 +69,8 @@ function validateSend({ s, text, keys }) {
  * @property {(name: string) => Promise<{ ok: true }>} kill
  * @property {(name: string, to: string) => Promise<{ ok: true, name: string }>} rename
  * @property {(m: { s: string, text?: string, keys?: string[], enter?: boolean, paste?: boolean }) => Promise<{ ok: true }>} send
+ * @property {(name: string) => Promise<{ ok: true, clients: { cols: number, rows: number }[] }>} [redraw]
+ *   tmux only: repaints every attached client and says which size it has
  * @property {() => Promise<Map<string, number[]>>} panePids  session name -> process ids of its panes
  * @property {() => Promise<number|null>} [serverStarted]
  *   tmux only: when the server that holds the sessions started (epoch seconds), null when none

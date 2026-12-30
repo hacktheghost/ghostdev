@@ -233,6 +233,18 @@ function createTmux(cfg) {
       while (all.length && !all[all.length - 1].trim()) all.pop();
       return { name: s, text: all.slice(-n).join('\n') };
     },
+    // Draw the whole screen again for every client of a session. Nothing is resized, so the
+    // program inside is not told. Answers the size tmux has for each client.
+    async redraw(s) {
+      checkName(s);
+      let out = '';
+      try { out = await onSession(['list-clients', '-t', '=' + s, '-F', '#{client_width}|#{client_height}|#{client_name}']); }
+      catch (e) { if (e.status !== 404) throw e; } // pages ask on their own, also just after a session ended
+      const clients = out.split('\n').map((line) => line.split('|')).filter((f) => f.length > 2);
+      // One that has just gone is no error.
+      await Promise.all(clients.map((f) => run(['refresh-client', '-t', f.slice(2).join('|')]).catch(() => {})));
+      return { ok: true, clients: clients.map(([cols, rows]) => ({ cols: Number(cols), rows: Number(rows) })) };
+    },
     async kill(s) {
       await onSession(['kill-session', '-t', '=' + checkName(s)]);
       list.invalidate();

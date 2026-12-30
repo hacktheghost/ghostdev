@@ -139,6 +139,10 @@ All fields except `s` are optional. They are sent in that order: text, keys, Ent
 - If the pane is in tmux copy mode, it leaves it first.
 - `paste: true` puts `text` in as a paste (bracketed when the program asked for that), even a single line.
 
+### POST /sessions/redraw
+
+`{ "s": "g-api" }` returns `{ "ok": true, "clients": [{ "cols": 160, "rows": 91 }] }`. tmux paints the whole screen again for every client attached to the session (`refresh-client`); nothing is resized and the program inside is not told. `clients` holds the size tmux has for each, so that a page can tell whether its own got there. Empty when nobody is attached or there is no such session, and always with the desktop app's own terminals.
+
 ### Sessions lost in a reboot
 
 Agent sessions whose tmux session disappeared while the server was down (see [configuration.md](configuration.md#sessions-after-a-reboot)).
