@@ -68,14 +68,13 @@ function launcherText({ node, target, script, env = {}, platform = process.platf
 // What `command` of the package runs, from its package.json, or null when it is not there.
 // `prefix`: the npm prefix it was installed in.
 async function binOf(prefix, pkg, command, platform = process.platform) {
-  const path = platform === 'win32' ? P.win32 : P.posix;
-  const folder = platform === 'win32' ? path.join(prefix, 'node_modules', pkg) : path.join(prefix, 'lib', 'node_modules', pkg);
+  const folder = platform === 'win32' ? P.join(prefix, 'node_modules', pkg) : P.join(prefix, 'lib', 'node_modules', pkg);
   try {
-    const { bin } = JSON.parse(await fsp.readFile(path.join(folder, 'package.json'), 'utf8'));
+    const { bin } = JSON.parse(await fsp.readFile(P.join(folder, 'package.json'), 'utf8'));
     const file = typeof bin === 'string' ? bin : bin && bin[command];
     if (typeof file !== 'string') return null;
-    const target = path.join(folder, file);
-    if (!target.startsWith(folder + path.sep)) return null;
+    const target = P.join(folder, file);
+    if (!target.startsWith(folder + P.sep)) return null;
     const head = Buffer.alloc(2);
     const handle = await fsp.open(target, 'r');
     try { await handle.read(head, 0, 2, 0); } finally { await handle.close(); }

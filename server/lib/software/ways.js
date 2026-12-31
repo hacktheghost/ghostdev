@@ -85,7 +85,7 @@ async function sizeOf(dir) {
   return total;
 }
 
-function createWays({ cfg, dirs, facts, runtime, downloads, versions, resolvePath, runCmd, platform, npmBase }) {
+function createWays({ cfg, dirs, facts, runtime, downloads, versions, resolvePath, runCmd, platform, npmBase, runner = runIn }) {
   const win = platform === 'win32';
   const base = async (more = {}) => Object.assign({}, cfg.env, { PATH: await resolvePath() }, more);
   const home = cfg.env.HOME || cfg.env.USERPROFILE || os.homedir();
@@ -131,7 +131,7 @@ function createWays({ cfg, dirs, facts, runtime, downloads, versions, resolvePat
       let last = 0;
       const follow = setInterval(async () => { const size = await sizeOf(cache); if (size > last) { last = size; job.progress(size, 0); } }, 1000);
       try {
-        await runIn(job, node.npm[0], args, { cwd: os.tmpdir(), env, platform, line(text) { if (/^> |\badded \d+ package|\bpostinstall\b/.test(text)) job.step('install'); } });
+        await runner(job, node.npm[0], args, { cwd: os.tmpdir(), env, platform, line(text) { if (/^> |\badded \d+ package|\bpostinstall\b/.test(text)) job.step('install'); } });
       } finally {
         clearInterval(follow);
         await fsp.rm(cache, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
@@ -168,10 +168,10 @@ function createWays({ cfg, dirs, facts, runtime, downloads, versions, resolvePat
         // made with; its README names the step that is left when it is unpacked in another way.
         const run_ = part + '.run.exe';
         await fsp.rename(part, run_);
-        try { await runIn(job, run_, ['-y', `-o${into}`], { cwd: dirs.work, env: await base(), platform }); } finally { await fsp.rm(run_, { force: true, maxRetries: 3 }).catch(() => {}); }
+        try { await runner(job, run_, ['-y', `-o${into}`], { cwd: dirs.work, env: await base(), platform }); } finally { await fsp.rm(run_, { force: true, maxRetries: 3 }).catch(() => {}); }
         if (await fsp.stat(P.join(into, 'post-install.bat')).then(() => true, () => false)) {
           const root = cfg.env.SystemRoot || cfg.env.windir || 'C:\\Windows';
-          await runIn(job, P.win32.join(root, 'System32', 'cmd.exe'), ['/d', '/c', 'post-install.bat'], { cwd: into, env: await base(), platform }).catch((e) => { if (job.signal.aborted) throw e; });
+          await runner(job, P.win32.join(root, 'System32', 'cmd.exe'), ['/d', '/c', 'post-install.bat'], { cwd: into, env: await base(), platform }).catch((e) => { if (job.signal.aborted) throw e; });
         }
       } else if (/\.exe$/i.test(name)) await fsp.rename(part, P.join(into, main[0]));
       else await downloads.unpack(part, into, { signal: job.signal }).catch((e) => { throw job.signal.aborted ? cancelled() : e; });
@@ -205,11 +205,11 @@ function createWays({ cfg, dirs, facts, runtime, downloads, versions, resolvePat
       try {
         if (win) {
           const root = cfg.env.SystemRoot || cfg.env.windir || 'C:\\Windows';
-          await runIn(job, P.win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file, ...args], { cwd: home, env, platform });
+          await runner(job, P.win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file, ...args], { cwd: home, env, platform });
         } else {
           const shell = await which(script.shell, env.PATH);
           if (!shell) throw failure('missingTool', `${script.shell} is not installed`, { tool: script.shell });
-          await runIn(job, shell, [file, ...args], { cwd: home, env, platform });
+          await runner(job, shell, [file, ...args], { cwd: home, env, platform });
         }
       } finally { await fsp.rm(file, { force: true }).catch(() => {}); }
       job.step('check');
@@ -223,8 +223,8 @@ function createWays({ cfg, dirs, facts, runtime, downloads, versions, resolvePat
       if (win) {
         const root = cfg.env.SystemRoot || cfg.env.windir || 'C:\\Windows';
         const line = `$ProgressPreference = 'SilentlyContinue'; $global:LASTEXITCODE = 0; ${command}; if (-not $?) { exit $(if ($LASTEXITCODE) { $LASTEXITCODE } else { 1 }) }; exit $LASTEXITCODE`;
-        await runIn(job, P.win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(line, 'utf16le').toString('base64')], { cwd: home, env, platform, show: command });
-      } else await runIn(job, '/bin/sh', ['-c', command], { cwd: home, env, platform, show: command });
+        await runner(job, P.win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(line, 'utf16le').toString('base64')], { cwd: home, env, platform, show: command });
+      } else await runner(job, '/bin/sh', ['-c', command], { cwd: home, env, platform, show: command });
       job.step('check');
     }
   };
