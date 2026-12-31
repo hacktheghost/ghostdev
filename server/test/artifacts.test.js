@@ -323,6 +323,8 @@ test('the proxies in front let exactly these pages through', () => {
     assert.match(block, /auth_basic off;[^]*access_log off;[^]*proxy_pass http:\/\/127\.0\.0\.1:\$\{\w+\}\/artifacts\/page\/;/, file);
     // Two policies would both apply, and the one of the API runs no script.
     assert.ok(conf.indexOf("~^/api/artifacts/page/ \"frame-ancestors 'self'\"") < conf.indexOf('~^/api(/|$)'), file);
-    assert.strictEqual(conf.split('auth_basic off;').length - 1, 3, `${file}: healthz, peers and pages`);
+    // The update folder leads to its own prefix of the server, which is a 404 unless it is set up.
+    assert.match(/location \^~ \/updates\/ \{([^}]*\}?[^}]*)\}/.exec(conf)[1], /auth_basic off;[^]*proxy_pass http:\/\/127\.0\.0\.1:\$\{\w+\}\/updates\/;/, file);
+    assert.strictEqual(conf.split('auth_basic off;').length - 1, 4, `${file}: healthz, peers, pages and updates`);
   }
 });
