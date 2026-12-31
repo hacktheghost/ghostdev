@@ -28,7 +28,7 @@ function balanceView(p, b, refresh) {
     failed ? h('p', { class: 'note', role: 'status', text: [failed, b.list ? t('pv_b_old', { ago: ago(b.readAt) }) : ''].filter(Boolean).join(' ') }) : null,
     ...lines,
     !b.list && !failed ? h('p', { class: 'field-hint', text: t('pv_b_' + (['unsupported', 'noKey', 'noAddress'].includes(b.state) ? b.state : 'unread')) }) : null,
-    b.list ? h('p', { class: 'field-hint', id: 'pv-runway', text: b.runway ? t('pv_runway', { days: count(b.runway.days), over: b.runway.over, perDay: cash(b.runway.perDay) }) : t('pv_runwayNone') }) : null,
+    b.list ? h('p', { class: 'field-hint', id: 'pv-runway', text: b.runway ? t(b.runway.days > 365 ? 'pv_runwayYear' : b.runway.over === 1 ? 'pv_runwayOne' : 'pv_runway', { days: count(b.runway.days), over: b.runway.over, perDay: cash(b.runway.perDay) }) : t('pv_runwayNone') }) : null,
     p.links.topUp ? h('p', {}, h('a', { href: p.links.topUp, target: '_blank', rel: 'noopener noreferrer', text: t('pv_topUp') })) : null);
 }
 

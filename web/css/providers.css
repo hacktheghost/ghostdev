@@ -96,3 +96,18 @@
 .pv-meter-balance { margin: 0 0 10px; }
 .pv-meter-balance .is-low { color: var(--warn); }
 .pv-open { margin-top: 12px; }
+
+/* fields and boxes that no shared rule reaches */
+.agent-form input#pv-key, .agent-form input#pe-key, input#pv-key-again { width: 100%; min-width: 0; height: var(--hit); padding: 0 8px; background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--radius); }
+.agent-form input#pv-key:focus-visible, .agent-form input#pe-key:focus-visible, input#pv-key-again:focus-visible { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.pv-again { display: flex; gap: 8px; margin-top: 10px; }
+.pv-again .btn { flex: none; }
+#pv-edit-dialog .check-row { display: flex; align-items: center; gap: 8px; min-height: var(--hit); }
+#pv-edit-dialog .check-row input { flex: none; margin: 0; }
+.pv-more > p { margin: 0; }
+.pv-billing [data-period][aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.pv-table table { table-layout: fixed; }
+.pv-table thead th:first-child { width: 34%; }
+.pv-table td:last-child, .pv-table thead th:last-child { padding-right: 0; }
+@media (min-width: 800px) { .form-dialog.pv-wide { max-height: calc(var(--app-height, 100vh) - 80px); } }
+@media (pointer: coarse) { .agent-form input#pv-key, .agent-form input#pe-key, input#pv-key-again { font-size: 16px; } }

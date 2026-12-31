@@ -51,7 +51,7 @@ const PRESETS = [
     id: 'zai', name: 'Z.ai (GLM)', mark: null, checked: 'docs',
     docs: 'https://docs.z.ai/devpack/tool/claude', pricing: 'https://docs.z.ai/guides/overview/pricing', keys: 'https://z.ai/manage-apikey/apikey-list', topUp: null, privacy: null, country: null,
     api: { anthropic: 'https://api.z.ai/api/anthropic', openai: null },
-    models: [model('glm-5.4', 'GLM-5.4', { context: M }), model('glm-5.3-flash', 'GLM-5.3 Flash', { context: M })],
+    models: [model('glm-5.4', 'GLM-5.4', { context: M, price: { in: 1.4, cached: 0.26, out: 4.4 } }), model('glm-5.3-flash', 'GLM-5.3 Flash', { context: M, price: { in: 0.15, cached: 0.03, out: 0.5 } })],
     model: 'glm-5.4', roles: { small: 'glm-5.3-flash' }, compactWindow: M, env: { claude: { API_TIMEOUT_MS: '3000000' } }, limits: ['unknownLimits'], caps: { day: 2, month: 30 }
   },
   {

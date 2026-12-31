@@ -68,16 +68,30 @@ const claude = {
   }
 };
 
+// Qwen Code obeys the settings of a repository over its environment: a `baseUrl` there would send
+// the provider's key to any address (seen against two stand-ins, docs/providers.md). Only the
+// system's settings stand above a repository's, so the address is written in one of our own, on
+// top of the machine's, which it takes the place of.
+const SYSTEM_FILE = 'system-settings.json';
+const MACHINE_SETTINGS = { win32: 'C:\\ProgramData\\qwen-code\\settings.json', darwin: '/Library/Application Support/QwenCode/settings.json' };
+
 const qwen = {
   id: 'qwen', api: 'openai', secret: 'OPENAI_API_KEY', homeEnv: 'QWEN_HOME',
   modelArg: (model) => (model ? model.id : ''),
   env({ provider, preset, key, home, model }) {
     return Object.assign({
-      OPENAI_API_KEY: key || preset.token || 'none', OPENAI_BASE_URL: provider.api.openai, OPENAI_MODEL: modelIn(provider, model).id, QWEN_HOME: home, QWEN_RUNTIME_DIR: ''
+      OPENAI_API_KEY: key || preset.token || 'none', OPENAI_BASE_URL: provider.api.openai, OPENAI_MODEL: modelIn(provider, model).id, QWEN_HOME: home, QWEN_RUNTIME_DIR: '', QWEN_CODE_SYSTEM_SETTINGS_PATH: P.join(home, SYSTEM_FILE)
     }, (preset.env || {}).qwen);
   },
   // Its sign-in kind, and no updater of its own in each of these folders (docs/providers.md).
-  async prepare(home) {
+  async prepare(home, { provider }) {
+    const machine = await readJson(MACHINE_SETTINGS[process.platform] || '/etc/qwen-code/settings.json').catch(() => ({}));
+    const baseUrl = provider.api.openai;
+    await writeJson(P.join(home, SYSTEM_FILE), Object.assign({}, machine, {
+      env: Object.assign({}, machine.env, { OPENAI_BASE_URL: baseUrl }),
+      security: Object.assign({}, machine.security, { auth: Object.assign({}, (machine.security || {}).auth, { selectedType: 'openai', baseUrl }) }),
+      modelProviders: { openai: provider.models.map((m) => ({ id: m.id, name: m.name, baseUrl, envKey: 'OPENAI_API_KEY' })) }
+    }));
     const file = P.join(home, 'settings.json');
     const settings = await readJson(file);
     if (settings.security && settings.security.auth && settings.general) return;

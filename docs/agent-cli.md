@@ -129,6 +129,14 @@ A refused write, a failed connection and an exceeded limit end with exit status 
 - `--project NAME` says where skills and MCP servers go; `--user` puts skills in `~/.claude`. Secrets cannot be typed here: they are read from the agent's environment, or typed in Settings.
 - With the [sign-in](configuration.md#built-in-sign-in) on, it works for whoever can read the state directory (`--state-dir`). It does not work with the Windows application, whose server asks for a key of its own.
 
+## Not for agents: model providers
+
+`ghostdev providers` lists, adds, tests and removes [model providers](providers.md), and prints their spending and balance. It is for the user, in a terminal outside ghostdev; inside a workspace it is refused. It reaches the server as `ghostdev plugins` does.
+
+- `add <preset>` reads the key from standard input or from the first line of `--file PATH`, never from an argument. `--cap-day` and `--cap-month` take USD or `none`; `other` also needs `--name`, `--model` and `--anthropic-url` or `--openai-url`.
+- `test <id>` sends one small request, which the provider charges.
+- `spend [id]` prints what ghostdev counted; `balance [id]` what the provider last said, and `--refresh` asks again.
+
 ## Options and exit status
 
 `--json` gives machine-readable output, `--help` (or `-h`) the help text.

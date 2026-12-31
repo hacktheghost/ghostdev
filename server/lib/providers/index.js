@@ -114,7 +114,7 @@ function createProviders({ cfg, store, events, notices, launches, workspaces, ag
     const driver = DRIVERS[driverOf(p)];
     const dir = home(id, driver.id);
     await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
-    await driver.prepare(dir, launch);
+    await driver.prepare(dir, Object.assign({}, launch, { provider: p }));
     return { account: null, env: envFor(id, launch), settings: null };
   }
 

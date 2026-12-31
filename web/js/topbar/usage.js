@@ -77,7 +77,7 @@ const say = (l) => [`${fullName(l)}: ${valueText(l)}`, resetText(l), isStale(l) 
 
 // Today's spending, unless the month is what stops it.
 const moneyTop = (limits) => limits.find((l) => l.id === 'provider:month' && l.state !== 'ok') || limits[0];
-const balanceText = ({ balance: b }) => (b ? [t('pv_meterLeft', { left: usd(b.total, b.currency || undefined) }), b.days !== null ? t('pv_meterDays', { days: b.days }) : '', b.stale ? t('limitStale', { ago: ago(b.readAt) }) : ''].filter(Boolean).join(', ') : '');
+const balanceText = ({ balance: b }) => (b ? [t('pv_meterLeft', { left: usd(b.total, b.currency || undefined) }), b.days !== null ? (b.days > 365 ? t('pv_meterYear') : t('pv_meterDays', { days: b.days })) : '', b.stale ? t('limitStale', { ago: ago(b.readAt) }) : ''].filter(Boolean).join(', ') : '');
 
 function fillMeter(button, service, top) {
   const reached = top.state === 'reached';

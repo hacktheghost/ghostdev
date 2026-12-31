@@ -81,10 +81,21 @@ function buildSection(body) {
 
 // ---- the connection test ------------------------------------------------------------------
 
-function testBox(id) {
+// `onTested(ok)`; `retype`: a key that is refused can be typed again right there.
+function testBox(id, { onTested, retype = false } = {}) {
   const result = h('div', { class: 'pv-result', role: 'status' });
   const button = h('button', { type: 'button', class: 'btn', id: 'pv-test', text: t('pv_test') });
   const p = byId(id);
+  const again = () => {
+    const key = keyInput('pv-key-again', 'sk-…');
+    key.setAttribute('aria-label', t('pv_key'));
+    const send = async () => {
+      if (!key.value.trim()) { key.focus(); return; }
+      try { await post('providers/key', { id, key: key.value.trim() }); key.value = ''; button.click(); } catch (e) { fail(e); }
+    };
+    key.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
+    return h('div', { class: 'pv-again' }, key, h('button', { type: 'button', class: 'btn', id: 'pv-again', text: t('pv_useKey'), onclick: send }));
+  };
   button.addEventListener('click', async () => {
     button.disabled = true;
     result.className = 'pv-result';
@@ -101,6 +112,8 @@ function testBox(id) {
         result.replaceChildren(h('p', {}, icon('blocked'), h('span', { text: t('pv_e_' + r.code) })), ...(r.detail ? [h('p', { class: 'field-hint', text: t('pv_said', { detail: r.detail }) })] : []),
           ...(r.code === 'noBalance' && p.links.topUp ? [h('p', {}, link(p.links.topUp, t('pv_topUp')))] : []));
       }
+      if (!r.ok && retype && r.code === 'badKey') { result.append(again()); }
+      onTested?.(r.ok);
       load().catch(() => {});
     } catch (e) { result.classList.add('is-bad'); result.replaceChildren(h('p', { text: sayError(e) })); }
     button.disabled = false;
@@ -189,8 +202,9 @@ export async function openAdd() {
   function tryIt(id) {
     const p = byId(id);
     const installed = p.drivers.some((d) => d.installed);
-    page(3, t('pv_step3'), [testBox(id),
-      h('p', { class: installed ? 'pv-ready' : 'note', text: installed ? t('pv_ready', { name: p.name }) : t('pv_needCli', { cli: p.drivers.map((d) => d.name).join(' / ') }) }), notesList(p)],
+    // Ready is said once it has answered, not before.
+    const ready = h('p', { class: installed ? 'pv-ready' : 'note', hidden: installed, text: installed ? t('pv_ready', { name: p.name }) : t('pv_needCli', { cli: p.drivers.map((d) => d.name).join(' / ') }) });
+    page(3, t('pv_step3'), [testBox(id, { retype: true, onTested: (ok) => { if (installed) ready.hidden = !ok; } }), ready, notesList(p)],
     [h('button', { type: 'button', class: 'btn primary', id: 'pv-done', text: t('pv_done'), onclick: () => dialog.close() })]);
     body.querySelector('#pv-test').focus();
   }

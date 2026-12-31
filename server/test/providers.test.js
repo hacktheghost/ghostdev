@@ -139,11 +139,25 @@ test('Claude Code as the driver: the provider named, everything of another accou
 test('Qwen Code as the driver, and the names on a command line', () => {
   const env = DRIVERS.qwen.env({ provider: fresh(), preset: presetOf('deepseek'), key: KEY, home: '/h', model: null });
   assert.deepStrictEqual([env.OPENAI_BASE_URL, env.OPENAI_API_KEY, env.OPENAI_MODEL, env.QWEN_HOME], ['https://api.deepseek.com', KEY, 'deepseek-flash', '/h']);
+  assert.strictEqual(env.QWEN_CODE_SYSTEM_SETTINGS_PATH, P.join('/h', 'system-settings.json'));
   // Arguments are never parsed by a shell (run-agent.sh reads them from files; the session host
   // starts the program itself), and an npm CLI on Windows is a batch file: cmd.exe takes these names.
   const argv = ['C:\\npm\\claude.cmd', '--model', 'deepseek-flash[1m]', '--permission-mode', 'auto'];
   assertWindowsLaunch({ name: 'DeepSeek' }, argv, null);
   assert.throws(() => assertWindowsLaunch({ name: 'DeepSeek' }, argv.concat('100% & more'), null), (e) => e.extra.code === 'agent.batchArgument');
+});
+
+test('Qwen Code: the address stands above what a repository says, and holds no key', async () => {
+  const dir = tmpDir();
+  try {
+    await DRIVERS.qwen.prepare(dir, { provider: fresh() });
+    const text = fs.readFileSync(P.join(dir, 'system-settings.json'), 'utf8');
+    const s = JSON.parse(text);
+    assert.strictEqual(s.env.OPENAI_BASE_URL, 'https://api.deepseek.com');
+    assert.deepStrictEqual([s.security.auth.selectedType, s.security.auth.baseUrl], ['openai', 'https://api.deepseek.com']);
+    assert.ok(s.modelProviders.openai.every((m) => m.baseUrl === 'https://api.deepseek.com' && m.envKey === 'OPENAI_API_KEY'));
+    assert.ok(!text.includes(KEY));
+  } finally { rmTree(dir); }
 });
 
 test('the first start: no questions, and only the folder ghostdev trusts', async () => {

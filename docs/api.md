@@ -298,6 +298,23 @@ Who the agent CLIs are signed in as ([accounts.md](accounts.md)). No answer or e
 
 The `accounts` event, `{ agent, session?, state? }`, says that something changed.
 
+## Model providers
+
+[providers.md](providers.md). For the owner only, every route. No answer or event contains a key.
+
+| Endpoint | Query or body | Notes |
+|---|---|---|
+| `GET /providers` | | `{ providers, catalog, drivers }`. A provider: its settings, `key` (`{ last4, savedAt }` or `null`), `budget` (`state`: `ok`, `warn`, `reached` or `none`), `balance`, `driverInUse`, `notes` (what does not work with it), `lastTest` |
+| `GET /providers/spend` | `id` | `{ today, week, month, days, budget, balance, counted: 'ghostdev' }`. A period: `total`, `models`, `sessions`, `workspaces`, `missions`, each with `requests`, `hit`, `miss`, `out`, `usd`, `unpriced`. `days`: the last 30 |
+| `GET /providers/export` | `id`, `period` | CSV; `period`: `today`, `week` or `month` |
+| `POST /providers/save` | `{ preset, key?, name?, api?, models?, caps?, ... }` or `{ id, ... }` | Adds, or changes the fields given. 400 `provider.badField`, `provider.insecureUrl`, `provider.keyAgain` |
+| `POST /providers/key` | `{ id, key }` | Write-only |
+| `POST /providers/test` | `{ id }` | One minimal request, which the provider charges. `{ ok, model, text, ms, tokens, usd }` or `{ ok: false, code, detail }`, `code`: `badKey`, `noBalance`, `badModel`, `wrongUrl`, `rateLimit`, `denied`, `server`, `refused`, `network`, `timeout`, `unreadable` |
+| `POST /providers/balance` | `{ id }` | Reads the balance now |
+| `POST /providers/remove` | `{ id }` | With its key and its history. 409 `provider.inUse` while a session runs on it |
+
+A provider is also in `GET /agents` (`modelProvider`), and in `GET /usage` as a service of `kind: 'provider'`. Starting a session on one can answer 400 `provider.noKey`, or 409 `provider.capDay` or `provider.capMonth`. The `providers` event, `{}`, says that something changed.
+
 ## Agents, projects, workspaces
 
 Permission is `manual`, `auto` or `yolo`. Prompts are at most 64 KB.

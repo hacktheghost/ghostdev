@@ -7,6 +7,7 @@
 //   node fake-provider.js [port] [key]     prints its address and stays; POST /standin takes a set() as JSON
 //
 // mode: 'ok' | 'badKey' | 'noBalance' | 'rateLimit' | 'badModel' | 'broken' | 'html' | 'redirect'
+//       or a list of them, one per request
 // balanceMode: 'ok' | 'forbidden' | 'broken' | 'odd'
 const http = require('http');
 
@@ -74,11 +75,13 @@ function createFakeProvider({ key = 'sk-standin-0123456789abcdef' } = {}) {
       const auth = String(req.headers.authorization || '').replace(/^Bearer /, '') || req.headers['x-api-key'] || '';
       requests.push({ method: req.method, path, auth, headers: req.headers, body });
       return setTimeout(() => {
-        if (state.mode === 'html') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end('<!doctype html><p>not an API</p>'); }
-        if (state.mode === 'redirect') { res.writeHead(302, { Location: 'http://127.0.0.1:1/elsewhere' }); return res.end(); }
+        // A list is one mode per request, the last one staying. The balance asks for none of it.
+        const mode = Array.isArray(state.mode) ? (state.mode.length > 1 && path !== '/user/balance' ? state.mode.shift() : state.mode[0]) : state.mode;
+        if (mode === 'html') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end('<!doctype html><p>not an API</p>'); }
+        if (mode === 'redirect') { res.writeHead(302, { Location: 'http://127.0.0.1:1/elsewhere' }); return res.end(); }
         if (auth !== key) return json(res, ...ERRORS.badKey);
         if (path === '/user/balance') return state.balanceMode === 'ok' ? json(res, 200, state.balance) : json(res, ...ERRORS[state.balanceMode]);
-        if (ERRORS[state.mode]) return json(res, ...ERRORS[state.mode]);
+        if (ERRORS[mode]) return json(res, ...ERRORS[mode]);
         if (req.method === 'POST' && path.endsWith('/v1/messages/count_tokens')) return json(res, 200, { input_tokens: 100 });
         if (req.method === 'POST' && path.endsWith('/v1/messages')) return anthropic(res, body);
         if (req.method === 'POST' && path.endsWith('/chat/completions')) return openai(res, body);
