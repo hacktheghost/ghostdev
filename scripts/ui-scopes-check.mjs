@@ -55,7 +55,8 @@ function browse(width, ...steps) {
 const evaluate = (js) => ['--eval', `(async () => { ${js} })()`];
 const read = (mark, js) => evaluate(`return { mark: ${JSON.stringify(mark)}, at: (() => { ${js} })() };`);
 const shot = (name) => ['--shot', `${out}-${name}`];
-const reload = evaluate('location.reload(); await new Promise((r) => setTimeout(r, 400));');
+// The page goes away under the step: it leaves first.
+const reload = [evaluate('setTimeout(() => location.reload(), 50);'), '--sleep', '900'];
 const loaded = ['--wait', 'html[data-ready="true"] #topbar', '--sleep', '1200'];
 const drawer = (width) => (Number(width) > 480 ? [] : [evaluate(`const m = await import('/js/app/shell.js'); if (!document.body.classList.contains('sidebar-open')) m.revealSidebar(); await new Promise((r) => setTimeout(r, 500));`)]);
 const rows = (tree) => `[...document.querySelectorAll('#${tree} [role=treeitem]')].map((e) => e.getAttribute('aria-level') + ' ' + e.className.match(/is-(\\w+)/)[1] + ' ' + e.querySelector('.item-name').textContent)`;
@@ -91,7 +92,7 @@ for (const width of widths) {
   const seen = browse(widths[0], '--sleep', '800', evaluate(`(await import('/js/workbench/index.js')).newLooseSession();`), '--wait', 'iframe.terminal.on', '--sleep', '3000',
     evaluate(`document.querySelector('iframe.terminal.on').contentWindow.term.input('exit\\r'); await new Promise((r) => setTimeout(r, 6000));`), read('exit', start),
     evaluate(`localStorage.setItem('ghost.dev.layout.sessions', JSON.stringify({ root: { kind: 'group', id: 'g1', tabs: ['t1'], active: 't1' }, focus: 'g1', tabs: { t1: { kind: 'terminal', session: 'g-main', name: 'main' } }, closed: [], mode: 'tiles' }));`),
-    evaluate(`Object.defineProperty(Storage.prototype, 'setItem', { value() {} }); location.reload(); await new Promise((r) => setTimeout(r, 400));`), loaded, '--sleep', '1500', read('main', start));
+    evaluate(`Object.defineProperty(Storage.prototype, 'setItem', { value() {} }); setTimeout(() => location.reload(), 50);`), '--sleep', '900', loaded, '--sleep', '1500', read('main', start));
   same('"exit" closes the tab', seen.exit, { page: true, tabs: 0, frames: 0, wide: false });
   same('a tab "main" from before, whose session is gone, does not make it anew', [seen.main, await loose()], [{ page: true, tabs: 0, frames: 0, wide: false }, []]);
 }
@@ -128,6 +129,9 @@ const cycle = async () => {
 };
 await (await cycle()).say('/agent/company/submit', { text: 'Nothing to do yet.' });
 await until('the first cycle closed', async () => (await firm()).cycle.status === 'closed');
+// Its chief ends its turn: until then that cycle is still at work, and shown.
+const first = (await firm()).cycle.ws;
+await until('its chief done', async () => !(await get('/sessions')).some((s) => s.workspaceId === first && s.state === 'busy') && first);
 const chief = await cycle();
 const item = await chief.say('/agent/company/assign', { department: 'Engineering', objective: company.objectives[0].id, title: 'Repair the checkout', brief: 'x' });
 await chief.say('/agent/company/submit', { text: 'One thing.' });
@@ -138,7 +142,7 @@ const scopes = `const n = (id) => document.querySelector('#fold-' + id + ' .side
   return { user: ${rows('ws-tree')}, archived: ${rows('archived-tree')}, missions: ${rows('mission-tree')}, companies: ${rows('company-tree')}, n: ['workspaces', 'missions', 'companies'].map(n), asks: ['workspaces', 'missions', 'companies'].map(a), wide: document.documentElement.scrollWidth > innerWidth, sessions: !!document.querySelector('#side-sessions').getClientRects().length };`;
 const inScope = (what, at, asks) => {
   same(`${what}: the user's are the user's`, [at.user, at.archived], [['1 project demo', '2 workspace Fix the login', '2 workspace Try the new parser'], ['1 archived ' + (what.includes('Spanish') ? 'Archivados' : 'Archived')]]);
-  same(`${what}: the missions, the one under way open and the one that ended shut`, at.missions, ['1 mission Translate the site', '1 mission Dark mode', '2 workspace Ada', '3 workspace Bo', '3 workspace Cy']);
+  same(`${what}: the missions, the one under way open and the one that ended shut`, at.missions, ['1 mission Dark mode', '2 workspace Ada', '3 workspace Bo', '3 workspace Cy', '1 mission Translate the site']);
   same(`${what}: the counts, what needs the user, and no empty section of sessions`, [at.n, at.asks, at.sessions, at.wide], [['2', '2', '1'], asks, false, false]);
 };
 for (const width of widths) {

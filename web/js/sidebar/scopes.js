@@ -122,8 +122,8 @@ export function buildScopes({ workspaces, missions = [], companies = [], known =
   };
   const tidy = (list) => list.filter((m) => m.over && !m.asks && !m.working).flatMap((m) => m.active.map((w) => w.id));
 
-  // ---- missions: under way first come first shown, and what is over ----
-  const crews = [...all.values()].filter((m) => !m.company && m.shown).sort(newest);
+  // ---- missions: under way, then what has just ended, then what is over for a day ----
+  const crews = [...all.values()].filter((m) => !m.company && m.shown).sort((a, b) => Number(a.over && !a.asks) - Number(b.over && !b.asks) || newest(a, b));
   const found = { hits: 0 };
   const mode = query ? 'all' : view.missions || 'all';
   const rows = crews.filter((m) => !m.past).flatMap((m) => missionRows(m, 1, mode, found));
