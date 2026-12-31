@@ -44,7 +44,7 @@ const status = (wanted) => until(wanted, async () => { const s = await api('GET'
 // browser: its part for the application is started once more.
 const SHELL = `(async () => { while (!document.querySelector('#set-updates-group')) await new Promise((r) => setTimeout(r, 50));
   document.querySelector('#set-updates-group').remove(); window.opened = []; window.installed = [];
-  window.ghostdevShell = { openExternal: (u) => window.opened.push(u), download() {}, reveal() {}, installUpdate: (v) => { window.installed.push(v); return new Promise((ok, no) => setTimeout(() => no('desktopUpdate.signature'), 600)); } };
+  window.ghostdevShell = { openExternal: (u) => window.opened.push(u), download() {}, reveal() {}, installUpdate: (v) => { window.installed.push(v); return new Promise((ok, no) => setTimeout(() => no('desktopUpdate.signature'), 2500)); } };
   await (await import('/js/app/update.js')).initUpdate(); return 'shell'; })()`;
 const LOOK = `JSON.stringify((() => { const $ = (id) => document.getElementById(id); const seen = (id) => !!$(id)?.checkVisibility(); const said = (id) => (seen(id) ? $(id).textContent.trim() : null);
   const pop = $('update-pop'), box = pop.getBoundingClientRect(), root = $('settings-dialog').open ? $('set-updates-group') : pop;
@@ -117,7 +117,7 @@ async function byItself() {
     // Without sessions it goes on at once; with them it says what happens to them.
     const running = (await api('GET', '/sessions')).length;
     if (!running) {
-      v = await visit(width, steps(chip, ['--click', '#update-act'], pageUntil('window.installed.length'), look('starting')));
+      v = await visit(width, steps(chip, ['--click', '#update-act'], pageUntil("window.installed.length"), ["--sleep", "200"], look('starting')));
       expect(`${width}: nothing runs: no question`, v.starting.installed.join() === v1 && v.starting.why === 'Checking the package…', v.starting);
       const made = await api('POST', '/workspaces/create', { kind: 'dir', path: 'demo', name: 'demo', agent: 'shell' });
       await until('the workspace', async () => (await api('GET', '/workspaces')).find((w) => w.id === made.id && w.status === 'ready'));

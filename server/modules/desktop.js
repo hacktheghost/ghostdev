@@ -55,6 +55,7 @@ exports.register = (app, options = {}) => {
   let broken = null;   // { version, code, detail }: the last download or installation that failed
   let ready = null;    // the version whose package is there, checked
   let told = 0;
+  let rev = 0;         // which of two states is the newer one: an answer and an event may cross
 
   // { off, skipped, checkedAt, latest, asked, channel, download, onQuit, bucket, seen, news }
   const saved = () => app.store.get('update') || {};
@@ -93,8 +94,9 @@ exports.register = (app, options = {}) => {
     const hand = latest && byHand(latest);
     const pack = latest && target ? latest.packages[target] : null;
     const failed = latest && broken && broken.version === latest.version ? broken : null;
+    rev = Math.max(rev + 1, now());
     return {
-      desktop: true, current, package: env.GHOSTDEV_DESKTOP_PACKAGE || null, enabled: enabled(), fixed, source: source ? source.origin : null,
+      desktop: true, rev, current, package: env.GHOSTDEV_DESKTOP_PACKAGE || null, enabled: enabled(), fixed, source: source ? source.origin : null,
       channel: channel(), channels: CHANNELS, auto: automatic(), checking: !!running, checkedAt, error: failure,
       update: latest && {
         version: latest.version, notes: latest.notes, date: latest.date, page: latest.page, skipped: skipped === latest.version,

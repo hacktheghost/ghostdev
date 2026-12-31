@@ -423,7 +423,7 @@ facts.updates = { url: null, keys: kind === 'none' ? [] : [key.pub] };
 fs.writeFileSync(`${work}/publisher.json`, JSON.stringify(facts));
 const file = `${state}/state.json`;
 const doc = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { version: 1, data: {} };
-doc.data.update = { seen: '0.0.9', latest: { version: '0.1.0', notes: { en: 'Updates from inside the application.', es: 'Actualizaciones desde la propia aplicación.' } } };
+doc.data['mod:desktop:update'] = { seen: '0.0.9', latest: { version: '0.1.0', notes: { en: 'Updates from inside the application.', es: 'Actualizaciones desde la propia aplicación.' } } };
 fs.writeFileSync(file, JSON.stringify(doc), { mode: 0o600 });
 JS
   PUBLISHER="$WORK/publisher.json"

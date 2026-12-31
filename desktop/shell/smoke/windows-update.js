@@ -212,7 +212,7 @@ async function itself() {
   choicesKept();
   await sessionGoesOn(pane, pid);
   // The new one knows that it is new; there is nothing about an attempt that failed.
-  await until('what is new, noted', () => JSON.parse(fs.readFileSync(P.join(state, 'state.json'), 'utf8')).data.update?.news?.version === VERSION);
+  await until('what is new, noted', () => JSON.parse(fs.readFileSync(P.join(state, 'state.json'), 'utf8')).data['mod:desktop:update']?.news?.version === VERSION);
   equal('a note about an attempt', fs.existsSync(P.join(state, 'updates', 'attempt.json')), false);
   ok('the new version says what is new');
   server.close();

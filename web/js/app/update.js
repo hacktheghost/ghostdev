@@ -80,7 +80,7 @@ function openPop() {
 }
 
 function take(next) {
-  if (!next?.desktop) return;
+  if (!next?.desktop || (state && next.rev < state.rev)) return; // an answer that was overtaken by an event
   const before = notice(state), first = !state;
   state = next;
   render();
