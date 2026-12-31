@@ -23,7 +23,8 @@ Roles, projects and what is enforced are the same in both.
 | Files for agents | yes | drop, and take what agents offer; answering an agent's request is the Owner's | no |
 | Preview of a dev server | yes | yes | no |
 | Crews and missions | yes | look; approve a mission that waits for review; release or wake one of its agents, and close agents not in use | look |
-| Add or change a connection, a crew or a mission; share links of artifacts | yes | no | no |
+| Companies of agents | yes | look, when all its projects are shared with them | same |
+| Add or change a connection, a crew, a mission or a company; share links of artifacts | yes | no | no |
 | Agent browser, fan-out, handoff, automations, Ghost, notifications to a device, usage limits | yes | no | no |
 
 There is one Owner: the account of `ghostdev auth set-password`, as before. There can be 50 other people.
@@ -68,6 +69,7 @@ Everything in the shared projects, secrets included: any file in the folder, `.e
 - **Artifacts** of its workspaces, with their comments and the names of who wrote them. Not the share links.
 - **Databases:** every row of every connection of the project that only reads, whatever file or server it points to. Not the address, user or password, nor why a connection fails. A connection that may write is not listed.
 - **Crews** that work in the project or are offered to all projects: names, members, their roles, and missions with their activity. Not the instructions, models or permissions of the members.
+- **Companies** whose projects are all shared: purpose, objectives, plans and reports. Not the usage meters, ceilings, costs or what you told the chief.
 
 A project inside the folder of a shared project is shared with it. Do not share a project that has something in it the person should not read.
 

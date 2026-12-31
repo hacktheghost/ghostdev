@@ -300,6 +300,12 @@ function createRestore({ cfg, store, events, launches, tmux, workspaces, agents,
         } catch (e) {
           const message = truncate(e.message || String(e), 300);
           const { code = null, params = {} } = e.extra || {};
+          // No room on the machine now: it stays on offer, and so do the ones after it.
+          if (/^machine\./.test(code || '')) {
+            pending.set(name, p);
+            failed.push({ session: name, workspaceId: p.workspaceId, agent: p.agent, error: message, code, params });
+            break;
+          }
           const ws = p.workspaceId ? workspaces.get(p.workspaceId) : null;
           failed.push({ session: name, workspaceId: p.workspaceId, agent: p.agent, error: message, code });
           notices.add({ level: 'error', workspaceId: p.workspaceId, title: ws ? ws.name : name, body: `Could not restore the ${def.name} session: ${message}`,

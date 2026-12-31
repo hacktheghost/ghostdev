@@ -49,6 +49,7 @@ export const COMMANDS = [
   { id: 'sessions.all', title: () => t('cmd_sessions'), icon: 'sessions', run: allSessions },
   { id: 'inbox.open', title: () => t('openInbox'), icon: 'inbox', run: openInbox },
   { id: 'settings.open', title: () => t('openSettings'), icon: 'settings', run: () => openSettings() },
+  { id: 'providers.manage', title: () => t('pv_title'), icon: 'globe', run: () => openSettings('providers'), when: () => store.data.supported },
   { id: 'accounts.manage', title: () => t('cmd_accounts'), icon: 'agent', run: openAccounts, when: () => store.data.supported },
   { id: 'agents.manage', title: () => t('manageAgents'), icon: 'agent', run: openAgents, when: () => store.data.supported },
   { id: 'machines.manage', title: () => t('mc_manage'), icon: 'desktop', run: () => openMachines() },

@@ -29,7 +29,7 @@ export function refName(ref, x) {
 const BRIEF_KINDS = {
   'crew.task': 'or_cmTask', 'crew.report': 'or_cmReport', 'crew.blocked': 'or_cmBlocked', 'crew.memberLost': 'or_cmLost',
   'crew.approved': 'or_cmApproved', 'crew.denied': 'or_cmDenied', 'crew.cancelled': 'or_cmCancelled',
-  'crew.stop': 'or_cmStop', 'crew.resume': 'or_cmResume', 'crew.released': 'or_cmReleased',
+  'crew.stop': 'or_cmStop', 'crew.resume': 'or_cmResume', 'crew.released': 'or_cmReleased', 'crew.machine': 'or_cmMachine',
 };
 export const BRIEF_KEYS = Object.values(BRIEF_KINDS);
 

@@ -10,9 +10,9 @@ const js = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (path) => readFileSync(join(js, path), 'utf8');
 const table = async (path) => (await import('data:text/javascript,' + encodeURIComponent(read(path)))).default;
 
-const own = Object.assign({}, ...await Promise.all(['orch', 'crews', 'core-codes'].map((n) => table('i18n/' + n + '.js'))));
+const own = Object.assign({}, ...await Promise.all(['orch', 'crews', 'companies', 'core-codes'].map((n) => table('i18n/' + n + '.js'))));
 const shell = Object.assign({}, ...await Promise.all(['common', 'shell', 'workspaces', 'files', 'windows'].map((n) => table('i18n/' + n + '.js'))), await table('panels/changes.i18n.js'));
-const sources = [...['orch', 'orch/crews'].flatMap((d) => readdirSync(join(js, d)).filter((f) => f.endsWith('.js')).map((f) => d + '/' + f)), 'panels/messages.js', 'panels/preview.js', 'panels/preview-browser.js'];
+const sources = [...['orch', 'orch/crews', 'orch/company'].flatMap((d) => readdirSync(join(js, d)).filter((f) => f.endsWith('.js')).map((f) => d + '/' + f)), 'panels/messages.js', 'panels/preview.js', 'panels/preview-browser.js'];
 const code = sources.map(read).join('\n');
 
 // Keys built from a value: the prefix in the source, and every value it can take.
@@ -42,7 +42,19 @@ const families = {
   perm_: ['manual', 'auto', 'yolo'],
   ws_: ['creating', 'error', 'archived'],
   or_c_: [...CODES.map((c) => keyOf(c).slice(5)), 'cron_never_ever'],
+  or_pf_: ['name', 'key', 'preset', 'api', 'anthropic', 'openai', 'models', 'model', 'price', 'context', 'caps', 'lowBalance', 'period'],
   or_cf_: ['minute', 'hour', 'day_of_month', 'month', 'day_of_week'],
+  or_coPulse_: ['paused', 'killed', 'waiting', 'held', 'thinking', 'working', 'idle'],
+  or_coDept_: ['idle', 'working', 'review', 'blocked', 'paused', 'gone'],
+  or_coChief_: ['idle', 'thinking', 'held'],
+  or_coPriority_: ['high', 'normal', 'low'],
+  or_coStatus_: ['open', 'achieved', 'dropped'],
+  or_coAutonomy_: ['proposes', 'acts', 'proposes_d', 'acts_d'],
+  or_coCycle_: ['held', 'starting', 'thinking', 'proposed', 'running', 'closed', 'failed', 'cancelled', 'skipped'],
+  or_coItem_: ['proposed', 'waiting', 'starting', 'started', 'vetoed', 'dropped', 'failed'],
+  or_coEvery_: ['daily', 'weekdays', 'weekly', 'hours', 'manual', 'cron'],
+  or_coL_: ['missionsPerCycle', 'missionsPerCycle_d', 'missionsPerDay', 'missionsPerDay_d', 'maxAgents', 'maxAgents_d', 'chiefMinutes', 'chiefMinutes_d'],
+  or_cot_: ['software_product_name', 'software_product_purpose', 'software_product_product', 'software_product_product_r', 'software_product_engineering', 'software_product_engineering_r', 'software_product_quality', 'software_product_quality_r', 'software_product_docs', 'software_product_docs_r', 'software_product_o0', 'software_product_o0_m', 'software_product_o1', 'software_product_o1_m', 'software_product_o2', 'software_product_o2_m', 'software_product_o3', 'software_product_o3_m', 'content_studio_name', 'content_studio_purpose', 'content_studio_editorial', 'content_studio_editorial_r', 'content_studio_writing', 'content_studio_writing_r', 'content_studio_distribution', 'content_studio_distribution_r', 'content_studio_o0', 'content_studio_o0_m', 'content_studio_o1', 'content_studio_o1_m', 'content_studio_o2', 'content_studio_o2_m', 'homelab_operations_name', 'homelab_operations_purpose', 'homelab_operations_operations', 'homelab_operations_operations_r', 'homelab_operations_network', 'homelab_operations_network_r', 'homelab_operations_runbooks', 'homelab_operations_runbooks_r', 'homelab_operations_o0', 'homelab_operations_o0_m', 'homelab_operations_o1', 'homelab_operations_o1_m', 'homelab_operations_o2', 'homelab_operations_o2_m'],
   or_ckw_: ['failing', 'running', 'started', 'notRun'],
 };
 // Chosen at run time, so no call names them.

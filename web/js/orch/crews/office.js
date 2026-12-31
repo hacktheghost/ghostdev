@@ -177,13 +177,13 @@ function officeView(root, id, key) {
 
   function paintBanners(m) {
     const root_ = tasks.get(m.rootTask);
-    const sig = JSON.stringify([m.status, m.reason, m.paused, m.leadGone, m.summary, m.sessionsClosed, !!root_, t('or_crStop')]);
+    const sig = JSON.stringify([m.status, m.reason, m.paused, m.pausedBy, m.leadGone, m.summary, m.sessionsClosed, !!root_, t('or_crStop')]);
     if (banners.dataset.sig === sig) return;
     banners.dataset.sig = sig;
     const out = [];
     const banner = (text, warn) => out.push(h('p', { class: 'or-banner' + (warn ? ' is-warn' : ''), role: 'status', text }));
     if (m.leadGone && isOpenMission(m)) banner(t('or_crLeadGone'), true);
-    if (m.paused && isOpenMission(m)) banner(t('or_crPausedBanner'), true);
+    if (m.paused && isOpenMission(m)) banner(t(m.pausedBy === 'machine' ? 'or_crPausedMachine' : 'or_crPausedBanner'), true);
     if (m.status === 'stopped') banner(t('or_crStopped') + (m.reason ? ' ' + reasonWords(m.reason, { t }) : ''), true);
     if (m.status === 'failed') banner(t('or_crFailed') + (m.reason ? ' ' + reasonWords(m.reason, { t }) : ''), true);
     if (m.status === 'review') {

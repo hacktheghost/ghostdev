@@ -16,9 +16,10 @@ export const MARKS = {
   gemini: { file: 'gemini', bar: [16, 16], card: [28, 28] },
   copilot: { file: 'github', bar: [14, 14], card: [24, 24] },
   kiro: { file: 'kiro', bar: [16, 16], card: [26, 26] },
+  deepseek: { file: 'deepseek', bar: [18, 14], card: [32, 24] },
   pi: { file: 'pi', bar: [12, 12], card: [20, 20] },
 };
-export const LETTERS = { claude: 'Cl', antigravity: 'Ag', codex: 'Cx', opencode: 'Oc', qwen: 'Qw', gemini: 'Ge', copilot: 'Co', kiro: 'Ki', pi: 'Pi' };
+export const LETTERS = { deepseek: 'De', kimi: 'Ki', zai: 'Z', openrouter: 'Or', ollama: 'Ol', lmstudio: 'LM', claude: 'Cl', antigravity: 'Ag', codex: 'Cx', opencode: 'Oc', qwen: 'Qw', gemini: 'Ge', copilot: 'Co', kiro: 'Ki', pi: 'Pi' };
 
 export function serviceMark(id, name, where = 'card') {
   const mark = MARKS[id];

@@ -10,6 +10,8 @@ const { createDispatch } = require('./dispatch');
 const { createPresence } = require('./presence');
 const { createRelease } = require('./release');
 const { createUnused } = require('./unused');
+const { createCompanySystem } = require('./company/api');
+const { createPressure } = require('./pressure');
 
 const BODY = 64 * 1024;
 const CREW_BODY = 512 * 1024; // twelve members with long instructions
@@ -18,10 +20,11 @@ const CREW_BODY = 512 * 1024; // twelve members with long instructions
 function createCrewSystem({ app, board, messages, valid }) {
   const roles = createRoles();
   const activity = createActivity(app);
-  let missions = null, dispatch = null, presence = null, release = null;
+  let missions = null, dispatch = null, presence = null, companies = null, release = null;
   const crews = createCrews({
     app, roles,
     busy: (crew) => missions.busy(crew),
+    usedBy: (crew) => companies.uses(crew),
     changed: () => { if (dispatch) dispatch.kick(); if (release) release.kick(); }
   });
   missions = createMissions({ app, board, messages, crews, roles, activity, valid });
@@ -33,9 +36,20 @@ function createCrewSystem({ app, board, messages, valid }) {
     logState: (ws, facts) => missions.logState(ws, facts),
     logTool: (ws, tool) => missions.logTool(ws, tool)
   });
-  Object.assign(missions.parts, { dispatch, presence });
   release = missions.parts.release = createRelease({ app, board, messages, crews, missions, dispatch });
   const unused = createUnused({ app, messages, missions, release });
+  companies = createCompanySystem({
+    app, crews, missions, messages, roles,
+    conclude: (ws, text) => dispatch.conclude(ws, text),
+    kickQueue: () => dispatch.kick(),
+    // An agent of a company is no longer in use. The chief changed nothing and there is one per
+    // cycle: its workspace is archived. Members keep theirs, with the branch the user may want.
+    unused(ws, { role }) {
+      const found = role === 'chief' ? app.workspaces.get(ws) : null;
+      if (found && found.status === 'ready') app.workspaces.archive(ws).catch((e) => console.error(`[companies] archiving the chief's workspace: ${e.message}`));
+    }
+  });
+  Object.assign(missions.parts, { dispatch, presence, pressure: createPressure({ app, crews, missions, dispatch }), company: companies.forMissions });
 
   const { HttpError } = app;
   const route = (method, path, handler) => app.route(method, path, coded(HttpError, handler));
@@ -83,7 +97,7 @@ function createCrewSystem({ app, board, messages, valid }) {
   post('/crews/create', crews.create, CREW_BODY);
   post('/crews/update', crews.update, CREW_BODY);
   post('/crews/delete', crews.remove);
-  post('/crews/assign', missions.assign);
+  post('/crews/assign', (body) => missions.assign(body));
 
   get('/crews/missions', (query) => fresh(() => missions.list({ crew: query.get('crew'), project: query.get('project') })));
   get('/crews/missions/get', (query) => {
@@ -109,6 +123,7 @@ function createCrewSystem({ app, board, messages, valid }) {
     .flatMap((m) => missions.view(m).requests.map((r) => Object.assign({ mission: m.id, crew: m.crew }, r))));
   post('/crews/requests/approve', dispatch.approve);
   post('/crews/requests/deny', dispatch.deny);
+  post('/crews/delegations/start', dispatch.startAnyway);
 
   // ---- inside a mission ------------------------------------------------------
   // The token says which workspace is calling; nothing in a request can name another mission.
@@ -224,6 +239,7 @@ function createCrewSystem({ app, board, messages, valid }) {
       presence.kick();
       dispatch.kick();
       release.kick();
+      companies.start();
     },
     context,
     // Its agent was released: nobody reads what is typed there until it is woken.

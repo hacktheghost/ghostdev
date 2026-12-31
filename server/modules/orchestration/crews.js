@@ -16,7 +16,8 @@ const RELEASE_MAX = 1440;
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
-// ctx: { app, roles, busy(crewId) -> mission ids still open, changed(crew) }
+// ctx: { app, roles, busy(crewId) -> mission ids still open, usedBy(crewId) -> names of the companies
+//        it is a department of, changed(crew) }
 function createCrews(ctx) {
   const { app, roles } = ctx;
   const { HttpError } = app;
@@ -193,6 +194,10 @@ function createCrews(ctx) {
       const open = ctx.busy(crew.id);
       if (open.length) {
         throw new HttpError(409, 'the crew is on a mission: stop it first', { code: 'crew.busy', params: { missions: open }, missions: open });
+      }
+      const companies = ctx.usedBy(crew.id);
+      if (companies.length) {
+        throw new HttpError(409, `the crew works for the company "${companies[0]}": take it out of the company first`, { code: 'crew.inCompany', params: { name: companies[0] } });
       }
       crews.delete(crew.id);
       persist();

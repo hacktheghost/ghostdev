@@ -6,6 +6,8 @@ A **crew** is a team you define once: 1 to 12 members, exactly one of them the l
 
 A **mission** is a piece of work you assign to a crew in a project (`POST /crews/assign`). ghostdev starts the lead in its own workspace with a briefing. The lead splits the work and delegates; each member gets its own workspace and branch, whose start is the delegator's last commit (or the mission's base). Reports come back to whoever delegated, as messages, with the branch and what changed. The lead merges, and the lead's report finishes the mission.
 
+A [company](companies.md) assigns missions to crews on its own, toward objectives you set. A crew that works for one cannot be deleted before it is taken out.
+
 ## Delegation
 
 Inside a mission, agents use [`ghostdev`](agent-cli.md#in-a-crew-mission): `crew`, `crew say`, `crew release`, `delegate`, `spawn`, `report`. A refusal says what to do instead.

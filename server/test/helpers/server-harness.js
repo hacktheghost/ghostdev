@@ -37,6 +37,9 @@ function createHarness(prefix = 'gdws-') {
   fs.writeFileSync(gitconfig, '[user]\nname = Test User\nemail = test@example.com\n[init]\ndefaultBranch = main\n');
 
   const env = Object.assign({}, process.env);
+  // Run from inside a ghostdev session, the tests inherit what describes that server and its
+  // session (its public address made a cookie test fail): none of it is theirs.
+  for (const name of ['PUBLIC_ORIGIN', 'PREVIEW_ORIGIN', 'PREVIEW_PORT', 'STATS_BIND', 'STATS_PORT', 'NODE_LABEL', 'TOKEN', 'WS', 'WORKSPACE', 'SESSION', 'URL', 'API', 'CLI', 'SKILL', 'AGENT_HINT', 'AUTH', 'TRUSTED_PROXIES']) delete env[`GHOSTDEV_${name}`];
   // A copy of process.env tells `Path`, as Windows usually spells it, from the `PATH` tests use.
   if (WIN) {
     const path = process.env.PATH;
@@ -45,6 +48,7 @@ function createHarness(prefix = 'gdws-') {
   }
   Object.assign(env, {
     HOME: dirs.home, USERPROFILE: dirs.home, SHELL: '/bin/sh', TMUX_TMPDIR: dirs.t, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1',
+    GHOSTDEV_GUARD: 'off', // how busy this machine is must not decide a test (guard-app.test.js turns it on)
     GHOSTDEV_AGENT_MODELS: 'off', // a real CLI of this machine is never asked
     GHOSTDEV_FILES_ROOT: dirs.root, GHOSTDEV_STATE_DIR: P.join(tmp, 'state'), GHOSTDEV_LOGIN_PATH: 'false',
     GHOSTDEV_SHOW_PUBLIC_IP: 'false', GHOSTDEV_FAKE_AGENT: '1', GHOSTDEV_FAKE_LOG_DIR: dirs.fake,

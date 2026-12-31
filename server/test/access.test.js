@@ -87,6 +87,7 @@ async function everything(project, w, s) {
   made.crew = (await need(owner.post('/crews/create', { name: `Crew of ${project.name}`, projects: [project.id], members: [{ name: 'lead', role: 'lead', agent: 'fake', lead: true, instructions: 'what only the owner reads' }] }))).id;
   const mission = await need(owner.post('/crews/assign', { crew: made.crew, project: project.id, title: `Mission of ${project.name}`, body: 'Say hello.' }));
   made.mission = mission.id;
+  made.company = (await need(owner.post('/companies/create', { name: `Company of ${project.name}`, projects: [project.id], chief: { crew: made.crew }, departments: [{ crew: made.crew, name: 'All', remit: 'everything' }] }))).id;
   await waitFor(async () => (await owner.get('/workspaces')).json.some((x) => x.id === mission.lead && x.status === 'ready'), { what: 'the lead' });
   return made;
 }
@@ -371,6 +372,37 @@ test('crews: a viewer sees the missions of the shared projects, and not what the
   stream.close();
   assert.ok(stream.raw.includes('event: mission-activity') && stream.raw.includes(ours.mission));
   assert.ok(!stream.raw.includes(theirs.mission) && !stream.raw.includes(theirs.crew) && !stream.raw.includes('what only the owner reads'));
+  await gone(viewer);
+  await gone(editor);
+});
+
+test('companies: read only, without the owner\'s usage, and only when every project of it is shared', async () => {
+  const { ours, theirs } = await featured();
+  const viewer = await join('co-viewer', 'viewer'), editor = await join('co-editor', 'editor');
+  await owner.post('/companies/message', { id: ours.company, text: 'only for the chief' });
+  for (const person of [viewer, editor]) {
+    const list = await person.get('/companies');
+    assert.deepStrictEqual(list.json.map((c) => c.id), [ours.company]);
+    assert.deepStrictEqual([list.json[0].notes, list.json[0].ceilings, list.json[0].budget.meters], [[], null, []]);
+    assert.ok(!list.text.includes('only for the chief') && !list.text.includes('what only the owner reads'));
+    assert.deepStrictEqual((await person.get(`/companies/cycles?id=${ours.company}`)).json, { cycles: [], digests: [] });
+    denied(await person.get(`/companies/get?id=${theirs.company}`), 'auth.notShared', 'another company');
+    for (const path of ['/companies/pause', '/companies/resume', '/companies/kill', '/companies/cycle', '/companies/plan/decide', '/companies/message', '/companies/update', '/companies/objectives/save']) {
+      denied(await person.post(path, { id: ours.company, company: ours.company }), 'auth.role', path);
+    }
+  }
+  const stream = await listen(viewer);
+  await owner.post('/companies/update', { id: theirs.company, purpose: 'not for them' });
+  await owner.post('/companies/update', { id: ours.company, purpose: 'for them too' });
+  await waitFor(() => stream.raw.includes('for them too'), { what: 'the event' });
+  // One more project, which is not shared: nothing of the company is shown any more.
+  await owner.post('/crews/update', { id: ours.crew, projects: [mine.id, other.id] });
+  await owner.post('/companies/update', { id: ours.company, projects: [mine.id, other.id] });
+  assert.deepStrictEqual((await viewer.get('/companies')).json, []);
+  await owner.post('/companies/update', { id: ours.company, projects: [mine.id] });
+  await owner.post('/crews/update', { id: ours.crew, projects: [mine.id] });
+  stream.close();
+  assert.ok(!stream.raw.includes('not for them') && !stream.raw.includes(theirs.company) && !stream.raw.includes('only for the chief'));
   await gone(viewer);
   await gone(editor);
 });

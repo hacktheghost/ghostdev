@@ -3,6 +3,7 @@
 const P = require('path');
 const fsp = require('fs').promises;
 const { HttpError } = require('./http');
+const { OPEN } = require('./guard');
 const { createMutex, newId, truncate, exists } = require('./util');
 const { inside, resolveIn, relIn } = require('./paths');
 const { allows, confineFolder, rootOf } = require('./roots');
@@ -14,7 +15,7 @@ const { assertCanLaunch } = require('./launch');
 const KINDS = ['worktree', 'main', 'dir'];
 const MAX_NOTE = 4000;
 
-function createWorkspaces({ cfg, store, events, git, projects, agents, launcher, launches, tmux, notices }) {
+function createWorkspaces({ cfg, store, events, git, projects, agents, launcher, launches, tmux, notices, guard = OPEN }) {
   const items = new Map(Object.entries(store.get('workspaces') || {}));
   const jobs = new Map(); // id -> { cancelled, done }
   const lock = createMutex();
@@ -160,6 +161,7 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
     const project = kind === 'dir' ? null : projects.require(body.projectId);
     const launch = { prompt: body.prompt, permission: body.permission, model: body.model };
     await agents.prepare(body.agent || 'shell', launch); // fail now, not in the background
+    guard.require({ kind: 'workspace', agent: body.agent || 'shell' }); // whether the machine has room (lib/guard)
     if (body.parentId && !has(body.parentId)) throw new HttpError(400, 'no such parent workspace', { code: 'workspace.noParent', params: {} });
 
     const id = newId();
@@ -273,6 +275,7 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
     if (ws.status === 'creating') throw new HttpError(409, 'the workspace is still being created', { creating: true, code: 'workspace.creating', params: {} });
     if (!await isDirectory(ws.path)) throw new HttpError(409, 'the workspace folder is missing', { missing: true, code: 'workspace.folderMissing', params: {} });
     const prepared = await agents.prepare(agent || (resume ? ws.agent : null) || 'shell', { prompt, permission, model, resume, conversation });
+    guard.require({ kind: internal.was ? 'restore' : 'agent', agent: prepared.agent.id });
     const record = await launcher.start({
       workspaceId: id, agent: prepared.agent, cwd: internal.cwd && await isDirectory(internal.cwd) ? internal.cwd : ws.path,
       command: prepared.command, prompted: prepared.prompted,

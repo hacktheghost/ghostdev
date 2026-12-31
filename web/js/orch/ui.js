@@ -26,6 +26,10 @@ const SYMBOLS = {
   'or-tablet': ['M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z', 'M18 11v2'],
   'or-pick': ['M4 9V5a1 1 0 0 1 1-1h4', 'M13 4h4a1 1 0 0 1 1 1v3', 'M4 13v4a1 1 0 0 1 1 1h3', 'M11 11l9 3.5-4 1.5-1.5 4z'],
   'or-moon': ['M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z'],
+  'or-company': ['M9 4h6v4H9z', 'M3.5 16h5v4h-5z', 'M9.5 16h5v4h-5z', 'M15.5 16h5v4h-5z', 'M12 8v8M6 16v-4h12v4'],
+  'or-play': ['M7 5l11 7-11 7z'],
+  'or-pause': ['M8 5v14', 'M16 5v14'],
+  'or-stop': ['M6 6h12v12H6z'],
   'or-crew': ['M9 5a3 3 0 1 1 0 6 3 3 0 0 1 0-6z', 'M3.5 19a5.5 5.5 0 0 1 11 0', 'M16 5.5a3 3 0 0 1 0 5.5', 'M17 14.5a5.5 5.5 0 0 1 3.5 4.5'],
 };
 
@@ -62,6 +66,7 @@ const WINDOW_SIZES = {
   automations: { w: 960, h: 640, minW: 380, minH: 300 },
   unused: { w: 860, h: 620, minW: 360, minH: 320 },
   crews: { w: 920, h: 660, minW: 360, minH: 340 },
+  companies: { w: 1240, h: 800, minW: 360, minH: 400 },
   crew: { w: 860, h: 720, minW: 360, minH: 360 },
   office: { w: 1200, h: 760, minW: 360, minH: 400 },
 };

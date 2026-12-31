@@ -229,6 +229,7 @@ Not covered: another program running as the same user can read the server's memo
 - Every Claude Code session that ghostdev starts gets allow rules for `ghostdev status`, `peers`, `inbox`, `task list`, `task show`, `checks`, `crew`, `files list`, `files wait`, `db list`, `db schema`, `artifact list`, `artifact show` and `artifact comments` (read only). Reading the inbox marks messages as read.
 - Sessions of the members and helpers of a running or stopped crew mission also get allow rules for `ghostdev delegate`, `spawn`, `report`, `crew say`, `crew release` (only the lead may; it ends sessions, never files), `task block`, `check`, `checks` and `msg send`, when the crew's `autoAllowCrewCommands` setting is on (the default). Claude Code refuses command substitution, chaining and redirection through those rules (verified against a real session on 2026-12-28; a different Claude Code version may behave differently).
 - With those rules an agent can, without a prompt: run the project's checks, which execute project-defined commands on code the agent may just have changed; hand work to a crew member configured with a **wider permission mode than the lead's**; and write to other agents. Spawned helpers get the permission mode of whoever starts them, members get their own.
+- The session of a company's chief also gets one for `ghostdev company` (same crew setting). It only writes the plan of its own cycle; the server starts what is on it, within the limits and after your approval unless you chose otherwise ([threat model](companies.md#what-a-chief-can-and-cannot-do)).
 - Rules are written when a session starts. Changing the setting or ending the mission does not change sessions that are already running.
 - Automations start agents on a schedule with the permission mode you gave them. `yolo` means no permission prompts at all.
 - A project's setup command runs in every new worktree, checks with `onStop` run after a turn, and both run as the ghostdev user. `.worktreeinclude` copies the ignored files it lists, often secrets, into new worktrees.
@@ -428,6 +429,15 @@ Signing in runs the CLI's own command in a terminal; ghostdev holds no OAuth cli
 
 API keys are in `~/.ghostdev/secrets` (folder 0700, file 0600) and, while a session that uses one exists, in that session's folder under `~/.ghostdev/run`. The file endpoints refuse `secrets`, `accounts` and `run`, and moving a folder that contains them. This does not protect against the agents themselves: they run as your user. See [accounts.md](accounts.md).
 
+### Keys of model providers
+
+A [model provider](providers.md)'s key is in `~/.ghostdev/secrets/provider-<id>.json` (0600), and in the session's folder under `~/.ghostdev/run` while one runs. It is written in no log, event, answer or command line; tests look for it in all of them.
+
+- **It goes only to the address you saved.** That has to be `https://` outside your own network, redirects are not followed, and moving the provider to another host asks for the key again.
+- **A repository cannot name another address.** The settings file of a cloned project can set the endpoint of Claude Code and of Qwen Code. Tried with both and a stand-in: without protection the key went to the address of the repository. ghostdev sets `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` for Claude Code, and for Qwen Code writes the address in system settings, which stand above the project's. With both, it no longer did.
+- **What is left.** The agent and everything it runs have the key in their environment and run as your user, including the hooks a trusted repository brings. After the agent ends, the shell that stays in its tab still has it. Use a key made for ghostdev, with little balance, and revoke it at the provider if in doubt.
+- Keys, caps and spending are for the owner only; editors and viewers get none of it, nor the usage meters. But an editor has terminals, and with them whatever your user can read.
+
 ## systemd units (native install)
 
 Hardening of `ghostdev-stats.service` is **weaker than in 2.0**, because terminals and agents can now be started by this service and inherit its restrictions.
@@ -442,12 +452,19 @@ Hardening of `ghostdev-stats.service` is **weaker than in 2.0**, because termina
 | `LockPersonality=true` | set | set |
 | `KillMode=process` | not set | set (restarting the server does not kill agents) |
 | `OOMPolicy=continue` | not set | set |
+| `OOMScoreAdjust=-900` | not set | set, in `ttyd.service` too; `-500` for nginx in a drop-in. The guard raises it again for agents and for the commands of terminals |
 
 `ttyd.service` had no hardening in 2.0 and has none now; it gained `OOMPolicy=continue`. If the user ghostdev runs as has `sudo` rights without a password, every agent has them too. To restore `NoNewPrivileges` use `systemctl edit ghostdev-stats`, accepting that `sudo` stops working in terminals this service starts.
 
 ## Plugins
 
 A [plugin](plugins.md) is third-party code or instructions. Installing one runs nothing; enabling it is a separate confirmation of exactly the files that will be used. Panels run in a sandboxed frame without an origin, network or API. An enabled skill or MCP server has the power of the agent that uses it. The threat model, with what is left, is in [plugins.md](plugins.md#threat-model).
+
+## Resource guard
+
+The [guard](machine-guard.md) stops, continues, re-prioritises and in the last resort ends processes, always as the user ghostdev runs as and only below the sessions it knows; the server, tmux, ttyd, nginx and system processes are refused by name as well. Freezing, thawing, closing, the settings and "start anyway" are the Owner's. An agent can read the level and queue its own heavy commands; it cannot freeze others, change the settings or get past a refusal, and it does not see other workspaces' commands. The command lines of heavy programs are shown to the Owner and kept in the incident log, in a folder of the state directory that the file explorer does not open: a secret passed as an argument would be in it, as it is in `ps`.
+
+It protects against accidents, not against an agent that means harm: an agent runs as the same user and can wake or end processes of that user, those of ghostdev included.
 
 ## Other limits
 

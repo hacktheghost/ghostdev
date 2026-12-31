@@ -9,9 +9,11 @@ const { HttpError } = require('./http');
 
 const KEY_RE = /^[\x21-\x7e]{16,512}$/;
 
-function createAccountKeys({ stateDir }) {
+// `name`: the file; the key of a model provider has one of its own (lib/providers), which goes
+// away with it.
+function createAccountKeys({ stateDir, name = 'api-keys.json' }) {
   const dir = P.join(stateDir, 'secrets');
-  const file = P.join(dir, 'api-keys.json');
+  const file = P.join(dir, name);
 
   function load() {
     try {
@@ -48,7 +50,9 @@ function createAccountKeys({ stateDir }) {
       save();
     },
     remove(id) {
-      if (keys.delete(id)) save();
+      if (!keys.delete(id)) return;
+      if (keys.size || name === 'api-keys.json') save();
+      else fs.rmSync(file, { force: true });
     }
   };
 }

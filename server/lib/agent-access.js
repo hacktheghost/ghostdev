@@ -11,7 +11,7 @@ const ROOT = P.join(__dirname, '..', '..');
 const HEADER = 'x-ghostdev-agent';
 // Claude Code runs these without asking: they only read the board. Anything that changes it or
 // reaches another agent goes through the permission mode the user chose.
-const READ_COMMANDS = ['status', 'peers', 'inbox', 'task list', 'task show', 'checks'];
+const READ_COMMANDS = ['status', 'peers', 'inbox', 'task list', 'task show', 'checks', 'machine status'];
 // Allowed only exactly as written: "crew say" reaches other agents.
 const EXACT_READ_COMMANDS = ['crew', 'crew --json'];
 // Also without asking, but only in the sessions of a crew mission whose crew allows it: the

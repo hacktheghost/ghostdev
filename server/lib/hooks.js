@@ -24,8 +24,9 @@ const digest = (s) => crypto.createHash('sha256').update(String(s)).digest();
 
 // onState(record, state, quiet) after a hook changed a session's state; onFilesChanged(record)
 // after one that may follow a change to files; onOrphan(session) the first time hooks arrive
-// for a session that has no launch record.
-function createHooks({ launches, usage, onState, onFilesChanged = () => {}, onOrphan = () => {} }) {
+// for a session that has no launch record. meterOf(record, data): the status line input as it
+// counts here: Claude Code prices a model provider's tokens as if they were Anthropic's.
+function createHooks({ launches, usage, meterOf = (record, data) => data, onState, onFilesChanged = () => {}, onOrphan = () => {} }) {
   const states = new Map(); // session -> state from hook-state.js
   const prompted = new Set(); // listeners for the start of a turn
   const watchers = new Set(); // modules: every hook event of every session
@@ -122,7 +123,7 @@ function createHooks({ launches, usage, onState, onFilesChanged = () => {}, onOr
       route('POST', '/hooks/statusline', async (req, res, query) => {
         const record = authorize(req, query);
         if (!record) return done(res);
-        const data = await readJson(req, STATUS_BODY);
+        const data = meterOf(record, await readJson(req, STATUS_BODY));
         usage.record(record, data);
         tell(meters, record, data);
         done(res);

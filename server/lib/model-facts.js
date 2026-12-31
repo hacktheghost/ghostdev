@@ -9,7 +9,9 @@
 //   efforts    the thinking levels it takes    effort   the one its name stands for
 //   speed      'fastest' | 'fast' | 'moderate', as its vendor compares its own models
 //   price      { in, out }: USD per million tokens on the vendor's API. A plan does not charge
-//              it; it tells how dear a model is next to the others
+//              it; it tells how dear a model is next to the others. A model provider's does charge it
+//              (lib/providers): `cached` is the price of input from its cache, `offPeak` the factor
+//              outside its peak hours, `free` a model of this machine, `thinking` whether it reasons
 //   bucket     the limit it draws on: 'account' (all models share it), 'model' (one of its own),
 //              'gemini' or 'other' (the two of Antigravity)
 //   available  true when the CLI listed it for the account in use; null: only listed here

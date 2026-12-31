@@ -53,7 +53,7 @@ const BUILTINS = [
     permissionModes: { manual: ['--permission-mode', 'manual'], auto: ['--permission-mode', 'auto'], yolo: ['--dangerously-skip-permissions'] },
     // code.claude.com/docs/en/cli-reference: a denied tool is not there at all, in any mode.
     readOnly: ['--permission-mode', 'manual', '--disallowedTools', 'Edit,Write,NotebookEdit'],
-    modelArg: 'flag:--model', detect: 'claude-hooks',
+    modelArg: 'flag:--model', detect: 'claude-hooks', mcpArg: '--mcp-config',
     provider: 'anthropic', chat: 'claude', endOptions: true, usage: 'statusline', quit: '/exit',
     filePath: 'mention', // code.claude.com/docs/en/common-workflows: "Reference files and directories" with @
     features: { images: true, mcp: true, subagents: true, plan: true, sandbox: true, webSearch: true, imageGeneration: false },
@@ -164,7 +164,7 @@ const BUILTINS = [
     modelArg: 'flag:--model', detect: 'activity',
     // The plan's weekly limit comes from its /usage screen (usage-qwen-screen.js), the rest from the
     // usage records its CLI writes (~/.qwen/usage/).
-    usage: 'file', quit: '/quit',
+    usage: 'file', quit: '/quit', mcpArg: '--mcp-config',
     features: { images: true, mcp: true, subagents: true, plan: true, sandbox: true, webSearch: true, imageGeneration: true },
     // docs/configuration/model-providers.md of 0.34.0: /model also writes model.name to its settings.
     modelSwitch: { command: '/model {model}', savesDefault: true },
@@ -275,6 +275,10 @@ const flagName = (spec) => spec.slice('flag:'.length);
 // "--flag=value" keeps a value that starts with "-" from being read as another option.
 const withFlag = (flag, value) => (value.startsWith('-') && flag.startsWith('--') ? [`${flag}=${value}`] : [flag, value]);
 
+// The name a CLI wants for `model`: a model provider's own differs from what people choose
+// ("deepseek-flash[1m]" in Claude Code; lib/providers/drivers.js).
+const cliModel = (def, model) => (def.modelNames && Object.prototype.hasOwnProperty.call(def.modelNames, model) ? def.modelNames[model] : model);
+
 function checkOptions(def, { prompt, permission, model, resume, conversation }, traits = createTraits(BUILTINS)) {
   if (prompt != null && typeof prompt !== 'string') throw new HttpError(400, 'prompt must be a string', { code: 'agent.promptType', params: {} });
   const text = prompt && prompt.trim() ? prompt : null;
@@ -305,15 +309,17 @@ function resumeKind(def, conversation) {
 
 // The argv (and stdin) that starts `def`. `options` come from checkOptions().
 // newConversation: the id for a new conversation, for an agent that takes one.
-function buildCommand(def, options, settingsFile, { pluginDir, trustedDir, newConversation = null } = {}, traits = createTraits(BUILTINS)) {
+function buildCommand(def, options, settingsFile, { pluginDir, trustedDir, newConversation = null, mcpFile = null } = {}, traits = createTraits(BUILTINS)) {
   if (def.id === 'shell') return { argv: [], stdin: null };
   const { prompt, permission, model, resume, conversation } = options;
   const resumeArgs = !resume ? (newConversation ? def.conversationArgs.args.map((a) => a.replace('{id}', newConversation)) : []) : conversation ? def.resumeSessionArgs.map((a) => a.replace('{id}', conversation)) : def.resumeArgs;
   // def.args may name a script or package ("npx x"), so everything else follows them.
   const argv = [def.path, ...def.args, ...resumeArgs];
   if (permission) argv.push(...(permission === READ_ONLY ? traits.trait(def, 'readOnly') : def.permissionModes[permission]));
-  if (model) argv.push(...withFlag(flagName(def.modelArg), model));
+  if (model) argv.push(...withFlag(flagName(def.modelArg), cliModel(def, model)));
   if (trustedDir && !settingsFile) argv.push(...trustArgs(def, trustedDir, traits.trait(def, 'trust')));
+  // The MCP hub (modules/mcp-hub.js), for a CLI that takes it for this session only.
+  if (mcpFile && traits.trait(def, 'mcpArg')) argv.push(traits.trait(def, 'mcpArg'), mcpFile);
   if (settingsFile) argv.push('--settings', settingsFile);
   // The ghostdev skill, for this session only: nothing is written to ~/.claude or the repository.
   if (settingsFile && pluginDir) argv.push('--plugin-dir', pluginDir);
@@ -329,13 +335,16 @@ function buildCommand(def, options, settingsFile, { pluginDir, trustedDir, newCo
 }
 
 // versionOf(def): the installed version of a built-in, or null (agent-versions.js).
-function createAgents({ cfg, store, resolvePath, versionOf = async () => null }) {
+// providers(): the model providers (lib/providers), each of which is an agent here; or null.
+function createAgents({ cfg, store, resolvePath, versionOf = async () => null, providers = () => null }) {
   const builtins = (cfg.fakeAgent ? BUILTINS.concat(FAKE) : BUILTINS).map((d) => Object.assign({ builtin: true }, d));
   const custom = () => store.get('agents') || {};
   const found = new Map(); // command -> cached lookup
   const traits = createTraits(builtins);
 
-  const get = (id) => builtins.find((d) => d.id === id) ||
+  const provided = (id) => { const p = providers(); return p ? p.agent(id) : null; };
+  const providerIds = () => { const p = providers(); return p ? p.ids().filter((id) => p.agent(id)) : []; };
+  const get = (id) => builtins.find((d) => d.id === id) || provided(id) ||
     (Object.prototype.hasOwnProperty.call(custom(), id) ? Object.assign({ id, builtin: false }, custom()[id]) : null);
 
   // GHOSTDEV_AGENT_PATH (tests and the interface stack): agent commands are looked for in
@@ -361,6 +370,7 @@ function createAgents({ cfg, store, resolvePath, versionOf = async () => null })
     get,
     // agent-traits.js: family(def), trait(def, name), capabilities(def).
     traits,
+    cliModel,
     searchPath,
     forget: () => found.clear(),
     // Absolute path of a command or null; `fresh` forgets what was found before.
@@ -369,13 +379,17 @@ function createAgents({ cfg, store, resolvePath, versionOf = async () => null })
       return lookup(command);
     },
     builtins: () => builtins.slice(),
-    list: () => Promise.all(builtins.concat(Object.keys(custom()).map(get)).map(describe)),
+    builtin: (id) => builtins.find((d) => d.id === id) || null,
+    // Is this id an agent's already, a provider's aside?
+    taken: (id) => id === 'fake' || builtins.some((d) => d.id === id) || Object.prototype.hasOwnProperty.call(custom(), id),
+    list: () => Promise.all(builtins.concat([...providerIds(), ...Object.keys(custom()).filter((id) => !provided(id))].map(get)).map(describe)),
 
     // Everything needed to start `id`; throws a 400 the user can act on.
     async prepare(id, options) {
       const def = typeof id === 'string' ? get(id) : null;
       if (!def) throw new HttpError(400, 'unknown agent', { code: 'agent.unknown', params: {} });
       const checked = checkOptions(def, options, traits);
+      if (def.modelProvider) providers().admit(def.id); // no key, or its cap is reached
       let path = null;
       if (def.id !== 'shell') {
         path = await lookup(def.command);
@@ -385,7 +399,7 @@ function createAgents({ cfg, store, resolvePath, versionOf = async () => null })
         }
       }
       const resolved = Object.assign({ path }, def);
-      const names = !checked.resume && def.conversationArgs ? await versionOf(def).catch(() => null) : null;
+      const names = !checked.resume && def.conversationArgs ? await versionOf(def.modelProvider ? builtins.find((d) => d.id === def.modelProvider.driver) : def).catch(() => null) : null;
       const chooses = !!names && compareVersions(names, def.conversationArgs.since) >= 0;
       return {
         agent: resolved, prompted: !!checked.prompt,
@@ -401,9 +415,9 @@ function createAgents({ cfg, store, resolvePath, versionOf = async () => null })
       const body = input && typeof input.agentDef === 'object' && input.agentDef ? input.agentDef : input;
       let id = body.id;
       if (id !== undefined && (typeof id !== 'string' || !ID_RE.test(id))) throw new HttpError(400, 'id may use a-z, 0-9 and "-"', { code: 'agent.id', params: {} });
-      if (id && (builtins.some((d) => d.id === id) || id === 'fake')) throw new HttpError(400, 'built-in agents cannot be changed', { code: 'agent.builtin', params: {} });
+      if (id && (builtins.some((d) => d.id === id) || id === 'fake' || (providers() && providers().has(id)))) throw new HttpError(400, 'built-in agents cannot be changed', { code: 'agent.builtin', params: {} });
       const def = customDefinition(body);
-      id = id || newId();
+      if (!id) do { id = newId(); } while (providers() && providers().has(id));
       store.update('agents', (all = {}) => {
         if (Object.keys(all).length >= 50 && !all[id]) throw new HttpError(400, 'too many agents', { code: 'agent.tooMany', params: { max: 50 } });
         all[id] = def;
@@ -415,7 +429,7 @@ function createAgents({ cfg, store, resolvePath, versionOf = async () => null })
 
     remove(id) {
       if (builtins.some((d) => d.id === id)) throw new HttpError(400, 'built-in agents cannot be removed', { code: 'agent.builtinRemove', params: {} });
-      if (!get(id)) throw new HttpError(404, 'no such agent', { code: 'agent.notFound', params: {} });
+      if (!get(id) || provided(id)) throw new HttpError(404, 'no such agent', { code: 'agent.notFound', params: {} });
       store.update('agents', (all) => { delete all[id]; });
       return { ok: true };
     }

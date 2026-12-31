@@ -60,8 +60,36 @@ const HELP = `usage: ghostdev <command> [options]
                                   report finishes the mission. --force cancels what you
                                   delegated and is still open
 
+  for the chief of a company, during its cycle (any other session is refused):
+  company                         objectives, departments, what happened since the last cycle,
+                                  the budget, and your plan so far
+  company assign <department> <BRIEF> --objective ID [--title T] [--project P] [--despite WHY]
+                                  put a mission on the plan (BRIEF "-" reads stdin); --despite:
+                                  why a department with open work must have more
+  company skip <department> <WHY> nothing for this one now
+  company drop <item>             take something off the plan again
+  company progress <objective> <EVIDENCE> [--percent N] [--achieved]
+                                  what moved an objective; the user confirms what is achieved
+  company submit <REPORT>         hand in the plan and end the cycle
+
+  mcp                             the MCP servers the user opened to this project, as one MCP server
+                                  over standard input and output: for a CLI's configuration, not
+                                  to be run by hand
+
   checks [NAME]                   the project's checks and their last result, or one's output
   check [NAME] [--timeout S]      run a check (or all) and wait for the result
+
+  this machine, which every agent shares:
+  run-heavy [--max-wait S] -- <COMMAND> [ARGS...]
+                                  run a build, a whole test suite or a headless browser when it
+                                  is its turn: one at a time on the machine (unless the user
+                                  allows more), at low priority. Says its place while it waits;
+                                  then the output and the exit status are the command's own.
+                                  --max-wait: give up after S seconds (exit 9)
+  machine status                  how much is left, what the guard is doing, whether something
+                                  new would be started now
+  machine incidents [ID]          when it was short of something, and what was done (user only)
+  machine freeze|thaw <session>   stop an agent where it is, and let it go on (user only)
 
   a browser of this workspace's own, which the user sees and can take over:
   browser open <url> [--new] [--size S]
@@ -164,6 +192,30 @@ const HELP = `usage: ghostdev <command> [options]
                                   (--url, --state-dir: another server than this machine's
                                   usual one. Inside a workspace only the list works)
 
+  company list                    the companies of agents, their state and what waits for you
+  company show <company>          departments, objectives, the plan and what holds it back
+  company report <company>        the report of its last cycle
+  company cycle <company>         run a cycle now (every brake still counts)
+  company approve <company> [ITEM...]
+                                  let the plan start: all of it, or these items in this order
+  company veto <company> <item> [WHY]
+  company tell <company> <TEXT>   a word to its chief
+  company pause|resume <company>  pausing starts nothing new; open missions go on
+  company kill <company>          pause it, and end the agents of all its missions now
+                                  (a company by name or id; --url and --state-dir as above)
+
+  providers                       the model providers set up here (DeepSeek and others with an API
+                                  key), today's spending and caps, and what can be added
+  providers add <PRESET> [--file PATH] [--cap-day USD|none] [--cap-month USD|none]
+                [--name N] [--model ID[,ID]] [--anthropic-url URL] [--openai-url URL]
+                                  the key comes on standard input or from the first line of
+                                  PATH, never as an argument
+  providers test <id>             one small request: the answer, how long it took, its cost
+  providers spend [id]            tokens and cost today, in 7 days and this month
+  providers balance [id] [--refresh]
+                                  what the provider says is left, and how long it lasts
+  providers remove <id>           with its key
+
   --json    machine-readable output (every command)
   --help    this text
 
@@ -178,7 +230,7 @@ const BOOLEANS = new Set(['json', 'help', 'unread', 'peek', 'mine', 'gate', 'fro
   'new', 'interactive', 'all', 'double', 'right', 'accept', 'append', 'submit', 'full', 'optional', 'wait', 'no-wait', 'write', 'finished']);
 const VALUES = new Set(['body', 'depends', 'status', 'title', 'agent', 'model', 'task', 'timeout', 'name', 'lines', 'reason', 'ref', 'size', 'max', 'id']);
 const MULTI = new Set(['file']);
-const COMMANDS = ['status', 'peers', 'task', 'msg', 'inbox', 'notify', 'crew', 'delegate', 'spawn', 'report', 'check', 'checks', 'browser', 'assistant', 'files', 'db', 'artifact'];
+const COMMANDS = ['status', 'peers', 'task', 'msg', 'inbox', 'notify', 'crew', 'delegate', 'spawn', 'report', 'check', 'checks', 'browser', 'assistant', 'files', 'db', 'artifact', 'machine'];
 const STDIN_CAP = 64 * 1024;
 const SLOW_MS = 120000;       // starting an agent, or finishing a task that has checks
 const CHECK_WAIT_S = 540;     // under the ten minutes an agent's shell tool allows
@@ -374,7 +426,7 @@ function printCrew(c) {
 const STARTS = {
   open: (r) => `given to ${line(r.to.name)}${r.branch ? ` (branch ${line(r.branch)})` : ''}`,
   starting: (r) => `${line(r.to.name)} is being started`,
-  queued: (r) => `queued for ${line(r.to.name)}: it starts ${r.waitsFor.length ? `when ${r.waitsFor.join(', ')} is done` : 'as soon as it can'}`,
+  queued: (r) => `queued for ${line(r.to.name)}: it starts ${r.machine ? `by itself when the machine has room (${line(r.machine.message)})` : r.waitsFor.length ? `when ${r.waitsFor.join(', ')} is done` : 'as soon as it can'}`,
   pending: (r) => `waiting for the user to approve it (for ${line(r.to.name)}); you will get a message with the answer`
 };
 function printDelegation(r) {
@@ -1206,15 +1258,483 @@ async function plugins(argv, env) {
   return [done, () => { out(`${action}d ${id}`); kept(done); }];
 }
 
+// `ghostdev providers ...`: model providers with a key (docs/providers.md). For the user only:
+// it is about keys and money, so a session's token does not reach it.
+const usd = (n) => (n === null || n === undefined ? '-' : `$${n !== 0 && Math.abs(n) < 0.01 ? n.toFixed(4) : n.toFixed(2)}`);
+const coins = (n, currency) => (currency === 'USD' || !currency ? usd(n) : `${n.toFixed(2)} ${line(currency)}`);
+const TESTED = {
+  badKey: 'the provider does not accept this key', noBalance: 'the account has no balance', badModel: 'the provider does not know this model',
+  wrongUrl: 'nothing answers at this address as a model provider does', rateLimit: 'too many requests, or the limit of the plan', denied: 'this key may not do that',
+  server: 'the provider has a problem of its own', refused: 'the provider refused the request', network: 'the address could not be reached', timeout: 'no answer in time', unreadable: 'the answer could not be read',
+};
+async function providers(argv, env) {
+  const flags = {}, words = [];
+  for (let i = 0; i < argv.length; i++) {
+    const m = /^--(name|preset|file|cap-day|cap-month|anthropic-url|openai-url|model|url|state-dir|refresh|json|help)(?:=([\s\S]*))?$/.exec(argv[i]);
+    if (!m) {
+      // Not repeated back: it may be a key.
+      if (/^-/.test(argv[i])) throw usage(/^--(api-)?key\b/.test(argv[i]) ? 'a key is never an argument, where every program of this machine can read it: pipe it in, or use --file PATH' : 'unknown option');
+      words.push(argv[i]);
+    } else if (['refresh', 'json', 'help'].includes(m[1])) flags[m[1]] = true;
+    else {
+      flags[m[1]] = m[2] !== undefined ? m[2] : argv[++i];
+      if (flags[m[1]] === undefined) throw usage(`--${m[1]} needs a value`);
+    }
+  }
+  if (flags.help) return [null, () => process.stdout.write(HELP)];
+  const [action = 'list', id, ...rest] = words;
+  if (rest.length) throw usage(action === 'add' ? 'too many arguments. A key is never one: pipe it in, or use --file PATH' : 'too many arguments');
+  if (!['list', 'add', 'test', 'spend', 'balance', 'remove'].includes(action)) throw usage('unknown providers command');
+  if (env.GHOSTDEV_TOKEN) throw new Failure(EXIT.AUTH, 'model providers belong to the user, not to a workspace: Settings > Model providers, or a terminal outside ghostdev');
+  const api = connectAsUser(env, flags);
+  const all = await api.get('/providers');
+  const cap = (v) => (v === null ? 'no cap' : `of ${usd(v)}`);
+  const balanceLines = (p, b) => {
+    if (!b.supported) return out(`${line(p.name)}: it has no address that tells the balance`);
+    for (const x of b.list || []) {
+      const parts = [x.toppedUp === null ? '' : `topped up ${coins(x.toppedUp, x.currency)}`, x.granted === null ? '' : `granted ${coins(x.granted, x.currency)}`].filter(Boolean).join(', ');
+      out(`${line(p.name)}: ${coins(x.total, x.currency)} left${parts ? ` (${parts})` : ''}${b.low ? '  LOW' : ''}`);
+    }
+    if (b.error) out(`  could not be read now: ${TESTED[b.error.code] || line(b.error.code)}`);
+    if (b.list) out(`  as the provider said on ${new Date(b.readAt).toISOString().slice(0, 16).replace('T', ' ')} UTC`);
+    else if (!b.error) out(`${line(p.name)}: not read yet`);
+    if (b.runway) out(`  about ${b.runway.days} days at ${usd(b.runway.perDay)} a day (your last ${b.runway.over} days)`);
+    if (p.links.topUp) out(`  top up: ${line(p.links.topUp)}`);
+    return undefined;
+  };
+
+  if (action === 'list') {
+    return [all, () => {
+      if (!all.providers.length) out('no model providers yet');
+      for (const p of all.providers) {
+        out(`${p.id.padEnd(14)} ${line(p.name)}  ${line(p.model)} in ${p.driverInUse || 'no installed CLI'}  ${p.key ? `key ...${line(p.key.last4)}` : p.needsKey ? 'no key' : 'no key needed'}${p.enabled ? '' : '  off'}`);
+        if (!p.local) out(`${''.padEnd(14)} today ${usd(p.budget.day.spent)} ${cap(p.caps.day)}, this month ${usd(p.budget.month.spent)} ${cap(p.caps.month)}`);
+      }
+      out(`can be added: ${all.catalog.map((c) => c.id).join(', ')}`);
+    }];
+  }
+
+  if (action === 'add') {
+    const preset = all.catalog.find((c) => c.id === need(id, 'which one to add (ghostdev providers list)'));
+    if (!preset) throw new Failure(EXIT.MISSING, `there is no provider "${line(id)}" in the catalog; for any other use "other"`);
+    let key;
+    if (flags.file !== undefined) {
+      try { key = fs.readFileSync(flags.file, 'utf8').split('\n')[0].trim(); } catch (e) { throw usage(`cannot read ${line(flags.file)}`); }
+    } else if (!process.stdin.isTTY) key = (await readStdin()).split('\n')[0].trim();
+    else if (preset.needsKey) throw usage(`the key comes on standard input or from a file: ghostdev providers add ${preset.id} --file PATH`);
+    const amount = (name) => {
+      if (flags[name] === undefined) return preset.caps[name.slice(4)];
+      if (flags[name] === 'none') return null;
+      if (!/^\d+(\.\d+)?$/.test(flags[name])) throw usage(`--${name} is an amount in USD, or none`);
+      return Number(flags[name]);
+    };
+    const body = { preset: preset.id, key: key || undefined, caps: { day: amount('cap-day'), month: amount('cap-month') } };
+    if (flags.name !== undefined) body.name = flags.name;
+    if (flags['anthropic-url'] !== undefined || flags['openai-url'] !== undefined) body.api = { anthropic: flags['anthropic-url'] || '', openai: flags['openai-url'] || '' };
+    if (flags.model !== undefined) {
+      const ids = flags.model.split(',').map((m) => m.trim()).filter(Boolean);
+      body.models = ids.map((m) => preset.models.find((x) => x.id === m) || { id: m });
+      body.model = ids[0];
+    }
+    const made = await api.post('/providers/save', body);
+    return [made, () => out(`added ${made.id}. Try it (one small request, which the provider charges): ghostdev providers test ${made.id}`)];
+  }
+
+  const chosen = id === undefined && ['spend', 'balance'].includes(action) ? all.providers : all.providers.filter((p) => p.id === need(id, 'the id of the provider'));
+  if (id !== undefined && !chosen.length) throw new Failure(EXIT.MISSING, `there is no provider "${line(id)}" set up`);
+  if (action === 'test') {
+    const r = await api.post('/providers/test', { id }, 45000);
+    return [r, () => {
+      if (r.ok) return out(`ok: ${line(r.model)} answered "${line(r.text)}" in ${r.ms} ms${r.usd === null ? '' : `, ${usd(r.usd)}`}`);
+      return out(`failed: ${TESTED[r.code] || line(r.code)}${r.detail ? ` (${line(r.detail)})` : ''}`);
+    }, r.ok ? 0 : EXIT.CONFLICT];
+  }
+  if (action === 'remove') {
+    const done = await api.post('/providers/remove', { id });
+    return [done, () => out(`removed ${id}, and its key`)];
+  }
+  if (action === 'balance') {
+    const list = [];
+    for (const p of chosen) {
+      if (flags.refresh && p.balance.supported) await api.post('/providers/balance', { id: p.id }, 45000);
+      list.push({ p, b: (await api.get(`/providers/spend?id=${encodeURIComponent(p.id)}`)).balance });
+    }
+    return [list.map(({ p, b }) => ({ id: p.id, name: p.name, balance: b })), () => { if (!list.length) out('no model providers yet'); list.forEach(({ p, b }) => balanceLines(p, b)); }];
+  }
+  const list = [];
+  for (const p of chosen) list.push(Object.assign({ id: p.id }, await api.get(`/providers/spend?id=${encodeURIComponent(p.id)}`)));
+  return [list, () => {
+    if (!list.length) out('no model providers yet');
+    list.forEach((s, i) => {
+      out(line(s.name));
+      out(`  ${''.padEnd(12)}${['requests', 'cached in', 'new in', 'out', 'cost'].map((x) => x.padStart(12)).join('')}`);
+      for (const [name, key] of [['today', 'today'], ['7 days', 'week'], ['this month', 'month']]) {
+        const x = s[key].total;
+        out(`  ${name.padEnd(12)}${[x.requests, x.hit, x.miss, x.out, usd(x.usd)].map((v) => String(v).padStart(12)).join('')}${x.unpriced ? `  (${x.unpriced} without a price)` : ''}`);
+      }
+      out(`  cap: ${s.budget.day.cap === null ? 'none' : usd(s.budget.day.cap)} a day, ${s.budget.month.cap === null ? 'none' : usd(s.budget.month.cap)} a month${s.budget.state === 'reached' ? '  REACHED: no new session starts' : ''}`);
+      if (s.balance.supported) balanceLines(chosen[i], s.balance);
+    });
+    if (list.length) out('counted by ghostdev from the tokens of its own sessions; other uses of the key are not in it');
+  }];
+}
+
+// ---- the MCP hub, for a CLI that only takes programs (Claude Code and Qwen Code get its address) ----
+
+const MCP_CALL_MS = 20 * 60 * 1000; // the server answers, or says it goes on, long before
+
+function mcpPost(base, token, text) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(new URL('/agent/mcp', base), { method: 'POST', timeout: MCP_CALL_MS,
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'X-Ghostdev-Agent': token, 'Content-Length': Buffer.byteLength(text) } }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('error', reject);
+      res.on('end', () => {
+        const body = Buffer.concat(chunks).toString('utf8');
+        const data = /^data: (.*)$/m.exec(body);
+        if (res.statusCode === 202) resolve(null);
+        else if (res.statusCode === 200 && data) resolve(data[1]);
+        else reject(new Error(`the server answered ${res.statusCode}`));
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('timed out')));
+    req.on('error', reject);
+    req.end(text);
+  });
+}
+
+async function mcp(env) {
+  // Its CLI starts it everywhere, also outside ghostdev: there it has nothing to offer.
+  let base = null;
+  try { connect(env); base = new URL(env.GHOSTDEV_URL); } catch (e) { /* not in a session */ }
+  const none = (m) => (m.method === 'initialize' ? { result: { protocolVersion: (m.params || {}).protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'ghostdev', version: '3' } } }
+    : m.method === 'tools/list' ? { result: { tools: [] } } : m.method === 'ping' ? { result: {} } : { error: { code: -32601, message: 'not in a ghostdev session' } });
+  const open = new Set();
+  for await (const text of require('readline').createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+    let m;
+    try { m = JSON.parse(text); } catch (e) { continue; }
+    if (!m || typeof m !== 'object' || typeof m.method !== 'string') continue;
+    const asks = m.id !== undefined && m.id !== null;
+    const tell = (answer) => { if (asks) out(JSON.stringify(Object.assign({ jsonrpc: '2.0', id: m.id }, answer))); };
+    if (!base) { tell(none(m)); continue; }
+    const work = mcpPost(base, env.GHOSTDEV_TOKEN, text).then((line) => { if (asks && line) out(line); }, (e) => tell({ error: { code: -32000, message: `ghostdev: ${e.message}` } }));
+    open.add(work);
+    work.then(() => open.delete(work));
+    if (!asks || m.method === 'initialize') await work;
+  }
+  await Promise.race([Promise.all(open), new Promise((r) => { setTimeout(r, 1000).unref(); })]);
+  return 0;
+}
+
+// ---- the machine ---------------------------------------------------------------
+
+const HEAVY_POLL_MS = 45000;     // the server answers within 25 s
+const HEAVY_SAY_MS = 60000;      // "still waiting", for whoever reads the output
+const HEAVY_RETRY_MS = 3000;
+const HEAVY_GIVE_UP_MS = 90000;  // a server that does not come back does not stop the work
+
+const inWorkspace = (env) => !!(env.GHOSTDEV_URL && env.GHOSTDEV_TOKEN && env.GHOSTDEV_WS);
+const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const onPath = (name, env) => (env.PATH || '').split(P.delimiter).some((dir) => { try { fs.accessSync(P.join(dir, name), fs.constants.X_OK); return true; } catch (e) { return false; } });
+
+// At low priority, in the way each system has. What it starts inherits all of it.
+function runLow(command, args, env) {
+  const os = require('os');
+  const { spawn } = require('child_process');
+  return new Promise((resolve) => {
+    const idle = process.platform === 'linux' && onPath('ionice', env);
+    // The last to get memory's protection: when the kernel has to end something, this goes first.
+    if (process.platform === 'linux') {
+      try { if (Number(fs.readFileSync('/proc/self/oom_score_adj', 'utf8')) < 700) fs.writeFileSync('/proc/self/oom_score_adj', '700'); } catch (e) { /* not allowed here */ }
+    }
+    try { os.setPriority(0, process.platform === 'win32' ? os.constants.priority.PRIORITY_BELOW_NORMAL : Math.max(os.getPriority(0), 15)); } catch (e) { /* as it was */ }
+    const child = idle ? spawn('ionice', ['-c3', command, ...args], { stdio: 'inherit' })
+      : spawn(command, args, { stdio: 'inherit', shell: process.platform === 'win32' });
+    // Ctrl+C reaches the command by itself, being in the same terminal; this one only waits for it.
+    const pass = (signal) => () => { if (signal !== 'SIGINT') child.kill(signal); };
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, pass(signal));
+    child.on('error', (e) => {
+      process.stderr.write(`ghostdev: cannot run ${safe(command)}: ${e.message}\n`);
+      resolve(e.code === 'ENOENT' ? 127 : 126);
+    });
+    child.on('exit', (code, signal) => resolve(code === null ? 128 + (os.constants.signals[signal] || 0) : code));
+  });
+}
+
+async function runHeavy(argv, env) {
+  let maxWait = Infinity, i = 0;
+  for (; i < argv.length; i++) {
+    if (argv[i] === '--') { i++; break; }
+    if (argv[i] === '--help' || argv[i] === '-h') { process.stdout.write(HELP); return 0; }
+    const m = /^--max-wait(?:=(.*))?$/.exec(argv[i]);
+    if (!m) { if (/^--/.test(argv[i])) throw usage(`unknown option ${argv[i]}`); break; }
+    maxWait = Number(m[1] !== undefined ? m[1] : argv[++i]);
+    if (!Number.isFinite(maxWait) || maxWait < 0) throw usage('--max-wait is a number of seconds');
+  }
+  const [command, ...args] = argv.slice(i);
+  if (!command) throw usage('which command? ghostdev run-heavy -- <command>');
+  const say = (text) => process.stderr.write(`[ghostdev] ${safe(text)}\n`);
+  // One inside another already has its turn.
+  if (env.GHOSTDEV_HEAVY) return runLow(command, args, env);
+
+  const agent = inWorkspace(env);
+  const api = agent ? connect(env) : connectAsUser(env, {});
+  const base = agent ? '/agent/heavy' : '/machine/heavy';
+  const place = { command: [command, ...args].join(' ').slice(0, 4000), cwd: process.cwd(), pid: process.pid };
+  const began = Date.now();
+  let job = null, lost = null, said = 0, last = '', alone = false;
+  while (!job || job.state !== 'running') {
+    try {
+      job = job ? await api.get(`${base}?id=${encodeURIComponent(job.id)}`, HEAVY_POLL_MS) : await api.post(base, place);
+      lost = null;
+    } catch (e) {
+      if (!(e instanceof Failure)) throw e;
+      if (job && e.code === EXIT.MISSING) { job = null; continue; } // the server was restarted: ask again
+      // An older server, one without the queue, or one that refuses: the work goes on without it.
+      if (e.code !== EXIT.UNREACHABLE && e.code !== EXIT.SERVER) { say(`no queue on this server (${e.message}); running it at low priority`); alone = true; break; }
+      lost = lost || Date.now();
+      if (Date.now() - lost >= HEAVY_GIVE_UP_MS) { say('ghostdev does not answer; running it at low priority without a turn'); alone = true; break; }
+      if (last !== 'lost') { last = 'lost'; say(`${e.message}; trying again`); }
+      await sleepMs(HEAVY_RETRY_MS);
+      continue;
+    }
+    if (job.state === 'running') break;
+    if ((Date.now() - began) / 1000 >= maxWait) {
+      await api.post(`${base}/done`, { id: job.id }).catch(() => {});
+      throw new Failure(EXIT.WAITING, `it was not its turn within ${maxWait} s (place ${job.place})`, { place: job.place });
+    }
+    const now = `waiting for its turn, place ${job.place}${job.behind.length ? `; before it: ${job.behind.map((c) => line(c).slice(0, 60)).join(' | ')}` : ''}${job.why ? `; ${job.why.message}` : ''}`;
+    if (now !== last || Date.now() - said >= HEAVY_SAY_MS) { last = now; said = Date.now(); say(now); }
+  }
+  if (last && !alone) say('its turn: starting');
+  process.env.GHOSTDEV_HEAVY = '1';
+  const code = await runLow(command, args, env);
+  if (!alone) await api.post(`${base}/done`, { id: job.id, code }, 5000).catch(() => {}); // the server also sees that this process is gone
+  return code;
+}
+
+function parseMachine(argv) {
+  const flags = {}, words = [];
+  for (let i = 0; i < argv.length; i++) {
+    const m = /^--(json|help|url|state-dir)(?:=([\s\S]*))?$/.exec(argv[i]);
+    if (!m) { if (/^-/.test(argv[i])) throw usage(`unknown option ${argv[i]}`); words.push(argv[i]); continue; }
+    if (m[1] === 'json' || m[1] === 'help') { flags[m[1]] = true; continue; }
+    const value = m[2] !== undefined ? m[2] : argv[++i];
+    if (value === undefined) throw usage(`--${m[1]} needs a value`);
+    flags[m[1]] = value;
+  }
+  return { flags, words };
+}
+
+const gb = (bytes) => (bytes === null || bytes === undefined ? '?' : `${(bytes / 1073741824).toFixed(1)} GB`);
+const when = (ms) => (ms ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + 'Z' : '?');
+const LEVEL_SAYS = { normal: 'enough of everything', warning: 'getting tight', contain: 'under pressure: nothing new is started', emergency: 'emergency: missions are paused and agents are being frozen' };
+
+function printMachine(m) {
+  const r = m.reading;
+  out(`${m.level}: ${m.mode === 'off' ? 'the guard is off' : m.mode === 'watch' && m.level !== 'normal' ? 'the guard only watches' : LEVEL_SAYS[m.level] || ''}`);
+  if (m.says) out(`why: ${line(m.says)}`);
+  if (r) out(`memory ${gb(r.memAvailable)} available of ${gb(r.memTotal)}; swap ${gb(r.swapUsed)} of ${gb(r.swapTotal)}; processor ${r.cpu === null || r.cpu === undefined ? '?' : `${Math.round(r.cpu)}%`} of ${r.cores} cores${r.load1 === null || r.load1 === undefined ? '' : `, load ${r.load1}`}`);
+  if (m.admission) out(m.admission.ok ? 'a new agent would be started now' : `a new agent would wait: ${line(m.admission.message)}`);
+  if (m.admission) out(`heavy commands: ${m.jobs.running} running, ${m.jobs.waiting} waiting`);
+  else {
+    for (const s of m.sessions.slice(0, 10)) out(`  ${line(s.session)}  ${gb(s.rss)}  ${Math.round(s.cpu || 0)}%  ${line(s.name)}${s.crew ? `  [${line(s.crew)}: ${line(s.member)}${s.lead ? ', lead' : ''}]` : ''}${s.frozen ? '  FROZEN' : ''}`);
+    for (const j of m.jobs.running) out(`  running: ${line(j.command)}`);
+    for (const j of m.jobs.waiting) out(`  waiting (${j.place}): ${line(j.command)}`);
+    for (const w of m.waiting) out(`  queued: ${line(w.name)} "${line(w.title)}"${w.why ? `: ${line(w.why.message)}` : ''}`);
+  }
+}
+
+function printIncident(i, full) {
+  out(`${i.id}  ${when(i.startedAt)}  ${i.endedAt ? `${Math.max(1, Math.round((i.endedAt - i.startedAt) / 60000))} min` : 'going on'}  ${i.level || i.worst || ''}${i.unclean ? `  the ${i.unclean} went down without a clean stop; last seen ${when(i.lastSeenAt)}` : ''}`);
+  if (!full) return;
+  for (const p of i.timeline || []) out(`    ${when(p.at)}  memory ${gb(p.mem)}  load ${p.load === undefined ? '?' : p.load}  cpu ${p.cpu === undefined || p.cpu === null ? '?' : Math.round(p.cpu)}%  ${p.level || ''}`);
+  for (const a of i.actions || []) out(`    ${when(a.at)}  ${a.type}${a.name ? ` ${line(a.name)}` : ''}${a.to ? ` ${a.from} -> ${a.to}` : ''}`);
+}
+
+async function machine([action = 'status', ...words], flags, env) {
+  const agent = inWorkspace(env);
+  if (agent && action !== 'status') throw new Failure(EXIT.AUTH, `"machine ${action}" is the user's: in the Machine panel, or in a terminal outside ghostdev`);
+  const api = agent ? connect(env) : connectAsUser(env, flags);
+  switch (action) {
+    case 'status': {
+      only(words, 0);
+      const m = await api.get(agent ? '/agent/machine' : '/machine');
+      return [m, () => printMachine(m)];
+    }
+    case 'incidents': {
+      only(words, 1);
+      const { incidents } = await api.get('/machine/incidents');
+      if (!words[0]) return [{ incidents }, () => { if (!incidents.length) out('no incidents'); for (const i of incidents) printIncident(i, false); }];
+      const found = incidents.find((i) => i.id === words[0]);
+      if (!found) throw new Failure(EXIT.MISSING, `there is no incident "${words[0]}"`);
+      return [found, () => printIncident(found, true)];
+    }
+    case 'freeze': case 'thaw': {
+      const session = need(words[0], 'the session (ghostdev machine status)');
+      only(words, 1);
+      const r = await api.post(`/machine/${action}`, { session });
+      return [r, () => out(`${session}: ${action === 'freeze' ? 'frozen; it goes on with: ghostdev machine thaw ' + session : 'goes on'}`)];
+    }
+    default:
+      throw usage(`unknown machine command "${action}"`);
+  }
+}
+
+// ---- companies ---------------------------------------------------------------------------
+
+function parseCompany(argv) {
+  const flags = {}, words = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--') { words.push(...argv.slice(i + 1)); break; }
+    const m = /^--([a-z][a-z-]*)(?:=([\s\S]*))?$/.exec(argv[i]);
+    if (!m && argv[i] !== '-h') { words.push(argv[i]); continue; }
+    const name = m ? m[1] : 'help';
+    if (['json', 'help', 'achieved'].includes(name)) { flags[name] = true; continue; }
+    if (!['url', 'state-dir', 'title', 'objective', 'project', 'despite', 'percent'].includes(name)) throw usage(`unknown option --${name}`);
+    const value = m[2] !== undefined ? m[2] : argv[++i];
+    if (value === undefined) throw usage(`--${name} needs a value`);
+    flags[name] = value;
+  }
+  return { flags, words };
+}
+
+// The chief, inside its session. The server knows from the token whose cycle it is.
+async function chief(api, [action, ...words], flags) {
+  const text = async (rest, what) => need((rest.length ? await textFrom(rest) : await readStdin()).trim(), what);
+  switch (action) {
+    case undefined: {
+      const b = await api.get('/agent/company');
+      return [b, () => out(safe(b.text))];
+    }
+    case 'assign': {
+      const department = need(words[0], 'the department');
+      const r = await api.post('/agent/company/assign', { department, brief: await text(words.slice(1), 'the brief'), title: flags.title, objective: need(flags.objective, '--objective (see: ghostdev company)'), project: flags.project, despite: flags.despite });
+      return [r, () => out(`${r.item} on the plan for ${line(r.department)}: "${line(r.title)}"; ${r.waitsForUser ? 'your user approves it first' : 'it starts when you submit'}. Room for ${r.left} more in this cycle`)];
+    }
+    case 'skip': {
+      const department = need(words[0], 'the department');
+      const r = await api.post('/agent/company/skip', { department, why: await text(words.slice(1), 'the reason') });
+      return [r, () => out(`${line(r.department)}: nothing now`)];
+    }
+    case 'drop': {
+      only(words, 1);
+      const r = await api.post('/agent/company/drop', { item: need(words[0], 'the plan item') });
+      return [r, () => out(`"${line(r.title)}" is off the plan`)];
+    }
+    case 'progress': {
+      const objective = need(words[0], 'the objective');
+      const r = await api.post('/agent/company/progress', { objective, text: await text(words.slice(1), 'the evidence'), percent: flags.percent, achieved: flags.achieved || undefined });
+      return [r, () => out(`${line(r.title)}: ${r.progress === null ? 'noted' : `${r.progress} %`}${r.claimed ? '; your user is asked to confirm that it is achieved' : ''}`)];
+    }
+    case 'submit': {
+      const r = await api.post('/agent/company/submit', { text: await text(words, 'the report') }, SLOW_MS);
+      return [r, () => {
+        out(`cycle ${r.cycle}: ${r.status === 'proposed' ? 'the plan waits for your user' : 'handed in'}. End your turn`);
+        for (const i of r.items) out(`  ${i.id}  ${i.state}  ${line(i.department)}: ${line(i.title)}${i.held.length ? ` (held: ${i.held.map(line).join('; ')})` : ''}`);
+      }];
+    }
+    default:
+      throw new Failure(EXIT.AUTH, `"company ${safe(action)}" is not for an agent (see: ghostdev --help)`);
+  }
+}
+
+function printCompany(c) {
+  const d = (id) => line((c.departments.find((x) => x.id === id) || { name: '?' }).name);
+  out(`${line(c.name)}  (${c.id})  ${c.state}${c.killedAt ? `, stopped by you ${when(c.killedAt)}` : ''}  ${c.autonomy === 'acts' ? 'acts within its limits' : 'proposes, you approve'}`);
+  out(`next cycle: ${c.rhythm.nextRun ? when(c.rhythm.nextRun) : c.state === 'paused' ? 'none while it is paused' : 'when you ask for it'}`);
+  out(`missions in 24 hours: ${c.budget.startedToday} of ${c.limits.missionsPerDay}; agents at work: ${c.budget.active} of ${c.limits.maxAgents}`);
+  for (const x of c.departments) out(`  ${line(x.name)}  ${x.state}${x.open.length ? `: ${x.open.map((m) => `${m.id} "${line(m.title)}"`).join(', ')}` : ''}`);
+  if (c.objectives.length) out('objectives:');
+  for (const o of c.objectives) out(`  ${o.id}  ${o.status}${o.progress === null ? '' : ` ${o.progress} %`}  ${line(o.title)}  (${d(o.department)}, ${o.priority})${o.claimed && o.status === 'open' ? '  the chief says it is achieved: confirm it in the app' : ''}`);
+  const cyc = c.cycle;
+  if (cyc) {
+    out(`cycle ${cyc.n}: ${cyc.status}${cyc.reason ? ` (${line(cyc.reason.message)})` : ''}`);
+    for (const b of cyc.brakes) out(`  held: ${line(b.message)}`);
+    for (const i of cyc.items) out(`  ${i.id}  ${i.state}  ${d(i.department)}: ${line(i.title)}${i.mission ? `  [mission ${i.mission}]` : ''}${i.hold && i.hold.length ? `  held: ${i.hold.map((b) => line(b.message)).join('; ')}` : ''}`);
+    if (cyc.status === 'proposed') out(`approve it with: ghostdev company approve ${c.id}`);
+  }
+  for (const m of c.budget.meters) for (const b of m.brakes) out(`brake: ${line(b.message)}`);
+}
+
+// Its user, from a terminal outside ghostdev.
+async function company(argv, env) {
+  const { flags, words } = parseCompany(argv);
+  if (flags.help) return [{ help: HELP }, () => process.stdout.write(HELP)];
+  if (inWorkspace(env)) return chief(connect(env), words, flags);
+  const api = connectAsUser(env, flags);
+  const [action = 'list', ref, ...rest] = words;
+  const all = await api.get('/companies');
+  if (action === 'list') {
+    only(words, 1);
+    return [all, () => {
+      if (!all.length) out('no companies yet: set one up in ghostdev, under Companies');
+      for (const c of all) out(`${c.id}  ${c.state}  ${line(c.name)}${c.cycle ? `  cycle ${c.cycle.n}: ${c.cycle.status}` : ''}${c.cycle && c.cycle.status === 'proposed' ? '  WAITS FOR YOU' : ''}`);
+    }];
+  }
+  if (!['show', 'report', 'cycle', 'approve', 'veto', 'tell', 'pause', 'resume', 'kill'].includes(action)) throw usage(`unknown company command "${action}"`);
+  const key = need(ref, 'the company').toLowerCase();
+  const found = all.filter((c) => c.id === key).concat(all.filter((c) => c.id !== key && c.name.toLowerCase() === key));
+  if (!found.length) throw new Failure(EXIT.MISSING, `there is no company "${safe(ref)}"`);
+  if (found.length > 1 && found[0].id !== key) throw new Failure(EXIT.CONFLICT, `several companies are called "${safe(ref)}": use an id`);
+  const c = found[0];
+  const done = (r, text) => [r, () => out(text)];
+  switch (action) {
+    case 'show': only(words, 2); return [c, () => printCompany(c)];
+    case 'report': {
+      only(words, 2);
+      const r = await api.get(`/companies/report?id=${c.id}`);
+      return [r, () => out(safe(r.text))];
+    }
+    case 'cycle': {
+      only(words, 2);
+      const r = await api.post('/companies/cycle', { id: c.id }, SLOW_MS);
+      return [r, () => printCompany(r)];
+    }
+    case 'approve': case 'veto': {
+      const cyc = c.cycle;
+      if (!cyc) throw new Failure(EXIT.CONFLICT, 'there is no plan');
+      const open = cyc.items.filter((i) => i.state === 'proposed').map((i) => i.id);
+      if (action === 'approve' && !rest.length && !open.length) throw new Failure(EXIT.CONFLICT, 'nothing waits for your approval');
+      const body = action === 'approve' ? { approve: rest.length ? rest : open } : { veto: [{ id: need(rest[0], 'the plan item'), note: rest.slice(1).join(' ') }] };
+      const r = await api.post('/companies/plan/decide', Object.assign({ id: c.id, cycle: cyc.id }, body), SLOW_MS);
+      return [r, () => printCompany(r)];
+    }
+    case 'tell': {
+      const r = await api.post('/companies/message', { id: c.id, text: need((await textFrom(rest)).trim(), 'the text') });
+      return done(r, r.delivered === 'now' ? 'the chief gets it now' : 'the chief reads it at the start of the next cycle');
+    }
+    case 'pause': only(words, 2); return done(await api.post('/companies/pause', { id: c.id }), `${line(c.name)} is paused: nothing new starts`);
+    case 'resume': only(words, 2); return done(await api.post('/companies/resume', { id: c.id }), `${line(c.name)} is running`);
+    default: {
+      only(words, 2);
+      const r = await api.post('/companies/kill', { id: c.id }, SLOW_MS);
+      return done(r, `${line(c.name)} is paused and its agents were ended (${r.stopped.length} mission(s) stopped)`);
+    }
+  }
+}
+
 async function main(argv) {
   let json = argv.includes('--json');
   try {
     if (argv[0] === 'auth') return await auth(argv.slice(1));
-    if (argv[0] === 'plugins') {
-      const [data, print] = await plugins(argv.slice(1), process.env);
+    if (argv[0] === 'mcp' && argv.length === 1) return await mcp(process.env);
+    if (argv[0] === 'run-heavy') return await runHeavy(argv.slice(1), process.env);
+    if (argv[0] === 'machine') {
+      const { flags, words } = parseMachine(argv.slice(1));
+      if (!flags.help) {
+        const [data, print] = await machine(words, flags, process.env);
+        if (json) out(JSON.stringify(data));
+        else print();
+        return 0;
+      }
+    }
+    if (['plugins', 'providers', 'company'].includes(argv[0])) {
+      const [data, print, status = 0] = await ({ plugins, providers, company })[argv[0]](argv.slice(1), process.env);
       if (json) out(JSON.stringify(data));
       else print();
-      return 0;
+      return status;
     }
     const { flags, words } = parse(argv);
     json = !!flags.json;

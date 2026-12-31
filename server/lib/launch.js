@@ -4,9 +4,10 @@ const fsp = require('fs').promises;
 const P = require('path');
 const crypto = require('crypto');
 const { HttpError } = require('./http');
-const { findAgentFiles, agentEnv } = require('./agent-access');
+const { findAgentFiles, agentEnv, HEADER } = require('./agent-access');
 const { createAgentTrust } = require('./agent-trust');
 
+const MCP_FILE = 'mcp.json'; // holds the session's token, as env/ does: never in the arguments
 const WRAPPER = P.join(__dirname, 'run-agent.sh');
 
 // ghostdev can watch another user's tmux (as root, through runuser), but agents, worktrees and
@@ -59,7 +60,8 @@ function assertWindowsLaunch(agent, argv, stdin) {
   }
 }
 
-async function writeLaunchDir(dir, { cwd, label, env, argv, stdin, setup }) {
+// guard: { nice, oom, prefix } of the agent (guard/index.js), or null.
+async function writeLaunchDir(dir, { cwd, label, env, argv, stdin, setup, mcp, guard = null }) {
   await fsp.rm(dir, { recursive: true, force: true });
   await fsp.mkdir(P.join(dir, 'env'), { recursive: true, mode: 0o700 });
   await fsp.mkdir(P.join(dir, 'argv'), { mode: 0o700 });
@@ -70,19 +72,26 @@ async function writeLaunchDir(dir, { cwd, label, env, argv, stdin, setup }) {
     ...Object.entries(env).map(([key, value]) => write(P.join('env', key), value)),
     ...argv.map((value, i) => write(P.join('argv', String(i)), value)),
     ...(typeof stdin === 'string' ? [write('stdin', stdin)] : []),
-    ...(setup ? [write('setup', setup)] : [])
+    ...(setup ? [write('setup', setup)] : []),
+    ...(mcp ? [write(MCP_FILE, JSON.stringify(mcp))] : []),
+    ...(guard ? [write('guard', `${guard.nice || 0} ${guard.oom || 0}\n`)] : [])
   ]);
+  if (guard && guard.prefix) {
+    await fsp.mkdir(P.join(dir, 'prefix'), { mode: 0o700 });
+    await Promise.all(guard.prefix.map((value, i) => write(P.join('prefix', String(i)), value)));
+  }
 }
 
 // started() is called once a new session exists, so that the next listing includes it.
-function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUrl, accountFor = () => ({ account: null, env: {}, settings: null }), started = () => {}, platform = process.platform }) {
+function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUrl, accountFor = () => ({ account: null, env: {}, settings: null }), started = () => {}, guard = null, platform = process.platform }) {
   const trust = createAgentTrust({ cfg });
   let isWorktree = () => true;
   let isHome = () => false;
+  let hasMcp = () => false;
 
   // agent: { id, name, detect }; command(settingsFile, { pluginDir, trustedDir }) -> { argv, stdin, conversation }
   // options: { permission, model, account } the agent was started with, kept to start it again
-  // alike; { conversation, resumed, was } when it continues an earlier session (restore.js). accountFor(agentId, account) -> { account, env, settings } (accounts.js).
+  // alike; { conversation, resumed, was } when it continues an earlier session (restore.js). accountFor(agentId, account, { model, trustedDir }) -> { account, env, settings } (accounts.js; providers/index.js for the agent of a model provider).
   async function start({ workspaceId, agent, cwd, command, setup, prompted = false, options = {} }) {
     assertCanLaunch(cfg);
     const taken = (await tmux.list()).map((s) => s.name);
@@ -93,7 +102,7 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
 
     for (let attempt = 0; ; attempt++) {
       const session = launches.reserve(workspaceId, taken);
-      const signedIn = accountFor(agent.id, options.account);
+      const signedIn = await accountFor(agent.id, options.account, { model: options.model || null, trustedDir });
       const record = {
         session, workspaceId, agent: agent.id, detect: agent.detect, token: crypto.randomBytes(24).toString('base64url'), agentToken: crypto.randomBytes(24).toString('base64url'),
         created: 0, argc: 0, paneId: null, exitCode: null, claudeSessionId: options.conversation || null, usage: null, prompted,
@@ -103,14 +112,17 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
       if (options.was && options.was.length) record.was = options.was;
       try {
         const settingsFile = agent.detect === 'claude-hooks' ? await hookSettings.write(record, cwd) : null;
-        const { argv, stdin, conversation } = await command(settingsFile, { pluginDir: files.skillDir, trustedDir });
+        const dir = launches.runDir(session);
+        const wantsMcp = hasMcp(workspaceId);
+        const { argv, stdin, conversation } = await command(settingsFile, { pluginDir: files.skillDir, trustedDir, mcpFile: wantsMcp ? P.join(dir, MCP_FILE) : null });
         if (conversation) record.claudeSessionId = conversation;
         if (signedIn.settings) addSettings(argv, signedIn.settings);
         if (platform === 'win32') assertWindowsLaunch(agent, argv, stdin);
         const shared = { GHOSTDEV_SESSION: session, GHOSTDEV_WORKSPACE: workspaceId, GHOSTDEV_API: baseUrl() };
-        const dir = launches.runDir(session);
+        const url = `${baseUrl()}/agent/mcp`;
+        const mcp = wantsMcp ? { mcpServers: { ghostdev: { type: 'http', url, httpUrl: url, headers: { [HEADER]: record.agentToken } } } } : null; // httpUrl: Qwen Code's name for it
         await writeLaunchDir(dir, {
-          cwd, label: agent.name, argv, stdin, setup,
+          cwd, label: agent.name, argv, stdin, setup, mcp, guard: guard && guard.launchOptions(session, agent.id),
           env: Object.assign({}, signedIn.env, agentEnv({ url: baseUrl(), workspaceId, token: record.agentToken, path, files, stateDir: cfg.stateDir }), shared)
         });
         Object.assign(record, { created: Date.now(), argc: argv.length, command: argv[0] || '' });
@@ -133,7 +145,7 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
     }
   }
 
-  return { start, setWorktreeCheck: (fn) => { isWorktree = fn; }, setHomeCheck: (fn) => { isHome = fn; } };
+  return { start, setWorktreeCheck: (fn) => { isWorktree = fn; }, setHomeCheck: (fn) => { isHome = fn; }, setMcpCheck: (fn) => { hasMcp = fn; } };
 }
 
 module.exports = { createLauncher, addSettings, assertCanLaunch, assertWindowsLaunch };

@@ -115,6 +115,7 @@ Status: **yes**, **partial**, **no**, **unknown** (no source found; not the same
 | Permission modes per task | yes (`manual`, `auto`, `yolo`) | unknown | yes, four modes; destructive requests need a click [D-APPR] |
 | Answer a permission request without opening the session | yes (peek, inbox) | yes (mobile reply, feed) [O-MOBILE], [O-FEED] | yes (inbox, phone) [D-INBOX] |
 | Usage and rate-limit meters | partial: Claude Code only (`web/js/topbar/usage.js`) | yes, 14 providers [O-USAGE] | yes: Claude Code, Codex, Cursor, Antigravity, with pace warning [D-USAGE] |
+| Models of other providers (DeepSeek and others) with a key, balance, cost and a cap | yes: seven presets, driven by Claude Code or Qwen Code, tested against a stand-in only (`docs/providers.md`) | unknown | unknown |
 | Several accounts of one agent | no | yes (account switching, Codex hot-swap) [O-README] | yes [D-ACC] |
 | Sessions survive closing the app | yes (tmux; closing a tab only detaches) | yes (a daemon owns the terminals) [O-RESTORE] | yes (background work with every window closed) [D-AUTO] |
 | Sessions or conversations survive a reboot | partial: tabs and panes stay, each session is resumed on request or at startup; agents continue their conversation (Claude Code, Codex and Antigravity that very one, the others the latest of the folder), shells start empty and scrollback is lost (`docs/resume.md`). Tested with stand-in CLIs, not with real ones, a real reboot or Windows | partial: layout, scrollback and chat state are restored [O-RESTORE], [O-CHAT] | partial: agent CLIs resume their conversation [D-TERM] |
@@ -144,6 +145,7 @@ Status: **yes**, **partial**, **no**, **unknown** (no source found; not the same
 | Compare results side by side and pick one | yes | partial: inspect each diff by hand [O-PAR] | unknown |
 | Task board with dependencies and human approval | yes | partial: workspace card statuses; tasks with dependencies and decision gates in experimental orchestration, whose panel is "temporarily unavailable" [O-CKPT], [O-ORCH] | partial: inbox bands; "Dex Tickets" shared board on team seats [D-INBOX], [D-PRICING] |
 | Teams of agents with roles and delegation | yes (crews: lead, members, 96 roles, 9 templates, limits) | partial: coordinator and workers (experimental); bots and group chats [O-ORCH], [O-BOTS] | yes: "Dex's agents" with name, role and model, packs by trade [D-DEX] |
+| Standing objectives that an agent plans for on a schedule, with approval and usage ceilings | yes (companies; run with stand-in agents only) | not looked up | not looked up |
 | Messages between agents | yes | yes (`orca orchestration send`) [O-ORCH] | unknown |
 | Command for agents to drive the app | yes (`ghostdev`) | yes (`orca` CLI and skills) [O-CLI] | partial (community panels expose an MCP to tasks) [D-LLMS] |
 | Automations: schedule, interval, manual | yes | yes (presets, cron, RRULE, time zone, precheck command) [O-AUTO] | yes (once, interval from one second, calendar, on a change) [D-AUTO] |
