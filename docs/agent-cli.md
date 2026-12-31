@@ -29,6 +29,39 @@ Never print or pass on `GHOSTDEV_TOKEN`.
 | `user` | Schedules, model providers, MCP servers, plugins, people and other machines. Agents only know where these are. | The user only | Not for agents | - |
 <!-- /capabilities -->
 
+### What each agent knows from the start
+
+The index is about 500 tokens; everything else is read when it is needed. Characters, and tokens at four characters each, from `node scripts/capabilities.mjs --size`:
+
+| | Characters | Tokens |
+|---|---|---|
+| The index (`ghostdev capabilities`) | 2,004 | 500 |
+| The skill's description; the skill once opened | 787; 4,193 | 200; 1,050 |
+| Names of the tools; tools with their schemas (in a mission) | 912; 14,964 (17,371) | 230; 3,740 (4,340) |
+
+| Agent | How it knows | Tried with the real CLI |
+|---|---|---|
+| Claude Code, and model providers in it | MCP tools with the index as their instructions, the skill, and the hint. Claude Code loads only the names of tools and the index at the start ([its documentation](https://code.claude.com/docs/en/mcp)) | Not with this |
+| Qwen Code, and model providers in it | MCP tools with the index, and the hint. Whether it shows a server's instructions to the model is not confirmed | Not with this |
+| Codex | MCP tools with the index, by `-c mcp_servers.ghostdev...` for that session. Its documentation asks that the first 512 characters stand alone, and they do | No |
+| Copilot CLI | MCP tools with the index, by `--additional-mcp-config` | No |
+| Antigravity | MCP tools once you press *Connect Antigravity* in Settings; the hint before that | Not with this |
+| Pi | The index as an appended system prompt. It has no MCP | No |
+| Gemini CLI, opencode, Kiro, your own agents | Only `GHOSTDEV_AGENT_HINT`, a variable: an agent that does not look at its environment has to be told once to run `ghostdev capabilities` | No |
+
+The tools call the same routes with the same token as the commands: what needs your yes there needs it here, and a tool of a mission exists only in one. `GHOSTDEV_AGENT_TOOLS=off` leaves them out. The list for people is in **Settings > What agents can do**.
+
+## Crews and companies
+
+| Command | Effect |
+|---|---|
+| `ghostdev crew propose [NAME] [--file FILE\|-] [--from PATH]... [--template T] [--member "NAME: ROLE"]... [--purpose T] [--why T] [--mission T]` | Propose a crew to the user; nothing is created |
+| `ghostdev crew templates` | Templates and roles to start from |
+| `ghostdev crew proposals` | Your proposals, with the user's answer |
+| `ghostdev company propose --file FILE\|-` | The same for a company |
+
+Format and rules: [crews.md](crews.md#a-crew-proposed-by-an-agent).
+
 ## Workspace, tasks and messages
 
 | Command | Effect |

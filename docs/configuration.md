@@ -103,6 +103,7 @@ The copy that runs on a machine [added by SSH](machines.md#by-ssh) gets its sett
 | `GHOSTDEV_SHELL_INIT` | on | `off` starts PowerShell and cmd terminals without the prompt hook that reports the current folder (Windows only) |
 | `GHOSTDEV_RESTORE_SESSIONS` | `ask` | Sessions that died in a reboot: `ask` (the web UI offers to resume them, and its setting may resume all at startup), `auto` (always resumed when the server starts) or `off`. `auto` and `off` take the setting away from the web UI. See [resume.md](resume.md) |
 | `GHOSTDEV_CLI_BIN` | the installed `ghostdev` | The command given to agents |
+| `GHOSTDEV_AGENT_TOOLS` | on | ghostdev's own tools in its MCP server ([agent-cli.md](agent-cli.md#what-each-agent-knows-from-the-start)); `off` leaves them out |
 | `GHOSTDEV_SKILL_DIR` | the installed skill | Claude Code skill given to agents; `off` leaves it out |
 | `GHOSTDEV_PLUGIN_CATALOG` | the installed catalog | Folder with the `catalog.json` of the [plugins](plugins.md) offered in Settings |
 | `GHOSTDEV_HOOK_BIN` | the installed `ghostdev-hook` | Command hook that reports the start of a Claude Code session |

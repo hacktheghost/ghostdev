@@ -74,6 +74,56 @@ A wake is a start like any other: the [resource guard](machine-guard.md) may ref
 
 The Owner can do all of this. An Editor can release, wake and close in the workspaces shared with them, where they may already end sessions; releasing a whole mission is the Owner's.
 
+## A crew proposed by an agent
+
+Ask any agent in a workspace of the project, in your own words: "put together a team for this project". It runs `ghostdev crew propose` (or the tool `crew_propose`), and **nothing is created**. You get a notice (and so Telegram and push), and a card on top of **Crews**. There you:
+
+- read why, each member's instructions, agent, model and permission mode, in the same form as any crew, and change what you like;
+- see what was **asked for, not granted**: a permission mode above the one of the session that proposes, an agent it is not run by that spends on an API key or is a command of yours, limits above the defaults. The form holds the lower value; *Grant* is your choice, one by one;
+- **Create crew**, or **Create and start** with the first mission it suggests (yours to edit), or **Decline** with a note. The agent gets the answer as a message, and `ghostdev crew proposals` shows it.
+
+The same name proposed again replaces the one that waits. If that happens while you read, the form says so and an acceptance of the old text is refused. At most 3 wait per workspace (20 in all) and 6 are taken in an hour; one not answered in 14 days expires.
+
+**Design a crew for this project** (the project's menu, *New crew*, the command palette) starts a session with that request ready. A company is proposed in the same way ([companies.md](companies.md#proposed-by-an-agent)).
+
+The definition is flags, YAML or JSON, from a file or stdin:
+
+```yaml
+name: Metering
+purpose: Keeps the collector and the dashboard right.
+why: Two parts that change for different reasons.
+members:
+  - { name: Nora, role: lead, lead: true }   # a role of the catalogue, or any title
+  - name: Milo
+    role: Modbus engineer
+    agent: claude
+    model: opus
+    permission: auto
+    instructions: Owns collector/ and its register profiles.
+mission: { title: Cover the collector with tests, body: Start with the profiles. }
+```
+
+`ghostdev crew templates` lists templates and roles; `--template`, `--from PATH` and `--member "Name: role"` start from something. Windows paths, a BOM, UTF-16 and CRLF, as PowerShell writes them, are read. The YAML is a subset: no anchors, tags or several documents.
+
+## A crew from agent files
+
+**Import from files** (*New crew*, or `ghostdev crew propose --from .claude/agents`) reads the sub-agents other tools keep. Name, role (from the description), instructions, model and the closest permission mode go into the form; a list of tools cannot be carried over, so it only suggests a mode, and never `yolo` from a session that does not have it. If no file is a lead, one of the catalogue is added.
+
+| Tool | Folders, in the project and in the home folder | Format | Read in its documentation, 2026-12-31 |
+|---|---|---|---|
+| Claude Code | `.claude/agents` | Markdown | [sub-agents](https://code.claude.com/docs/en/sub-agents) |
+| Codex | `.codex/agents` | TOML | [subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents) |
+| Qwen Code | `.qwen/agents` | Markdown | its sub-agents page |
+| Antigravity | `.agents/agents`; `~/.gemini/config/agents` | Markdown | [subagents](https://antigravity.google/docs/subagents.md) |
+| Gemini CLI | `.gemini/agents` | Markdown | [subagents](https://geminicli.com/docs/core/subagents) |
+| Kiro | `.kiro/agents` | JSON or Markdown | [configuration reference](https://kiro.dev/docs/custom-agents/configuration-reference) |
+| opencode | `.opencode/agents`; `~/.config/opencode/agents` | Markdown | its agents page |
+| Copilot CLI | `.github/agents`; `~/.copilot/agents` | Markdown | **Not confirmed**: the folders are an assumption |
+
+Pi has no sub-agents. All were tried with files written for the tests, none with files a real tool produced.
+
+The crew remembers its files. When one changes, *Edit crew* says "changed since import", and you take what it says now (role, instructions and model; the permission mode stays yours) or keep your own. **Write as Claude Code agents** does the reverse: one file per member in `.claude/agents` of a project. Files that are there are only replaced after you say so, and `yolo` is not written.
+
 ## Role catalogue and templates
 
 `server/data/roles.json` holds 96 roles in ten domains: core, software, manufacturing, mergers and acquisitions, legal, finance, business, cybersecurity, networking and marketing. A member whose role is a catalogue id takes its name, instructions, spawn permission and portrait from it when you leave them out; a role can also be free text. Changing the file takes effect without a restart, and existing members keep the instructions they were saved with.

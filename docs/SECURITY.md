@@ -40,6 +40,20 @@ A token identifies the calling workspace. With it, the `/agent/*` routes can: re
 
 The scope limits what the `ghostdev` command does. It does not contain an agent: an agent is a process of the same user as the server. It can call the browser routes without any token, type into other sessions, read other sessions' tokens from the state directory, and edit the state files.
 
+### Crews and companies proposed by agents
+
+`crew propose` and `company propose` run without a permission prompt, because they only file a proposal. The text may come from a repository or a web page that got at the agent, so it is untrusted:
+
+- **It creates nothing and starts nothing.** Only the Owner's own page accepts (`POST /crews/proposals/accept`); an agent token, an Editor, a Viewer and a phone through the relay without that role are refused.
+- **It cannot raise itself.** A permission mode above that of the proposing session (above *manual* when that is not known), an agent that spends on an API key or is one of your commands, and limits above the defaults are taken out and listed as asked for, not granted. Each is a click of yours. It cannot ask for access to other projects, for fewer approvals or for a company's budget.
+- **You accept what you read.** The acceptance names the version; one changed meanwhile is refused.
+- **It cannot flood you**: 3 waiting per workspace, 20 in all, 6 an hour.
+- **Files**: `--from` and the import read only agent files inside the project, the workspace and the agent folders of the home folder, 256 KB each, with links resolved first. A session can so learn the names and texts of your own agents in the home folder; it runs as your user and could read them anyway.
+
+What is left: instructions are prose, and a harmful one can read well. Read them; the members' own permission modes and approvals still hold.
+
+The [list of capabilities](agent-cli.md#what-there-is) and the MCP tools made from it grant nothing: they call the same routes with the same token.
+
 ### Ghost, the assistant
 
 [Ghost](assistant.md) is an agent session whose token has one capability more: the `/agent/assistant/*` routes, and `ghostdev msg send` to a workspace of any project. With it Ghost's session can read the state of every workspace and session, read the last lines of any session's terminal (secrets the redaction knows are masked; whatever else is on screen is not), read what agents wrote to the user, start agents in any project (which spends the user's quota), and type messages to any agent.

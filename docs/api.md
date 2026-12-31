@@ -614,6 +614,13 @@ See [crews.md](crews.md).
 | `GET /crews`, `/crews/get`, `/crews/roster` | `id` |
 | `GET /crews/roles`, `/crews/templates` | |
 | `POST /crews/create`, `/update`, `/delete` | crew definition; `{ id }` |
+| `GET /crews/proposals` | What agents propose, newest first. Owner only, as the five below |
+| `POST /crews/proposals/accept` | `{ id, version, crew \| company, assign?, mission?: { title, body, gate?, base? } }` → `{ crew, company, mission, missionError, proposal }`. `409 proposal.changed` when `version` is not the one that waits |
+| `POST /crews/proposals/decline` | `{ id, note? }` |
+| `GET /crews/import`, `POST /crews/import/read` | `project`: agent files found; `{ project, paths, lead? }` → `{ members, source, skipped, notes, added }`, nothing is created |
+| `GET /crews/source` | `id` → `{ files: [{ path, member, format, state: same \| changed \| gone, now? }], at }`. `source: { files: [{ path, member }] }` in create and update links them |
+| `POST /crews/export` | `{ id, project, overwrite? }` → `{ written, exists, dir }` |
+| `GET /capabilities` | What agents can do here; every role |
 | `POST /crews/assign` | `{ crew, project, title, body?, base?, gate? }` or `{ crew, project, task }` |
 | `GET /crews/missions`, `/missions/get`, `/missions/activity` | `crew`, `project`; `id`; `id`, `since`, `limit` |
 | `POST /crews/missions/stop`, `/resume`, `/remove` | `{ id }` |
