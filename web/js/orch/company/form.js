@@ -194,6 +194,7 @@ function formView(root, key, id, onSaved) {
     }
 
     // ---- when ----
+    const day = (at, after) => select([1, 2, 3, 4, 5, 6, 0].map((n) => [String(n), weekdayName(n)]), String(at.day), (v) => { at.day = Number(v); after?.(); });
     const rhythmBox = h('div', { class: 'co-pair' });
     const nextLine = h('p', { class: 'muted', 'aria-live': 'polite' });
     const r = d.rhythm;
@@ -203,7 +204,7 @@ function formView(root, key, id, onSaved) {
       rhythmBox.replaceChildren(field(t('or_coRhythm'), select(RHYTHMS.map((k) => [k, t('or_coEvery_' + k)]), r.kind, (v) => { r.kind = v; paintRhythm(); next(); rhythmBox.querySelector('select')?.focus(); }, { 'data-field': 'rhythm' })),
         ...({
           daily: () => [time()], weekdays: () => [time()],
-          weekly: () => [field(t('or_coDay'), select([1, 2, 3, 4, 5, 6, 0].map((n) => [String(n), weekdayName(n)]), String(r.day), (v) => { r.day = Number(v); next(); })), time()],
+          weekly: () => [field(t('or_coDay'), day(r, next)), time()],
           hours: () => [field(t('or_coHours'), input(r.hours, set('hours'), { type: 'number', min: '1', max: '168', inputmode: 'numeric', class: 'co-number', 'data-field': 'rhythm.minutes' }))],
           cron: () => [field(t('or_coCron'), input(r.cron, set('cron'), { class: 'mono', spellcheck: 'false', 'data-field': 'rhythm.cron' }))], manual: () => [],
         })[r.kind]());
@@ -217,6 +218,14 @@ function formView(root, key, id, onSaved) {
     function paintQuiet() {
       quietBox.hidden = !d.quiet;
       quietBox.replaceChildren(...(d.quiet ? [field(t('or_coQuietFrom'), input(d.quiet.from, (v) => { d.quiet.from = d.lastQuiet.from = v; }, { type: 'time', 'data-field': 'quiet' })), field(t('or_coQuietTo'), input(d.quiet.to, (v) => { d.quiet.to = d.lastQuiet.to = v; }, { type: 'time' }))] : []));
+    }
+
+    const digestBox = h('div', { class: 'co-pair' });
+    function paintDigest() {
+      const at = d.digestAt;
+      // One that the API made something else (say, the 1st of the month) is left as it is.
+      digestBox.hidden = !d.digest || at.kind !== 'weekly';
+      digestBox.replaceChildren(...(digestBox.hidden ? [] : [field(t('or_coDay'), day(at)), field(t('or_coAt'), input(at.time, (v) => { at.time = v; }, { type: 'time', 'data-field': 'digest' }))]));
     }
 
     let asked = 0;
@@ -277,7 +286,7 @@ function formView(root, key, id, onSaved) {
         h('div', { class: 'field-block' }, h('span', { class: 'field-label', text: t('or_coUsageNow') }), meterBox),
         tick(d.afterReset === 'chief', (on) => { d.afterReset = on ? 'chief' : 'hold'; }, t('or_coAfterReset'), t('or_coAfterResetHint')),
         tick(!!d.quiet, (on) => { d.quiet = on ? { ...d.lastQuiet } : null; paintQuiet(); }, t('or_coQuiet'), t('or_coQuietHint')), quietBox),
-      part(t('or_coReports'), t('or_coReportsHint'), tick(d.telegram, (on) => { d.telegram = on; }, t('or_coTelegram'), t('or_coTelegramHint')), tick(d.digest, (on) => { d.digest = on; }, t('or_coWeekDigest'), t('or_coWeekDigestHint'))),
+      part(t('or_coReports'), t('or_coReportsHint'), tick(d.telegram, (on) => { d.telegram = on; }, t('or_coTelegram'), t('or_coTelegramHint')), tick(d.digest, (on) => { d.digest = on; paintDigest(); }, t('or_coWeekDigest'), t('or_coWeekDigestHint')), digestBox),
       h('div', { class: 'form-actions cr-actions' }, id ? null : h('p', { class: 'muted co-calm', text: t('or_coStartsPaused') }), button(id ? t('cancel') : t('or_coBack'), () => { drafts.delete(key); if (id) close(); else chooser(base); }), save));
     el.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -306,6 +315,7 @@ function formView(root, key, id, onSaved) {
     paintObjectives();
     paintRhythm();
     paintQuiet();
+    paintDigest();
     next();
     meters();
     root.replaceChildren(h('div', { class: 'or-head' }, title), el);

@@ -117,6 +117,8 @@ The copy that runs on a machine [added by SSH](machines.md#by-ssh) gets its sett
 | Variable | Default | Meaning |
 |---|---|---|
 | `GHOSTDEV_CREW_MAX` | `12` | Most crew agents at work at once, across all crews |
+| `GHOSTDEV_COMPANY_TICK_MS` | `10000` | How often [companies](companies.md) look at their rhythm and brakes |
+| `GHOSTDEV_COMPANY_TIDY_MS` | `120000` | How long after its cycle a chief's workspace is archived |
 | `GHOSTDEV_AUTO_MAX` | `4` | Most workspaces started by automations working at once |
 | `GHOSTDEV_DELIVERY` | on | `off` stops ghostdev from typing queued messages into agents |
 | `GHOSTDEV_DELIVERY_RETRY_MS` | `2000` | How often a queued message is retried |

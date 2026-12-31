@@ -110,7 +110,7 @@ function settingsOf(company, defaults) {
   return {
     autonomy: from.autonomy, gate: from.gate, telegram: from.telegram, afterReset: from.afterReset, limits: { ...from.limits },
     ceilings: structuredClone(from.ceilings), quiet: from.quiet ? { ...from.quiet } : null, lastQuiet: from.quiet ? { ...from.quiet } : { ...defaults.quiet },
-    rhythm: rhythmOf(company ? company.rhythm.trigger : defaults.rhythm), digest: company ? !!company.digest : true, digestTrigger: company?.digest?.trigger || defaults.digest,
+    rhythm: rhythmOf(company ? company.rhythm.trigger : defaults.rhythm), digest: company ? !!company.digest : true, digestAt: rhythmOf(company?.digest?.trigger || defaults.digest),
   };
 }
 
@@ -125,7 +125,7 @@ export function requestOf(d) {
     name: d.name, purpose: d.purpose, projects: d.projects, autonomy: d.autonomy, gate: d.gate, telegram: d.telegram, afterReset: d.afterReset,
     limits: Object.fromEntries(Object.entries(d.limits).map(([k, v]) => [k, Number(v)])),
     ceilings: { all: { window: Number(d.ceilings.all.window), weekly: Number(d.ceilings.all.weekly) }, services: d.ceilings.services },
-    quiet: d.quiet, rhythm: triggerOf(d.rhythm), digest: d.digest ? d.digestTrigger : null,
+    quiet: d.quiet, rhythm: triggerOf(d.rhythm), digest: d.digest ? triggerOf(d.digestAt) : null,
   };
   const departments = d.departments.map(({ id, crew, name, remit }) => ({ ...(id ? { id } : {}), crew, name, remit }));
   if (d.id) return { path: 'companies/update', body: { id: d.id, ...shared, departments, chief: { crew: d.chief } } };

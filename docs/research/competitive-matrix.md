@@ -145,6 +145,7 @@ Status: **yes**, **partial**, **no**, **unknown** (no source found; not the same
 | Compare results side by side and pick one | yes | partial: inspect each diff by hand [O-PAR] | unknown |
 | Task board with dependencies and human approval | yes | partial: workspace card statuses; tasks with dependencies and decision gates in experimental orchestration, whose panel is "temporarily unavailable" [O-CKPT], [O-ORCH] | partial: inbox bands; "Dex Tickets" shared board on team seats [D-INBOX], [D-PRICING] |
 | Teams of agents with roles and delegation | yes (crews: lead, members, 96 roles, 9 templates, limits) | partial: coordinator and workers (experimental); bots and group chats [O-ORCH], [O-BOTS] | yes: "Dex's agents" with name, role and model, packs by trade [D-DEX] |
+| Standing objectives that an agent plans for on a schedule, with approval and usage ceilings | yes (companies; run with stand-in agents only) | not looked up | not looked up |
 | Messages between agents | yes | yes (`orca orchestration send`) [O-ORCH] | unknown |
 | Command for agents to drive the app | yes (`ghostdev`) | yes (`orca` CLI and skills) [O-CLI] | partial (community panels expose an MCP to tasks) [D-LLMS] |
 | Automations: schedule, interval, manual | yes | yes (presets, cron, RRULE, time zone, precheck command) [O-AUTO] | yes (once, interval from one second, calendar, on a change) [D-AUTO] |

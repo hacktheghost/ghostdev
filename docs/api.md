@@ -274,7 +274,7 @@ The interface no longer uses these; they stay for other clients. Refused for age
 
 ## Events and notices
 
-`GET /events` is a server-sent event stream (at most 64 clients, a ping every 20 s). Event names: `sessions`, `usage`, `accounts`, `workspace`, `workspace-removed`, `project`, `project-removed`, `notice`, `git`, `task`, `task-removed`, `message`, `fanout`, `fanout-removed`, `automation`, `automation-removed`, `automation-run`, `crew`, `crew-removed`, `mission`, `mission-removed`, `mission-activity`, `check-run`, `checks`, `checkpoint`, `timeline`, `chat`, `handoff`, `handoff-removed`, `harness`, `restore`.
+`GET /events` is a server-sent event stream (at most 64 clients, a ping every 20 s). Event names: `sessions`, `usage`, `accounts`, `workspace`, `workspace-removed`, `project`, `project-removed`, `notice`, `git`, `task`, `task-removed`, `message`, `fanout`, `fanout-removed`, `automation`, `automation-removed`, `automation-run`, `crew`, `crew-removed`, `company`, `company-removed`, `mission`, `mission-removed`, `mission-activity`, `check-run`, `checks`, `checkpoint`, `timeline`, `chat`, `handoff`, `handoff-removed`, `harness`, `restore`.
 
 | Path | Notes |
 |---|---|
@@ -606,6 +606,28 @@ See [crews.md](crews.md).
 | `GET /crews/requests` | `mission` |
 | `POST /crews/requests/approve`, `/deny` | `{ mission, id }`, `note?` when denying |
 
+## Companies
+
+See [companies.md](companies.md). Changes are the Owner's; others read the companies whose projects are all shared with them.
+
+| Endpoint | Query or body | Notes |
+|---|---|---|
+| `GET /companies`, `/companies/get` | `id` | With `cycle` (the current one), `departments`, `objectives`, `budget` (`meters`, `brakes`) and `rhythm.nextRun` |
+| `GET /companies/cycles` | `id`, `limit` | `{ cycles, digests }`, newest first |
+| `GET /companies/report` | `id` | `{ report, text }` of the last cycle that has one |
+| `GET /companies/templates` | | `{ templates, defaults }`; `defaults.ranges` has the bounds of the limits |
+| `POST /companies/preview` | `{ trigger?, agents?: [{ agent, model }], ceilings? }` | `{ next, meters }`: the next times of a rhythm, and what those agents' meters say now. Changes nothing |
+| `POST /companies/create` | `{ name, purpose?, projects, departments: [{ crew, name?, remit? }], chief: { crew }, objectives?, autonomy?, gate?, limits?, ceilings?, quiet?, rhythm?, digest?, telegram?, afterReset? }` | Paused. In `objectives`, `department` is an index of `departments`. `ceilings` is `{ all: { window, weekly }, services: { claude: null } }`; `null` works without that meter |
+| `POST /companies/setup` | `{ crews: [{ key, ... }], company }` | Creates crews and company together, or nothing. `crew` in `company` is a key or an id. Up to 2 MB |
+| `POST /companies/update`, `/delete` | `{ id, ... }`, `{ id }` | 409 `company.busy` while it has open missions |
+| `POST /companies/pause`, `/resume`, `/kill` | `{ id }` | `kill` also stops its missions |
+| `POST /companies/cycle` | `{ id }` | A cycle now; the brakes still count. 409 `company.paused`, `company.planWaits`, `company.cycleOpen` |
+| `POST /companies/plan/decide` | `{ id, cycle, approve: [item], veto: [{ id, note? }], order? }` | They start in the order of `approve` |
+| `POST /companies/message` | `{ id, text }` | A word to the chief; `delivered` is `now` or `next` |
+| `POST /companies/objectives/save`, `/remove` | `{ company, id?, title, result, priority, department, autonomy?, status?, progress? }`, `{ company, id }` | |
+
+A brake is `{ code, message, params }`: `quiet`, `limit.day`, `limit.agents`, `department.busy`, `crew.paused`, `crew.gone`, `usage.ceiling`, `usage.reached`, `usage.missing`, `usage.expired`, `usage.stale`, `provider.*`, `machine.*`.
+
 ## Machine
 
 See [machine-guard.md](machine-guard.md). All of it is the Owner's.
@@ -792,6 +814,7 @@ Used by the [`ghostdev` command](agent-cli.md). They need `X-Ghostdev-Agent: <to
 | `/agent/files`, `/agent/files/request` (`id=`, `wait=` up to 25 s) | `/agent/files/request` (`{ what, accept?, max?, optional? }`), `/agent/files/cancel` (`{ id }`), `/agent/files/offer` (`{ paths, note? }`) |
 | `/agent/artifacts`, `/agent/artifacts/get` (`id=`), `/agent/artifacts/comments` (`id=`) | `/agent/artifacts/publish` (`{ path, title?, id? }`), `/agent/artifacts/remove` (`{ id }`) |
 | `/agent/crew` | `/agent/crew/delegate`, `/spawn`, `/report`, `/say` |
+| `/agent/company` (the chief, during its cycle) | `/agent/company/assign`, `/skip`, `/drop`, `/progress`, `/submit` |
 | `/agent/plugins` | |
 | `/agent/checks`, `/agent/checks/run` | `/agent/checks/run` |
 | `/agent/machine`, `/agent/heavy` (`id=`) | `/agent/heavy`, `/agent/heavy/done` |

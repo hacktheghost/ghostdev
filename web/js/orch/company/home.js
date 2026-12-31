@@ -125,7 +125,7 @@ function homeView(root) {
       running ? button(t('or_coCycleNow'), () => act('cycle', { id: c.id }), { icon: 'or-play' }) : null,
       running ? button(t('or_coPause'), () => act('pause', { id: c.id }, t('or_coPaused', { name: c.name })), { icon: 'or-pause' })
         : button(t(starting(c) ? 'or_coStart' : 'or_coResume'), () => resume(c), { kind: 'primary', icon: 'or-play' }),
-      button(t('or_coKill'), () => kill(c), { kind: 'danger', icon: 'or-stop' }),
+      running || c.departments.some((d) => d.open.length) || c.budget.active ? button(t('or_coKill'), () => kill(c), { kind: 'danger', icon: 'or-stop' }) : null,
       iconButton('dots', t('or_coMore'), (e) => openMenu([
         { label: t('or_coSettings'), icon: 'settings', action: () => openCompanyForm(c.id) },
         { label: t('or_coDigestNow'), icon: 'info', disabled: !c.reports.digest, action: () => { open.add('digest'); slots.get('digest')?.querySelector('details')?.setAttribute('open', ''); slots.get('digest')?.scrollIntoView({ block: 'center' }); } },
@@ -275,7 +275,7 @@ function homeView(root) {
       h('div', { class: 'co-cycle-body' },
         e.summary ? h('blockquote', { class: 'co-text co-words' }, h('cite', { text: t('or_coChiefSays') }), e.summary) : null,
         linkLines(t('or_coAssigned'), e.items, (i) => h('li', { class: 'co-line' },
-          h('span', { class: 'co-line-state is-' + i.state, text: t('or_coItem_' + i.state) }), h('span', { class: 'co-line-dept', text: dept(i.department) }), i.mission ? missionLink(i.mission, i.title) : h('span', { text: i.title }),
+          i.mission && crews.missions.has(i.mission) ? missionStatus(crews.missions.get(i.mission).status) : h('span', { class: 'co-line-state is-' + i.state, text: t('or_coItem_' + i.state) }), h('span', { class: 'co-line-dept', text: dept(i.department) }), i.mission ? missionLink(i.mission, i.title) : h('span', { text: i.title }),
           i.despite ? h('span', { class: 'muted', text: t('or_coDespite', { why: i.despite }) }) : null,
           i.state === 'waiting' && i.hold?.length ? h('span', { class: 'co-hold', text: i.hold.map(brakeText).join(' ') }) : null,
           i.note && i.state !== 'started' ? h('span', { class: 'muted', text: i.state === 'vetoed' ? i.note : '' }) : null)),

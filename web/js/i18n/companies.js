@@ -273,7 +273,7 @@ export default {
   or_coTelegram: ['Also on Telegram', 'También en Telegram', 'Também no Telegram', 'Aussi sur Telegram'],
   or_coTelegramHint: ['When Telegram is set up on this server.', 'Si Telegram está configurado en este servidor.', 'Se o Telegram estiver configurado neste servidor.', 'Si Telegram est configuré sur ce serveur.'],
   or_coWeekDigest: ['Weekly summary', 'Resumen de la semana', 'Resumo da semana', 'Résumé de la semaine'],
-  or_coWeekDigestHint: ['Monday at 09:00, unless you change it from the API.', 'Los lunes a las 09:00, salvo que lo cambies por la API.', 'Segunda-feira às 09:00, a menos que você mude pela API.', 'Le lundi à 09:00, sauf changement par l’API.'],
+  or_coWeekDigestHint: ['What moved in the week, what was held back, and what it cost.', 'Qué avanzó en la semana, qué quedó retenido y cuánto costó.', 'O que avançou na semana, o que ficou retido e quanto custou.', 'Ce qui a avancé dans la semaine, ce qui a été retenu, et le coût.'],
   or_coStartsPaused: ['It is created paused. Nothing runs until you start it.', 'Se crea en pausa. Nada se ejecuta hasta que la inicies.', 'É criada em pausa. Nada roda até você iniciar.', 'Elle est créée en pause. Rien ne tourne avant que vous la démarriez.'],
   or_coCreate: ['Create company', 'Crear empresa', 'Criar empresa', 'Créer l’entreprise'],
   or_coBack: ['Back to templates', 'Volver a las plantillas', 'Voltar aos modelos', 'Revenir aux modèles'],
