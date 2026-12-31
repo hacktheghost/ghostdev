@@ -1,0 +1,26 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+[*.rs]
+indent_size = 4
+
+[*.{cmd,bat}]
+end_of_line = crlf
+
+# Two spaces at the end of a line are a line break.
+[*.md]
+trim_trailing_whitespace = false
+
+# Taken as they are: made by others, or read byte by byte in a test.
+[{web/term/vendor,server/test/fixtures,desktop/notices}/**]
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+end_of_line = unset
+indent_size = unset

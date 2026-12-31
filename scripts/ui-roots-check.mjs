@@ -74,15 +74,15 @@ const addByPath = (path, name) => ['--eval', mod('app/shell.js', `m.revealSideba
 const git = (cwd, ...argv) => execFileSync('git', argv, { cwd, stdio: 'pipe' });
 for (const width of widths) {
   const folder = (name) => { const path = join(work, `${name}-${width}`); mkdirSync(path, { recursive: true }); return realpathSync(path); };
-  const plain = folder('colibri'), repo = folder('shop'), notes = folder('notes');
+  const plain = folder('cobalt'), repo = folder('shop'), notes = folder('notes');
   for (const d of ['site', 'agent']) mkdirSync(join(plain, d));
-  writeFileSync(join(plain, 'CLAUDE.md'), '# Colibri\n');
+  writeFileSync(join(plain, 'CLAUDE.md'), '# Cobalt\n');
   writeFileSync(join(notes, 'todo.md'), '- write\n');
   writeFileSync(join(repo, 'index.js'), 'console.log(1);\n');
   git(repo, 'init', '-q', '-b', 'main');
   git(repo, 'add', '-A');
   git(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'first');
-  const name = `Colibri ${width}`;
+  const name = `Cobalt ${width}`;
 
   // ---- the owner's case ----
   shot(width, [...addByPath(plain + '/', name), '--wait', '#folder-allow', ...says('#add-project .form-error', files), '--shot', `${out}-outside`,

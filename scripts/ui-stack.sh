@@ -11,6 +11,7 @@
 #   --fake-usage   usage limits for every meter: a Claude record in the state, with the limit
 #                  of one model reached, a stand-in `agy` on PATH, a stand-in `qwen` whose
 #                  /usage screen shows a plan (75% used) and Qwen usage records in the temporary home, and with --fake-clis a stand-in `codex app-server`
+#   --calm-usage   --fake-usage without a limit reached (the pictures of README.md)
 #   --fake-host    a stand-in Proxmox node under this VM (GHOSTDEV_HOST_STATS_MODULE): a hot CPU
 #                  to show the trouble colours, with load, uptime, temperature and this guest
 #   --fake-load    the resource guard is on and reads what UI_STACK_LOAD says (a JSON file, see
@@ -61,10 +62,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 DESKTOP=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0 RELAY=0 HOST_TERMINAL=0 TTYD=0 SSO=0 FAKE_NPM=0 FAKE_PROVIDER=0 LABEL=ui-stack PUBLISHER="" FAKE_HOST=0 FAKE_SSH=0 FAKE_LOAD=0
+FAKE_USAGE=0 CALM_USAGE=0 FAKE_AGENT=0 DEMO=0 DESKTOP=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0 RELAY=0 HOST_TERMINAL=0 TTYD=0 SSO=0 FAKE_NPM=0 FAKE_PROVIDER=0 LABEL=ui-stack PUBLISHER="" FAKE_HOST=0 FAKE_SSH=0 FAKE_LOAD=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --fake-usage) FAKE_USAGE=1 ;;
+    --calm-usage) FAKE_USAGE=1 CALM_USAGE=1 ;;
     --fake-host) FAKE_HOST=1 ;;
     --fake-load) FAKE_LOAD=1 ;;
     --fake-agent) FAKE_AGENT=1 ;;
@@ -181,8 +183,9 @@ AGY
     const now = Math.floor(Date.now() / 1000);
     const usage = { fiveHour: { pct: 88, resetsAt: now + 3 * 3600 }, sevenDay: { pct: 41, resetsAt: now + 4 * 86400 }, at: Date.now(),
       hits: [{ kind: "model", model: "Fable", resetsAt: now + 6 * 86400, resetsDay: true, at: Date.now() - 2 * 3600 * 1000 }] };
+    if (process.argv[2] === "1") { usage.fiveHour.pct = 34; usage.hits = []; }
     require("fs").writeFileSync(process.argv[1], JSON.stringify({ version: 1, data: { usage } }));
-  ' "$STATE_DIR/state.json"
+  ' "$STATE_DIR/state.json" "$CALM_USAGE"
   # The records Qwen Code keeps: a reported 5-hour window and today's counted requests.
   mkdir -p "$TMP_HOME/.qwen/usage"
   node -e '

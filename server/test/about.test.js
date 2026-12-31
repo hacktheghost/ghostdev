@@ -86,13 +86,13 @@ test('diagnostics name programs and versions, and nothing of the machine or its 
 
 test('a Viewer sees About, and diagnostics without the machine', async (t) => {
   const h = createHarness('gdaboutv-');
-  await auth.setPassword(h.env.GHOSTDEV_STATE_DIR, { user: 'dani', password: 'correct horse battery staple', scrypt: { N: 1 << 14 } });
+  await auth.setPassword(h.env.GHOSTDEV_STATE_DIR, { user: 'nora', password: 'correct horse battery staple', scrypt: { N: 1 << 14 } });
   const app = await h.boot({ GHOSTDEV_AUTH: 'password' });
   t.after(async () => { await app.close(); await h.cleanup(); });
   const cookie = (res) => String(res.headers['set-cookie'][0]).split(';')[0];
   const sign = async (path, body, headers) => cookie(await app.api('POST', path, { body, headers }));
   assert.strictEqual((await app.api('GET', '/about')).status, 401);
-  const owner = await sign('/auth/login', { user: 'dani', password: 'correct horse battery staple' });
+  const owner = await sign('/auth/login', { user: 'nora', password: 'correct horse battery staple' });
   h.repo('mine', { 'README.md': 'x\n' });
   const project = (await app.api('POST', '/projects/add', { body: { path: 'mine' }, headers: { Cookie: owner } })).json;
   const { token } = (await app.api('POST', '/people/invite', { body: { user: 'vera', role: 'viewer', projects: [project.id] }, headers: { Cookie: owner } })).json;

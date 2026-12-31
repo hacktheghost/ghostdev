@@ -4,7 +4,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [3.0.0] - 2026-12-28 (unreleased)
 
-ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-to-v3.md](docs/upgrading-v2-to-v3.md) before upgrading. The [README](README.md#status-of-the-features) says what of each feature was tried and what was not. Real phones, Safari and Firefox have not been tested, and the Docker image has not been built.
+ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-to-v3.md](docs/upgrading-v2-to-v3.md) before upgrading. [docs/status.md](docs/status.md) says what of each feature was tried and what was not. Real phones, Safari and Firefox have not been tested, and the Docker image has not been built.
 
 ### Added
 
@@ -70,6 +70,7 @@ ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-t
 
 ### Changed
 
+- The README is shorter and also in Spanish. What it said moved to [docs/using.md](docs/using.md) and [docs/status.md](docs/status.md), and [docs/README.md](docs/README.md) lists every guide in the order a newcomer needs them.
 - Settings are a dialog with sections, a search field and a page per section on phones, instead of one long popover. The command palette opens a section or a single setting by name. A module adds a section with one `registerSection` call (`web/js/settings/surface.js`).
 - The side panel's tabs have icons and never scroll out of sight: when the names do not fit, the open panel keeps its name, and a menu lists all of them. The order is fixed, and a right click changes it.
 - The top bar folds what does not fit, in order: the host's meters, this machine's meters (one trouble indicator for both), the service meters (one button with the limit that will stop you first, and a panel with all), the machine's name. The search field keeps 300 px.
@@ -81,14 +82,14 @@ ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-t
 - Docker has a second volume for state and publishes a preview port.
 - Windows, with the desktop application: a check, a stopped git hook or an MCP server of the hub no longer leaves processes behind. They run in a Job Object through the new `ghostdev-host exec`, and end with it on completion, cancel, time limit and server stop. A server run by Node alone keeps `taskkill`, which misses what a finished program left ([desktop/README.md](desktop/README.md#commands-the-server-runs-on-windows)).
 
+### Fixed
+
+- An idle agent without hooks could count as busy for four seconds, and its idle time start over, when its screen was read together with others.
+
 ### Security
 
 - `ghostdev-stats.service` no longer sets `NoNewPrivileges`, `RestrictSUIDSGID`, `SystemCallArchitectures` or `RestrictAddressFamilies`, so that terminals it starts behave as normal shells. Details in [docs/SECURITY.md](docs/SECURITY.md).
 - Agent routes are authenticated by per-session tokens. Browser routes still have no authentication of their own: keep the app behind an authenticating proxy.
-
-### Fixed
-
-- An idle agent without hooks could count as busy for four seconds, and its idle time start over, when its screen was read together with others.
 
 ## [2.0.0] - 2026-12-28
 
@@ -161,6 +162,6 @@ First release.
 - Interface in English, Spanish, Portuguese and French.
 - Docker image and native installer.
 
-[3.0.0]: https://github.com/hacktheghost/ghostdev/commits/v3
+[3.0.0]: https://github.com/hacktheghost/ghostdev/compare/0bb8e89...main
 [2.0.0]: https://github.com/hacktheghost/ghostdev/commit/0bb8e89
 [1.0.0]: https://github.com/hacktheghost/ghostdev/commit/a9f5332

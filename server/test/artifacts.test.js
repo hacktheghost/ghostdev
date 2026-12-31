@@ -261,7 +261,7 @@ test('agent tokens open none of the user\'s routes, and the browser none of the 
 test('with the sign-in on, a link needs no session and gives none', async () => {
   const { id } = (await app.get('/artifacts')).artifacts[0];
   const link = await ctx.ok(app.post('/artifacts/share', { id }));
-  await auth.setPassword(app.server.config.stateDir, { user: 'dani', password: 'correct horse battery', scrypt: { N: 1 << 14 } });
+  await auth.setPassword(app.server.config.stateDir, { user: 'nora', password: 'correct horse battery', scrypt: { N: 1 << 14 } });
   app = await ctx.restart({ GHOSTDEV_AUTH: 'password' });
   try {
     const shared = await visit(link.path);
@@ -278,7 +278,7 @@ test('with the sign-in on, a link needs no session and gives none', async () => 
     assert.strictEqual((await visit(link.path, { method: 'POST' })).status, 401);
 
     // The app's own address for its frame needs no cookie either, and ends with the session.
-    const login = await app.api('POST', '/auth/login', { body: { user: 'dani', password: 'correct horse battery' } });
+    const login = await app.api('POST', '/auth/login', { body: { user: 'nora', password: 'correct horse battery' } });
     const Cookie = String(login.headers['set-cookie'][0]).split(';')[0];
     assert.strictEqual((await app.api('POST', '/artifacts/open', { body: { id } })).status, 401);
     const { path } = (await app.api('POST', '/artifacts/open', { body: { id }, headers: { Cookie } })).json;

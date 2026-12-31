@@ -23,7 +23,7 @@ What was looked at in a browser, and what was not, is in [qa/assistant.md](qa/as
 | One per installation | A hidden workspace with the role `assistant`. It is not in `GET /workspaces`, sends no `workspace` events and cannot be created, renamed into or changed through any route |
 | Restart | "Restart Ghost" resumes the agent's conversation where the agent can (`--continue`, or `--resume <id>` for Claude Code); "New conversation" starts clean |
 | After a server restart | The tmux session is still there and is picked up again |
-| After a reboot | Ghost is listed with the sessions to restore ([sessions lost in a reboot](api.md#sessions-lost-in-a-reboot)); the next message starts it and resumes the conversation. If the agent ends at once because it has nothing to resume, it is started plain (`GHOSTDEV_ASSISTANT_RESUME_MS`, 6000 ms by default) |
+| After a reboot | Ghost is listed with the sessions to restore ([sessions lost in a reboot](api.md#sessions-that-can-be-resumed)); the next message starts it and resumes the conversation. If the agent ends at once because it has nothing to resume, it is started plain (`GHOSTDEV_ASSISTANT_RESUME_MS`, 6000 ms by default) |
 | Trust dialog | Claude Code asks once whether it trusts a folder it has not seen. In Ghost's home that question appears in its terminal: "Show Ghost's terminal" in the panel's menu opens it |
 
 The conversation in the panel is the [chat view](chat.md) bound to Ghost's session, so it exists for the agents the chat view can read (Claude Code and Antigravity). With another agent Ghost still works, but its replies show in its terminal only; the panel says so and offers the terminal.

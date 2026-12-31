@@ -1,0 +1,154 @@
+# The checks of the whole product on every pull request and every push to main. The desktop
+# application has a workflow of its own (desktop.yml), which builds the installers on a tag.
+#
+# Actions are pinned to a commit; dependabot proposes the next one (.github/dependabot.yml).
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # release.yml runs the same checks before it publishes a server version.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to a pull request replaces the run of the last one; runs of main all finish.
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  static:
+    name: Scripts and generated files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+      # Every file with a shell in its first line. What is left out, and why: .shellcheckrc
+      - name: shellcheck
+        run: |
+          shellcheck --version
+          git ls-files -z | xargs -0 awk 'FNR == 1 { if (/^#!.*[\/ ](ba)?sh( |$)/) print FILENAME; nextfile }' > "$RUNNER_TEMP/shell-files"
+          cat "$RUNNER_TEMP/shell-files"
+          test -s "$RUNNER_TEMP/shell-files"
+          xargs shellcheck --severity=warning < "$RUNNER_TEMP/shell-files"
+      - name: Files written from the publisher's facts and the version
+        run: |
+          node scripts/publisher.mjs --check
+          node scripts/linux-metadata.mjs --check
+
+  web:
+    name: Interface and Telegram bot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+      - run: node --test web/js/*/test/*.test.js
+      - run: node --test telegram/test/*.test.js
+
+  server:
+    name: Server (Node ${{ matrix.node }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # 20 is the oldest that is supported; 24 is in the Docker image and has node:sqlite.
+        node: [20, 24]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ matrix.node }}
+      # The server has no packages to install. Its tests use these programs, and skip by name
+      # what needs one that is missing.
+      - name: Programs the tests use
+        run: &programs |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends tmux nginx-light gettext-base openssl
+          # Only its program is wanted, not the service the package starts on port 80.
+          sudo systemctl disable --now nginx || true
+          version=1.7.7
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/ttyd" "https://github.com/tsl0922/ttyd/releases/download/$version/ttyd.x86_64"
+          echo "$(awk -v v="$version" '$1 == v && $2 == "ttyd.x86_64" { print $3 }' config/ttyd.sha256)  $RUNNER_TEMP/ttyd" | sha256sum --check
+          sudo install -m 755 "$RUNNER_TEMP/ttyd" /usr/local/bin/ttyd
+          tmux -V; ttyd --version; /usr/sbin/nginx -v; git --version
+      - name: Server tests
+        working-directory: server
+        run: |
+          node --test --test-concurrency=4 --test-timeout=180000 \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=tap --test-reporter-destination="$RUNNER_TEMP/server-tests.tap"
+      - name: Summary (failures and skipped tests)
+        if: always()
+        run: |
+          tap="$RUNNER_TEMP/server-tests.tap"
+          [ -f "$tap" ] || { echo "the tests did not start"; exit 0; }
+          {
+            echo "### Server, Node ${{ matrix.node }}"
+            echo '```'
+            grep -E '^# (tests|pass|fail|cancelled|skipped|todo) ' "$tap" || true
+            echo "---- failed ----"
+            grep -E '^ *not ok ' "$tap" | grep -v ' # TODO' || true
+            echo "---- skipped ----"
+            grep -E '^ *ok .* # SKIP' "$tap" || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: server-tests-linux-node${{ matrix.node }}
+          path: ${{ runner.temp }}/server-tests.tap
+          if-no-files-found: ignore
+          retention-days: 7
+
+  installer:
+    name: Installer and terminal launcher
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+      - name: Programs the tests use
+        run: *programs
+      # Both work in a folder of their own; nothing is installed on the runner.
+      - run: bash install/test/install.test.sh
+      - run: bash config/test/ghostdev-ttyd.test.sh
+
+  windows:
+    name: Server on Windows
+    uses: ./.github/workflows/server-tests-windows.yml
+
+  # The one check to require in the rules of main: it is green only when all of the above are,
+  # and its name stays the same when a job is added or a Node version changes.
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [static, web, server, installer, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done

@@ -46,6 +46,7 @@ node scripts/ui-shot.mjs [URL] [options] [steps]
 |---|---|
 | `--width 1440,390` | Widths, one pass each. Default 1440 |
 | `--height N` | Viewport height |
+| `--scale N` | Device pixels per CSS pixel. Default 1; 2 for a sharp picture of a phone |
 | `--out PREFIX` | Screenshot at the end of each pass, `PREFIX-WIDTH.png` |
 | `--full` | The whole document, not only the viewport |
 | `--timeout MS` | For the whole run. Default 60000 |

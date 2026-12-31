@@ -51,11 +51,11 @@ test('off by default: no connection, nothing written, and pairing says so', asyn
 
 test('a paired phone uses the API, sends files, follows events and loads the app; the relay sees none of it', async () => {
   const { relay, app } = await stack();
-  const phone = await paired(app, { name: 'Dani <b>phone</b>' });
+  const phone = await paired(app, { name: 'Nora <b>phone</b>' });
   assert.strictEqual(phone.welcomes[0].label, 'devbox');
-  assert.deepStrictEqual((await devices(app)).map((d) => [d.name, d.connected]), [['Dani bphoneb', true]]);
+  assert.deepStrictEqual((await devices(app)).map((d) => [d.name, d.connected]), [['Nora bphoneb', true]]);
   const notice = (await app.get('/notices')).find((x) => x.code === 'relay.paired');
-  assert.deepStrictEqual(notice.params, { device: 'Dani bphoneb' });
+  assert.deepStrictEqual(notice.params, { device: 'Nora bphoneb' });
 
   const page = await phone.fetch('/');
   assert.strictEqual(page.status, 200);
@@ -84,7 +84,7 @@ test('a paired phone uses the API, sends files, follows events and loads the app
 
   const passed = Buffer.concat(relay.seen.map(([, bytes]) => bytes));
   assert.ok(passed.length > 2 * body.length, 'the relay did carry the file, both ways');
-  for (const word of [marker, 'sessions', 'ghostdev', 'text/event-stream', 'devbox', 'Dani', '"k":"http"', '/api/']) assert.ok(!passed.includes(word), `the relay saw "${word}"`);
+  for (const word of [marker, 'sessions', 'ghostdev', 'text/event-stream', 'devbox', 'Nora', '"k":"http"', '/api/']) assert.ok(!passed.includes(word), `the relay saw "${word}"`);
   // Ciphertext does not compress.
   assert.ok(require('zlib').deflateSync(passed.subarray(0, 1 << 20)).length > (1 << 20) * 0.999);
 });
@@ -293,12 +293,12 @@ test('the relay goes away and comes back: both ends find each other again', asyn
 
 test('with the sign-in on: pairing needs it, the phone\'s key stands for it, and signing out everywhere unpairs', async () => {
   const state = P.join(h.env.GHOSTDEV_STATE_DIR, 'auth');
-  const set = (password) => auth.setPassword(state, { user: 'dani', password, scrypt: { N: 1 << 14 } });
+  const set = (password) => auth.setPassword(state, { user: 'nora', password, scrypt: { N: 1 << 14 } });
   await set('correct horse battery');
   const relay = later(await startRelay());
   const app = later(await h.boot({ GHOSTDEV_WEB_ROOT: WEB, GHOSTDEV_STATE_DIR: state, GHOSTDEV_AUTH: 'password', GHOSTDEV_RELAY_URL: relay.url, GHOSTDEV_RELAY_TOKEN: TOKEN }));
   const signIn = async (password) => {
-    const res = await app.api('POST', '/api/auth/login', { body: { user: 'dani', password } });
+    const res = await app.api('POST', '/api/auth/login', { body: { user: 'nora', password } });
     assert.strictEqual(res.status, 200, res.text);
     return { Cookie: res.headers['set-cookie'][0].split(';')[0] };
   };
@@ -311,7 +311,7 @@ test('with the sign-in on: pairing needs it, the phone\'s key stands for it, and
   }
   const phone = await paired(site);
   const status = await phone.fetch('/api/auth/status');
-  assert.deepStrictEqual([status.json.authenticated, status.json.user], [true, 'dani']);
+  assert.deepStrictEqual([status.json.authenticated, status.json.user], [true, 'nora']);
   assert.strictEqual((await phone.fetch('/api/sessions')).status, 200);
   // The phone cannot let others in, put others out, or read the cookie that is used for it.
   for (const path of ['pair', 'pair/cancel', 'revoke', 'rotate']) assert.strictEqual((await phone.fetch(`/api/relay/${path}`, { method: 'POST', body: {} })).json.code, 'relay.fromPhone', path);

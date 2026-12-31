@@ -19,7 +19,7 @@ The script writes the facts into the files that need them literally and prints w
 | `legalName` | none | Registered name. When there is one it replaces `publisher` in the copyright line and the packages |
 | `copyrightYear` | `2026` | `2026` or `2026-2027` |
 | `website` | none | `https` address. Also the home page of the Linux packages |
-| `supportUrl`, `supportEmail` | none | Where **Report a problem** leads, and [SUPPORT.md](SUPPORT.md) |
+| `supportUrl`, `supportEmail` | none | Where **Report a problem** leads, [SUPPORT.md](SUPPORT.md), and reports under the [code of conduct](../CODE_OF_CONDUCT.md) |
 | `securityUrl`, `securityEmail` | none | Private contact in [SECURITY.md](../SECURITY.md) |
 | `repository` | GitHub | Source code |
 | `signed` | `false` | `true` once the installers are signed. Until then About, [SUPPORT.md](SUPPORT.md) and the desktop README say *unsigned preview* |

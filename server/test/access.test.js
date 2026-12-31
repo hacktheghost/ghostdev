@@ -20,7 +20,7 @@ const { needsSqlite, sqlitePath, sqliteExec, sqliteAll } = require('./helpers/da
 const h = createHarness('gdaccess-');
 const STATE = h.env.GHOSTDEV_STATE_DIR;
 const CLI = P.join(__dirname, '..', '..', 'bin', 'ghostdev');
-const OWNER = 'dani', PASSWORD = 'correct horse battery staple';
+const OWNER = 'nora', PASSWORD = 'correct horse battery staple';
 const HOUR = 3600 * 1000;
 const needsTtyd = (WIN || HOST_BACKEND || !whichSync('ttyd', process.env.PATH)) && 'needs tmux and ttyd';
 
@@ -456,7 +456,7 @@ test('an invitation works once, for a while, and only its hash is kept', async (
   assert.ok(!JSON.stringify(people).includes('hash'));
   assert.strictEqual((await app.api('POST', '/auth/invite', { body: { token } })).status, 410);
   // A name is taken once, the owner's too, whatever the capitals.
-  for (const user of ['ana', 'ANA', OWNER, 'Dani']) assert.strictEqual((await owner.post('/people/invite', { user, role: 'viewer', projects: [mine.id] })).json.code, 'people.taken');
+  for (const user of ['ana', 'ANA', OWNER, 'Nora']) assert.strictEqual((await owner.post('/people/invite', { user, role: 'viewer', projects: [mine.id] })).json.code, 'people.taken');
   await gone({ id: people.find((p) => p.user === 'ana').id });
 
   const late = await invite('late', 'viewer', [mine.id], { hours: 1 });

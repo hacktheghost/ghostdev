@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A security problem
+    url: https://github.com/hacktheghost/ghostdev/security/policy
+    about: Do not describe it in an issue. The policy says how to report it.
+  - name: A question, or help with your setup
+    url: https://github.com/hacktheghost/ghostdev/discussions
+    about: Ask in Discussions. Look at the documentation first, it may be there.
+  - name: Documentation
+    url: https://github.com/hacktheghost/ghostdev/blob/main/docs/README.md
+    about: The guides, in the order a newcomer needs them.

@@ -3,16 +3,16 @@ import assert from 'node:assert/strict';
 import { baseName, rootOf, toAbsolute, toRelative } from '../files/paths.js';
 
 const A = 'r0123456789', B = 'rabcdef0123';
-const unix = { root: '/home/dev', roots: [{ id: A, path: '/opt/colibri' }, { id: B, path: '/opt/colibri/site' }] };
+const unix = { root: '/home/dev', roots: [{ id: A, path: '/opt/cobalt' }, { id: B, path: '/opt/cobalt/site' }] };
 
 test('paths of the main root are as ever; others carry their root', () => {
   assert.equal(toRelative(unix, '/home/dev'), '');
   assert.equal(toRelative(unix, '/home/dev/code/app'), 'code/app');
-  assert.equal(toRelative(unix, '/opt/colibri/'), '//' + A);
-  assert.equal(toRelative(unix, '/opt/colibri/agent/x.js'), `//${A}/agent/x.js`);
-  assert.equal(toRelative(unix, '/opt/colibri/site/i.html'), `//${B}/i.html`, 'the closest root');
-  for (const path of ['/home/developer', '/opt/colibri2/x', '/etc', '', null]) assert.equal(toRelative(unix, path), null);
-  for (const path of ['/home/dev/code/app', '/home/dev', '/opt/colibri', '/opt/colibri/agent/x.js']) assert.equal(toAbsolute(unix, toRelative(unix, path)), path);
+  assert.equal(toRelative(unix, '/opt/cobalt/'), '//' + A);
+  assert.equal(toRelative(unix, '/opt/cobalt/agent/x.js'), `//${A}/agent/x.js`);
+  assert.equal(toRelative(unix, '/opt/cobalt/site/i.html'), `//${B}/i.html`, 'the closest root');
+  for (const path of ['/home/developer', '/opt/cobalt2/x', '/etc', '', null]) assert.equal(toRelative(unix, path), null);
+  for (const path of ['/home/dev/code/app', '/home/dev', '/opt/cobalt', '/opt/cobalt/agent/x.js']) assert.equal(toAbsolute(unix, toRelative(unix, path)), path);
   assert.equal(rootOf(`//${A}/x/y`), '//' + A);
   assert.equal(rootOf('//' + A), '//' + A);
   assert.equal(rootOf(A + '/x'), '');
@@ -34,5 +34,5 @@ test('Windows: either slash, any case, and drive roots', () => {
 });
 
 test('the name a path suggests', () => {
-  assert.deepEqual(['/opt/colibri/', 'D:\\work\\app\\', '~/code/app', '/', 'a\\b'].map(baseName), ['colibri', 'app', 'app', '/', 'a\\b']);
+  assert.deepEqual(['/opt/cobalt/', 'D:\\work\\app\\', '~/code/app', '/', 'a\\b'].map(baseName), ['cobalt', 'app', 'app', '/', 'a\\b']);
 });

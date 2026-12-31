@@ -18,3 +18,6 @@ target/
 
 # written when a package is built (scripts/build-info.mjs)
 /server/build.json
+
+# notes about one installation or one machine; never published
+/.local/
