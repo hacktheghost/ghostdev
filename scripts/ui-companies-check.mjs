@@ -175,6 +175,14 @@ for (const width of widths) {
     d.companies.clear(); d.status.state = 'loading'; home.openCompanies(${JSON.stringify(held.id)}); await new Promise((r) => setTimeout(r, 200)); await d.load(); await new Promise((r) => setTimeout(r, 400));`), ...read(`document.querySelector('.co-pick').value`));
   expect('a company opened before the list has come is the one that shows', early.some((v) => v.at === held.id), early);
 
+  // ---- two companies that look alike: a button acts on the one that is shown ----
+  await api('POST', '/companies/resume', { id: held.id });
+  await until('both run', async () => [await get(), await api('GET', `/companies/get?id=${held.id}`)], (v) => v.every((x) => x.state === 'running'));
+  browser(width, ...open(c.id), '--wait', '.co-tools .btn', ...evaluate(`const pick = document.querySelector('.co-pick'); pick.value = ${JSON.stringify(held.id)}; pick.dispatchEvent(new Event('change', { bubbles: true })); await new Promise((r) => setTimeout(r, 500));`),
+    '--click', '.co-tools .btn:nth-child(2)', '--sleep', '900');
+  expect('Pause pauses the company chosen in the list', (await api('GET', `/companies/get?id=${held.id}`)).state === 'paused');
+  expect('and leaves the one shown before alone', (await get()).state === 'running');
+
   // ---- stop everything ----
   browser(width, ...open(c.id), '--click', '.co-tools .btn.danger', '--sleep', '500', ...show(width, '16-kill'), '--click', 'dialog[open] .btn.danger', '--wait', '.co-banner.is-killed', '--sleep', '600', ...show(width, '17-killed'));
   c = await until('everything stopped', get, (v) => v.state === 'paused' && v.killedAt && !v.budget.active);

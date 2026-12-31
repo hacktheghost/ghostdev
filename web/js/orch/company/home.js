@@ -54,6 +54,7 @@ function homeView(root) {
   let cycles = null;       // { id, list, digests }
   let asked = 0;
   let busy = false;
+  let shown = null;       // the company the page was painted for
   const company = () => data.companies.get(prefs.id) || null;
 
   async function run(work, done) {
@@ -372,6 +373,16 @@ function homeView(root) {
           : stateBlock(t(isOwner() ? 'or_coEmpty' : 'or_coEmptyShared'), { art: 'crews-empty', detail: isOwner() ? t('or_coEmptyMore') : '', actions: isOwner() ? [button(t('or_coNew'), newCompany, { kind: 'primary' })] : [] });
       if (!instead.firstElementChild?.isEqualNode(next)) instead.replaceChildren(next);
       return;
+    }
+    // What looks the same is kept (put), and its buttons act on the company they were made for:
+    // another company starts from nothing, or "Run a cycle" would run the one shown before.
+    if (shown !== c.id) {
+      shown = c.id;
+      for (const node of slots.values()) node.remove();
+      slots.clear();
+      tools.replaceChildren();
+      tellBox.remove();
+      draft = null;
     }
     const now = c.id + (c.cycle ? c.cycle.id : '');
     if (heard !== now) { heard = now; loadCycles(c.id); }
