@@ -72,9 +72,9 @@ const disabled = (yes) => eventually(`${q('#br-choose')}.disabled === ${yes}`, `
 const noDialog = eventually(`!${q('dialog[open]')}`, 'the dialogs to close');
 const goTo = (path) => ['--click', '#br-path', '--type', path, '--key', 'Enter', ...at(path)]; // focus selects what is there
 const sidebar = ['--eval', mod('app/shell.js', `m.revealSidebar(); return 'sidebar';`), '--sleep', '400'];
-// The buttons above the list; on a phone they are the second and the third entry of the menu of "Workspaces".
+// The buttons above the list; on a phone they are the second and the third action of the menu of "Workspaces".
 const press = (width, id) => (Number(width) > 480 ? ['--click', '#' + id]
-  : ['--click', '#more-workspaces', '--sleep', '200', '--eval', `[...document.querySelectorAll('.menu button')][${id === 'side-open-folder' ? 1 : 2}].click()`]);
+  : ['--click', '#more-workspaces', '--sleep', '200', '--eval', `[...document.querySelectorAll('.menu [role=menuitem]')][${id === 'side-open-folder' ? 1 : 2}].click()`]);
 // Nothing sticks out, and with a finger nothing is too small for one.
 const fits = eventually(`(() => { const d = ${q('#browse-folder')}; const box = d.getBoundingClientRect();
   const coarse = matchMedia('(pointer: coarse)').matches;

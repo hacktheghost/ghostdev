@@ -147,7 +147,7 @@ try {
     const l = p.loadLayout(${JSON.stringify(ws.id)}); return T.groups(l.root).map((g) => g.tabs.map((id) => [id, l.tabs.get(id).session])); })`);
   const texts = () => page.evaluate(`[...document.querySelectorAll('.content.on .stopped-view')].map((e) => e.innerText.replace(/\\s+/g, ' '))`);
   const press = (selector, text) => page.evaluate(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(selector)})].find((x) => x.innerText.trim() === ${JSON.stringify(text)}); if (!b) return false; b.click(); return true; })()`);
-  await page.wb(`wb.openSession('${loose}')`);
+  await page.wb('wb.newLooseSession()'); // opening a name that does not exist makes nothing
   await wait('the loose shell', () => sessions().includes(loose));
   await page.open(one);
   await page.wb(`wb.openSession(${JSON.stringify(two)}); wb.split('right')`);
