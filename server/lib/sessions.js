@@ -240,11 +240,12 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
 
   // What its screen says that its state does not: 'draft', something typed there and not sent
   // (where the input line can be read), 'question', an approval of an agent without hooks; or null.
-  async function draft(s) {
+  async function draft(s, unread = null) {
     const record = launches.get(s);
     if (!running(record) || !record.paneId) return null;
     const screen = await tmux.captureStyled(record.paneId).catch(() => null);
-    const hazard = screen === null ? null : typingHazard(record.detect, screen, screenOf(record.agent));
+    if (screen === null) return unread;
+    const hazard = typingHazard(record.detect, screen, screenOf(record.agent));
     return hazard === 'draft' || hazard === 'bash-mode' ? 'draft' : hazard === 'approval' ? 'question' : null;
   }
 
@@ -262,11 +263,13 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
   // End the agent of session `s` and close the session. The CLI is asked to leave by its own
   // command when it sits at an empty prompt, and gets `waitMs` for it; one that is at work, shows
   // a dialog or has no such command is closed with its session. `onlyIdle`: do nothing when it is
-  // at work or asks something. -> { closed, asked, exited } (`closed: false`: left as it was)
+  // at work, asks something, has unsent words at its prompt or its screen cannot be read.
+  // -> { closed, asked, exited } (`closed: false`: left as it was)
   async function end(s, { onlyIdle = false, waitMs = 5000 } = {}) {
     snapshot.invalidate();
     const seen = (await snapshot()).find((x) => x.name === s);
     if (seen && onlyIdle && (seen.state === 'busy' || seen.state === 'perms')) return { closed: false, asked: false, exited: false };
+    if (seen && onlyIdle && await draft(s, 'unread')) return { closed: false, asked: false, exited: false };
     const record = launches.get(s);
     const quit = seen && seen.state === 'input' && running(record) ? quitOf(record.agent) : null;
     let asked = false, exited = false;
@@ -274,8 +277,9 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
       closing(s); // where the session ends with its program, it is not a lost one
       const typed = await deliver({ s, text: quit }).catch(() => ({}));
       asked = typed.delivered === true;
-      // It went to work, asks something or is being typed into since it was looked at.
-      if (onlyIdle && ['busy', 'perms', 'active', 'draft', 'bash-mode', 'approval'].includes(typed.reason)) return { closed: false, asked, exited };
+      // It went to work, asks something or is being typed into since it was looked at, or its
+      // screen could not be read ('gone': if it really is, the next look finds no session).
+      if (onlyIdle && !asked && [undefined, 'gone', 'busy', 'perms', 'active', 'draft', 'bash-mode', 'approval'].includes(typed.reason)) return { closed: false, asked, exited };
       for (const until = Date.now() + waitMs; asked && !exited && Date.now() < until;) {
         await new Promise((resolve) => setTimeout(resolve, 100));
         await launches.refreshExits();
@@ -289,7 +293,7 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
 
   return {
     list: snapshot,
-    draft,
+    draft: (s) => draft(s),
     end,
     // The same, asked of the terminal backend now: for a page that is about to reconnect.
     listNow: () => { tmux.list.invalidate(); snapshot.invalidate(); return snapshot(); },

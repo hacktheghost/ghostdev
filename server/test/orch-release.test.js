@@ -21,14 +21,24 @@ test.before(async () => { t = await createCrewBox('gdrel-', ENV); });
 test.after(async () => { await t.cleanup(); clis.remove(); });
 
 const sessionsOf = async (id) => (await t.ws(id)).sessions;
-const released = (id, name) => waitFor(async () => { const r = await t.row(id, name); return r.released && r.state === 'released' && r; }, { what: `${name} released` });
+const released = async (id, name, timeout = 15000) => {
+  let r = null;
+  try {
+    return await waitFor(async () => { r = await t.row(id, name); return r.released && r.state === 'released' && r; }, { what: `${name} released`, timeout });
+  } catch (e) { throw new Error(`${e.message}: ${JSON.stringify([r.state, r.releaseHold, r.releaseAt, r.idleSince, r.queued, Date.now()])}`); }
+};
 const stays = async (id, name, ms = GRACE * 2) => {
   await sleep(ms);
   const r = await t.row(id, name);
   assert.strictEqual(r.released, null, JSON.stringify(r.released));
   return r;
 };
-const holds = (id, name, hold) => waitFor(async () => (await t.row(id, name)).releaseHold === hold, { what: `${name} held by ${hold}` });
+const holds = async (id, name, hold) => {
+  let r = null;
+  try {
+    return await waitFor(async () => { r = await t.row(id, name); return r.releaseHold === hold; }, { what: `${name} held by ${hold}` });
+  } catch (e) { throw new Error(`${e.message}: ${JSON.stringify([r.state, r.releaseHold, r.releaseAt, r.idleSince, r.released, Date.now()])}`); }
+};
 const release = (who, body) => t.agent(who, 'POST', '/agent/crew/release', body);
 const argv = (session) => JSON.parse(fs.readFileSync(P.join(t.box.fakeDir, `${session}.argv`), 'utf8'));
 
@@ -142,12 +152,32 @@ test('not while: open work, a turn, a question of its own, work of a colleague, 
 test('not while something is typed there and not sent', async () => {
   const { mission, builder } = await finished({ after: 40 }, { builder: { agent: 'claude' } });
   await waitFor(async () => (await t.get('/sessions')).find((s) => s.name === builder.session && s.state === 'input'), { what: 'the prompt' });
+  // The stand-in draws its box once, a moment after its turn: what is typed before shows above it.
+  await waitFor(async () => /❯\s*\n─/.test((await t.get(`/sessions/peek?s=${builder.session}&lines=30`)).text), { what: 'the box' });
   await ok(t.post('/sessions/send', { s: builder.session, text: 'half a sentence', enter: false }));
   await holds(mission.id, 'builder', 'draft');
   await stays(mission.id, 'builder', 1000);
   assert.strictEqual((await sessionsOf(builder.id)).length, 1);
   assert.strictEqual((await t.row(mission.id, 'builder')).releaseHold, 'draft');
   assert.deepStrictEqual((await ok(t.post('/crews/missions/release', { id: mission.id, which: 'finished' }))).kept.map((k) => k.reason), ['draft']);
+});
+
+test('not while its screen cannot be read', async () => {
+  const { tmux } = t.app().server.app.parts;
+  const read = tmux.captureStyled;
+  const { mission, builder } = await finished({ after: 5 }, { builder: { agent: 'claude' } });
+  let asked = 0;
+  tmux.captureStyled = async (pane) => {
+    if (pane !== t.app().server.app.parts.launches.get(builder.session).paneId) return read(pane);
+    asked++;
+    throw new Error('no answer');
+  };
+  try {
+    await waitFor(() => asked > 1, { what: 'a look at its screen' });
+    await stays(mission.id, 'builder', 500);
+    assert.strictEqual((await sessionsOf(builder.id)).length, 1);
+  } finally { tmux.captureStyled = read; }
+  await released(mission.id, 'builder');
 });
 
 test('not while a check of its work runs', async () => {
@@ -309,7 +339,7 @@ test('the end of a mission releases everybody, the lead after its own grace, and
   assert.strictEqual((await t.row(mission.id, 'builder')).merged, true);
   assert.deepStrictEqual((await t.activity(mission.id, 'archived')).map((e) => e.member.ws), [merged.id]);
 
-  await released(mission.id, 'lead');
+  await released(mission.id, 'lead', 60000); // four reports are typed in first, one turn each
   assert.strictEqual((await t.mission(mission.id)).sessionsClosed, 5);
   assert.strictEqual((await sessionsOf(lead.id)).length, 0);
 
