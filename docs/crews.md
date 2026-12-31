@@ -10,7 +10,7 @@ A [company](companies.md) assigns missions to crews on its own, toward objective
 
 ## Delegation
 
-Inside a mission, agents use [`ghostdev`](agent-cli.md#in-a-crew-mission): `crew`, `crew say`, `delegate`, `spawn`, `report`. A refusal says what to do instead.
+Inside a mission, agents use [`ghostdev`](agent-cli.md#in-a-crew-mission): `crew`, `crew say`, `crew release`, `delegate`, `spawn`, `report`. A refusal says what to do instead.
 
 Mission states: `planning`, `running`, `review` (waiting for your approval, with `gate: human`), `done`, `stopped`, `failed`. Stopping a mission blocks new delegations, holds its messages and asks members to summarise; it archives nothing. It can be resumed.
 
@@ -28,6 +28,51 @@ Mission states: `planning`, `running`, `review` (waiting for your approval, with
 `GHOSTDEV_CREW_MAX` (12) limits crew agents at work across all crews. A repeated brief and delegation loops are refused.
 
 With `autoAllowCrewCommands` on, an agent can run the project's checks, hand work to a member with a wider permission mode than its own lead, and write to other agents, all without asking. These limits and approvals are workflow guards, not security boundaries. Read [SECURITY.md](SECURITY.md#agents-running-without-asking).
+
+## Closing agents that are no longer in use
+
+An agent that has finished keeps a session, a process and memory. ghostdev **releases** it: its session ends and its place under the limits is free. Its workspace, branch, uncommitted files, report and transcript stay. It is **woken** when it is needed again.
+
+| Setting (crew editor, `release`) | Default | Values |
+|---|---|---|
+| `after`: members and helpers | 10 minutes | 0 (at once) to 1440, or `null` (never) |
+| `leadAfter`: the lead, once the mission is over | 30 minutes | the same |
+| `archiveHelpers`: archive merged workspaces of helpers when a mission finishes | on | |
+| `archiveMembers`: the same for named members | off | |
+
+Crews saved before these settings existed use the defaults.
+
+**During a mission** a member or helper is released `after` minutes from its last report, message or turn, once every task it was given is finished and reported. It is not released while:
+
+- it is in a turn, has background work, or shows a permission prompt or a question;
+- work it delegated is unfinished, or another open task on the board is assigned to it;
+- a question it sent to you or to the lead has no answer (to you: any message with a question mark, or sent after its last report);
+- a message is on its way to it, or something is typed at its prompt and not sent;
+- a check or a review of its work is waiting or running.
+
+The lead is told in one line, with the number of uncommitted files. You are not notified; it is in the activity.
+
+**When a mission ends** members and helpers are released at once, and the lead `leadAfter` minutes later; talking to the lead starts its time again. One in the middle of a turn has up to two minutes to end it, and after a stop to send its summary. The lead of an open mission, or one in review, is never released. With `after` at never, nobody is released at the end either. The mission's summary says how many sessions were closed. What you start in those workspaces afterwards is yours and is left alone.
+
+**By hand.** In the mission view: "Release" and "Wake" on each card, "Release finished" and "Release all" for the mission. The lead has `ghostdev crew release <name>`, `--finished` or `--all`. Neither closes an agent at work unless you confirm (`--force`), which cancels its open tasks.
+
+**Waking.** Delegating to a released agent wakes it; so does "Wake", or a message from you to it. It starts in the same workspace, in the same conversation when its CLI can resume an exact one ([resume.md](resume.md)); otherwise, or if the CLI refuses that conversation in its first ten seconds, in a new one with a briefing that lists what it had done. Waking needs a free place (`maxActive`, and the company's own limit) but does not count as another agent started.
+
+A wake is a start like any other: the [resource guard](machine-guard.md) may refuse it, and so may the cap of a [model provider](providers.md#caps). "Wake" then says why, with **Start anyway** where the guard allows it. A delegation waits in the queue when the machine is the reason. When it was a message from you, the message is kept, the agent's card says why it is not woken yet, and it is tried again every ten seconds.
+
+**How a session ends.** An agent at an empty prompt is asked to leave with its CLI's own command (`/exit` in Claude Code and Antigravity; `/quit` in Codex, Gemini CLI, Qwen Code and Kiro) and has five seconds; then the session is closed. Other agents, any that is at work when you force it, and one the resource guard has frozen, are just closed. Your own shells in that workspace are not touched.
+
+**Merged workspaces.** A released agent whose branch is contained in the lead's branch or in the base, with nothing uncommitted, is marked "merged: can be archived". When a mission finishes (`done` or `failed`), those are archived as the settings say, unless a terminal is open there. Archiving keeps the folder and the branch. Nothing is ever deleted.
+
+**After a server restart** the time goes on from where it was. Members that had finished are not offered to be resumed.
+
+**The first hour on a server that already had missions.** The first time a version that does all this starts, nothing is closed or archived by itself for 60 minutes. Within five minutes you get one notice that says who would be closed and when, and the same list stands above "Not in use" and "Crews" until the hour is over or you press "Understood". **Keep** on a crew sets both its times to never; "Undo", or the crew editor, brings them back. Closing by hand works during that hour. Restarting the server does not start it again. A new server has no such hour.
+
+### Not in use
+
+"Not in use" in the sidebar (shown with a count when there is something) lists the agents nobody needs: finished members, leads of missions that are over, and any other agent that has sat at its prompt for longer than the time you choose there (one hour by default). You close one or all; nothing on that list is closed without you, except what the rules above close. A session on screen, waiting for you, with a message or a check pending is not listed. Each one is looked at again before it is closed.
+
+The Owner can do all of this. An Editor can release, wake and close in the workspaces shared with them, where they may already end sessions; releasing a whole mission is the Owner's.
 
 ## Role catalogue and templates
 

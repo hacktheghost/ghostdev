@@ -89,6 +89,16 @@ export async function answerRequest(action, mission, id, note) {
   upsertMission(result);
 }
 
+/** Close the sessions of agents that are no longer needed: { which: 'finished' | 'all' } or { ws }. */
+export async function releaseAgents(id, what, force = false) {
+  const result = await post(what.ws ? 'crews/members/release' : 'crews/missions/release', { id, ...what, force }, { timeout: 60000 });
+  upsertMission(result.mission);
+  return result;
+}
+export async function wakeAgent(id, ws) {
+  upsertMission(await post('crews/members/wake', { id, ws }, { timeout: 60000 }));
+}
+
 export const waitingApprovals = () => [...missions.values()].reduce((n, m) => n + (m.requests?.length || 0), 0);
 
 let started = false;

@@ -22,7 +22,7 @@ Roles, projects and what is enforced are the same in both.
 | Database panel | yes | browse, run statements, export, within what the connection allows | browse the connections that only read |
 | Files for agents | yes | drop, and take what agents offer; answering an agent's request is the Owner's | no |
 | Preview of a dev server | yes | yes | no |
-| Crews and missions | yes | look; approve a mission that waits for review | look |
+| Crews and missions | yes | look; approve a mission that waits for review; release or wake one of its agents, and close agents not in use | look |
 | Companies of agents | yes | look, when all its projects are shared with them | same |
 | Add or change a connection, a crew, a mission or a company; share links of artifacts | yes | no | no |
 | Agent browser, fan-out, handoff, automations, Ghost, notifications to a device, usage limits | yes | no | no |

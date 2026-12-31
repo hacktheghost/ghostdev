@@ -24,7 +24,7 @@ function createPressure({ app, crews, missions, dispatch }) {
       const m = missions.all().filter((x) => missions.entryOf(x, workspaceId)).sort((a, b) => Number(missions.isOpen(b)) - Number(missions.isOpen(a)) || b.createdAt - a.createdAt)[0];
       if (!m) return null;
       const crew = crews.peek(m.crew);
-      return { crew: m.crewName, crewId: m.crew, mission: m.id, name: missions.entryOf(m, workspaceId).name, lead: m.lead === workspaceId, paused: !!(crew && crew.paused) };
+      return { crew: m.crewName, crewId: m.crew, mission: m.id, name: missions.entryOf(m, workspaceId).name, lead: m.lead === workspaceId, paused: !!(crew && crew.paused), leaving: missions.parts.release.releasing(workspaceId) };
     },
     queue: () => open().flatMap((m) => m.delegations.filter((d) => d.state === 'queued').map((d) => ({
       kind: 'delegation', id: d.id, mission: m.id, crew: m.crewName, name: d.name, title: d.title, since: d.createdAt, why: waitingFor.get(d.id) || null

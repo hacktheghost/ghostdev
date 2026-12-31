@@ -39,6 +39,8 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--resume' || a === '--continue') { resume = true; if (a === '--resume' && args[i + 1] && !args[i + 1].startsWith('-')) conversation = args[++i]; }
   else if (a === '--') { prompt = args[i + 1]; break; }
 }
+// A test may want a CLI that no longer has that conversation: a file \`refuse-resume\` in the log folder.
+if (conversation && require('fs').existsSync(require('path').join(process.env.GHOSTDEV_FAKE_LOG_DIR || '/nonexistent', 'refuse-resume'))) { console.log('No conversation found with session ID: ' + conversation); process.exit(1); }
 if (conversation || ${conversations}) process.env.GHOSTDEV_FAKE_CONVERSATION = conversation || require('crypto').randomUUID();
 process.env.GHOSTDEV_FAKE_BOX = '1';
 process.env.GHOSTDEV_FAKE_TRANSCRIPT = '1';

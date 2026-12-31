@@ -7,6 +7,11 @@ import { refusalText } from '../machine/model.js';
 
 const each = (values, x, prefix) => (Array.isArray(values) ? x.list(values.map((v) => (x.has(prefix + v) ? x.t(prefix + v) : String(v)))) : undefined);
 const none = () => ({});
+const KEPT = { work: 'or_ckpWork', waiting: 'or_ckpWaiting', busy: 'or_ckpBusy', question: 'or_ckpQuestion', message: 'or_ckpMessage', check: 'or_ckpCheck', draft: 'or_ckpDraft', starting: 'or_ckpStarting', lead: 'or_ckpLead', released: 'or_ckpReleased' };
+export const KEPT_KEYS = [...Object.values(KEPT), 'or_ckpOther'];
+/** Why an agent was not released, by the reason the server gives. */
+export const keptKey = (reason) => (Object.prototype.hasOwnProperty.call(KEPT, reason) ? KEPT[reason] : 'or_ckpOther');
+
 const pick = (...names) => (p) => Object.fromEntries(names.map((n) => [n, p[n]]));
 
 // A cron refusal names the part of the expression: minute, hour, day-of-month...
@@ -123,7 +128,9 @@ const RULES = {
   'crew.limit.depth': pick('max'), 'crew.limit.spawns': pick('max'), 'crew.limit.tasks': pick('max'), 'crew.duplicate': none,
   'crew.self': none, 'crew.loop': pick('name'), 'crew.noTask': none, 'crew.uncommitted': pick('count'),
   'crew.openDelegations': none, 'crew.noRecipients': none, 'crew.memberGone': none, 'crew.noMember': pick('to'),
-  'crew.rate': pick('retryAfter'),
+  'crew.rate': pick('retryAfter'), 'crew.release': none, 'crew.releaseRate': pick('retryAfter'), 'crew.releaseWhich': none, 'crew.notLead': none,
+  'crew.notStarted': none, 'crew.awake': pick('name'), 'message.released': pick('name'), 'session.badList': pick('max'),
+  'crew.stillNeeded': (p, x) => ({ name: p.name, why: x.t(keptKey(p.reason)) }),
   // the core: files, sessions, agents, workspaces, projects, git, downloads, checks, checkpoints
   'message.toHuman': none,
   'message.idsRequired': none,
@@ -376,7 +383,7 @@ export function codeText(code, params, x) {
 }
 
 /** An API error: { code, params, message }. */
-export const errorText = (e, x) => codeText(e?.code, e?.params, x) || e?.message || String(e);
+export const errorText = (e, x) => codeText(e?.code, e?.params, x) || refusalText(e, x) || e?.message || String(e);
 
 /** The translated sentence for an error's code, or null. */
 export const knownText = (e, x) => codeText(e?.code, e?.params, x);
@@ -417,6 +424,11 @@ export function noticeText(n, x) {
     if (n.code === 'crew.approve') return p.from && p.to ? say(x.t(crew[n.code], vars), x.t('or_nApproveBody', vars)) : null;
     return say(x.t(crew[n.code], vars), n.body);
   }
+  if (n.code === 'crew.releaseSoon' && p.until) {
+    const due = (p.crews || []).filter((c) => c.agents.length).map((c) => `${c.name}: ${x.list(c.agents.map((a) => x.t('or_fiAt', { name: a.name, time: x.date(a.at, undefined) })))}.`);
+    return say(x.t('or_fiTitle'), [x.t('or_nReleaseSoon', { time: x.date(p.until, undefined) }), ...due,
+      p.later ? x.t(p.later === 1 ? 'or_fiLaterOne' : 'or_fiLater', { n: p.later }) + '.' : ''].filter(Boolean).join(' '));
+  }
   if (/^company\./.test(n.code || '') && p.name) return companyNotice(n, p, x, say);
   // Core notices: the title stays (a workspace or session name); `detail` is the agent's own words.
   if (/^session\.(waiting|approval|question|error|finished)$/.test(n.code)) {
@@ -454,10 +466,13 @@ const MESSAGES = {
   'crew.budgetNear': 'or_mcBudgetNear',
   'crew.budgetReached': 'or_mcBudgetReached',
 };
-export const MESSAGE_KEYS = Object.values(MESSAGES);
+export const MESSAGE_KEYS = [...Object.values(MESSAGES), 'or_mcReleased', 'or_mcReleasedDirty'];
 
 /** What a message says: a board notice in the user's language, anyone's own words as written. */
 export function messageText(m, x) {
+  if (m?.code === 'crew.released' && m.params?.names) {
+    return x.t('or_mcReleased', { names: m.params.names }) + (m.params.uncommitted ? '\n' + x.t('or_mcReleasedDirty', { list: m.params.uncommitted }) : '');
+  }
   const key = m?.code && Object.prototype.hasOwnProperty.call(MESSAGES, m.code) ? MESSAGES[m.code] : null;
   const p = m?.params;
   if (key && p?.provider) return x.t(key, { provider: p.provider, spent: usd(p.spent), cap: usd(p.cap) });

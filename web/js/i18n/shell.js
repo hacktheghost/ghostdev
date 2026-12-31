@@ -76,6 +76,7 @@ export default {
   toolIssues: ['Issues', 'Issues', 'Issues', 'Issues'],
   toolOverview: ['Overview', 'Resumen', 'Visão geral', 'Vue d’ensemble'],
   toolAutomations: ['Automations', 'Automatizaciones', 'Automações', 'Automatisations'],
+  toolUnused: ['Not in use', 'Sin uso', 'Sem uso', 'Inutilisés'],
   toolAgentSetup: ['Agent setup', 'Configuración de agentes', 'Configuração dos agentes', 'Configuration des agents'],
   sidebarToggle: ['Show or hide the sidebar', 'Mostrar u ocultar la barra lateral', 'Mostrar ou ocultar a barra lateral', 'Afficher ou masquer la barre latérale'],
   sidebar: ['Sidebar', 'Barra lateral', 'Barra lateral', 'Barre latérale'],

@@ -25,6 +25,7 @@ const SYMBOLS = {
   'or-phone': ['M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z', 'M11 18h2'],
   'or-tablet': ['M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z', 'M18 11v2'],
   'or-pick': ['M4 9V5a1 1 0 0 1 1-1h4', 'M13 4h4a1 1 0 0 1 1 1v3', 'M4 13v4a1 1 0 0 1 1 1h3', 'M11 11l9 3.5-4 1.5-1.5 4z'],
+  'or-moon': ['M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z'],
   'or-company': ['M9 4h6v4H9z', 'M3.5 16h5v4h-5z', 'M9.5 16h5v4h-5z', 'M15.5 16h5v4h-5z', 'M12 8v8M6 16v-4h12v4'],
   'or-play': ['M7 5l11 7-11 7z'],
   'or-pause': ['M8 5v14', 'M16 5v14'],
@@ -63,6 +64,7 @@ const WINDOW_SIZES = {
   compare: { w: 1160, h: 760, minW: 420, minH: 440 },
   messages: { w: 720, h: 660, minW: 360, minH: 320 },
   automations: { w: 960, h: 640, minW: 380, minH: 300 },
+  unused: { w: 860, h: 620, minW: 360, minH: 320 },
   crews: { w: 920, h: 660, minW: 360, minH: 340 },
   companies: { w: 1240, h: 800, minW: 360, minH: 400 },
   crew: { w: 860, h: 720, minW: 360, minH: 360 },
@@ -162,6 +164,14 @@ export function durationText(ms) {
   if (minutes < 60) return unit(minutes, 'minute') + ' ' + unit(total % 60, 'second');
   const hours = Math.floor(minutes / 60);
   return unit(hours, 'hour') + ' ' + unit(minutes % 60, 'minute');
+}
+
+// Whole minutes, or hours and minutes: "12m", "2h 5m". Rounded up, so that what is left is never "0m".
+export function minutesText(ms) {
+  const total = Math.max(1, Math.ceil(ms / 60000));
+  const unit = (n, name) => new Intl.NumberFormat(lang(), { style: 'unit', unit: name, unitDisplay: 'narrow' }).format(n);
+  if (total < 60) return unit(total, 'minute');
+  return unit(Math.floor(total / 60), 'hour') + (total % 60 ? ' ' + unit(total % 60, 'minute') : '');
 }
 
 // ---- states ----

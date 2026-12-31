@@ -76,6 +76,7 @@ function createApp(cfg, version, options = {}) {
   const succeeded = createFlags(); // sessions whose work another agent took over (modules/handoff.js)
   const keepStopped = createFlags();
   const keepAwake = createFlags();
+  const inUse = createFlags(); // workspaces something still works on, whatever their agent does
   const needsUser = createNeeds(() => { sessions.refresh(); poke(); }); // sessions waiting for files (modules/files-drop.js)
   const quietFinish = (name, workspaceId) => watching.has(name) || quietTurns.of(workspaceId);
   const git = createGit(cfg);
@@ -206,7 +207,7 @@ function createApp(cfg, version, options = {}) {
     const model = (record.usage && record.usage.model) || (seen && seen.model) || record.model;
     return models.quota(record.agent, model, { account: record.account || 'default' });
   };
-  const sessions = createSessions({ observe: (list) => restore.observe(list), tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish, handedOver: succeeded.of, needsUser: needsUser.of, frozenOf: guard.frozen,
+  const sessions = createSessions({ observe: (list) => restore.observe(list), closing: (name) => restore.closing(name), quitOf: (id) => trait(id, 'quit'), tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish, handedOver: succeeded.of, needsUser: needsUser.of, frozenOf: guard.frozen, closed: guard.closed,
     agentLogs, screenOf: (id) => trait(id, 'screen'), onPrompt: hooks.turnStarted, limitOf,
     // A Qwen session stopped on a quota sentence: its usage view marks the limit reached.
     onLimit: (record, text) => { const def = agents.get(record.agent); const base = def && agents.traits.family(def); if (base && base.id === 'qwen' && !def.modelProvider) qwenUsage.hit(text, record.model); } });
@@ -233,7 +234,7 @@ function createApp(cfg, version, options = {}) {
   const sharedTty = registerSharedTty(router.route, { cfg, auth, access, sessions, terminal: tmux, upgrades, now: options.authNow });
   const modules = loadModules(options.modulesDir || P.join(__dirname, '..', 'modules'),
     { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, launcher, models, usage, gitStats, notices, hooks, hookSettings, providers, terminal: tmux, inspector, guard,
-      quietFinish: quietTurns, succeeded, keepStopped, keepAwake, needsUser, auth, access, upgrades, reveal, front: () => front, agentAuth: createAgentAuth({ launches, workspaces }) });
+      quietFinish: quietTurns, succeeded, keepStopped, keepAwake, inUse, watching, restore, needsUser, auth, access, upgrades, reveal, front: () => front, agentAuth: createAgentAuth({ launches, workspaces }) });
 
   let stopping = null;
   let later = null;

@@ -54,7 +54,7 @@ const BUILTINS = [
     // code.claude.com/docs/en/cli-reference: a denied tool is not there at all, in any mode.
     readOnly: ['--permission-mode', 'manual', '--disallowedTools', 'Edit,Write,NotebookEdit'],
     modelArg: 'flag:--model', detect: 'claude-hooks', mcpArg: '--mcp-config',
-    provider: 'anthropic', chat: 'claude', endOptions: true, usage: 'statusline',
+    provider: 'anthropic', chat: 'claude', endOptions: true, usage: 'statusline', quit: '/exit',
     filePath: 'mention', // code.claude.com/docs/en/common-workflows: "Reference files and directories" with @
     features: { images: true, mcp: true, subagents: true, plan: true, sandbox: true, webSearch: true, imageGeneration: false },
     // The first message of its Agent SDK, which lists the models of the account. Without settings:
@@ -84,7 +84,7 @@ const BUILTINS = [
     // Its rollout file (modules/chat/codex.js) has turns, tools, tokens and limits, but never a
     // request for approval: that is read from the screen. Texts from the snapshots of its
     // interface (codex-rs/tui, approval_modal_*.snap) at github.com/openai/codex.
-    provider: 'openai', chat: 'codex', log: true, context: true, endOptions: true,
+    provider: 'openai', chat: 'codex', log: true, context: true, endOptions: true, quit: '/quit',
     modelSwitch: { command: '/model', menu: true },
     modelList: { args: ['debug', 'models', '--bundled'], format: 'codex' }, usage: 'log',
     screen: {
@@ -108,7 +108,7 @@ const BUILTINS = [
     permissionModes: { manual: ['--approval-mode', 'default'], auto: ['--approval-mode', 'auto_edit'], yolo: ['--approval-mode', 'yolo'] },
     readOnly: ['--approval-mode', 'plan'],
     modelArg: 'flag:--model', detect: 'activity',
-    provider: 'google', trust: { args: () => ['--skip-trust'], unless: ['--skip-trust'] },
+    provider: 'google', quit: '/quit', trust: { args: () => ['--skip-trust'], unless: ['--skip-trust'] },
     setup: {
       version: ['--version'], latest: { npm: '@google/gemini-cli' },
       install: 'npm install -g @google/gemini-cli', update: 'npm install -g @google/gemini-cli@latest',
@@ -164,7 +164,7 @@ const BUILTINS = [
     modelArg: 'flag:--model', detect: 'activity',
     // The plan's weekly limit comes from its /usage screen (usage-qwen-screen.js), the rest from the
     // usage records its CLI writes (~/.qwen/usage/).
-    usage: 'file', mcpArg: '--mcp-config',
+    usage: 'file', quit: '/quit', mcpArg: '--mcp-config',
     features: { images: true, mcp: true, subagents: true, plan: true, sandbox: true, webSearch: true, imageGeneration: true },
     // docs/configuration/model-providers.md of 0.34.0: /model also writes model.name to its settings.
     modelSwitch: { command: '/model {model}', savesDefault: true },
@@ -181,7 +181,7 @@ const BUILTINS = [
     }
   },
   {
-    id: 'kiro', provider: 'kiro', name: 'Kiro CLI', command: 'kiro-cli', args: ['chat'], promptArg: 'positional', resumeArgs: ['--resume'],
+    id: 'kiro', provider: 'kiro', quit: '/quit', name: 'Kiro CLI', command: 'kiro-cli', args: ['chat'], promptArg: 'positional', resumeArgs: ['--resume'],
     permissionModes: { manual: [], auto: [], yolo: ['--trust-all-tools'] }, modelArg: 'flag:--model', detect: 'activity',
     setup: {
       version: ['--version'], latest: null,
@@ -208,7 +208,7 @@ const BUILTINS = [
     permissionModes: { manual: [], auto: ['--mode', 'accept-edits'], yolo: ['--dangerously-skip-permissions'] },
     readOnly: ['--mode', 'plan'],
     modelArg: 'flag:--model', detect: 'activity',
-    provider: 'google', chat: 'antigravity', log: true,
+    provider: 'google', chat: 'antigravity', log: true, quit: '/exit',
     // Session-only settings (agy --help): nothing is written to ~/.gemini.
     trust: { args: (dir) => ['--settings', JSON.stringify({ trustedWorkspaces: [dir] })], unless: ['--settings'] },
     modelSwitch: { command: '/model', menu: true, savesDefault: true }, modelList: { args: ['models'], format: 'lines', account: true }, usage: 'command',
@@ -230,7 +230,7 @@ const FAKE = {
   id: 'fake', name: 'Fake agent', command: process.execPath, args: [P.join(__dirname, '..', 'test', 'fake-agent.js'), '--agent'],
   promptArg: 'positional', resumeArgs: ['--resume'],
   permissionModes: { manual: ['--mode=manual'], auto: ['--mode=auto'], yolo: ['--mode=yolo'] }, readOnly: ['--mode=readonly'],
-  modelArg: 'flag:--model', detect: 'activity'
+  modelArg: 'flag:--model', detect: 'activity', quit: 'quit'
 };
 
 function stringList(value, name, max = 64) {

@@ -55,6 +55,8 @@ const CONTRACT = {
   'crew.cannotSpawn': {}, 'crew.limit.active': { max: 3 }, 'crew.limit.global': { max: 3 }, 'crew.limit.depth': { max: 3 }, 'crew.limit.spawns': { max: 3 },
   'crew.limit.tasks': { max: 3 }, 'crew.duplicate': {}, 'crew.self': {}, 'crew.loop': { name: 'x' }, 'crew.noTask': {},
   'crew.uncommitted': { count: 2 }, 'crew.openDelegations': {}, 'crew.noRecipients': {}, 'crew.memberGone': {}, 'crew.noMember': { to: 'x' },
+  'crew.release': {}, 'crew.releaseRate': { retryAfter: 5 }, 'crew.releaseWhich': {}, 'crew.notLead': {}, 'crew.notStarted': {}, 'crew.awake': { name: 'x' },
+  'crew.stillNeeded': { name: 'x', reason: 'work' }, 'message.released': { name: 'x' }, 'session.badList': { max: 3 },
   'crew.rate': { retryAfter: 5 }, 'message.toHuman': {}, 'message.idsRequired': {}, 'files.disabled': {}, 'files.readOnly': {},
   'files.fetchDisabled': {}, 'server.internal': {}, 'request.aborted': {}, 'request.crossSite': {}, 'request.header': {},
   'request.notFound': {}, 'request.method': {}, 'request.tooManyStreams': {}, 'session.badName': {}, 'session.tmuxUnavailable': {}, 'session.backendUnavailable': {},
@@ -174,4 +176,15 @@ test('what a company tells is said in the user\'s language', () => {
   assert.equal(noticeText(held, x).body, 'Horas de silencio, de 23:00 a 07:00.');
   held.params.brakes.push({ code: 'brand.new', params: {} });
   assert.equal(noticeText(held, x).body, 'server words'); // half a translation would hide a reason
+});
+
+test('the notice of the first hour says when and who, and a start the machine refuses is said in its own words', () => {
+  const crews = [{ id: 'c1', name: 'Squad', agents: [{ name: 'Bo', at: 5 }, { name: 'Cy', at: 6 }] }, { id: 'c2', name: 'Idle', agents: [] }];
+  for (let lang = 0; lang < 4; lang++) {
+    const said = noticeText({ code: 'crew.releaseSoon', title: 'x', body: 'y', params: { until: 4, closing: 2, later: 3, crews } }, tools(lang));
+    assert.match(said.body, /date\(4,here\).*Squad: Bo \(date\(5,here\)\), Cy \(date\(6,here\)\)\. 3 /);
+    assert.doesNotMatch(said.body + said.title, /or_|\{/);
+    assert.doesNotMatch(said.body, /Idle/);
+  }
+  assert.equal(errorText({ code: 'provider.capDay', params: {}, message: 'as sent' }, tools(0)), 'as sent', 'never half a sentence');
 });

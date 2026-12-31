@@ -373,6 +373,9 @@ exports.register = (app) => {
   // Messages to a workspace go to the agent that has the work now.
   app.succeeded.add((s) => records.some((r) => r.kind === 'continue' && r.from.s === s));
 
+  // A review under way, or one on its way back to the agent that did the work.
+  app.inUse.add((ws) => records.some((r) => r.ws === ws && ((r.kind === 'review' && !!r.before) || !!r.prompt || (r.feed && !r.feed.deliveredAt && r.feed.waiting !== 'gone'))));
+
   app.events.on('workspace-removed', ({ id }) => {
     if (!records.some((r) => r.ws === id)) return;
     records = records.filter((r) => r.ws !== id);

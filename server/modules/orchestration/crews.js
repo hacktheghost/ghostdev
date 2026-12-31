@@ -10,6 +10,10 @@ const RESERVED = ['human', 'all', 'crew'];
 const PERMISSIONS = ['manual', 'auto', 'yolo'];
 const LIMITS = { maxActive: [4, 1, 12], maxDepth: [1, 1, 2], maxSpawnsPerMission: [8, 0, 40] }; // default, min, max
 
+// Closing agents that are no longer in use (release.js), in minutes; null: never, 0: at once.
+const RELEASE = Object.freeze({ after: 10, leadAfter: 30, archiveHelpers: true, archiveMembers: false });
+const RELEASE_MAX = 1440;
+
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 // ctx: { app, roles, busy(crewId) -> mission ids still open, usedBy(crewId) -> names of the companies
@@ -19,7 +23,9 @@ function createCrews(ctx) {
   const { HttpError } = app;
   const crews = new Map((app.store.get('crews') || []).map((c) => [c.id, c]));
   const persist = () => app.store.set('crews', [...crews.values()]);
-  const view = (c) => structuredClone(c);
+  // Crews saved before there was a `release` have the default.
+  const releaseOf = (c) => Object.assign({}, RELEASE, c && c.release);
+  const view = (c) => Object.assign(structuredClone(c), { release: releaseOf(c) });
 
   const bad = (code, field, message, params = {}) => new HttpError(400, message, { field, code, params });
 
@@ -115,6 +121,21 @@ function createCrews(ctx) {
     return out;
   }
 
+  function release(value, current) {
+    if (value !== undefined && value !== null && !isObject(value)) throw bad('crew.release', 'release', 'release must be an object');
+    const out = Object.assign({}, RELEASE, current);
+    for (const key of ['after', 'leadAfter']) {
+      const n = value ? value[key] : undefined;
+      if (n === undefined) continue;
+      if (n !== null && (!Number.isInteger(n) || n < 0 || n > RELEASE_MAX)) {
+        throw bad('crew.range', `release.${key}`, `release.${key} must be a number of minutes from 0 to ${RELEASE_MAX}, or null for never`, { min: 0, max: RELEASE_MAX });
+      }
+      out[key] = n;
+    }
+    for (const key of ['archiveHelpers', 'archiveMembers']) out[key] = flag(value ? value[key] : undefined, `release.${key}`, out[key]);
+    return out;
+  }
+
   function find(id) {
     const crew = typeof id === 'string' ? crews.get(id) : null;
     if (!crew) throw new HttpError(404, 'no such crew', { code: 'crew.notFound', params: {} });
@@ -131,6 +152,7 @@ function createCrews(ctx) {
       projects: pick('projects', (v) => projects(v === undefined ? 'all' : v)),
       members: current && body.members === undefined ? current.members : await members(body.members, known),
       limits: limits(body.limits, current && current.limits),
+      release: release(body.release, current && current.release),
       approveSpawns: flag(body.approveSpawns, 'approveSpawns', current ? current.approveSpawns : false),
       autoAllowCrewCommands: flag(body.autoAllowCrewCommands, 'autoAllowCrewCommands', current ? current.autoAllowCrewCommands !== false : true),
       paused: flag(body.paused, 'paused', current ? current.paused : false)
@@ -148,7 +170,7 @@ function createCrews(ctx) {
   return {
     find,
     peek: (id) => crews.get(id) || null,
-    view,
+    view, releaseOf,
     list: () => [...crews.values()].sort((a, b) => a.createdAt - b.createdAt).map(view),
     templates: () => templates(roles),
     roles: () => roles.all(),
@@ -194,4 +216,4 @@ function createCrews(ctx) {
   };
 }
 
-module.exports = { createCrews };
+module.exports = { createCrews, RELEASE };

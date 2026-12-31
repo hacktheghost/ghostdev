@@ -49,10 +49,12 @@ function createAuto({ app, config, runner, history, prints, lastOf, matches, deb
     if (!stopped) timers.set(ws, setTimeout(() => { timers.delete(ws); afterTurn(ws, session).catch(failed); }, delay).unref());
   }
 
+  const automatic = (ws) => config.of(ws.projectId).checks.filter((c) => c.when === 'onStop');
+
   async function afterTurn(id, session) {
     const ws = app.workspaces.get(id);
     if (!ws || ws.status !== 'ready' || !ws.projectId) return;
-    const checks = config.of(ws.projectId).checks.filter((c) => c.when === 'onStop');
+    const checks = automatic(ws);
     if (!checks.length) return;
     const sessions = await app.sessions.list();
     if (sessions.some((s) => s.workspaceId === id && (s.state === 'busy' || s.state === 'perms'))) return; // at work again
@@ -141,6 +143,11 @@ function createAuto({ app, config, runner, history, prints, lastOf, matches, deb
   return {
     report,
     forget: cancel,
+    // About to check what a turn left. A project without automatic checks waits for nothing.
+    waiting(id) {
+      const ws = timers.has(id) ? app.workspaces.get(id) : null;
+      return !!ws && !!ws.projectId && automatic(ws).length > 0;
+    },
     stop() {
       stopped = true;
       for (const timer of timers.values()) clearTimeout(timer);

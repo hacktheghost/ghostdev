@@ -162,7 +162,9 @@ function createGuard({ cfg, store, events, notices, launches, workspaces, termin
     const names = new Set(raw.map((s) => s.name));
     for (const name of cgroups.keys()) if (!names.has(name)) cgroups.delete(name);
     let lost = false;
-    for (const [name, kept] of [...frozen]) if (!names.has(name) || !control.holds(kept)) lost = frozen.delete(name) || lost;
+    for (const [name, kept] of [...frozen]) {
+      if (!names.has(name)) { letGo(kept); lost = true; } else if (!control.holds(kept)) lost = frozen.delete(name) || lost;
+    }
     if (lost) persistFrozen();
 
     admission.learn(seen.filter((s) => s.agent && s.rss));
@@ -189,6 +191,8 @@ function createGuard({ cfg, store, events, notices, launches, workspaces, termin
       if (!s.agent || !s.workspaceId || frozen.has(s.session)) return false;
       const ws = workspaces.get(s.workspaceId);
       if (!ws || ws.role) return false;
+      const owner = ownerOf(s.workspaceId);
+      if (owner && owner.leaving) return false; // its session is being closed: that gives more back
       const at = typed && typed.get(s.session);
       if (typed ? at && now() - at * 1000 < TYPED_MS : watched(s.session)) return false;
       const shown = states.get(s.session);
@@ -217,6 +221,15 @@ function createGuard({ cfg, store, events, notices, launches, workspaces, termin
     persistFrozen();
     settling.push({ kept, at: now() + SETTLE_MS });
     act('thaw', { session: kept.session, workspaceId: kept.workspaceId }, { by });
+  }
+
+  // The terminal of a frozen session is gone. Its processes were sent the hangup while they were
+  // stopped, and act on it the moment they are continued, before anything else of theirs runs:
+  // that ends them and frees their memory, where being left stopped would keep it.
+  function letGo(kept) {
+    control.thaw(Object.assign({}, kept, { whole: false, leaders: [] })); // no wrapper is left to wake the agent
+    frozen.delete(kept.session);
+    settling.push({ kept, at: now() + SETTLE_MS });
   }
 
   // The last step: what can be started again, or what the user said may go. One at a time.
@@ -459,6 +472,13 @@ function createGuard({ cfg, store, events, notices, launches, workspaces, termin
     refresh() { if (mode() === 'off' || now() - scannedAt < FRESH_MS) return Promise.resolve(); scannedAt = -Infinity; return tick(); },
     level: () => state.level,
     paused,
+    // A session was closed (lib/sessions.js): nothing of it is counted, listed or held any more.
+    closed(session) {
+      const kept = frozen.get(session);
+      if (kept) { letGo(kept); persistFrozen(); }
+      seen = seen.filter((s) => s.session !== session);
+      if (kept) announce();
+    },
     frozen: (session) => { const f = frozen.get(session); return f ? { by: f.by, at: f.at } : null; },
     summary, view,
     incidents: () => incidents.list(),

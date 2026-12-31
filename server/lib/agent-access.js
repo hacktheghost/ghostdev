@@ -16,7 +16,7 @@ const READ_COMMANDS = ['status', 'peers', 'inbox', 'task list', 'task show', 'ch
 const EXACT_READ_COMMANDS = ['crew', 'crew --json'];
 // Also without asking, but only in the sessions of a crew mission whose crew allows it: the
 // server itself enforces the limits, approvals and loop protection of these.
-const CREW_COMMANDS = ['delegate', 'spawn', 'report', 'crew say', 'task block', 'check', 'checks', 'msg send'];
+const CREW_COMMANDS = ['delegate', 'spawn', 'report', 'crew say', 'crew release', 'task block', 'check', 'checks', 'msg send'];
 // The assistant capability: what only the session of the workspace with this role may call
 // (/agent/assistant/*, and messages across projects). No route gives a workspace a role; the
 // assistant module makes that one workspace itself (workspaces.home).

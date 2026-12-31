@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { activityView, buildFeed, buildTree, draftChanges, draftProblems, filterFeed, flattenTree, mergeEntries, messagePreview, portraitPath, rebaseDraft, searchRoles, stateView, takes, toolView, withLead } from '../crews/model.js';
-import { reasonWords, sentence, BRIEF_KEYS, REASON_KEYS } from '../crews/sentences.js';
+import { activityView, buildFeed, buildTree, draftChanges, draftProblems, filterFeed, flattenTree, mergeEntries, messagePreview, portraitPath, rebaseDraft, searchRoles, sessionAction, stateView, takes, toolView, useView, withLead, outlook } from '../crews/model.js';
+import { reasonWords, sentence, BRIEF_KEYS, REASON_KEYS, RELEASE_KEYS } from '../crews/sentences.js';
 
 const js = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const table = async (path) => (await import('data:text/javascript,' + encodeURIComponent(readFileSync(join(js, path), 'utf8')))).default;
@@ -103,18 +103,35 @@ test('every activity type of the contract reads as a sentence in four languages'
     { type: 'approval', state: 'requested', from: who, to: who }, { type: 'approval', state: 'granted', by: 'human', task: 't1' },
     { type: 'approval', state: 'denied', by: 'human', task: 't1', note: 'no' }, { type: 'refused', member: who, action: 'spawn', reason: 'crew.self' },
     { type: 'cancelled', member: who, task: 't1', reason: 'cancelled by lead' }, { type: 'lost', member: who, task: 't1', reason: 'exited' },
-    { type: 'lead-gone', member: who },
+    { type: 'lead-gone', member: who }, { type: 'woken', member: who, by: 'human', how: 'briefing' }, { type: 'archived', member: who, by: 'server', branch: 'b' },
+    ...['idle', 'mission', 'ended', 'lead', 'user'].map((rule) => ({ type: 'released', member: who, by: 'server', rule, sessions: 1, uncommitted: 2 })),
   ];
   for (let lang = 0; lang < 4; lang++) {
     for (const entry of all) {
       const said = sentence({ entry }, words(lang));
       assert.ok(said.text && !/\{\w+\}|undefined|\bor_|\[object/.test(said.text), entry.type + ': ' + said.text);
     }
-    for (const key of [...BRIEF_KEYS, ...REASON_KEYS]) assert.ok(strings[key]?.[lang], key);
+    for (const key of [...BRIEF_KEYS, ...REASON_KEYS, ...RELEASE_KEYS]) assert.ok(strings[key]?.[lang], key);
   }
   assert.equal(reasonWords('something new', words(0)), 'something new');
   assert.equal(reasonWords('cancelled by ana', words(0)), 'cancelled by ana');
   assert.equal(sentence({ entry: all[19] }, words(0)).detail, 'self');
+});
+
+test('a card says when a session is closed, and offers what can be done about it', () => {
+  const open = { status: 'running' }, over = { status: 'done' };
+  const at = Date.now();
+  assert.equal(useView({ ws: null, releaseAt: at }), null);
+  assert.equal(useView({ ws: 'a', idleSince: at, releaseHold: 'work' }), null, 'its state says why it stays');
+  assert.deepEqual(useView({ ws: 'a', idleSince: at, releaseHold: 'never' }), { kind: 'idle', at });
+  assert.deepEqual(useView({ ws: 'a', idleSince: at, releaseAt: at + 5 }), { kind: 'closes', at: at + 5 });
+  assert.deepEqual(useView({ ws: 'a', released: { at, rule: 'idle', by: 'server', uncommitted: null } }), { kind: 'released', at, rule: 'idle', by: 'server', dirty: 0 });
+  assert.equal(sessionAction({ ws: 'a', state: 'waiting', session: 's' }, open), 'release');
+  assert.equal(sessionAction({ ws: 'a', state: 'released', released: { at } }, over), 'wake');
+  assert.equal(sessionAction({ ws: 'a', state: 'waiting', session: 's', lead: true }, open), null, 'the lead of an open mission stays');
+  assert.equal(sessionAction({ ws: 'a', state: 'waiting', session: 's', lead: true }, over), 'release');
+  assert.equal(sessionAction({ ws: 'a', state: 'archived', released: { at } }, over), null, 'an archived workspace is restored first');
+  assert.equal(sessionAction({ ws: 'a', state: 'ended', session: null }, open), null);
 });
 
 test('a draft has exactly one lead and unique names before the server is asked', () => {
@@ -158,4 +175,10 @@ test('a draft saves what was changed in it, and follows the crew in the rest', (
 
 test('a crew takes missions in its projects', () => {
   assert.deepEqual([takes({ projects: 'all' }, 'p'), takes({ projects: ['p'] }, 'p'), takes({ projects: ['q'] }, 'p'), takes({ projects: ['q'] }, '')], [true, true, false, false]);
+});
+
+test('the first hour: who closes and when, in order, and how many are still at work', () => {
+  const agents = [{ name: 'b', at: 20, hold: null }, { name: 'a', at: 10, hold: null }, { name: 'c', at: null, hold: 'work' }, { name: 'd', at: null, hold: 'never' }];
+  const { soon, later } = outlook({ agents });
+  assert.deepEqual([soon.map((a) => a.name), later], [['a', 'b'], 1]);
 });

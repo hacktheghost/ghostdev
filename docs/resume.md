@@ -47,7 +47,7 @@ Sources: `--help` of Claude Code 2.1.358, Antigravity CLI 1.6.6 and Qwen Code 0.
 
 - Sessions closed from ghostdev, and those whose agent had already ended (an exit status other than 129, 137 or 143, which are those of a shutdown).
 - Sessions closed in tmux or the session host itself while the server was not running.
-- Sessions of a workspace that is archived, deleted or not ready, or whose crew missions are all over.
+- Sessions of a workspace that is archived, deleted or not ready, whose crew missions are all over, or whose agent was [released](crews.md#closing-agents-that-are-no-longer-in-use) or had finished its part.
 - With agents that can only continue the latest conversation of a folder: more than one session per workspace (the latest comes back), and any once that agent was started there again.
 - Terminals ghostdev opened to sign in or to install an agent.
 - What was on the screen: the scrollback of a terminal is lost.

@@ -617,6 +617,14 @@ See [crews.md](crews.md).
 | `POST /crews/assign` | `{ crew, project, title, body?, base?, gate? }` or `{ crew, project, task }` |
 | `GET /crews/missions`, `/missions/get`, `/missions/activity` | `crew`, `project`; `id`; `id`, `since`, `limit` |
 | `POST /crews/missions/stop`, `/resume`, `/remove` | `{ id }` |
+| `POST /crews/missions/release` | `{ id, which: "finished" or "all", force? }` |
+| `POST /crews/members/release` | `{ id, ws, force? }`: `id` is the mission |
+| `POST /crews/members/wake` | `{ id, ws }`. 409 `machine.*`, `provider.*` or `crew.limit.*` when there is no room |
+| `GET /crews/release/first` | The first hour on a server that had missions: `{ until, crews: [{ crew, name, kept, agents: [{ name, ws, lead, mission, title, session, at, hold }] }] }`; `until` is null when there is nothing to say |
+| `POST /crews/release/keep` | `{ crew, keep? }`: never release its agents by itself (`keep: false` undoes it) |
+| `POST /crews/release/dismiss` | `{}`: put that list away |
+| `GET /sessions/unused` | `minutes` (5 to 10080, default 60): how long an agent outside a crew must have been idle |
+| `POST /sessions/unused/close` | `{ sessions: [name], minutes? }`. Answers `{ closed, skipped: [{ session, reason, hold? }] }`; `hold` says what one is in use for (`busy`, `question`, `screen`, `message`, `check`, `lead`…) |
 | `GET /crews/requests` | `mission` |
 | `POST /crews/requests/approve`, `/deny` | `{ mission, id }`, `note?` when denying |
 
@@ -833,7 +841,7 @@ Used by the [`ghostdev` command](agent-cli.md). They need `X-Ghostdev-Agent: <to
 | `/agent/notify` (`id=`) | `/agent/notify` (`{ text?, files? }`) |
 | `/agent/files`, `/agent/files/request` (`id=`, `wait=` up to 25 s) | `/agent/files/request` (`{ what, accept?, max?, optional? }`), `/agent/files/cancel` (`{ id }`), `/agent/files/offer` (`{ paths, note? }`) |
 | `/agent/artifacts`, `/agent/artifacts/get` (`id=`), `/agent/artifacts/comments` (`id=`) | `/agent/artifacts/publish` (`{ path, title?, id? }`), `/agent/artifacts/remove` (`{ id }`) |
-| `/agent/crew` | `/agent/crew/delegate`, `/spawn`, `/report`, `/say` |
+| `/agent/crew` | `/agent/crew/delegate`, `/spawn`, `/report`, `/say`, `/release` (`{ to }` or `{ which: finished or all }`, `force?`) |
 | `/agent/company` (the chief, during its cycle) | `/agent/company/assign`, `/skip`, `/drop`, `/progress`, `/submit` |
 | `/agent/plugins` | |
 | `/agent/checks`, `/agent/checks/run` | `/agent/checks/run` |

@@ -28,6 +28,7 @@ body:not(.sidebar-open) .sidebar { display: none; }
 .side-tool:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .side-tool .icon { flex: none; width: 15px; height: 15px; color: var(--text-3); }
 .side-tool span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-tool .side-tool-n { flex: none; margin-left: auto; padding: 0 6px; border-radius: 8px; background: var(--surface-2, var(--surface)); color: var(--text-2); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; }
 /* The list of workspaces needs the height more: two columns. */
 @media (max-height: 820px), (pointer: coarse) { .side-tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 #side-archived { margin-top: 8px; }

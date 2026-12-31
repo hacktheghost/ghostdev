@@ -17,13 +17,14 @@ const code = sources.map(read).join('\n');
 
 // Keys built from a value: the prefix in the source, and every value it can take.
 const families = {
-  or_cs_: ['not_started', 'starting', 'busy', 'permission', 'waiting', 'background', 'quiet', 'error', 'ended', 'archived', 'removed', 'finished', 'unknown'],
+  or_cs_: ['not_started', 'starting', 'busy', 'permission', 'waiting', 'background', 'quiet', 'error', 'ended', 'released', 'archived', 'removed', 'finished', 'unknown'],
   or_ms_: ['planning', 'running', 'review', 'done', 'stopped', 'failed'],
   or_cwd_: ['pending', 'queued', 'starting'],
   or_cw_: ['screen', 'activity'],
   or_tpl_: ['feature_squad', 'feature_squad_d', 'bugfix_pair', 'bugfix_pair_d', 'research_docs', 'research_docs_d', 'quality_8d', 'ma_diligence', 'contract_review', 'security_assessment', 'network_change', 'social_media'],
   or_crG_: ['delegation', 'messages', 'reports', 'approvals', 'mission', 'agents'],
   or_crL_: ['maxActive', 'maxActive_d', 'maxDepth', 'maxDepth_d', 'maxSpawnsPerMission', 'maxSpawnsPerMission_d'],
+  or_crR_: ['after', 'after_d', 'leadAfter', 'leadAfter_d', 'archiveHelpers', 'archiveHelpers_d', 'archiveMembers', 'archiveMembers_d'],
   or_cAct_: ['delegate', 'spawn', 'report', 'say'],
   or_n_: ['session_waiting', 'session_approval', 'session_question', 'session_error', 'session_finished'],
   or_st_: ['todo', 'doing', 'blocked', 'review', 'done'],

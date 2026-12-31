@@ -47,6 +47,7 @@ function lead(ctx) {
     '6. When the whole mission is complete and verified, finish it with:',
     '     ghostdev report "what was done, how you verified it, what is left open"',
     '',
+    'Release who you no longer need: ghostdev crew release <name> (or --finished). It closes that session and frees memory; the branch and the report stay, and delegating to them again wakes them. Members who have reported are released by themselves after a while.',
     HEAVY,
     'Also: ghostdev crew (who is doing what), ghostdev crew say "<text>" (tell everyone), ghostdev msg send human "<question>" (only for what the user must decide),',
     `ghostdev task block ${mission.rootTask} "<why>" (you cannot continue).`,
@@ -56,8 +57,27 @@ function lead(ctx) {
   ].filter((l) => l !== null).join('\n');
 }
 
+// What an agent that starts without its conversation did before.
+const history = (done) => (done && done.length
+  ? ['', 'What you did here before:', ...done.map((d) => `- ${d.id} "${clip(d.title, 100)}": ${clip(oneLine(d.result || '(no result given)'), 500)}`)] : []);
+
+// An agent the user woke, with nothing new to do. ctx: { self: {name, role}, crew, project, lead,
+//        mission: {title, status, summary}, done }
+function woken(ctx) {
+  const { self, mission } = ctx;
+  return [
+    `You are "${self.name}", ${ctx.lead ? 'the lead' : `the ${self.role}`} of a crew of agents in ghostdev. Crew: "${ctx.crew}".`,
+    `You are in the git worktree of the project "${ctx.project}" that you worked in before. Your session was closed when you were no longer needed, and your user has started you again.`,
+    '',
+    `Mission: ${mission.title} (${mission.status})${mission.summary ? `. Its result: ${clip(oneLine(mission.summary), 1000)}` : ''}`,
+    ...history(ctx.done),
+    '',
+    'Look at git log and git status to see the rest. There is no task for you yet: change nothing, say in one line that you are ready, and wait for your user.'
+  ].join('\n');
+}
+
 // ctx: { crew, project, base, self, mission, task: {id, title}, brief, from: {name, role},
-//        builtOn: [{task, title, by, branch}], helper, canDelegate, canSpawn, resumed }
+//        builtOn: [{task, title, by, branch}], helper, canDelegate, canSpawn, resumed, done: [{id, title, result}] }
 function member(ctx) {
   const { self, mission, task, from } = ctx;
   return [
@@ -66,6 +86,7 @@ function member(ctx) {
       : `You are "${self.name}", the ${self.role} of a crew of agents in ghostdev.`,
     whereAmI(ctx, ctx.base),
     ctx.resumed ? RESTARTED : null,
+    ...history(ctx.done),
     '',
     'Your role:',
     self.instructions || '(no specific instructions)',
@@ -121,10 +142,20 @@ const messages = {
   cancelled: (task, why) => `Task ${task.id} "${clip(task.title, 80)}" is cancelled (${why}). Stop working on it; do not report it.`,
   stop: (title) =>
     `The user stopped the mission "${clip(title, 80)}". Stop working now, do not delegate or spawn, and send a short summary of where you got to with: ghostdev report "<summary>"`,
+  // To a released member that continues its conversation.
+  wake: (task, from, branches = []) =>
+    `Your session had been closed after your last report; this is the same conversation and workspace. ${messages.task(task, from, branches)}`,
+  // names: [{ name, uncommitted }]; by: 'human' or the server.
+  released: (names, by) => {
+    const dirty = names.filter((n) => n.uncommitted).map((n) => `${n.name}: ${n.uncommitted}`);
+    const many = names.length > 1;
+    return `${names.map((n) => `"${n.name}"`).join(', ')} ${many ? 'were' : 'was'} released${by === 'human' ? ' by the user' : ' (finished and idle)'}: only the session is closed. Delegate to ${many ? 'them' : 'it'} again if needed; nothing to do now.` +
+      (dirty.length ? ` Uncommitted files stay in the workspace (${dirty.join(', ')}).` : '');
+  },
   budget: ({ name, state, by, spent, cap }) => (state === 'reached'
     ? `${name} has reached its ${by === 'day' ? 'daily' : 'monthly'} cap ($${cap.toFixed(2)}): agents already running on it go on, no new one can start. Give new work to members on another service, or do it yourself.`
     : `${name} has used $${spent.toFixed(2)} of its ${by === 'day' ? 'daily' : 'monthly'} cap of $${cap.toFixed(2)}. Start on it only what is worth it; at the cap no new agent starts there.`),
   resume: (title) => `The user resumed the mission "${clip(title, 80)}". Check ghostdev crew and carry on with your open task.`
 };
 
-module.exports = { lead, member, messages, stat, merge };
+module.exports = { lead, member, woken, messages, stat, merge };

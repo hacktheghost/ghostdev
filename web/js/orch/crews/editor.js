@@ -20,6 +20,9 @@ const bases = new Map(); // view key -> the crew a draft was made from
 const PERMS = ['manual', 'auto', 'yolo'];
 const LIMITS = [['maxActive', 4, 1, 12], ['maxDepth', 1, 1, 2], ['maxSpawnsPerMission', 8, 0, 40]];
 const MAX_MEMBERS = 12;
+// Minutes until an agent no longer in use is closed; 0: at once, null: never.
+const RELEASE = { after: 10, leadAfter: 30, archiveHelpers: true, archiveMembers: false };
+const AFTER = [0, 5, 10, 30, 60, 240, null];
 
 const usableAgents = () => store.data.agents.filter((a) => a.available && a.id !== 'shell' && a.promptArg !== 'none');
 const agentList = () => store.data.agents.filter((a) => a.available && a.id !== 'shell');
@@ -38,12 +41,13 @@ const rank = (p) => Math.max(0, PERMS.indexOf(p || 'manual'));
 
 const blank = () => ({
   id: null, name: '', description: '', projects: 'all', members: [], approveSpawns: false, autoAllowCrewCommands: true, paused: false,
-  limits: Object.fromEntries(LIMITS.map(([k, v]) => [k, v])),
+  limits: Object.fromEntries(LIMITS.map(([k, v]) => [k, v])), release: { ...RELEASE },
 });
 
 const fromCrew = (crew) => ({
   ...structuredClone(crew),
   autoAllowCrewCommands: crew.autoAllowCrewCommands !== false,
+  release: { ...RELEASE, ...crew.release },
 });
 
 function memberFromRole(role, taken, lead) {
@@ -339,6 +343,22 @@ function editorView(root, key, id) {
       return h('div', { class: 'cr-toggle' }, h('label', { class: 'check-row' }, box, h('span', { text: label })), h('p', { class: 'muted', text: note }));
     };
 
+    // ---- closing agents that are no longer in use ----
+    const afterText = (n) => (n === null ? t('or_crAfterNever') : n === 0 ? t('or_crAfterNow') : t('or_crAfterMinutes', { n }));
+    const after = (prop) => {
+      const now = draft.release[prop];
+      const values = AFTER.includes(now) ? AFTER : [...AFTER.filter((n) => n !== null), now].sort((a, b) => a - b).concat(null);
+      const select = h('select', { id: 'cr-release-' + prop, 'data-field': 'release.' + prop }, values.map((n) => option(String(n), afterText(n), n === now)));
+      select.addEventListener('change', () => { draft.release[prop] = select.value === 'null' ? null : Number(select.value); });
+      return h('div', { class: 'cr-limit' }, h('label', { for: 'cr-release-' + prop, text: t('or_crR_' + prop) }), select, h('p', { class: 'muted', text: t('or_crR_' + prop + '_d') }));
+    };
+    const tidy = (prop) => {
+      const box = h('input', { type: 'checkbox', role: 'switch', 'data-field': 'release.' + prop, id: 'cr-release-' + prop });
+      box.checked = !!draft.release[prop];
+      box.addEventListener('change', () => { draft.release[prop] = box.checked; });
+      return h('div', { class: 'cr-toggle' }, h('label', { class: 'check-row' }, box, h('span', { text: t('or_crR_' + prop) })), h('p', { class: 'muted', text: t('or_crR_' + prop + '_d') }));
+    };
+
     const save = h('button', { type: 'submit', class: 'btn primary', text: id ? t('save') : t('or_crCreate') });
     const formEl = h('form', { class: 'cr-page', novalidate: true },
       field(t('or_crName'), name),
@@ -350,10 +370,12 @@ function editorView(root, key, id) {
         h('p', { class: 'muted', text: t('or_crMembersHint') }),
         members),
       h('section', { class: 'cr-section' }, h('h3', { text: t('or_crLimits') }), h('div', { class: 'cr-limits' }, LIMITS.map(limit))),
+      h('section', { class: 'cr-section' }, h('h3', { text: t('or_crUnused') }), h('p', { class: 'muted', text: t('or_crUnusedNote') }),
+        h('div', { class: 'cr-limits' }, after('after'), after('leadAfter')), tidy('archiveHelpers'), tidy('archiveMembers')),
       h('section', { class: 'cr-section' }, h('h3', { text: t('or_crAutonomy') }),
         toggle('autoAllowCrewCommands', t('or_crAutoAllow'), t('or_crAutoAllowNote')),
         h('ul', { class: 'cr-allow muted' },
-          h('li', null, h('span', { text: t('or_crAllowList') + ' ' }), h('code', { text: 'ghostdev delegate, spawn, report, crew say, task block, check, checks, msg send' })),
+          h('li', null, h('span', { text: t('or_crAllowList') + ' ' }), h('code', { text: 'ghostdev delegate, spawn, report, crew say, crew release, task block, check, checks, msg send' })),
           h('li', { text: t('or_crAllowRisk') }),
           h('li', { text: t('or_crAllowScope') }),
           h('li', { text: t('or_crAllowEdits') })),

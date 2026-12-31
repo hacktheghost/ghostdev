@@ -7,7 +7,7 @@ export const isOpenMission = (m) => MISSION_OPEN.includes(m?.status);
 // Row.state -> how it is drawn. `tone` picks the mark, never an invented activity.
 const TONES = {
   'not-started': 'pending', starting: 'starting', busy: 'work', permission: 'attention', waiting: 'idle',
-  background: 'background', finished: 'done', quiet: 'quiet', error: 'error', ended: 'off', archived: 'off', removed: 'off',
+  background: 'background', finished: 'done', quiet: 'quiet', error: 'error', ended: 'off', released: 'released', archived: 'off', removed: 'off',
 };
 
 // Rows do not say whether a turn ended; the member's session does (`sessionKey`, the key the
@@ -38,6 +38,30 @@ export function messagePreview(entry, max = 160) {
 export const rowKey = (row) => row.ws || 'm:' + row.member;
 
 const WAITING = ['pending', 'queued', 'starting'];
+
+/*
+ * What a card says about an agent nobody needs any more, or null: { kind, at, rule, by, dirty }.
+ * 'released': its session is closed; 'closes': it will be, at `at`; 'idle': it is not, by the
+ * crew's setting. Nothing while its work goes on: the state says that.
+ */
+export function useView(row) {
+  if (!row?.ws) return null;
+  if (row.released) return { kind: 'released', at: row.released.at, rule: row.released.rule, by: row.released.by, dirty: row.released.uncommitted || 0 };
+  if (row.releaseAt) return { kind: 'closes', at: row.releaseAt };
+  return row.idleSince && row.releaseHold === 'never' ? { kind: 'idle', at: row.idleSince } : null;
+}
+/** What the first hour of a server says of one crew to say: { soon: [{ name, at }], later: how many whose work is not finished }. */
+export function outlook(crew) {
+  const soon = crew.agents.filter((a) => a.at).sort((a, b) => a.at - b.at);
+  return { soon, later: crew.agents.filter((a) => !a.at && a.hold !== 'never').length };
+}
+
+/** What can be done about its session: 'release', 'wake' or null. The lead of an open mission stays. */
+export function sessionAction(row, mission) {
+  if (!row?.ws || row.state === 'archived' || row.state === 'removed' || row.state === 'starting') return null;
+  if (row.released) return 'wake';
+  return row.session && !(row.lead && isOpenMission(mission)) ? 'release' : null;
+}
 
 /*
  * The delegation tree. A line between two cards means a delegation: from Row.parent, or (dashed)
@@ -140,7 +164,7 @@ export function mergeEntries(have, incoming) {
 }
 
 export const FEED_GROUPS = {
-  delegation: ['assigned', 'delegated', 'spawned', 'started', 'start-failed', 'cancelled', 'lost', 'lead-gone'],
+  delegation: ['assigned', 'delegated', 'spawned', 'started', 'start-failed', 'cancelled', 'lost', 'lead-gone', 'released', 'woken', 'archived'],
   messages: ['message'],
   reports: ['reported', 'check'],
   approvals: ['approval', 'refused'],
@@ -191,7 +215,7 @@ export function draftProblems(draft) {
 }
 
 // What the editor saves of a crew; the rest (id, dates) is the server's.
-const CREW_FIELDS = ['name', 'description', 'projects', 'members', 'limits', 'approveSpawns', 'autoAllowCrewCommands', 'paused'];
+const CREW_FIELDS = ['name', 'description', 'projects', 'members', 'limits', 'release', 'approveSpawns', 'autoAllowCrewCommands', 'paused'];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The fields of a draft that differ from the crew it was made from: only those are saved. */

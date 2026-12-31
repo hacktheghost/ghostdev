@@ -352,7 +352,22 @@ function createRestore({ cfg, store, events, launches, tmux, workspaces, agents,
     announce();
   }
 
+  // What is needed to continue the agent of a running session later, for a module that ends it
+  // (modules/orchestration/release.js), and what continuing it would give: see how().
+  function memory(session) {
+    const r = launches.get(session);
+    if (!r || !isAgent(r)) return null;
+    return { agent: r.agent, permission: r.permission || null, model: r.model || null, account: r.account || null,
+      conversation: r.claudeSessionId || null, empty: r.detect === 'claude-hooks' && r.turned === false, created: r.created };
+  }
+  function resumes(m) {
+    const def = m && agents.get(m.agent);
+    if (!def || m.empty) return 'new';
+    return how(entry({ agent: m.agent, account: m.account, claudeSessionId: m.conversation }, 'released', Date.now()), def);
+  }
+
   return {
+    memory, resumes,
     scan, run, dismiss, startup, observe, sleep, settings, configure,
     // ghostdev itself ends or renames this session: it is not lost.
     closing: (name) => { closing.set(name, Date.now()); if (closing.size > 500) closing.delete(closing.keys().next().value); },

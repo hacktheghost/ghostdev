@@ -89,7 +89,11 @@ function createTmux(cfg) {
   const capture = async (paneId) => run(['capture-pane', '-p', '-t', paneId]);
 
   // Visible screens of several panes with one tmux process. Missing panes are left out.
+  // A screen reads the same whatever else is asked for with it: with the line end that closes the
+  // whole answer left on, the last one differed by a newline from the same screen asked for first,
+  // and an agent that had done nothing counted as at work for some seconds.
   async function captureMany(paneIds) {
+    const whole = (text) => text.replace(/\n$/, '');
     const result = new Map();
     if (!paneIds.length) return result;
     const mark = `gd-${crypto.randomBytes(6).toString('hex')}:`;
@@ -100,7 +104,7 @@ function createTmux(cfg) {
     });
     try {
       let current = null;
-      for (const line of (await run(args)).split('\n')) {
+      for (const line of whole(await run(args)).split('\n')) {
         if (line.startsWith(mark)) {
           current = paneIds[Number(line.slice(mark.length))];
           result.set(current, []);
@@ -110,7 +114,7 @@ function createTmux(cfg) {
     } catch (e) { // one pane vanished and aborted the chain: capture them one by one
       result.clear();
       await Promise.all(paneIds.map(async (id) => {
-        try { result.set(id, await capture(id)); } catch (err) { /* gone */ }
+        try { result.set(id, whole(await capture(id))); } catch (err) { /* gone */ }
       }));
     }
     return result;

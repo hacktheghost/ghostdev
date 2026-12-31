@@ -65,8 +65,9 @@ From Ghost's session, `ghostdev msg send <workspace> [TEXT]` reaches a workspace
 
 | Command | Effect |
 |---|---|
-| `ghostdev crew` | The mission, the members and the limits |
+| `ghostdev crew` | The mission, the limits and the members: at work, idle since when, or released |
 | `ghostdev crew say <TEXT>` | One message to everyone on the mission |
+| `ghostdev crew release <NAME>\|--finished\|--all [--force]` | For the lead: close the session of who is no longer needed ([crews.md](crews.md#closing-agents-that-are-no-longer-in-use)). `--force` also releases who is at work and cancels its open tasks. At most 20 in ten minutes |
 | `ghostdev delegate <member\|role> <BRIEF> [--title T] [--depends ID,ID] [--from-base]` | Give a subtask to a member. Its branch starts from your last commit, or from the mission's base with `--from-base` |
 | `ghostdev spawn <BRIEF> [--title T] [--depends ID,ID] [--from-base] [--agent A] [--model M]` | Start a helper, when allowed |
 | `ghostdev report <TEXT> [--task ID] [--uncommitted] [--force]` | Finish your task and tell whoever gave it to you. The lead's report finishes the mission. `--force` cancels what you delegated that is still open |

@@ -9,7 +9,7 @@ const { FAKE_AGENT } = require('./helpers/orch-harness');
 const rules = (commands) => commands.flatMap((c) => [`Bash(ghostdev ${c})`, `Bash(ghostdev ${c}:*)`]);
 // What every session may do (reading), and what crew members may do on top of it.
 const READING = rules(['status', 'peers', 'inbox', 'task list', 'task show', 'checks', 'machine status', 'artifact list', 'artifact show', 'artifact comments', 'files wait', 'files list', 'db list', 'db schema']).concat('Bash(ghostdev crew)', 'Bash(ghostdev crew --json)');
-const CREW = rules(['delegate', 'spawn', 'report', 'crew say', 'task block', 'check', 'msg send']);
+const CREW = rules(['delegate', 'spawn', 'report', 'crew say', 'crew release', 'task block', 'check', 'msg send']);
 
 let t;
 const ok = (promise) => t.ok(promise);
@@ -48,7 +48,7 @@ test('by default every mission member may coordinate; other sessions may only re
   // Nothing broad, nothing that could carry a second command, nothing that changes the board at will.
   const added = (await allow(lead.session)).filter((r) => !READING.includes(r));
   for (const rule of added) {
-    assert.match(rule, /^Bash\(ghostdev (delegate|spawn|report|crew say|task block|check|checks|msg send)(:\*)?\)$/);
+    assert.match(rule, /^Bash\(ghostdev (delegate|spawn|report|crew say|crew release|task block|check|checks|msg send)(:\*)?\)$/);
   }
 
   // A mission that is over gives nothing to a session started afterwards.

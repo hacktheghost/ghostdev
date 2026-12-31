@@ -8,6 +8,8 @@ const { createActivity } = require('./activity');
 const { createMissions } = require('./missions');
 const { createDispatch } = require('./dispatch');
 const { createPresence } = require('./presence');
+const { createRelease } = require('./release');
+const { createUnused } = require('./unused');
 const { createCompanySystem } = require('./company/api');
 const { createPressure } = require('./pressure');
 
@@ -18,12 +20,12 @@ const CREW_BODY = 512 * 1024; // twelve members with long instructions
 function createCrewSystem({ app, board, messages, valid }) {
   const roles = createRoles();
   const activity = createActivity(app);
-  let missions = null, dispatch = null, presence = null, companies = null;
+  let missions = null, dispatch = null, presence = null, companies = null, release = null;
   const crews = createCrews({
     app, roles,
     busy: (crew) => missions.busy(crew),
     usedBy: (crew) => companies.uses(crew),
-    changed: () => { if (dispatch) dispatch.kick(); }
+    changed: () => { if (dispatch) dispatch.kick(); if (release) release.kick(); }
   });
   missions = createMissions({ app, board, messages, crews, roles, activity, valid });
   dispatch = createDispatch({ app, board, messages, crews, roles, valid, missions });
@@ -34,15 +36,19 @@ function createCrewSystem({ app, board, messages, valid }) {
     logState: (ws, facts) => missions.logState(ws, facts),
     logTool: (ws, tool) => missions.logTool(ws, tool)
   });
+  release = missions.parts.release = createRelease({ app, board, messages, crews, missions, dispatch });
+  const unused = createUnused({ app, messages, missions, release });
   companies = createCompanySystem({
     app, crews, missions, messages, roles,
     conclude: (ws, text) => dispatch.conclude(ws, text),
     kickQueue: () => dispatch.kick(),
-    // An agent of a company is no longer in use. The chief changed nothing and there is one per
-    // cycle: its workspace is archived. Members keep theirs, with the branch the user may want.
+    // An agent of a company is no longer in use: release.js decides, as for every crew. The chief
+    // changed nothing and there is one per cycle: its workspace is archived too.
     unused(ws, { role }) {
-      const found = role === 'chief' ? app.workspaces.get(ws) : null;
-      if (found && found.status === 'ready') app.workspaces.archive(ws).catch((e) => console.error(`[companies] archiving the chief's workspace: ${e.message}`));
+      if (role !== 'chief') { release.kick(); return; }
+      if (release.retire(ws)) return;
+      // Its mission was removed from the list.
+      if ((app.workspaces.get(ws) || {}).status === 'ready') app.workspaces.archive(ws).catch((e) => console.error(`[companies] archiving the chief's workspace: ${e.message}`));
     }
   });
   Object.assign(missions.parts, { dispatch, presence, pressure: createPressure({ app, crews, missions, dispatch }), company: companies.forMissions });
@@ -108,6 +114,16 @@ function createCrewSystem({ app, board, messages, valid }) {
   post('/crews/missions/stop', missions.stop);
   post('/crews/missions/resume', missions.resume);
   post('/crews/missions/remove', missions.remove);
+  // Closing agents that are no longer in use, and starting one again (release.js, unused.js).
+  post('/crews/missions/release', release.several);
+  post('/crews/members/release', release.one);
+  post('/crews/members/wake', release.wakeByUser);
+  // The first hour on a server that had missions before it knew of releases.
+  get('/crews/release/first', release.firstView);
+  post('/crews/release/keep', release.keep);
+  post('/crews/release/dismiss', release.dismissFirst);
+  get('/sessions/unused', unused.list);
+  post('/sessions/unused/close', unused.close);
 
   get('/crews/requests', (query) => (query.get('mission') ? [missions.find(query.get('mission'))] : missions.all())
     .flatMap((m) => missions.view(m).requests.map((r) => Object.assign({ mission: m.id, crew: m.crew }, r))));
@@ -134,7 +150,8 @@ function createCrewSystem({ app, board, messages, valid }) {
       },
       members: view.members.map((r) => ({
         member: r.member, name: r.name, role: r.role, roleTitle: r.roleTitle, lead: r.lead, adhoc: r.adhoc, ws: r.ws, branch: r.branch,
-        state: r.state, stateSource: r.stateSource, task: r.task
+        state: r.state, stateSource: r.stateSource, task: r.task,
+        idleSince: r.idleSince, released: r.released, releaseAt: r.releaseAt, releaseHold: r.releaseHold
       })),
       waiting: m.delegations.filter((d) => d.from === workspaceId && missions.UNFINISHED.includes(d.state))
         .map((d) => ({ task: d.task, name: d.name, title: d.title, state: d.state })),
@@ -168,6 +185,7 @@ function createCrewSystem({ app, board, messages, valid }) {
   act('/agent/crew/spawn', 'spawn', (ws, { brief, title, depends, fromBase, agent, model }) =>
     dispatch.request('spawn', ws, { brief, title, depends, fromBase, agent, model }));
   act('/agent/crew/report', 'report', (ws, { text, task, uncommitted, force }) => dispatch.report(ws, { text, task, uncommitted, force }));
+  act('/agent/crew/release', 'release', (ws, { to, which, force }) => release.byLead(ws, { to, which, force }));
   act('/agent/crew/say', 'say', (ws, { body }) => dispatch.say(ws, { text: body }));
 
   // Members of a mission that is running (or stopped, and still to report) coordinate without
@@ -208,6 +226,7 @@ function createCrewSystem({ app, board, messages, valid }) {
   });
   app.events.on('shutdown', () => {
     dispatch.stop();
+    release.stop();
     presence.stop();
     activity.stop();
   });
@@ -225,9 +244,12 @@ function createCrewSystem({ app, board, messages, valid }) {
       missions.reconcile();
       presence.kick();
       dispatch.kick();
+      release.kick();
       companies.start();
     },
     context,
+    // Its agent was released: nobody reads what is typed there until it is woken.
+    released: (ws) => release.entries(ws).some(({ entry }) => !!entry.released) && !release.reopened(ws),
     // A member of the caller's mission by name -> workspace id, or null.
     resolveName(workspaceId, name) {
       const here = context(workspaceId);

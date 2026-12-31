@@ -37,6 +37,25 @@ const run = async (who, args, input) => {
   return out;
 };
 
+test('crew release: who is idle, who was released, and what is refused', async () => {
+  const crew = await t.squad();
+  const { mission, lead } = await t.assign(crew);
+  const builder = (await t.hand(lead, 'builder', 'a piece')).who;
+  let out = await cli(lead, ['crew', 'release', 'builder']);
+  assert.strictEqual(out.code, 5);
+  assert.match(out.stderr, /builder has unfinished work\. --force releases it anyway/);
+  assert.strictEqual((await cli(lead, ['crew', 'release'])).code, 2);
+  assert.strictEqual((await cli(lead, ['crew', 'release', 'builder', '--all'])).code, 2);
+  assert.strictEqual((await cli(builder, ['crew', 'release', '--all'])).code, 5);
+  await ok(t.report(builder, 'done', { uncommitted: true }));
+  await t.settled(mission.id, 'builder');
+  assert.match((await run(lead, ['crew'])).stdout, /builder \(builder\) {2}[^\n]*, idle for less than a minute, released in \d+ min/);
+  out = await run(lead, ['crew', 'release', '--finished']);
+  assert.match(out.stdout, new RegExp(`released builder \\(branch ${builder.branch} stays\\)`));
+  assert.match((await run(lead, ['crew'])).stdout, /builder \(builder\) {2}released less than a minute ago \(delegate to it to wake it\)/);
+  assert.match((await run(lead, ['crew', 'release', '--all'])).stdout, /nobody was released/);
+});
+
 test('crew, delegate, spawn, say and report, from the lead to the finished mission', async () => {
   const crew = await t.squad();
   const { mission, lead } = await t.assign(crew);

@@ -25,7 +25,7 @@ export const mayAsk = (method, path) => !routes || String(path).startsWith('auth
 // What a named command or panel needs, by its id; the first that fits. Nothing here: anybody.
 const NEEDS = [
   ['owner', /^(project\.add|folder\.|session\.new|sessions\.all|accounts\.|providers\.|agents\.|machines\.|agent\.|machine\.|ghost\.|harness\.|browser\.|setup\.|or\.(fanout|automations?|compare|crew|company)\b)/],
-  ['editor', /^(workspace\.new|terminal\.new|pane\.split|ws\.(unread|child|archive|delete)$|or\.task$|in\.(checkpoint|runChecks)$|fg\.|chat\.stop$|view\.search$|files\.(attach|requests)$)/],
+  ['editor', /^(workspace\.new|terminal\.new|pane\.split|ws\.(unread|child|archive|delete)$|or\.(task|unused)$|in\.(checkpoint|runChecks)$|fg\.|chat\.stop$|view\.search$|files\.(attach|requests)$)/],
 ];
 export const commandAllowed = (id) => atLeast(NEEDS.find(([, ids]) => ids.test(id))?.[0]);
 

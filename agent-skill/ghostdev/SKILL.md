@@ -100,6 +100,10 @@ your role. `ghostdev crew` shows who is doing what and the limits the user set.
 - A crew task is already yours: do not claim it.
 - Finish your task with `ghostdev report "<what changed, how you checked it, what is left>"`,
   after committing. The lead's report finishes the mission.
+- As the lead, release who you no longer need: `ghostdev crew release <name>` (or `--finished`). It
+  only closes the session: the workspace, the branch, uncommitted files and the report stay, and
+  delegating to them again wakes them where they were. Members who reported and have nothing left
+  are released by themselves after a while.
 - A refusal (a limit, a loop, a repeated brief) says what to do instead. Do that; do not retry
   the same call.
 
