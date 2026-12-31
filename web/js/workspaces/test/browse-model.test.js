@@ -6,7 +6,7 @@ const paths = (path) => crumbsOf(path).map((c) => c.path);
 
 test('the way down to a folder, on each system', () => {
   assert.deepStrictEqual(crumbsOf('/'), [{ name: '/', path: '/' }]);
-  assert.deepStrictEqual(crumbsOf('/opt/colibri/'), [{ name: '/', path: '/' }, { name: 'opt', path: '/opt' }, { name: 'colibri', path: '/opt/colibri' }]);
+  assert.deepStrictEqual(crumbsOf('/opt/cobalt/'), [{ name: '/', path: '/' }, { name: 'opt', path: '/opt' }, { name: 'cobalt', path: '/opt/cobalt' }]);
   assert.deepStrictEqual(crumbsOf('C:\\'), [{ name: 'C:', path: 'C:\\' }]);
   assert.deepStrictEqual(paths('d:/work/my app'), ['d:\\', 'd:\\work', 'd:\\work\\my app']);
   assert.deepStrictEqual(paths('\\\\nas\\media\\films'), ['\\\\nas\\media\\', '\\\\nas\\media\\films']);
@@ -16,7 +16,7 @@ test('the way down to a folder, on each system', () => {
 });
 
 test('the folder above', () => {
-  assert.strictEqual(parentOf('/opt/colibri'), '/opt');
+  assert.strictEqual(parentOf('/opt/cobalt'), '/opt');
   assert.strictEqual(parentOf('/opt'), '/');
   assert.strictEqual(parentOf('/'), null);
   assert.strictEqual(parentOf('C:\\Users'), 'C:\\');
@@ -29,7 +29,7 @@ test('the same folder: the case counts, except on Windows', () => {
 });
 
 test('where only allowed folders are shown, the way starts at one', () => {
-  const places = [{ path: '/home/ana' }, { path: '/opt/colibri' }];
+  const places = [{ path: '/home/ana' }, { path: '/opt/cobalt' }];
   assert.deepStrictEqual(crumbsWithin('/home/ana/code/app', places).map((c) => c.name), ['ana', 'code', 'app']);
   assert.deepStrictEqual(crumbsWithin('/etc/ssl', places).map((c) => c.name), ['ssl']);
 });

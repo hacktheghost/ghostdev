@@ -78,10 +78,10 @@ test('keys are named as people write them', () => {
 // ---- where it may go ----
 
 test('addresses are told apart, however they are written', () => {
-  const own = ['172.16.10.50', '2001:db8::5'];
-  const kinds = { self: ['127.0.0.1', '127.9.9.9', '0.0.0.0', '::1', '::', '::ffff:127.0.0.1', '::ffff:7f00:1', '172.16.10.50', '::ffff:172.16.10.50', '2001:db8::5'],
+  const own = ['172.20.0.50', '2001:db8::5'];
+  const kinds = { self: ['127.0.0.1', '127.9.9.9', '0.0.0.0', '::1', '::', '::ffff:127.0.0.1', '::ffff:7f00:1', '172.20.0.50', '::ffff:172.20.0.50', '2001:db8::5'],
     never: ['169.254.169.254', '::ffff:169.254.169.254', 'fe80::1', '224.0.0.1', '255.255.255.255', '100.100.100.200', '64:ff9b::7f00:1', '2002:7f00:1::', 'fd00:ec2::254', 'not an address'],
-    private: ['10.0.0.1', '172.16.10.51', '172.31.255.1', '192.168.1.1', '100.64.0.1', 'fd12::1', '::ffff:10.0.0.1', '::7f00:1'],
+    private: ['10.0.0.1', '172.20.0.51', '172.31.255.1', '192.168.1.1', '100.64.0.1', 'fd12::1', '::ffff:10.0.0.1', '::7f00:1'],
     public: ['93.184.216.34', '172.32.0.1', '2606:4700::1111'] };
   for (const [kind, list] of Object.entries(kinds)) for (const address of list) assert.strictEqual(classify(address, own), kind, address);
   assert.strictEqual(plain('[::FFFF:7F00:1]'), '127.0.0.1');
@@ -95,7 +95,7 @@ test('lines of the allowlist', () => {
 
 const NAMES = { 'docs.example.com': ['93.184.216.34'], 'example.com': ['93.184.216.34'], 'other.net': ['93.184.216.35'], 'rebind.example.com': ['127.0.0.1'], 'mixed.example.com': ['93.184.216.34', '127.0.0.1'],
   'intra.example.com': ['10.0.0.7'], 'meta.example.com': ['169.254.169.254'], 'app.test': ['127.0.0.1'], 'halfin.example.com': ['93.184.216.34', '10.1.1.1'] };
-function policyOf({ mode = 'allowlist', allow = [], ports = { 3000: '127.0.0.1', 3001: '::1' }, own = ['172.16.10.50'] } = {}) {
+function policyOf({ mode = 'allowlist', allow = [], ports = { 3000: '127.0.0.1', 3001: '::1' }, own = ['172.20.0.50'] } = {}) {
   const asked = [];
   const policy = createPolicy({
     settings: () => ({ mode, allow }), ownPort: async (port) => ports[port] || null, reserved: (port) => [9090, 7681].includes(port), ownOrigins: () => new Set(['dev.example.com:443']), own: () => own,
@@ -108,7 +108,7 @@ function policyOf({ mode = 'allowlist', allow = [], ports = { 3000: '127.0.0.1',
 test('this machine: the workspace\'s own ports and nothing else', async () => {
   for (const mode of ['workspace', 'allowlist', 'anywhere']) {
     const { verdict } = policyOf({ mode });
-    for (const host of ['localhost', '127.0.0.1', '0.0.0.0', 'app.localhost', 'LOCALHOST.', '172.16.10.50', '::ffff:127.0.0.1', '[::1]']) {
+    for (const host of ['localhost', '127.0.0.1', '0.0.0.0', 'app.localhost', 'LOCALHOST.', '172.20.0.50', '::ffff:127.0.0.1', '[::1]']) {
       assert.strictEqual(await verdict(host, 3000), '127.0.0.1', `${mode} ${host}`);
       assert.strictEqual(await verdict(host, 5432), 'port', `${mode} ${host}`);
       for (const port of [9090, 7681]) assert.strictEqual(await verdict(host, port), 'ghostdev', `${mode} ${host}:${port}`);

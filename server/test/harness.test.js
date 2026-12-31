@@ -396,7 +396,7 @@ test('only a person changes the harness, and every change is logged and announce
     await new Promise((r) => setTimeout(r, 100));
     await app.api('POST', '/harness/settings/patch', {
       body: { project: project.id, path: '.claude/settings.local.json', hash: await hashOf('.claude/settings.local.json'), ops: [{ op: 'permission.add', list: 'allow', rule: 'Bash(make test)' }] },
-      headers: { 'X-Forwarded-User': 'daniel' }
+      headers: { 'X-Forwarded-User': 'grace' }
     });
     await stream.wait('harness', (data) => data.project === project.id);
   } finally { stream.close(); }

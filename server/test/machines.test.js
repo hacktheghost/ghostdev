@@ -288,14 +288,14 @@ test('another version: what both have works, the rest says that it does not', as
 
 test('with the built-in sign-in on both: the token is no session, and a new password lets nobody in', async () => {
   const cookieOf = async (m) => {
-    const res = await m.api('POST', '/auth/login', { body: { user: 'dani', password: 'correct horse' } });
+    const res = await m.api('POST', '/auth/login', { body: { user: 'nora', password: 'correct horse' } });
     assert.strictEqual(res.status, 200, res.text);
     m.cookie = res.headers['set-cookie'][0].split(';')[0];
   };
   const signedIn = async (name) => {
     const box = require('./helpers/server-harness').createHarness(`gdm-${name}-`);
     fs.mkdirSync(box.env.GHOSTDEV_STATE_DIR, { recursive: true });
-    await auth.setPassword(box.env.GHOSTDEV_STATE_DIR, { user: 'dani', password: 'correct horse', scrypt: { N: 1 << 14 } });
+    await auth.setPassword(box.env.GHOSTDEV_STATE_DIR, { user: 'nora', password: 'correct horse', scrypt: { N: 1 << 14 } });
     const m = await machine(name, { box, env: { GHOSTDEV_AUTH: 'password' } });
     await cookieOf(m);
     return m;

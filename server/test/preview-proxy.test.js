@@ -109,7 +109,7 @@ test('forwards path and query, and keeps ghostdev credentials to itself', async 
   const reply = await request(path('/a%20b/c?x=1&y=%2F'), {
     headers: {
       Host: 'ghost.example', Cookie: `authentik_session=secret; gdp_${WS}_${upstreamPort}_sid=abc; gdp_other000_1_sid=no; theme=dark`,
-      Authorization: 'Basic c2VjcmV0', 'Proxy-Authorization': 'x', 'X-Forwarded-User': 'daniel', 'X-Authentik-Jwt': 'jwt', 'Remote-User': 'd',
+      Authorization: 'Basic c2VjcmV0', 'Proxy-Authorization': 'x', 'X-Forwarded-User': 'grace', 'X-Authentik-Jwt': 'jwt', 'Remote-User': 'd',
       'Cf-Access-Jwt-Assertion': 'j', 'X-Ghostdev': '1', 'X-Forwarded-For': '10.1.1.1', 'X-Forwarded-Proto': 'https', Referer: 'https://ghost.example/',
       Accept: 'text/plain', Connection: 'close, X-Hop', 'X-Hop': '1', 'X-App': 'kept'
     }
