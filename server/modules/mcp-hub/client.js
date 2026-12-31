@@ -2,7 +2,7 @@
 // One connection to an MCP server: a program of this machine over its standard input and output,
 // or an address (streamable HTTP). Only what the hub needs: initialize, tools/list, tools/call.
 const { spawn } = require('child_process');
-const { contained } = require('../../lib/exec');
+const { contained, spawnPlan, whichSync, envGet } = require('../../lib/exec');
 
 const PROTOCOL = '2025-06-18';
 const MAX_MESSAGE = 8 * 1024 * 1024;
@@ -12,9 +12,21 @@ const CLIENT = { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name
 class McpError extends Error {}
 const say = (error) => String((error && error.message) || 'error').slice(0, 500);
 
+// How a server's program is started. On Windows a bare name such as `npx` is a batch file
+// (npx.cmd), which only cmd.exe runs: it is looked up the way a shell would and handed to it.
+// A server is often behind such a launcher, and ending that alone leaves it running: with the
+// session host at hand everything it started ends with it (lib/exec.js).
+function startPlan({ command, args = [], env = process.env }, { platform = process.platform, isFile, host } = {}) {
+  let file = command;
+  if (platform === 'win32') {
+    file = whichSync(command, envGet(env, 'PATH'), Object.assign({ platform, pathExt: envGet(env, 'PATHEXT') }, isFile && { isFile })) || command;
+  }
+  const plan = spawnPlan(file, args, { platform, comspec: envGet(env, 'ComSpec') });
+  return contained(plan, Object.assign({ env, platform }, isFile && { isFile }, host !== undefined && { host }));
+}
+
 function overStdio({ command, args, env, cwd }, onClose) {
-  // A server is often behind a launcher (`cmd /c npx …`), and ending that alone leaves it running.
-  const plan = contained({ file: command, args, options: {} }, { env });
+  const plan = startPlan({ command, args, env });
   const child = spawn(plan.file, plan.args, Object.assign({ cwd, env, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }, plan.options));
   const waiting = new Map();
   let buffer = [], size = 0, next = 0, closed = false;
@@ -151,4 +163,4 @@ async function connect(target, onClose = () => {}) {
   };
 }
 
-module.exports = { connect, McpError };
+module.exports = { connect, McpError, startPlan };

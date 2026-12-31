@@ -225,3 +225,23 @@ test('the Windows PATH is the server\'s, plus the installers\' folders that exis
   assert.strictEqual(await windowsPath(mixed, async (d) => d === 'C:\\Users\\x\\AppData\\Roaming\\npm'),
     'C:\\Program Files\\Git\\cmd;C:\\Windows;C:\\Users\\x\\AppData\\Roaming\\npm');
 });
+
+test('the MCP hub starts a batch file through cmd.exe on win32, and a program as it is', () => {
+  const { startPlan } = require('../modules/mcp-hub/client');
+  const env = { PATH: 'C:\\node', PATHEXT: '.COM;.EXE;.BAT;.CMD', ComSpec: 'C:\\Windows\\System32\\cmd.exe' };
+  const there = new Set(['c:\\node\\npx.cmd', 'c:\\node\\node.exe']);
+  const isFile = (file) => there.has(String(file).toLowerCase());
+  const npx = startPlan({ command: 'npx', args: ['-y', 'some-server'], env }, { platform: 'win32', isFile, host: null });
+  assert.strictEqual(npx.file, 'C:\\Windows\\System32\\cmd.exe');
+  assert.deepStrictEqual(npx.args.slice(0, 4), ['/d', '/v:off', '/s', '/c']);
+  assert.match(npx.args[4], /npx\.cmd/i);
+  assert.match(npx.args[4], /some-server/);
+  assert.strictEqual(npx.options.windowsVerbatimArguments, true);
+  const node = startPlan({ command: 'node', args: ['server.js'], env }, { platform: 'win32', isFile, host: null });
+  assert.match(node.file, /node\.exe$/i);
+  assert.deepStrictEqual(node.args, ['server.js']);
+  // A name that is nowhere is left for the system to refuse, with its own words.
+  assert.strictEqual(startPlan({ command: 'nothere', args: [], env }, { platform: 'win32', isFile, host: null }).file, 'nothere');
+  assert.throws(() => startPlan({ command: 'npx', args: ['100%'], env }, { platform: 'win32', isFile, host: null }), { code: 'EARGUNSAFE' });
+  assert.deepStrictEqual(startPlan({ command: 'npx', args: ['x'], env }, { platform: 'linux' }), { file: 'npx', args: ['x'], options: {} });
+});
