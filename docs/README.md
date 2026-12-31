@@ -10,6 +10,7 @@ In the order a newcomer needs it. The [README](../README.md) has the quick start
 | [Workspaces](workspaces.md) | Projects, worktrees, layouts, changes, comparing agents, the task board, automations, preview |
 | [Security](SECURITY.md) | What is protected, what is not. Read it before you let agents work unattended |
 | [Status](status.md) | What has been tried of each feature, and what has not |
+| [Handover](handover.md) | What is open, in order, and how each item is known to be finished |
 | [Support](SUPPORT.md) | When something is wrong |
 
 ## 2. Install and run
