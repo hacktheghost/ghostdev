@@ -18,9 +18,11 @@ mod net;
 mod paths;
 pub mod pick;
 mod quit;
+pub mod report;
 pub mod reveal;
 mod state;
 mod supervisor;
+pub mod window;
 
 pub use backoff::Backoff;
 pub use children::{server_env, SCRUBBED_ENV};
@@ -30,6 +32,6 @@ pub use net::{free_port, http_status};
 pub use paths::{find_in_path, Layout};
 pub use quit::{QuitDecision, QuitMode, QuitPolicy};
 pub use state::{default_state_dir, ensure_state_dir, enter_key, log_tail, InstanceLock};
-pub use supervisor::{Config, Event, HostOrigin, ShutdownReport, Supervisor, Timeouts};
+pub use supervisor::{Config, Event, HostOrigin, ShutdownReport, Step, Supervisor, Timeouts};
 
 pub type Result<T> = std::result::Result<T, Error>;

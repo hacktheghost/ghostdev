@@ -4,13 +4,17 @@
 //! tested without a GUI. What has been seen of it on each system: ../../README.md.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
 use ghostdev_supervisor::i18n::{text, Lang, Text};
+use ghostdev_supervisor::window::{Area, Placement, MIN_SIZE};
 use ghostdev_supervisor::{
-    deeplink, default_state_dir, external, nav, pick, reveal, Config, Error, Event, Layout, QuitDecision, QuitMode, QuitPolicy, Supervisor,
+    deeplink, default_state_dir, external, nav, pick, report, reveal, Config, Error, Event, Layout, QuitDecision, QuitMode, QuitPolicy,
+    Step, Supervisor,
 };
 use serde_json::json;
 use tauri::ipc::CapabilityBuilder;
@@ -18,8 +22,10 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::utils::config::BundleType;
 use tauri::utils::platform::bundle_type;
-use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::webview::{Color, NewWindowResponse};
+use tauri::{
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
 use tauri_plugin_dialog::DialogExt;
 
 /// The main window: first the bundled start page, then the gateway.
@@ -43,15 +49,42 @@ if (window.top === window && location.protocol === 'http:' && location.hostname 
 
 const POLL_EVERY: Duration = Duration::from_millis(300);
 
+/// The background of the bundled pages (`ui/ui.css`), and of a window that has no page yet:
+/// without it a new window is white for a moment.
+const BACKGROUND: Color = Color(0x1B, 0x1D, 0x23, 0xFF);
+
+/// Started with Windows (the installer writes it into the Run key): the tray, no window.
+const BACKGROUND_FLAG: &str = "--background";
+
 #[derive(Default)]
 struct Shell {
     supervisor: Mutex<Option<Supervisor>>,
+    /// What the start is waiting for, for the start page.
+    step: Mutex<&'static str>,
+    /// The error of a start that failed, for "Copy details".
+    failure: Mutex<String>,
+    /// Where the main window is, saved when it is closed or left.
+    placement: Mutex<Option<Placement>>,
+    /// Set until the user asks for the window, when the start was not theirs.
+    in_background: AtomicBool,
 }
 
 impl Shell {
     fn supervisor(&self) -> MutexGuard<'_, Option<Supervisor>> {
         self.supervisor.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    fn at_step(&self, step: &'static str) {
+        *self.step.lock().unwrap_or_else(PoisonError::into_inner) = step;
+    }
+}
+
+fn state_dir() -> Option<PathBuf> {
+    default_state_dir(|name| std::env::var_os(name))
+}
+
+fn placement_file(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_config_dir().ok().map(|dir| dir.join("window.json"))
 }
 
 /// A window on a bundled page. `boot` is what the page finds in
@@ -63,6 +96,9 @@ fn local_window(app: &AppHandle, label: &str, page: &str, boot: serde_json::Valu
     WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
         .title("ghostdev")
         .inner_size(size.0, size.1)
+        .center()
+        .visible(false)
+        .background_color(BACKGROUND)
         .initialization_script(&script)
         // Files are dropped on the page (web/js/drop): on Windows the handler of the shell would
         // take them, and the page would see no drag at all.
@@ -77,7 +113,66 @@ fn local_window(app: &AppHandle, label: &str, page: &str, boot: serde_json::Valu
         .build()
 }
 
+/// The main window on the start page, where it was the last time, or in the middle and no
+/// larger than the display. It is shown unless the start was Windows' own.
+fn main_window(app: &AppHandle) -> tauri::Result<()> {
+    let window = local_window(app, MAIN, "index.html", json!({}), (1280.0, 800.0))?;
+    window.set_min_size(Some(tauri::LogicalSize::new(MIN_SIZE.0, MIN_SIZE.1)))?;
+    let displays: Vec<Area> = (window.available_monitors()?.iter())
+        .map(|monitor| {
+            let area = monitor.work_area();
+            Area { x: area.position.x, y: area.position.y, width: area.size.width, height: area.size.height }
+        })
+        .collect();
+    match placement_file(app).and_then(|file| Placement::load(&file)).and_then(|place| place.on(&displays)) {
+        Some(place) => {
+            window.set_position(PhysicalPosition::new(place.x, place.y))?;
+            window.set_size(PhysicalSize::new(place.width, place.height))?;
+            if place.maximized {
+                window.maximize()?;
+            }
+        }
+        None => {
+            if let Some(monitor) = window.primary_monitor()? {
+                let (size, area) = (window.outer_size()?, monitor.work_area().size);
+                if size.width > area.width || size.height > area.height {
+                    window.maximize()?;
+                }
+            }
+        }
+    }
+    if !app.state::<Shell>().in_background.load(Ordering::Relaxed) {
+        show(app);
+    }
+    Ok(())
+}
+
+/// Keep in mind where the main window is; a maximized one keeps the place it goes back to.
+fn note_placement(window: &tauri::Window) {
+    let (Ok(maximized), Ok(minimized)) = (window.is_maximized(), window.is_minimized()) else { return };
+    if minimized || !window.is_visible().unwrap_or(false) {
+        return;
+    }
+    let state = window.state::<Shell>();
+    let mut kept = state.placement.lock().unwrap_or_else(PoisonError::into_inner);
+    if let (true, Some(place)) = (maximized, kept.as_mut()) {
+        place.maximized = true;
+        return;
+    }
+    if let (Ok(at), Ok(size)) = (window.outer_position(), window.inner_size()) {
+        *kept = Some(Placement { x: at.x, y: at.y, width: size.width, height: size.height, maximized });
+    }
+}
+
+fn save_placement(app: &AppHandle) {
+    let place = *app.state::<Shell>().placement.lock().unwrap_or_else(PoisonError::into_inner);
+    if let (Some(place), Some(file)) = (place, placement_file(app)) {
+        place.save(&file);
+    }
+}
+
 fn show(app: &AppHandle) {
+    app.state::<Shell>().in_background.store(false, Ordering::Relaxed);
     if let Some(window) = app.get_webview_window(MAIN).or_else(|| app.get_webview_window(ERROR)) {
         let _ = window.unminimize();
         let _ = window.show();
@@ -99,10 +194,18 @@ fn enter(app: &AppHandle, url: &str) {
     let _ = window.navigate(url);
 }
 
-/// Replace the main window by the error page.
-fn fail(app: &AppHandle, message: String) {
+/// Replace the main window by the error page. `cause` is a key of its texts (`report::cause`).
+/// It is shown after a start in the background too: nothing else would say that agents are down.
+fn fail(app: &AppHandle, cause: &str, message: String) {
+    app.state::<Shell>().failure.lock().unwrap_or_else(PoisonError::into_inner).clone_from(&message);
     if app.get_webview_window(ERROR).is_none() {
-        let _ = local_window(app, ERROR, "index.html", json!({ "error": message }), (720.0, 480.0));
+        let logs = state_dir().map(|dir| dir.join("logs").display().to_string());
+        let boot = json!({ "error": message, "cause": cause, "logs": logs });
+        if let Ok(window) = local_window(app, ERROR, "index.html", boot, (760.0, 600.0)) {
+            let _ = window.set_min_size(Some(tauri::LogicalSize::new(MIN_SIZE.0, MIN_SIZE.1)));
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
     }
     if let Some(window) = app.get_webview_window(MAIN) {
         let _ = window.destroy();
@@ -126,24 +229,31 @@ fn start_supervisor(app: &AppHandle) -> Result<Supervisor, Error> {
     let exe_dir = exe.parent().unwrap_or(&exe).to_path_buf();
     let resource_dir = app.path().resource_dir().unwrap_or_else(|_| exe_dir.clone());
     let layout = Layout::resolve(&exe_dir, &resource_dir, std::env::var_os("PATH").as_deref())?;
-    let state_dir =
-        default_state_dir(|name| std::env::var_os(name)).ok_or_else(|| Error::Server("the user has no home directory".into()))?;
+    let state_dir = state_dir().ok_or_else(|| Error::Server("the user has no home directory".into()))?;
     let mut config = Config::new(layout, state_dir);
     config.app_version = Some(app.package_info().version.to_string());
     config.package = package();
-    Supervisor::start(config)
+    let shell = app.state::<Shell>();
+    Supervisor::start_with(config, |step| {
+        shell.at_step(match step {
+            Step::Host => "host",
+            Step::Server => "server",
+        });
+    })
 }
 
 /// Start the stack, show it, and keep it alive. Runs on its own thread for the whole
-/// life of the application; it ends when Quit takes the supervisor away.
+/// life of the application; it ends when Quit takes the supervisor away, or with the error
+/// page, whose "Try again" starts it anew.
 fn run_stack(app: AppHandle) {
     let supervisor = match start_supervisor(&app) {
         Ok(supervisor) => supervisor,
         // The single-instance plugin normally gets there first; this is the lock on
         // the state directory saying the same thing.
         Err(Error::AlreadyRunning) => return app.exit(0),
-        Err(error) => return fail(&app, error.to_string()),
+        Err(error) => return fail(&app, report::cause(&error), error.to_string()),
     };
+    app.state::<Shell>().at_step("open");
     enter(&app, &supervisor.url());
     *app.state::<Shell>().supervisor() = Some(supervisor);
     loop {
@@ -156,7 +266,14 @@ fn run_stack(app: AppHandle) {
             match event {
                 // The new server process does not know the old access cookie.
                 Event::ServerRestarted { url } => enter(&app, &url),
-                Event::GaveUp { what, error } => fail(&app, format!("{what}: {error}")),
+                Event::GaveUp { what, error } => {
+                    // Everything of this attempt goes, but for a host that still answers: it
+                    // has the sessions, and the next attempt finds it.
+                    if let Some(supervisor) = app.state::<Shell>().supervisor().take() {
+                        supervisor.shutdown(QuitMode::KeepAgents);
+                    }
+                    return fail(&app, "stopped", format!("{what}: {error}"));
+                }
                 Event::ServerExited { .. } | Event::HostExited | Event::HostRestarted => {}
             }
         }
@@ -165,6 +282,7 @@ fn run_stack(app: AppHandle) {
 
 /// Stop the stack as `mode` says, then leave.
 fn finish(app: &AppHandle, mode: QuitMode) {
+    save_placement(app);
     let supervisor = app.state::<Shell>().supervisor().take();
     if let Some(supervisor) = supervisor {
         supervisor.shutdown(mode);
@@ -186,7 +304,11 @@ fn request_quit(app: &AppHandle) {
                 let _ = window.set_focus();
             }
             None => {
-                let _ = local_window(app, QUIT, "quit.html", json!({ "sessions": sessions }), (460.0, 220.0));
+                let _ = local_window(app, QUIT, "quit.html", json!({ "sessions": sessions }), (520.0, 300.0)).and_then(|window| {
+                    window.set_resizable(false)?;
+                    window.show()?;
+                    window.set_focus()
+                });
             }
         },
     }
@@ -226,6 +348,52 @@ fn quit_stop(window: WebviewWindow) {
 #[tauri::command]
 fn quit_cancel(window: WebviewWindow) {
     answer_quit(window, None);
+}
+
+/// The start and error pages, not the gateway's page in the same window: `Err` for that.
+fn from_start_page(window: &WebviewWindow) -> Result<(), String> {
+    let bundled = window.url().is_ok_and(|url| !url.as_str().starts_with("http://127.0.0.1"));
+    (matches!(window.label(), MAIN | ERROR) && bundled).then_some(()).ok_or_else(|| "not from the start page".into())
+}
+
+/// What the start is waiting for: "" (the files), "host", "server" or "open".
+#[tauri::command]
+fn startup_step(window: WebviewWindow) -> Result<&'static str, String> {
+    from_start_page(&window)?;
+    let step = *window.state::<Shell>().step.lock().unwrap_or_else(PoisonError::into_inner);
+    Ok(step)
+}
+
+/// "Try again" of the error page: the start page and the whole start once more.
+#[tauri::command(async)]
+fn startup_retry(window: WebviewWindow) -> Result<(), String> {
+    from_start_page(&window)?;
+    if window.label() != ERROR {
+        return Err("nothing failed".into());
+    }
+    let app = window.app_handle().clone();
+    app.state::<Shell>().at_step("");
+    main_window(&app).map_err(|e| e.to_string())?;
+    let _ = window.destroy();
+    thread::spawn(move || run_stack(app));
+    Ok(())
+}
+
+/// The text of "Copy details".
+#[tauri::command(async)]
+fn startup_details(window: WebviewWindow) -> Result<String, String> {
+    from_start_page(&window)?;
+    let error = window.state::<Shell>().failure.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let version = window.app_handle().package_info().version.to_string();
+    Ok(report::details(&version, &error, state_dir().as_deref(), window.path().home_dir().ok().as_deref()))
+}
+
+/// Open the folder of the logs in the system's file manager. The page does not say which.
+#[tauri::command(async)]
+fn startup_logs(window: WebviewWindow) -> Result<(), String> {
+    from_start_page(&window)?;
+    let folder = state_dir().ok_or("there is no folder")?.join("logs");
+    reveal::open_folder(&folder).map_err(|e| e.to_string())
 }
 
 /// The server's port, when the window that calls is the main one and shows the interface.
@@ -303,20 +471,44 @@ fn main() {
         // For `pick_folder`; no page may call the plugin itself.
         .plugin(tauri_plugin_dialog::init())
         .manage(Shell::default())
-        .invoke_handler(tauri::generate_handler![quit_keep, quit_stop, quit_cancel, reveal, pick_folder])
+        .invoke_handler(tauri::generate_handler![
+            quit_keep,
+            quit_stop,
+            quit_cancel,
+            reveal,
+            pick_folder,
+            startup_step,
+            startup_retry,
+            startup_details,
+            startup_logs
+        ])
         .setup(|app| {
             let handle = app.handle().clone();
-            local_window(&handle, MAIN, "index.html", json!({}), (1280.0, 800.0))?;
+            let args: Vec<String> = std::env::args().collect();
+            // Only where the tray is sure to be there to bring the window back.
+            let background = cfg!(windows) && args.iter().any(|arg| arg == BACKGROUND_FLAG);
+            handle.state::<Shell>().in_background.store(background, Ordering::Relaxed);
+            main_window(&handle)?;
             // Without a tray the window still has everything; on Windows it is the only way to quit.
             match tray(&handle) {
                 Err(error) if cfg!(target_os = "linux") => eprintln!("[shell] no tray icon: {error}"),
                 result => result?,
             }
-            handle_args(&handle, &std::env::args().collect::<Vec<_>>());
+            if !background {
+                handle_args(&handle, &args);
+            }
             thread::spawn(move || run_stack(handle));
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == MAIN {
+                match event {
+                    WindowEvent::Moved(_) | WindowEvent::Resized(_) => note_placement(window),
+                    // Leaving it, too: a system that shuts down asks nobody.
+                    WindowEvent::Focused(false) | WindowEvent::CloseRequested { .. } => save_placement(window.app_handle()),
+                    _ => {}
+                }
+            }
             let (label, WindowEvent::CloseRequested { api, .. }) = (window.label(), event) else { return };
             if cfg!(target_os = "linux") {
                 // Many Linux desktops (GNOME) show no tray icon, and nothing tells us: a hidden

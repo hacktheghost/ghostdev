@@ -73,6 +73,13 @@ pub enum HostOrigin {
     Adopted,
 }
 
+/// How far `Supervisor::start_with` is: what it is about to wait for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Host,
+    Server,
+}
+
 /// What `poll` saw. The shell reloads its window on `ServerRestarted` (the access
 /// cookie died with the old server process) and shows the error page on `GaveUp`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -176,10 +183,17 @@ impl Supervisor {
     /// `/api/healthz`. Plus: refuse a second instance, and adopt a host that a previous
     /// run left alive. On failure nothing this call started is left running.
     pub fn start(cfg: Config) -> Result<Self> {
+        Self::start_with(cfg, |_| {})
+    }
+
+    /// `start`, telling `on_step` what is being started, for a window that shows it.
+    pub fn start_with(cfg: Config, on_step: impl Fn(Step)) -> Result<Self> {
         cfg.layout.check()?;
         ensure_state_dir(&cfg.state_dir)?;
         let lock = InstanceLock::acquire(&cfg.state_dir)?;
+        on_step(Step::Host);
         let (mut host, host_info, host_origin) = start_host(&cfg)?;
+        on_step(Step::Server);
         match start_server(&cfg) {
             Ok((server, port, key)) => Ok(Supervisor {
                 cfg,

@@ -82,6 +82,21 @@ fn plain(system: System, path: &str) -> bool {
     !path.contains(char::is_control) && !(system == System::Windows && path.contains('"'))
 }
 
+/// Open the folder `path` in the system's file manager.
+pub fn open_folder(path: &Path) -> io::Result<()> {
+    let text = path.to_str().ok_or_else(|| invalid("the path is not text"))?;
+    if !path.is_absolute() || !plain(HERE, text) || !path.is_dir() {
+        return Err(invalid("not a folder that can be opened"));
+    }
+    let (program, args) = match HERE {
+        // Without `/select,` the quoted path is the folder to open.
+        System::Windows => (command(HERE, text, text).0, vec![format!("\"{text}\"")]),
+        System::Mac => ("/usr/bin/open".into(), vec![text.into()]),
+        System::Desktop => command(HERE, text, text),
+    };
+    run(program, &args)
+}
+
 /// Show `path` in the system's file manager. Returns at once; whether a window came up is
 /// not known (explorer.exe exits with 1 when all went well).
 pub fn show(path: &Path) -> io::Result<()> {
@@ -92,9 +107,13 @@ pub fn show(path: &Path) -> io::Result<()> {
     path.symlink_metadata()?; // still there
     let folder = path.parent().and_then(Path::to_str).unwrap_or(text);
     let (program, args) = command(HERE, text, folder);
+    run(program, &args)
+}
+
+fn run(program: String, args: &[String]) -> io::Result<()> {
     let mut program = Command::new(program);
     restore_env(&mut program);
-    with_args(&mut program, &args);
+    with_args(&mut program, args);
     let mut child = program.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
     std::thread::spawn(move || child.wait());
     Ok(())
@@ -122,6 +141,8 @@ mod tests {
         assert!(show(Path::new("relative.txt")).is_err());
         assert!(show(Path::new("--help")).is_err());
         assert!(show(&std::env::temp_dir().join("gd-no-such-file")).is_err());
+        assert!(open_folder(&std::env::temp_dir().join("gd-no-such-folder")).is_err());
+        assert!(open_folder(Path::new(".")).is_err());
     }
 
     #[test]
