@@ -7,6 +7,7 @@ const fs = require('fs');
 const P = require('path');
 const { createCrewBox, refusal, waitFor } = require('./helpers/orch-crew');
 const { fakeClis } = require('./helpers/fake-clis');
+const { createUnused } = require('../modules/orchestration/unused');
 
 const GRACE = 1000;             // the default ten minutes
 const LONG = { after: 600 };    // a minute of real time: nothing is released by itself meanwhile
@@ -193,6 +194,23 @@ test('without a conversation to continue it is told what it had done', async () 
   assert.strictEqual((await t.activity(mission.id, 'woken'))[0].how, 'briefing');
 });
 
+test('a CLI that no longer has the conversation: a new one with the briefing, and the task is not lost', async () => {
+  const { mission, lead, builder, task } = await finished({ after: 0 }, { builder: { agent: 'claude' } });
+  await released(mission.id, 'builder');
+  const flag = P.join(t.box.fakeDir, 'refuse-resume');
+  fs.writeFileSync(flag, '');
+  try {
+    const again = await ok(t.delegate(lead, 'builder', 'another piece'));
+    await waitFor(async () => (await t.activity(mission.id, 'woken')).length === 2, { what: 'the second start' });
+    assert.deepStrictEqual((await t.activity(mission.id, 'woken')).map((e) => e.how), ['conversation', 'briefing']);
+    const who = await t.who(builder.id);
+    assert.ok((await t.prompt(who)).includes(task.id));
+    assert.strictEqual((await t.mission(mission.id)).delegations.find((d) => d.task === again.task.id).state, 'open');
+    assert.deepStrictEqual(await t.activity(mission.id, 'lost'), []);
+    assert.strictEqual((await sessionsOf(builder.id)).length, 1, 'the refused session is gone');
+  } finally { fs.rmSync(flag); }
+});
+
 test('waking takes a slot of the crew', async () => {
   const crew = await t.squad({ limits: { maxActive: 2, maxDepth: 2 }, release: { after: 0 } });
   const { mission, lead } = await t.assign(crew);
@@ -242,7 +260,7 @@ test('the lead releases by name, the finished ones, or all; nobody else may; wor
 test('the user releases and wakes; a message of the user wakes too', async () => {
   const { mission, lead, builder } = await finished(LONG, { builder: { agent: 'claude' } });
   await waitFor(async () => (await t.row(mission.id, 'builder')).idleSince, { what: 'idle' });
-  const out = await ok(t.post('/crews/members/release', { id: mission.id, ws: builder.id }));
+  const out = await waitFor(async () => { const r = await t.post('/crews/members/release', { id: mission.id, ws: builder.id }); return r.status === 200 && r.json; }, { what: 'the release' });
   assert.deepStrictEqual(out.released.map((r) => r.name), ['builder']);
   assert.strictEqual((await sessionsOf(builder.id)).length, 0);
   assert.match((await t.message(lead, 'crew.released')).body, /released by the user/);
@@ -367,4 +385,26 @@ test('not in use: what the list shows, and closing from it', async () => {
   assert.ok((await t.row(mission.id, 'builder')).released, 'a member is released, so that it can be woken');
   assert.strictEqual((await sessionsOf(plain.id)).length, 1);
   assert.strictEqual((await t.post('/sessions/unused/close', { sessions: [] })).status, 400);
+});
+
+test('not in use: an agent of no crew only after long at its prompt, and never while anything is owed', async () => {
+  const now = Date.now(), old = now - 3 * 3600 * 1000;
+  const waiting = new Set(), seen = new Set(), checks = new Set();
+  const list = [];
+  const spaces = { a: { id: 'a', name: 'A', projectId: 'p', status: 'ready' }, home: { id: 'home', name: 'Ghost', projectId: null, status: 'ready', role: 'assistant' } };
+  const unused = createUnused({
+    app: { HttpError: Error, workspaces: { get: (id) => spaces[id] || null }, sessions: { list: async () => list, onScreen: (s) => seen.has(s) }, inUse: { of: (ws) => checks.has(ws) } },
+    messages: { counts: (id) => ({ queued: waiting.has(id) ? 1 : 0 }) }, missions: {}, release: { entries: () => [], releasing: () => false, sessionHold: (own) => (own.some((s) => s.asked || s.state === 'perms') ? 'question' : own.some((s) => s.state === 'busy') ? 'busy' : null) }
+  });
+  const shown = async (fields = {}, minutes = '') => {
+    list.splice(0, list.length, Object.assign({ name: 's', workspaceId: 'a', agent: 'claude', state: 'input', since: old, activity: old / 1000 }, fields));
+    return (await unused.list(new URLSearchParams({ minutes }))).sessions.length;
+  };
+  assert.strictEqual(await shown(), 1);
+  assert.strictEqual(await shown({ workspaceId: null }), 1, 'a loose one too');
+  assert.strictEqual(await shown({ since: now, activity: now / 1000 }), 0);
+  assert.strictEqual(await shown({}, 240), 0, 'the time is the one asked for');
+  for (const fields of [{ state: 'busy' }, { state: 'perms' }, { asked: true }, { agent: 'shell' }, { workspaceId: 'home' }]) assert.strictEqual(await shown(fields), 0, JSON.stringify(fields));
+  for (const [set, key] of [[waiting, 'a'], [seen, 's'], [checks, 'a']]) { set.add(key); assert.strictEqual(await shown(), 0, key); set.delete(key); }
+  assert.strictEqual(await shown(), 1);
 });

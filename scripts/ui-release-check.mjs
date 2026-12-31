@@ -20,7 +20,9 @@ const failures = [];
 const expect = (what, ok, got) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok || got === undefined ? '' : ': ' + JSON.stringify(got)}`); if (!ok) failures.push(what); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function call(method, path, body, headers = { 'X-Ghostdev': '1' }) {
-  const res = await fetch(`${origin}/api${path}`, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: body ? JSON.stringify(body) : undefined });
+  const ask = () => fetch(`${origin}/api${path}`, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: body ? JSON.stringify(body) : undefined });
+  // The browser runs for longer than the server keeps an idle connection.
+  const res = await ask().catch(ask);
   const text = await res.text();
   if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text}`);
   return JSON.parse(text);
@@ -57,7 +59,9 @@ async function reported(crew, title) {
   return { id: mission.id, lead, bo: members[0], cy: members[1] };
 }
 const row = async (id, ws) => (await get(`/crews/missions/get?id=${id}`)).members.find((m) => m.ws === ws);
-const settled = (m) => until('both idle', async () => (await row(m.id, m.bo.ws)).releaseAt && (await row(m.id, m.cy.ws)).releaseAt);
+// At their prompts for a while: the stand-in is looked at by its output, and has just started.
+const idle = (r) => r.releaseAt && Date.now() - r.idleSince > 4000;
+const settled = (m) => until('both idle', async () => idle(await row(m.id, m.bo.ws)) && idle(await row(m.id, m.cy.ws)));
 const open = async (ws) => (await get('/sessions')).some((s) => s.workspaceId === ws);
 
 // One run of the browser; the values of its --eval steps.

@@ -253,7 +253,7 @@ button.cr-name:hover, .cr-link:hover { text-decoration: underline; }
 .cr-card.tone-released > .cr-face { filter: grayscale(1); opacity: .65; }
 .cr-closed { font-size: 12px; margin: 6px 0 0; }
 .cr-limit select { width: 160px; max-width: 100%; height: var(--hit); padding: 0 8px; background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--radius); }
-.cr-unused-note { white-space: normal; max-width: 72ch; }
+.or-meta.cr-unused-note { white-space: normal; max-width: 72ch; }
 .cr-unused-for { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
 .cr-unused-row { display: flex; align-items: center; gap: 12px; padding: 9px 12px; }
 .cr-unused-row:hover { background: var(--surface); }

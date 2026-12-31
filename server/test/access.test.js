@@ -354,6 +354,15 @@ test('crews: a viewer sees the missions of the shared projects, and not what the
   for (const person of [viewer, editor]) {
     for (const [path, body] of [['/crews/assign', { crew: ours.crew, project: mine.id, title: 'x' }], ['/crews/missions/stop', { id: ours.mission }], ['/crews/update', { id: ours.crew, name: 'x' }]]) denied(await person.post(path, body), 'auth.role', path);
   }
+  // Closing agents: a whole mission is the Owner's; one agent, or one not in use, is for who may end sessions there.
+  const lead = (await owner.get(`/crews/missions/get?id=${ours.mission}`)).json.lead;
+  for (const person of [viewer, editor]) denied(await person.post('/crews/missions/release', { id: ours.mission, which: 'all' }), 'auth.role', 'a whole mission');
+  for (const path of ['/crews/members/release', '/crews/members/wake']) denied(await viewer.post(path, { id: ours.mission, ws: lead }), 'auth.role', path);
+  denied(await viewer.get('/sessions/unused'), 'auth.role', 'the list');
+  assert.strictEqual((await editor.post('/crews/members/release', { id: ours.mission, ws: lead })).json.code, 'crew.stillNeeded');
+  assert.deepStrictEqual((await editor.get('/sessions/unused')).json.sessions, []);
+  denied(await editor.post('/sessions/unused/close', { sessions: [session, foreignSession] }), 'auth.notShared', 'a session of another project');
+  assert.strictEqual((await editor.post('/sessions/unused/close', { sessions: [session] })).json.skipped[0].reason, 'inUse');
   const stream = await listen(viewer);
   for (const one of [theirs, ours]) assert.strictEqual((await owner.post('/crews/missions/stop', { id: one.mission })).status, 200);
   for (const one of [theirs, ours]) assert.strictEqual((await owner.post('/crews/missions/remove', { id: one.mission })).status, 200);
