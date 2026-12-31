@@ -161,6 +161,56 @@ jobs:
         working-directory: desktop/shell/src-tauri
         run: cargo tauri build --bundles nsis --target $env:TARGET -- --locked
 
+      # What failed for a user: the session host goes on running after the window is closed,
+      # and an update over it stopped at "Error opening file for writing: ghostdev-host.exe".
+      - name: Install, then install again over a running session host, then uninstall
+        working-directory: ${{ github.workspace }}
+        run: |
+          function Fail($m) { Write-Host "::error::$m"; exit 1 }
+          $setup = (Get-ChildItem "desktop/target/$env:TARGET/release/bundle/nsis/*.exe" | Select-Object -First 1).FullName
+          $dir = Join-Path $env:LOCALAPPDATA "ghostdev"
+          function Setup { $p = Start-Process -FilePath $setup -ArgumentList "/S" -PassThru -Wait; if ($p.ExitCode -ne 0) { Fail "the installer exited with code $($p.ExitCode)" } }
+          function Running { @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase) }) }
+
+          Setup
+          $hostExe = Join-Path $dir "ghostdev-host.exe"
+          foreach ($f in "ghostdev-host.exe", "uninstall.exe") {
+            if (-not (Test-Path (Join-Path $dir $f))) { Fail "$f is not in $dir after the first install" }
+          }
+
+          $state = Join-Path $env:RUNNER_TEMP "installed-host"
+          New-Item -ItemType Directory -Force $state | Out-Null
+          $running = Start-Process -FilePath $hostExe -ArgumentList "--state-dir", $state, "--idle-exit", "0" -PassThru -WindowStyle Hidden
+          $deadline = (Get-Date).AddSeconds(30)
+          while (-not (Test-Path (Join-Path $state "host.json"))) {
+            if ($running.HasExited) { Fail "the installed ghostdev-host exited with code $($running.ExitCode)" }
+            if ((Get-Date) -gt $deadline) { Fail "the installed ghostdev-host wrote no host.json within 30 seconds" }
+            Start-Sleep -Milliseconds 200
+          }
+          # Somebody else's Node, which the installer must leave alone.
+          $other = Start-Process -FilePath "node" -ArgumentList "-e", "setTimeout(()=>{},600000)" -PassThru -WindowStyle Hidden
+          $before = (Get-Item $hostExe).LastWriteTimeUtc
+          Start-Sleep -Seconds 2
+
+          Setup
+          if (-not $running.WaitForExit(5000)) { Fail "the session host was still running after the second install" }
+          if ((Running).Count) { Fail "programs of the install folder still run: $((Running).Name -join ', ')" }
+          if ($other.HasExited) { Fail "the installer stopped a Node that is not ours" }
+          if ((Get-Item $hostExe).LastWriteTimeUtc -eq $before) { Write-Host "note: ghostdev-host.exe kept its time stamp" }
+          Write-Host "ok: installed over a running session host"
+
+          $again = Start-Process -FilePath $hostExe -ArgumentList "--state-dir", $state, "--idle-exit", "0" -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 3
+          $un = Start-Process -FilePath (Join-Path $dir "uninstall.exe") -ArgumentList "/S" -PassThru -Wait
+          if ($un.ExitCode -ne 0) { Fail "the uninstaller exited with code $($un.ExitCode)" }
+          # The uninstaller copies itself and goes on from there: give it a moment.
+          $deadline = (Get-Date).AddSeconds(60)
+          while ((Test-Path $hostExe) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+          if (Test-Path $hostExe) { Fail "ghostdev-host.exe is still there after uninstalling over a running session host" }
+          if ($other.HasExited) { Fail "the uninstaller stopped a Node that is not ours" }
+          Stop-Process -Id $other.Id -Force
+          Write-Host "ok: uninstalled over a running session host"
+
       - uses: actions/upload-artifact@v4
         with:
           name: ghostdev-windows-x64-unsigned

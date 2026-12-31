@@ -209,3 +209,13 @@ On Linux (this machine has no WebKitGTK, no pkg-config and no display):
 - Links that leave the application (`window.open`) are caught by the window's new-window handler and opened in the system browser by `external::open` of the supervisor crate: http and https only, through `rundll32 url.dll,FileProtocolHandler` on Windows, without a shell. The check and the command line are tested; that WebView2 calls the handler for these links, and that the browser opens, needs a Windows machine. `mailto:` links are refused.
 - The host is started with `--idle-exit 600`, not `0`: a host left by "keep running" ends by itself ten minutes after its last session.
 - The state directory is the server's default, `~/.ghostdev` (`%USERPROFILE%\.ghostdev`). On a machine that also runs the tmux install both would share it; whether the desktop application should use its own (`%LOCALAPPDATA%\ghostdev`) is open.
+
+## The Windows installer
+
+`shell/src-tauri/installer/` holds what makes the installer ours:
+
+- `hooks.nsh`: before files are copied or removed, everything that runs from the install folder is stopped (the session host and the bundled Node outlive the window), after asking when sessions would end with it. Without it an update stopped at "Error opening file for writing: ghostdev-host.exe". CI installs over a running session host on every build.
+- `sidebar.bmp`, `header.bmp`: the pictures of the wizard, drawn from `web/brand` by `make-art.sh` (ImageMagick 7). Run it again when the brand changes.
+- The wizard speaks English, Spanish, Portuguese or French, after the language of Windows.
+
+The pages themselves are NSIS's own, in Windows' colours: a wizard drawn entirely by us needs a template of our own, and a signed build, before it is worth doing.

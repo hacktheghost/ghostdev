@@ -11,14 +11,25 @@
     "windows": [],
     "security": {
       "csp": "default-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost",
-      "capabilities": ["local", "quit"]
+      "capabilities": [
+        "local",
+        "quit"
+      ]
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
-    "icon": ["../../../web/brand/app-icon.ico", "../../../web/brand/app-icon-1024.png"],
-    "externalBin": ["binaries/ghostdev-host", "binaries/node"],
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "../../../web/brand/app-icon.ico",
+      "../../../web/brand/app-icon-1024.png"
+    ],
+    "externalBin": [
+      "binaries/ghostdev-host",
+      "binaries/node"
+    ],
     "resources": {
       "../../../server/": "server/",
       "../../../web/": "web/",
@@ -28,21 +39,44 @@
     },
     "createUpdaterArtifacts": false,
     "windows": {
-      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "installerIcon": "../../../web/brand/app-icon.ico",
+        "headerImage": "installer/header.bmp",
+        "sidebarImage": "installer/sidebar.bmp",
+        "installerHooks": "installer/hooks.nsh",
+        "languages": [
+          "English",
+          "SpanishInternational",
+          "PortugueseBR",
+          "French"
+        ],
+        "displayLanguageSelector": false,
+        "startMenuFolder": "ghostdev"
       }
-    }
+    },
+    "publisher": "ghostdev",
+    "copyright": "© 2026 ghostdev",
+    "category": "DeveloperTool",
+    "shortDescription": "Terminals and coding agents in one window",
+    "longDescription": "Runs coding agents and shells side by side, each task in its own git worktree. The sessions keep running when the window is closed."
   },
   "plugins": {
     "deep-link": {
       "desktop": {
-        "schemes": ["ghostdev"]
+        "schemes": [
+          "ghostdev"
+        ]
       }
     },
     "updater": {
       "pubkey": "REPLACE_WITH_UPDATER_PUBLIC_KEY_OWNER_DECISION_P2",
-      "endpoints": ["https://github.com/hacktheghost/ghostdev/releases/latest/download/latest.json"]
+      "endpoints": [
+        "https://github.com/hacktheghost/ghostdev/releases/latest/download/latest.json"
+      ]
     }
   }
 }
