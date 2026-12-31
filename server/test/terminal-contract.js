@@ -124,6 +124,11 @@ function runContract(label, { make, shell: sh, supports = {}, skip: skipAll = fa
     await backend.send({ s: 'one', text: sh.echo(`many-${sh.arith(1, 1)}`), enter: true });
     await shows(pane, 'many-2');
     const screens = await backend.captureMany([pane, '%missing']);
+    // What changes on a screen is activity: its text must not depend on what is captured with it.
+    const other = await shell('two');
+    const alone = (await backend.captureMany([pane])).get(pane);
+    assert.strictEqual(alone, screens.get(pane));
+    for (const ids of [[pane, other], [other, pane]]) assert.strictEqual((await backend.captureMany(ids)).get(pane), alone, ids.indexOf(pane) ? 'last' : 'first');
     assert.deepStrictEqual([...screens.keys()], [pane]);
     assert.match(screens.get(pane), /many-2/);
     assert.strictEqual((await backend.captureMany([])).size, 0);

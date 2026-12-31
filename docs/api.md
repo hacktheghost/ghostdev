@@ -610,7 +610,7 @@ See [crews.md](crews.md).
 | `POST /crews/release/keep` | `{ crew, keep? }`: never release its agents by itself (`keep: false` undoes it) |
 | `POST /crews/release/dismiss` | `{}`: put that list away |
 | `GET /sessions/unused` | `minutes` (5 to 10080, default 60): how long an agent outside a crew must have been idle |
-| `POST /sessions/unused/close` | `{ sessions: [name], minutes? }` |
+| `POST /sessions/unused/close` | `{ sessions: [name], minutes? }`. Answers `{ closed, skipped: [{ session, reason, hold? }] }`; `hold` says what one is in use for (`busy`, `question`, `screen`, `message`, `check`, `lead`…) |
 | `GET /crews/requests` | `mission` |
 | `POST /crews/requests/approve`, `/deny` | `{ mission, id }`, `note?` when denying |
 

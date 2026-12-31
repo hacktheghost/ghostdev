@@ -80,6 +80,10 @@ ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-t
 - `ghostdev-stats.service` no longer sets `NoNewPrivileges`, `RestrictSUIDSGID`, `SystemCallArchitectures` or `RestrictAddressFamilies`, so that terminals it starts behave as normal shells. Details in [docs/SECURITY.md](docs/SECURITY.md).
 - Agent routes are authenticated by per-session tokens. Browser routes still have no authentication of their own: keep the app behind an authenticating proxy.
 
+### Fixed
+
+- An idle agent without hooks could count as busy for four seconds, and its idle time start over, when its screen was read together with others.
+
 ## [2.0.0] - 2026-12-28
 
 See [docs/upgrading.md](docs/upgrading.md) before upgrading from 1.x.

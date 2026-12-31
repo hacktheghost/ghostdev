@@ -78,12 +78,15 @@ function browse(width, ...steps) {
   try { walk(JSON.parse(run.stdout)); } catch { failures.push('the browser report'); }
   return values;
 }
+// What the server answered to the clicks of the page, for the report of a failure.
+const answers = `(() => { const ask = window.fetch; window.answers = []; window.fetch = async (...a) => { const r = await ask(...a); const url = String(a[0]?.url || a[0]);
+  if (/unused\\/close|members\\//.test(url)) window.answers.push(url.split('/api').pop() + ' ' + r.status + ' ' + (await r.clone().text()).replace(/"mission":\\{.*$/, '').slice(0, 400)); return r; }; })()`;
 const office = (id) => `Promise.all([import('/js/orch/crews/office.js'), import('/js/orch/crews/data.js')]).then(async ([o, d]) => { await d.loadMissions(); await o.openOffice(${JSON.stringify(id)}); })`;
 const unused = `import('/js/orch/crews/unused.js').then((m) => m.openUnused())`;
 const card = (ws) => `.cr-card[data-ws="${ws}"]`;
-const read = (mark, ws) => `(() => { const c = document.querySelector('${card(ws)}'); return { mark: '${mark}', state: c.dataset.state, use: c.querySelector('.cr-use')?.textContent || '',
+const read = (mark, ws) => `(() => { const c = document.querySelector('${card(ws)}'); return { mark: '${mark}', answers: window.answers, state: c.dataset.state, use: c.querySelector('.cr-use')?.textContent || '',
   acts: [...c.querySelectorAll('.cr-card-actions [data-act]')].map((b) => b.dataset.act), wide: document.documentElement.scrollWidth > innerWidth }; })()`;
-const list = (mark) => `(() => ({ mark: '${mark}', rows: [...document.querySelectorAll('.cr-unused-row')].map((r) => r.textContent), wide: document.documentElement.scrollWidth > innerWidth }))()`;
+const list = (mark) => `(() => ({ mark: '${mark}', answers: window.answers, rows: [...document.querySelectorAll('.cr-unused-row')].map((r) => r.textContent), wide: document.documentElement.scrollWidth > innerWidth }))()`;
 
 for (const width of [1440, 390]) {
   const crew = await post('/crews/create', { name: `Squad ${width}`, projects: 'all', members: team, limits: { maxActive: 6, maxDepth: 1, maxSpawnsPerMission: 20 }, release: { after: LONG, leadAfter: LONG } });
@@ -91,7 +94,7 @@ for (const width of [1440, 390]) {
   // By hand, from the office.
   const first = await reported(crew, `Greeting ${width}`);
   await settled(first);
-  const [closing, gone, back] = browse(width, '--eval', office(first.id), '--wait', card(first.bo.ws), '--sleep', '500', '--eval', read('closing', first.bo.ws), '--shot', `${out}-closing`,
+  const [closing, gone, back] = browse(width, '--eval', answers, '--eval', office(first.id), '--wait', card(first.bo.ws), '--sleep', '500', '--eval', read('closing', first.bo.ws), '--shot', `${out}-closing`,
     '--click', `${card(first.bo.ws)} [data-act="release"]`, '--wait', `${card(first.bo.ws)}[data-state="released"]`, '--sleep', '300', '--eval', read('gone', first.bo.ws), '--shot', `${out}-released`,
     '--click', `${card(first.bo.ws)} [data-act="wake"]`, '--wait', `${card(first.bo.ws)}:not([data-state="released"])`, '--sleep', '300', '--eval', read('back', first.bo.ws));
   expect(`${width}: a member that reported says when it closes, and can be released`, /closes in \d+m/.test(closing?.use || '') && closing.acts.includes('release') && !closing.wide, closing);
@@ -117,7 +120,7 @@ for (const width of [1440, 390]) {
   const second = await reported(crew, `Farewell ${width}`);
   await bothListed(second);
   const OK = 'dialog[open] .btn.danger';
-  const [two, one, none] = browse(width, '--eval', unused, '--wait', '.cr-unused-row', '--sleep', '300', '--eval', list('two'), '--shot', `${out}-unused`,
+  const [two, one, none] = browse(width, '--eval', answers, '--eval', unused, '--wait', '.cr-unused-row', '--sleep', '300', '--eval', list('two'), '--shot', `${out}-unused`,
     '--click', '.cr-unused-row [data-act="close"]', '--wait', OK, '--shot', `${out}-confirm`, '--click', OK, '--wait', '.cr-unused .cr-list:has(> li:only-child)', '--eval', list('one'),
     '--click', '[data-act="close-all"]', '--wait', OK, '--click', OK, '--wait', '.cr-unused .or-state', '--sleep', '300', '--eval', list('none'), '--shot', `${out}-unused-empty`);
   expect(`${width}: the view lists the two members that finished`, two?.rows.length === 2 && two.rows.every((r) => r.includes(`Farewell ${width}`)) && !two.wide, two);
