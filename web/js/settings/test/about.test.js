@@ -26,6 +26,11 @@ test('an entry of the changelog is cut at its first sentence, not inside code, b
   assert.deepEqual(headline('One sentence.'), { head: 'One sentence', rest: '' });
 });
 
+test('the line under the name is the one of the publisher file, translated', () => {
+  assert.equal(strings.about_summary[0], JSON.parse(read('../../../../server/data/publisher.json')).summary);
+  assert.equal(new Set(strings.about_summary).size, 4);
+});
+
 test('components are found by name, licence and group', () => {
   const list = [{ group: 'rust', name: 'serde', version: '1.0.0', license: 'MIT OR Apache-2.0' }, { group: 'interface', name: '@xterm/xterm', version: '5.5.0', license: 'MIT' }, { group: 'interface', name: 'Icons', version: null, license: null }];
   const found = (q) => noticeGroups(list, q, (c) => c.group).map(([g, items]) => [g, items.map((c) => c.name)]);

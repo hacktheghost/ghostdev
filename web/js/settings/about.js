@@ -5,6 +5,7 @@ import { $, h, icon, setText } from '../core/dom.js';
 import { get } from '../core/api.js';
 import { openExternal } from '../core/external.js';
 import { myRole } from '../core/role.js';
+import strings from '../i18n/about.js';
 import { lang, onLang, t } from '../i18n/index.js';
 import { render as markdown } from '../chat/markdown.js';
 import { copyWithToast } from '../ui/clipboard.js';
@@ -23,7 +24,7 @@ function renderHead() {
   if (!about) return;
   const { publisher: p, version, commit, desktop } = about;
   setText($('about-name'), p.product);
-  setText($('about-summary'), p.summary || '');
+  setText($('about-summary'), p.summary === strings.about_summary[0] ? t('about_summary') : p.summary || '');
   const facts = [
     ['about_version', version], ['about_build', commit],
     ['about_desktop', desktop && (p.signed ? desktop.version : t('about_unsigned', { version: desktop.version }))], ['about_publisher', p.legalName || p.publisher],

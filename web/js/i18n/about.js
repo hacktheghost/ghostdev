@@ -1,6 +1,8 @@
 // Settings, About (settings/about.js). { key: [en, es, pt, fr] }
 export default {
   about_open: ['About ghostdev', 'Acerca de ghostdev', 'Sobre o ghostdev', 'À propos de ghostdev'],
+  // publisher.json has the English one, for the packages; a test compares them.
+  about_summary: ['Terminals and coding agents in one window', 'Terminales y agentes de programación en una sola ventana', 'Terminais e agentes de programação em uma só janela', 'Terminaux et agents de programmation dans une seule fenêtre'],
   about_version: ['Version', 'Versión', 'Versão', 'Version'],
   about_desktop: ['Desktop app', 'Aplicación de escritorio', 'Aplicativo de desktop', 'Application de bureau'],
   about_unsigned: ['{version}, unsigned preview', '{version}, versión preliminar sin firmar', '{version}, prévia sem assinatura', '{version}, préversion non signée'],

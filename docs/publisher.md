@@ -14,7 +14,7 @@ The script writes the facts into the files that need them literally and prints w
 | Field | Today | What it is for |
 |---|---|---|
 | `product` | `ghostdev` | Name of the product: page title, installed web app, About |
-| `summary`, `description` | | One line and one paragraph about it: packages, installer, web app |
+| `summary`, `description` | | One line and one paragraph about it: packages, installer, web app. The line's translations for About are `about_summary` in `web/js/i18n/about.js` |
 | `publisher` | `ghostdev` | Name shown as publisher |
 | `legalName` | none | Registered name. When there is one it replaces `publisher` in the copyright line and the packages |
 | `copyrightYear` | `2026` | `2026` or `2026-2027` |

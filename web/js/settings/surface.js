@@ -180,7 +180,7 @@ export function openSettings(id, controlId) {
   const control = controlId && $(controlId);
   if (control) point(control);
   else if (narrow.matches && page === 'section') $('settings-back').focus({ preventScroll: true });
-  else sections.find((s) => s.id === current).tab.focus({ preventScroll: true });
+  else sections.find((s) => s.id === current).tab.focus();
   shownNow();
 }
 
