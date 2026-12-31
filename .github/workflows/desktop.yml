@@ -634,6 +634,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
+          # A line break that was pasted with a secret is not part of it: the signer takes none.
+          TAURI_SIGNING_PRIVATE_KEY="$(tr -d '[:space:]' <<<"$TAURI_SIGNING_PRIVATE_KEY")"
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(printf %s "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD")"
           version="$(node ../scripts/desktop-version.mjs)"
           for file in "$RUNNER_TEMP"/packages/*{setup.exe,.AppImage,.deb,.rpm}; do
             cargo tauri signer sign --app-version "$version" "$file" >/dev/null
