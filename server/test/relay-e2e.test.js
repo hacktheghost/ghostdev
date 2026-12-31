@@ -59,7 +59,7 @@ test('a paired phone uses the API, sends files, follows events and loads the app
 
   const page = await phone.fetch('/');
   assert.strictEqual(page.status, 200);
-  assert.match(page.text, /<title>GHOST\.dev/);
+  assert.match(page.text, /<title>ghostdev/);
   const script = await phone.fetch('/js/main.js');
   assert.ok(script.bytes.equals(fs.readFileSync(P.join(WEB, 'js', 'main.js'))));
   assert.strictEqual((await phone.fetch('/js/main.js', { headers: { 'if-none-match': script.headers.etag } })).status, 304);
