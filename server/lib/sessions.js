@@ -60,7 +60,7 @@ function exitState(record) {
 // `inspector` (inspector.js) finds Claude in the panes of sessions that were not started here.
 // `changed()` is called after an action that alters the list, so that clients hear soon.
 function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed, quietFinish = () => false, handedOver = () => false, needsUser = () => null,
-  observe = async () => {}, agentLogs = null, screenOf = () => null, onPrompt = () => {}, onLimit = () => {}, limitOf = () => null }) {
+  observe = async () => {}, agentLogs = null, screenOf = () => null, onPrompt = () => {}, onLimit = () => {}, limitOf = () => null, frozenOf = () => null }) {
   const screens = createScreens(tmux.captureMany);
   const activity = createActivity();
   const wasWorking = new Map(); // session -> its screen said it was working
@@ -137,6 +137,8 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
     const { panes, ...info } = session;
     const owed = verdict.state === 'perms' ? null : needsUser(session.name); // a dialog comes first
     if (agentPane) info.cmd = P.basename(record.command);
+    const frozen = frozenOf(session.name);
+    if (frozen) info.frozen = frozen; // { by: 'guard' | 'user', at }: stopped while the machine is short
     if (record && record.was) info.was = record.was; // the names it had before a restart: tabs follow it
     return Object.assign(info, {
       claude: verdict.state === 'done' || verdict.state === 'error' ? 'input' : verdict.state,
@@ -220,6 +222,7 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
     snapshot.invalidate();
     const seen = (await snapshot()).find((x) => x.name === s);
     if (!seen) return no('gone');
+    if (seen.frozen) return no('frozen');
     if (seen.state !== 'input' && !also.includes(seen.state)) return no(seen.state);
     if (seen.attached && Date.now() / 1000 - seen.activity < TYPING_MS / 1000) return no('active');
     const record = launches.get(s);

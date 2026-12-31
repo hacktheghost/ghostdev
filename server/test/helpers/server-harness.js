@@ -45,6 +45,7 @@ function createHarness(prefix = 'gdws-') {
   }
   Object.assign(env, {
     HOME: dirs.home, USERPROFILE: dirs.home, SHELL: '/bin/sh', TMUX_TMPDIR: dirs.t, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1',
+    GHOSTDEV_GUARD: 'off', // how busy this machine is must not decide a test (guard-app.test.js turns it on)
     GHOSTDEV_AGENT_MODELS: 'off', // a real CLI of this machine is never asked
     GHOSTDEV_FILES_ROOT: dirs.root, GHOSTDEV_STATE_DIR: P.join(tmp, 'state'), GHOSTDEV_LOGIN_PATH: 'false',
     GHOSTDEV_SHOW_PUBLIC_IP: 'false', GHOSTDEV_FAKE_AGENT: '1', GHOSTDEV_FAKE_LOG_DIR: dirs.fake,

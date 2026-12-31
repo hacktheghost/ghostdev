@@ -5,6 +5,7 @@ const P = require('path');
 const { HttpError, readJson } = require('./http');
 const { run } = require('./exec');
 const { requireAssistant } = require('./agent-access');
+const { OPEN } = require('./guard');
 
 const copy = (value) => (value === null || value === undefined ? null : structuredClone(value));
 
@@ -78,7 +79,7 @@ function createGuards() {
 }
 
 function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models = null, gitStats, notices, hooks, agentAuth, auth = null, access = null, upgrades = null, reveal = null, front = () => null,
-  hookSettings, terminal, inspector, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags(),
+  hookSettings, terminal, inspector, guard = OPEN, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags(),
   succeeded = createFlags(), needsUser = createNeeds(), conversations = createConversations(), bundles = createBundleSlot(), keepAwake = createFlags() }) {
   const key = (k) => `mod:${name}:${k}`;
   return {
@@ -166,6 +167,13 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     },
     exec: (cmd, args, { cwd, timeout, maxBuffer, input, env } = {}) =>
       run(cmd, args, { cwd, timeout, maxBuffer, input, env, baseEnv: cfg.env }),
+    // The resource guard (lib/guard, docs/machine-guard.md). What starts agents asks it first:
+    // admit({ kind, agent?, count? }) -> { ok } or { ok: false, code, message, params }, changing
+    // nothing; require(...) throws that refusal (409) and counts what it lets in. Workspaces and
+    // sessions ask by themselves. kind: agent, workspace, delegation, mission, automation, company,
+    // browser, preview, heavy. as({ kind }, fn) names what is started inside fn. paused():
+    // missions rest. provide({ owner, queue, spare }): see lib/guard/index.js.
+    machine: guard,
     // The terminal backend: panePids() -> Map of session name -> pids of its panes.
     // ticket(origin) -> { url, ticket } opens a terminal websocket; null where ttyd serves them.
     terminal: { panePids: () => terminal.panePids(), ticket: terminal && typeof terminal.ticket === 'function' ? (origin) => terminal.ticket(origin) : null },

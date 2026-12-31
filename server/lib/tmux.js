@@ -210,6 +210,20 @@ function createTmux(cfg) {
     } catch (e) { return null; }
   }
 
+  // Session name -> when somebody last typed there (epoch seconds), for sessions that are open somewhere.
+  async function typedAt() {
+    const typed = new Map();
+    let out = '';
+    try { out = await run(['list-clients', '-F', '#{client_activity}|#{session_name}']); }
+    catch (e) { if (!noServer(e)) throw e; }
+    for (const line of out.split('\n')) {
+      const cut = line.indexOf('|');
+      const at = Number(line.slice(0, cut)), name = line.slice(cut + 1);
+      if (cut > 0 && at > (typed.get(name) || 0)) typed.set(name, at);
+    }
+    return typed;
+  }
+
   // Whether this tmux has the bindings of config/tmux.conf that scroll one line for one wheel
   // report of a finger drag (web/js/terminal/scroll-target.js sends them). An install with an
   // older or a changed ~/.tmux.conf, or a tmux server that has not read the new one yet, has not.
@@ -229,6 +243,7 @@ function createTmux(cfg) {
     list,
     panePids,
     serverStarted,
+    typedAt,
     touchScroll,
     capture,
     captureStyled,

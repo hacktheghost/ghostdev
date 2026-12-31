@@ -59,7 +59,8 @@ function assertWindowsLaunch(agent, argv, stdin) {
   }
 }
 
-async function writeLaunchDir(dir, { cwd, label, env, argv, stdin, setup }) {
+// guard: { nice, oom, prefix } of the agent (guard/index.js), or null.
+async function writeLaunchDir(dir, { cwd, label, env, argv, stdin, setup, guard = null }) {
   await fsp.rm(dir, { recursive: true, force: true });
   await fsp.mkdir(P.join(dir, 'env'), { recursive: true, mode: 0o700 });
   await fsp.mkdir(P.join(dir, 'argv'), { mode: 0o700 });
@@ -70,12 +71,17 @@ async function writeLaunchDir(dir, { cwd, label, env, argv, stdin, setup }) {
     ...Object.entries(env).map(([key, value]) => write(P.join('env', key), value)),
     ...argv.map((value, i) => write(P.join('argv', String(i)), value)),
     ...(typeof stdin === 'string' ? [write('stdin', stdin)] : []),
-    ...(setup ? [write('setup', setup)] : [])
+    ...(setup ? [write('setup', setup)] : []),
+    ...(guard ? [write('guard', `${guard.nice || 0} ${guard.oom || 0}\n`)] : [])
   ]);
+  if (guard && guard.prefix) {
+    await fsp.mkdir(P.join(dir, 'prefix'), { mode: 0o700 });
+    await Promise.all(guard.prefix.map((value, i) => write(P.join('prefix', String(i)), value)));
+  }
 }
 
 // started() is called once a new session exists, so that the next listing includes it.
-function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUrl, accountFor = () => ({ account: null, env: {}, settings: null }), started = () => {}, platform = process.platform }) {
+function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUrl, accountFor = () => ({ account: null, env: {}, settings: null }), started = () => {}, guard = null, platform = process.platform }) {
   const trust = createAgentTrust({ cfg });
   let isWorktree = () => true;
   let isHome = () => false;
@@ -110,7 +116,7 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
         const shared = { GHOSTDEV_SESSION: session, GHOSTDEV_WORKSPACE: workspaceId, GHOSTDEV_API: baseUrl() };
         const dir = launches.runDir(session);
         await writeLaunchDir(dir, {
-          cwd, label: agent.name, argv, stdin, setup,
+          cwd, label: agent.name, argv, stdin, setup, guard: guard && guard.launchOptions(session, agent.id),
           env: Object.assign({}, signedIn.env, agentEnv({ url: baseUrl(), workspaceId, token: record.agentToken, path, files, stateDir: cfg.stateDir }), shared)
         });
         Object.assign(record, { created: Date.now(), argc: argv.length, command: argv[0] || '' });
