@@ -131,9 +131,10 @@ const openDiff = `const changes = await import('/js/panels/host.js'); if (!chang
 shoot('workspace', DESKTOP, ['--wait', '#topbar', '--sleep', '1500', ...goTo(login.id), ...page(openDiff), '--sleep', '1500']);
 shoot('review', DESKTOP, ['--wait', '#topbar', '--sleep', '1500', ...goTo(login.id), ...page(openDiff),
   ...page(`[...document.querySelectorAll('[title*="session.js"], .gf-row, [role=treeitem]')].find((e) => /session\\.js/.test(e.textContent) && !/test/.test(e.textContent) && e.getClientRects().length)?.click(); await wait(1500);`), '--sleep', '800']);
-// The narrow terminal draws the lines again from a clean screen.
+// The narrow terminal draws the lines again from a clean screen. At one pixel per pixel: with an
+// emulated scale of 2, headless Chromium draws ttyd's canvas at twice its size.
 const again = page(`const send = (text) => fetch('/api/sessions/send', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ghostdev': '1' }, body: JSON.stringify({ s: ${JSON.stringify(session)}, text, enter: true }) }); await send('clear; git status --short; npm test'); await wait(4500);`);
-shoot('phone-terminal', PHONE, ['--wait', '#topbar', '--sleep', '1500', ...goTo(login.id), '--sleep', '1500', ...again], 2);
+shoot('phone-terminal', PHONE, ['--wait', '#topbar', '--sleep', '1500', ...goTo(login.id), '--sleep', '1500', ...again]);
 shoot('phone-list', PHONE, ['--wait', '#topbar', '--sleep', '1500', ...goTo(asking.id), '--sleep', '800', '--click', '#topbar button', '--sleep', '800'], 2);
 
 // ---- a crew on a mission ----
