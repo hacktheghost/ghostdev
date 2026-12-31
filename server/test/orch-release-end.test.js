@@ -52,7 +52,9 @@ test('the end of a mission lets a turn end first', async () => {
   const { mission, lead } = await t.assign(crew);
   // Two "minutes" are too short for a turn here, so the turn is one that lasts longer than them.
   const builder = (await t.hand(lead, 'builder', 'busy:20 a long turn')).who;
-  await waitFor(async () => (await t.row(mission.id, 'builder')).state === 'busy', { what: 'busy' });
+  // Said by its hooks: an agent that is still starting counts as busy too, and is at its prompt for a
+  // moment before it takes its first one. Released in that moment, no turn is cut short.
+  await waitFor(async () => { const r = await t.row(mission.id, 'builder'); return r.state === 'busy' && r.stateSource === 'hooks'; }, { what: 'its turn' });
   await ok(t.report(builder, 'done', { uncommitted: true }));
   const at = Date.now();
   await ok(t.report(lead, 'finished'));
