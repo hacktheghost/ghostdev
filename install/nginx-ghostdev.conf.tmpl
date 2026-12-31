@@ -102,6 +102,16 @@ server {
         proxy_pass http://127.0.0.1:${GHOSTDEV_STATS_PORT}/artifacts/page/;
     }
 
+    # Updates of the desktop application, when this server is asked to hand them out
+    # (GHOSTDEV_UPDATES_DIR, docs/desktop-updates.md); 404 otherwise. They are for everybody:
+    # what protects them is the signature the application checks.
+    location ^~ /updates/ {
+        auth_basic off;
+        proxy_pass http://127.0.0.1:${GHOSTDEV_STATS_PORT}/updates/;
+        proxy_buffering off;
+        gzip off;                         # leaves Content-Length and ranges as they are
+    }
+
     # Other machines (docs/machines.md). What they send carries a token of their own, which the
     # server checks, so basic auth stays out of it; without a paired machine or a pairing code
     # on screen the server answers 404 to all of it.

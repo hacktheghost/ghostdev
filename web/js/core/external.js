@@ -1,6 +1,6 @@
 // Every link out of the app and every download goes through here. A desktop shell can offer
-// window.ghostdevShell = { openExternal(url), download(url, name), reveal(ticket), pickFolder(start) }
-// to hand them to the system; in a browser, links open a new tab and downloads save as usual.
+// window.ghostdevShell = { openExternal(url), download(url, name), reveal(ticket), pickFolder(start),
+// installUpdate(version) } to hand them to the system (the last one: app/update.js); in a browser, links open a new tab and downloads save as usual.
 import { post } from './api.js';
 import { isOwner } from './role.js';
 import { t } from '../i18n/index.js';

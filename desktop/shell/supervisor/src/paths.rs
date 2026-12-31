@@ -107,12 +107,15 @@ mod tests {
         fs::write(path, b"").unwrap();
     }
 
-    /// The update notice compares this version with the published one.
+    /// A build for a tag gets the version of the tag (scripts/desktop-version.mjs). One without
+    /// has to be older than every published version, or it could never be updated.
     #[test]
-    fn the_package_and_the_code_have_one_version() {
+    fn a_build_without_a_tag_is_older_than_any_release() {
         let conf = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../src-tauri/tauri.conf.json")).unwrap();
         let conf: serde_json::Value = serde_json::from_str(&conf).unwrap();
-        assert_eq!(conf["version"], env!("CARGO_PKG_VERSION"));
+        let version = |text: &str| semver::Version::parse(text).unwrap();
+        let built = version(conf["version"].as_str().unwrap());
+        assert!(built < version(env!("CARGO_PKG_VERSION")) && built < version("0.1.0-preview.1"), "{built}");
     }
 
     #[test]

@@ -3,14 +3,17 @@
 // licence of its packages, from what is said elsewhere: the version and the texts in
 // tauri.conf.json, and who publishes it in server/data/publisher.json when that file is there.
 //
-//   node scripts/linux-metadata.mjs            write
-//   node scripts/linux-metadata.mjs --check    change nothing; exit 1 when something would change
+//   node scripts/linux-metadata.mjs [version]            write
+//   node scripts/linux-metadata.mjs [version] --check    change nothing; exit 1 when something would change
+//
+// The version is the one scripts/desktop-version.mjs finds: that of the tag a build is made for.
 //
 // The licence is the owner's to decide: until publisher.json has `license` (an SPDX expression)
 // it says LicenseRef-undecided, which is valid and grants nothing.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildVersion, linuxVersion } from './desktop-version.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TAURI = 'desktop/shell/src-tauri/';
@@ -20,8 +23,9 @@ const read = (path) => readFileSync(join(ROOT, path), 'utf8').replace(/\r\n/g, '
 const conf = JSON.parse(read(TAURI + 'tauri.conf.json'));
 const facts = existsSync(join(ROOT, 'server/data/publisher.json')) ? JSON.parse(read('server/data/publisher.json')) : {};
 
+const version = linuxVersion(buildVersion(process.argv.slice(2).find((a) => !a.startsWith('--'))));
 const publisher = facts.legalName || facts.publisher || conf.bundle.publisher;
-const repository = facts.repository || /^https:\/\/github\.com\/[^/]+\/[^/]+/.exec(conf.plugins.updater.endpoints[0])?.[0];
+const repository = facts.repository;
 const license = facts.license || 'LicenseRef-undecided';
 const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -41,7 +45,7 @@ const each = (tag, indent, pick) => TEXTS.map((row) => `${indent}<${tag}${attr(r
 
 // The day a version is first written here is its date; writing it again keeps that day.
 const before = existsSync(join(ROOT, METAINFO)) ? read(METAINFO) : '';
-const known = new RegExp(`<release version="${conf.version.replace(/\./g, '\\.')}"[^>]* date="([\\d-]+)"`).exec(before);
+const known = new RegExp(`<release version="${version.replace(/\./g, '\\.')}"[^>]* date="([\\d-]+)"`).exec(before);
 const date = known ? known[1] : new Date().toISOString().slice(0, 10);
 
 const metainfo = `<?xml version="1.0" encoding="UTF-8"?>
@@ -86,7 +90,7 @@ ${TEXTS[0][3].map((_, i) => each('li', '      ', (r) => r[3][i])).join('\n')}
   <!-- <screenshots> is left out on purpose: it needs addresses of published pictures, and there
        are none yet. Software centres show the entry without them. -->
   <releases>
-    <release version="${conf.version}" type="${/^0\./.test(conf.version) ? 'development' : 'stable'}" date="${date}"/>
+    <release version="${version}" type="${/^0\.|~/.test(version) ? 'development' : 'stable'}" date="${date}"/>
   </releases>
 </component>
 `;

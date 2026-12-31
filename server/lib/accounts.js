@@ -45,7 +45,7 @@ function typedLine(shell, file, args) {
 }
 
 function createAccounts({ cfg, store, events, agents, launches, terminal, resolvePath, changed = () => {}, platform = process.platform,
-  shells = createShellRegistry({ env: cfg.env, resolvePath }), codexAccount = null, now = Date.now, watchMs = WATCH_MS }) {
+  shells = createShellRegistry({ env: cfg.env, resolvePath, stateDir: cfg.stateDir }), codexAccount = null, now = Date.now, watchMs = WATCH_MS }) {
   const home = cfg.env.HOME || os.homedir();
   const root = P.join(cfg.stateDir, 'accounts');
   const keys = createAccountKeys({ stateDir: cfg.stateDir });

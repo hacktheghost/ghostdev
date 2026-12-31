@@ -7,9 +7,10 @@ const P = require('path');
 const { execFileSync } = require('child_process');
 const {
   detectShells, defaultShell, interactiveArgv, shellEnv, commandShell, commandSpawn, createShellRegistry,
-  initEnabled, base64utf16le, PS_INIT, CMD_INIT
+  initEnabled, base64utf16le, PS_INIT, CMD_INIT, pwshPlaces, pwshInRegistry, channelOf
 } = require('../lib/shells');
 const { checkSpawn } = require('../modules/checks/runner');
+const { which, isWinProgram } = require('../lib/exec');
 
 const decode = (b64) => Buffer.from(b64, 'base64').toString('utf16le');
 const lookups = (commands, files = []) => ({
@@ -221,4 +222,65 @@ test('a check runs through bash on posix and through the default shell on win32'
   assert.deepStrictEqual(inJob, {
     file: host, args: ['exec', '--', `"${CMD}"`, '/d', '/s', '/c', '"npm test"'], options: { windowsHide: true, windowsVerbatimArguments: true, argv0: `"${host}"` }
   });
+});
+
+// ---- PowerShell 7, wherever it was installed --------------------------------------------------
+
+const HOME = { ...WIN_ENV, USERPROFILE: 'C:\\Users\\x', PATH: 'C:\\Windows\\System32' };
+const ALIAS = 'C:\\Users\\x\\AppData\\Local\\Microsoft\\WindowsApps\\pwsh.exe';
+const only = (file, text = '') => detectShells({ platform: 'win32', env: HOME, which: async () => null, exists: async (f) => f === file, registry: async () => text })
+  .then((all) => (all.find((s) => s.id === 'pwsh') || {}).file);
+
+test('PowerShell 7 is found where each installer puts it, though PATH does not have it', async () => {
+  assert.strictEqual(await only(PWSH), PWSH, 'the MSI');
+  assert.strictEqual(await only(ALIAS), ALIAS, 'the Store, and winget since 7.6');
+  assert.strictEqual(await only('C:\\Users\\x\\.dotnet\\tools\\pwsh.exe'), 'C:\\Users\\x\\.dotnet\\tools\\pwsh.exe');
+  const preview = 'C:\\Program Files\\PowerShell\\7-preview\\pwsh.exe';
+  assert.strictEqual(await only(preview), preview);
+  assert.ok(pwshPlaces(HOME).indexOf(PWSH) < pwshPlaces(HOME).indexOf(preview), 'a preview only when there is nothing else');
+  assert.strictEqual(await only('nowhere'), undefined);
+  assert.deepStrictEqual(pwshPlaces({}), []);
+  // A 32-bit parent sees "Program Files (x86)" as ProgramFiles.
+  assert.ok(pwshPlaces({ ProgramFiles: 'C:\\Program Files (x86)', ProgramW6432: 'C:\\Program Files' }).includes(PWSH));
+});
+
+test('PowerShell 7 in a folder of its own is found through the registry, which is asked only then', async () => {
+  const text = '\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\PowerShellCore\\InstalledVersions\\31ab5147-9a97-4452-8443-d9709f0516e1\r\n'
+    + '    SemanticVersion    REG_SZ    7.6.6\r\n    InstallLocation    REG_SZ    D:\\Tools\\Power Shell\\\r\n\r\n';
+  assert.deepStrictEqual(pwshInRegistry(text), ['D:\\Tools\\Power Shell\\pwsh.exe']);
+  assert.deepStrictEqual(pwshInRegistry('ERROR: The system was unable to find the specified registry key'), []);
+  assert.strictEqual(await only('D:\\Tools\\Power Shell\\pwsh.exe', text), 'D:\\Tools\\Power Shell\\pwsh.exe');
+  let asked = 0;
+  await detectShells({ platform: 'win32', env: HOME, which: async () => PWSH, exists: async () => false, registry: async () => { asked++; return ''; } });
+  assert.strictEqual(asked, 0);
+});
+
+test('an app execution alias counts as a program: stat() fails on it, lstat() does not', async () => {
+  const refuse = async () => { throw Object.assign(new Error('x'), { code: 'EACCES' }); };
+  const fs_ = { stat: refuse, lstat: async () => ({ isDirectory: () => false }) };
+  assert.strictEqual(await isWinProgram(ALIAS, fs_), true);
+  assert.strictEqual(await isWinProgram('C:\\bin\\pwsh.exe', fs_), false, 'a dangling link elsewhere is not one');
+  assert.strictEqual(await isWinProgram(ALIAS, { stat: refuse, lstat: refuse }), false);
+  assert.strictEqual(await which('pwsh', P.win32.dirname(ALIAS), { platform: 'win32', pathExt: '.EXE', isFile: (f) => isWinProgram(f, fs_) }), ALIAS);
+});
+
+test('the registry of shells finds an alias, says its version and prefers it to Windows PowerShell', async () => {
+  const asked = [];
+  const registry = createShellRegistry({
+    env: { ...HOME }, platform: 'win32', isFile: async (f) => [ALIAS, POWERSHELL, CMD].includes(f),
+    runCmd: async (file, args) => { asked.push([file, ...args]); return { code: 0, stdout: 'PowerShell 7.7.1\n', stderr: '' }; }
+  });
+  const found = await registry();
+  assert.deepStrictEqual(found.shells.map((s) => s.id), ['pwsh', 'powershell', 'cmd']);
+  assert.deepStrictEqual([found.default.id, found.default.file], ['pwsh', ALIAS]);
+  assert.strictEqual(await registry.versionOf(ALIAS), '7.7.1');
+  assert.strictEqual(await registry.versionOf(ALIAS), '7.7.1');
+  assert.deepStrictEqual(asked, [[ALIAS, '--version']], 'asked once, and the registry not at all');
+});
+
+test('how a shell got there is how it is updated', () => {
+  const of = (id, file, own) => channelOf(id, file, HOME, own);
+  assert.deepStrictEqual([of('pwsh', PWSH), of('pwsh', ALIAS), of('pwsh', 'C:\\Users\\x\\.dotnet\\tools\\pwsh.exe'), of('pwsh', 'D:\\p\\pwsh.exe'), of('pwsh', 'D:\\p\\pwsh.exe', 'd:\\P\\pwsh.exe')],
+    ['msi', 'store', 'dotnet', 'other', 'ghostdev']);
+  assert.deepStrictEqual([of('gitbash', GITBASH), of('gitbash', 'C:\\Users\\x\\AppData\\Local\\Programs\\Git\\bin\\bash.exe'), of('gitbash', 'D:\\git\\bin\\bash.exe')], ['installer', 'installer', 'other']);
 });

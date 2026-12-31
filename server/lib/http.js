@@ -98,9 +98,10 @@ function createRouter({ gate = null, authorize = null, around = (req, options, r
 
   // Reading what lies below a prefix, for whoever asks: no session, and also from a page of
   // another origin. handler(req, res, rest) must find in `rest` a secret that names what may be
-  // read, and answers everything else alike. Only GET and HEAD, and only this exact prefix.
+  // read, or serve only what is meant for everybody (modules/updates.js), and answers everything
+  // else alike. Only GET and HEAD, and only this exact prefix.
   function publicRoute(prefix, handler) {
-    if (!/^\/([a-z0-9-]+\/){2,}$/.test(prefix)) throw new Error(`invalid public prefix ${prefix}`);
+    if (!/^\/([a-z0-9-]+\/)+$/.test(prefix)) throw new Error(`invalid public prefix ${prefix}`);
     if (open.has(prefix)) throw new Error(`route already registered: ${prefix}`);
     open.set(prefix, handler);
   }

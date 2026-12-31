@@ -13,8 +13,8 @@ use std::time::Duration;
 use ghostdev_supervisor::i18n::{text, Lang, Text};
 use ghostdev_supervisor::window::{Area, Placement, MIN_SIZE};
 use ghostdev_supervisor::{
-    deeplink, default_state_dir, external, nav, pick, report, reveal, Config, Error, Event, Layout, QuitDecision, QuitMode, QuitPolicy,
-    Step, Supervisor,
+    deeplink, default_state_dir, external, nav, pick, report, reveal, update, Config, Error, Event, Layout, QuitDecision, QuitMode,
+    QuitPolicy, Step, Supervisor,
 };
 use serde_json::json;
 use tauri::ipc::CapabilityBuilder;
@@ -27,6 +27,7 @@ use tauri::{
     AppHandle, Manager, PhysicalPosition, PhysicalSize, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_updater::UpdaterExt;
 
 /// The main window: first the bundled start page, then the gateway.
 const MAIN: &str = "main";
@@ -43,6 +44,7 @@ if (window.top === window && location.protocol === 'http:' && location.hostname 
   Object.defineProperty(window, 'ghostdevShell', { value: Object.freeze({
     reveal: (ticket) => invoke('reveal', { ticket }),
     pickFolder: (start) => invoke('pick_folder', { start: String(start || '') }),
+    installUpdate: (version) => invoke('install_update', { version: String(version) }),
   }) });
 }
 "#;
@@ -181,15 +183,16 @@ fn show(app: &AppHandle) {
 }
 
 /// Load the gateway in the main window. The address carries the one-time key.
-/// The page may call two commands, `reveal` and `pick_folder`: the capability names this port and no other, and
-/// is added here because the port is new at every start of the server. One of an earlier port
+/// The page may call three commands, `reveal`, `pick_folder` and `install_update`: the capability
+/// names this port and no other, and is added here because the port is new at every start of the server. One of an earlier port
 /// cannot be taken back, so the commands compare the address again.
 fn enter(app: &AppHandle, url: &str) {
     let (Some(window), Ok(url)) = (app.get_webview_window(MAIN), Url::parse(url)) else { return };
     let origin = url.origin().ascii_serialization();
     let gateway = CapabilityBuilder::new(format!("gateway-{}", url.port().unwrap_or(0))).local(false).remote(origin).window(MAIN);
-    if let Err(error) = app.add_capability(gateway.permission("allow-reveal").permission("allow-pick-folder")) {
-        eprintln!("[shell] \"Show in folder\" and the system's folder dialog will not work: {error}");
+    let gateway = gateway.permission("allow-reveal").permission("allow-pick-folder").permission("allow-install-update");
+    if let Err(error) = app.add_capability(gateway) {
+        eprintln!("[shell] \"Show in folder\", the system's folder dialog and updates will not work: {error}");
     }
     let _ = window.navigate(url);
 }
@@ -212,7 +215,7 @@ fn fail(app: &AppHandle, cause: &str, message: String) {
     }
 }
 
-/// The download of the update manifest that would replace this copy (docs/desktop-plan.md).
+/// The download of the update manifest that would replace this copy (docs/desktop-updates.md).
 /// A build that was not packaged has none, and is sent to the manifest's page.
 fn package() -> &'static str {
     match bundle_type() {
@@ -280,14 +283,79 @@ fn run_stack(app: AppHandle) {
     }
 }
 
-/// Stop the stack as `mode` says, then leave.
+/// Stop the stack as `mode` says, then leave. An update that waits is installed on the way out
+/// when the user chose that (Settings, About): silently, and nothing is started after it.
 fn finish(app: &AppHandle, mode: QuitMode) {
     save_placement(app);
     let supervisor = app.state::<Shell>().supervisor().take();
+    let server = supervisor.as_ref().and_then(Supervisor::server_pid);
     if let Some(supervisor) = supervisor {
         supervisor.shutdown(mode);
     }
+    if let Some((state, ready)) = waiting_update(app).filter(|(_, ready)| ready.on_quit) {
+        let version = ready.version.clone();
+        update::note_attempt(&state, &version, server, false, None);
+        if let Err(failed) = ready.verify(&update::keys()).and_then(|package| install(app, package, false)) {
+            update::note_attempt(&state, &version, server, false, Some(&failed));
+        }
+    }
     app.exit(0);
+}
+
+/// The update the server has fetched, for a copy that can replace itself.
+fn waiting_update(app: &AppHandle) -> Option<(PathBuf, update::Ready)> {
+    if !matches!(package(), "windows-x64" | "linux-x64-appimage") {
+        return None; // a .deb or .rpm belongs to the package manager
+    }
+    let state = state_dir()?;
+    let ready = update::ready(&state, &app.package_info().version.to_string())?;
+    Some((state, ready))
+}
+
+/// Hand a checked package to Tauri's updater, which checks it once more. On Windows it starts the
+/// installer and ends this process: it returns only when that failed. On Linux it has put the
+/// new AppImage in the place of this one when it returns.
+fn install(app: &AppHandle, package: update::Verified, restart: bool) -> Result<(), update::Failure> {
+    let failed = |e: tauri_plugin_updater::Error| update::Failure { code: "desktopUpdate.notInstalled", detail: e.to_string() };
+    // The builder wants an address to ask. Nothing is ever asked: the manifest is at hand.
+    let nowhere = Url::parse("https://updates.invalid/").expect("a constant address");
+    let mut builder = app.updater_builder().pubkey(&package.key).endpoints(vec![nowhere]).map_err(failed)?.restart_after_install(restart);
+    if !restart {
+        builder = builder.installer_arg("/S");
+    }
+    let update = builder.build().and_then(|updater| updater.restore_update(package.manifest)).map_err(failed)?;
+    let nothing = || update::Failure { code: "desktopUpdate.notInstalled", detail: "there is nothing newer in it".into() };
+    update.ok_or_else(nothing)?.install(package.bytes).map_err(failed)
+}
+
+/// "Update and restart": the window goes back to the start page, which says what is happening,
+/// the server stops, the session host and what runs in it stay, and the installer takes over.
+/// When it cannot, everything is started again and the interface says why.
+fn update_and_restart(app: &AppHandle, state: &std::path::Path, package: update::Verified) {
+    let version = package.version.clone();
+    let shell = app.state::<Shell>();
+    shell.at_step("install");
+    save_placement(app);
+    let start = if cfg!(windows) { "http://tauri.localhost/index.html" } else { "tauri://localhost/index.html" };
+    if let (Some(window), Ok(url)) = (app.get_webview_window(MAIN), Url::parse(start)) {
+        let _ = window.navigate(url);
+    }
+    let supervisor = shell.supervisor().take();
+    let server = supervisor.as_ref().and_then(Supervisor::server_pid);
+    update::note_attempt(state, &version, server, true, None);
+    if let Some(supervisor) = supervisor {
+        supervisor.shutdown(QuitMode::KeepAgents);
+    }
+    match install(app, package, true) {
+        Ok(()) => app.restart(),
+        Err(failed) => {
+            update::note_attempt(state, &version, server, true, Some(&failed));
+            // The loop of the stack that just ended has to see that it is gone.
+            thread::sleep(POLL_EVERY * 2);
+            shell.at_step("");
+            run_stack(app.clone());
+        }
+    }
 }
 
 /// Quit from the tray, and on Linux from the window's close button. P1 is open, so the
@@ -315,7 +383,7 @@ fn request_quit(app: &AppHandle) {
 }
 
 /// The three buttons of the Quit question. Only that window, on a bundled page, may
-/// call them: the gateway's pages have a capability for `reveal` and `pick_folder` alone, and this
+/// call them: the gateway's pages have a capability for three other commands (`enter`), and this
 /// check does not rely on that alone.
 fn from_quit_window(window: &WebviewWindow) -> bool {
     window.label() == QUIT && window.url().is_ok_and(|url| !url.as_str().starts_with("http://127.0.0.1"))
@@ -356,7 +424,8 @@ fn from_start_page(window: &WebviewWindow) -> Result<(), String> {
     (matches!(window.label(), MAIN | ERROR) && bundled).then_some(()).ok_or_else(|| "not from the start page".into())
 }
 
-/// What the start is waiting for: "" (the files), "host", "server" or "open".
+/// What the start is waiting for: "" (the files), "host", "server" or "open"; "install" while a
+/// new version is put in place.
 #[tauri::command]
 fn startup_step(window: WebviewWindow) -> Result<&'static str, String> {
     from_start_page(&window)?;
@@ -428,6 +497,22 @@ fn pick_folder(window: WebviewWindow, start: String) -> Result<Option<String>, S
     path.into_os_string().into_string().map(Some).map_err(|_| "the path is not text".into())
 }
 
+/// Install the version the user was shown, if it is still the one that waits. An error is a code
+/// the interface has texts for, and nothing has been stopped then. Otherwise this returns and the
+/// window leaves the interface.
+#[tauri::command(async)]
+fn install_update(window: WebviewWindow, version: String) -> Result<(), String> {
+    from_interface(&window)?;
+    let app = window.app_handle().clone();
+    let (state, ready) = waiting_update(&app).filter(|(_, ready)| ready.version == version).ok_or("desktopUpdate.notReady")?;
+    let package = ready.verify(&update::keys()).map_err(|failed| {
+        update::note_attempt(&state, &version, None, true, Some(&failed));
+        failed.code
+    })?;
+    thread::spawn(move || update_and_restart(&app, &state, package));
+    Ok(())
+}
+
 /// A `ghostdev://open?...` link among the arguments of a start. For now it brings the
 /// window forward; handing the workspace and session to the interface needs the
 /// bridge (`window.ghostdevShell.onOpen`, T4.3 and T4.5 of docs/desktop-plan.md).
@@ -465,8 +550,8 @@ fn main() {
         // Registers the scheme of tauri.conf.json (the NSIS installer writes it to the
         // registry); the link itself comes in as an argument, handled above.
         .plugin(tauri_plugin_deep_link::init())
-        // Configured, never asked to check: the public key in tauri.conf.json is a
-        // placeholder until owner decision P2 (who holds the signing key).
+        // Never asked to look for anything: ghostdev's server does that, and `install` hands
+        // it a package that was already checked. No page may call it.
         .plugin(tauri_plugin_updater::Builder::new().build())
         // For `pick_folder`; no page may call the plugin itself.
         .plugin(tauri_plugin_dialog::init())
@@ -477,6 +562,7 @@ fn main() {
             quit_cancel,
             reveal,
             pick_folder,
+            install_update,
             startup_step,
             startup_retry,
             startup_details,
@@ -486,7 +572,11 @@ fn main() {
             let handle = app.handle().clone();
             let args: Vec<String> = std::env::args().collect();
             // Only where the tray is sure to be there to bring the window back.
-            let background = cfg!(windows) && args.iter().any(|arg| arg == BACKGROUND_FLAG);
+            // The installer starts the new version with the arguments of the old one: after "Update
+            // and restart" the user is waiting for the window, however the old one was started.
+            let version = handle.package_info().version.to_string();
+            let updated = state_dir().is_some_and(|dir| update::just_installed(&dir, &version));
+            let background = cfg!(windows) && !updated && args.iter().any(|arg| arg == BACKGROUND_FLAG);
             handle.state::<Shell>().in_background.store(background, Ordering::Relaxed);
             main_window(&handle)?;
             // Without a tray the window still has everything; on Windows it is the only way to quit.

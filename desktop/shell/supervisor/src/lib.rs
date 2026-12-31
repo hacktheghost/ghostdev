@@ -22,6 +22,7 @@ pub mod report;
 pub mod reveal;
 mod state;
 mod supervisor;
+pub mod update;
 pub mod window;
 
 pub use backoff::Backoff;

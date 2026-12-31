@@ -19,7 +19,7 @@ A level rises after 3 to 8 seconds of bad readings and falls after 30 to 45 seco
 
 ## What may start
 
-- Asked before starting: agent sessions, workspaces with an agent, fan-outs, missions, delegations, automation runs, agent browsers, previews and heavy commands. A plain shell is never refused: it may be what you need to look at the problem.
+- Asked before starting: agent sessions, workspaces with an agent, fan-outs, missions, delegations, automation runs, agent browsers, previews and heavy commands. Installations of programs ([software.md](software.md)) count with 512 MB and wait instead of being refused, and an update nobody asked for only begins at the normal level with no heavy command running. While an agent CLI is being updated, work that would start it by itself (missions, delegations, companies, automations) waits (`machine.agentUpdating`). A plain shell is never refused: it may be what you need to look at the problem.
 - An agent is counted at what running agents of the same CLI use, and at 600 MB while none runs. What was just started stays counted for a minute, before it shows in the readings.
 - What has a queue waits there and starts by itself. The rest is refused with the reason, and the interface offers **Start anyway**. There is no "anyway" in an emergency, and only the Owner has it.
 

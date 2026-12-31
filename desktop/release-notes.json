@@ -1,0 +1,6 @@
+{
+  "en": "ghostdev now updates itself. It fetches a new version in the background, checks its signature and installs it when you say so. Agents and terminals keep running meanwhile.\nA newer installer also upgrades in place, with one click.",
+  "es": "ghostdev ahora se actualiza solo. Descarga la nueva versión en segundo plano, comprueba su firma y la instala cuando tú lo dices. Los agentes y terminales siguen en marcha mientras tanto.\nUn instalador más nuevo también actualiza encima, con un clic.",
+  "pt": "O ghostdev agora se atualiza sozinho. Ele baixa a nova versão em segundo plano, verifica a assinatura e instala quando você manda. Agentes e terminais continuam rodando enquanto isso.\nUm instalador mais novo também atualiza no lugar, com um clique.",
+  "fr": "ghostdev se met désormais à jour tout seul. Il télécharge la nouvelle version en arrière-plan, vérifie sa signature et l'installe quand vous le demandez. Les agents et les terminaux continuent pendant ce temps.\nUn installeur plus récent met aussi à jour sur place, en un clic."
+}

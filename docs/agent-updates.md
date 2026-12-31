@@ -1,10 +1,8 @@
-# Agent CLI versions, updates and installation
+# Installing an agent CLI yourself, in a terminal
 
-ghostdev shows which version of each built-in agent CLI is installed, whether a newer one has been published, and opens a terminal with the vendor's install or update command typed. It never installs or updates anything by itself.
+ghostdev installs and updates the agent CLIs by itself: that is [software.md](software.md), and what the buttons do. This page is about the way out for whoever prefers to run the vendor's command: **Other ways > Run it yourself in a terminal** in the installation dialog, also offered when an installation failed. ghostdev then looks at the machine, opens a terminal with the right command typed, and reads how it ended.
 
-Where: **Settings > Agents and accounts > Installed agents**. Each built-in agent shows its installed version, an "Update available" notice when the registry has a newer one, and an **Install** or **Update** button. On a machine where no agent CLI is found, the empty sidebar offers **Install an agent**, which opens the same dialog.
-
-## What happens when you press Install or Update
+## What happens
 
 1. The server looks at the machine and picks a way that can work there ([below](#before-the-check)). The dialog shows what it found, how it is avoided, and the exact command.
 2. On confirmation the server opens a terminal session named `g-setup-<agent>` in your home folder, with the same `PATH` it looked at, and types the command on its prompt. **It does not press Enter.** The session opens as a tab, like any other terminal.
@@ -13,13 +11,13 @@ Where: **Settings > Agents and accounts > Installed agents**. Each built-in agen
 
 Rules the server keeps:
 
-- No installation runs in the background, and none runs without you pressing Enter in a terminal you can see.
+- Nothing on this page runs without you pressing Enter in a terminal you can see.
 - No command uses `sudo`, `doas` or `runas`. A catalogue entry that contained one would not be offered.
 - The browser sends only the agent's id, `install` or `update`, and the name of a way (`npm-user`…); the command line comes from the server's catalogue, never from the request.
-- The only thing downloaded by the server itself is its private Node, and only after you press the button that says so.
+- On this way the only thing the server downloads itself is its private Node, and only after you press the button that says so.
 - Custom agents have no install or update command.
 
-Most install commands download a script from the vendor and pipe it to a shell. That is what the vendors document, and it is the reason the command is shown and left for you to run.
+Most of these commands download a script from the vendor and pipe it to a shell. That is what the vendors document, and it is the reason the command is shown and left for you to run. What ghostdev installs by itself never does that.
 
 ## Before: the check
 
@@ -62,14 +60,14 @@ An agent whose command is found and does not start (its Node is too old, the bin
 
 The installed version comes from running the CLI's own version command (5 second limit, cached for 5 minutes; **Check again** reads it again).
 
-The newest version is one request per installed agent: `GET https://registry.npmjs.org/<package>/latest`, the public npm registry the vendor publishes to. The request carries the package name and an `accept` header. It carries no cookie, no token, no installed version and nothing else about you or the machine (the registry sees the server's IP address, as with any request). Answers are cached for 6 hours, 15 minutes after a failure; the limit is 5 seconds and 512 KB, and redirects are not followed. Agents that are not installed are not looked up. A registry that fails means "unknown": no update is announced.
+The newest version is one request per installed agent: `GET https://registry.npmjs.org/<package>/latest`, the public npm registry the vendor publishes to. The request carries the package name and an `accept` header. It carries no cookie, no token, no installed version and nothing else about you or the machine (the registry sees the server's IP address, as with any request). Answers are cached for 6 hours, 15 minutes after a failure; the limit is 5 seconds and 512 KB, and redirects are not followed. Agents that are not installed are looked up only when you open their installation. A registry that fails means "unknown": no update is announced.
 
 `GHOSTDEV_AGENT_UPDATES=off` turns the check off: no request leaves the server, and installed versions are still shown. See [configuration](configuration.md).
 
 Limits to know:
 
 - "Newest" is the npm release. An agent installed another way (native installer, Homebrew, WinGet) may follow a different channel, so the notice can be slightly ahead of or behind what its own updater offers.
-- Kiro CLI and Antigravity CLI publish to no public registry that was found; their installed version is shown and no update is announced.
+- Kiro CLI and Antigravity CLI publish to no public registry that was found: their versions come from the manifests their installers read ([software.md](software.md#what-is-run)).
 - A version is compared by its numbers only (`2.1.0-beta` equals `2.1.0`).
 - How a copy was installed is read from its path. A copy it cannot tell gets the CLI's own update command; the line in the terminal can be edited before you press Enter.
 - A terminal that was open when the server restarted is no longer watched: use **Check again**.

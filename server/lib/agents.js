@@ -10,7 +10,7 @@ const { cached, newId } = require('./util');
 const { compareVersions } = require('./agent-versions');
 const { trustArgs } = require('./agent-trust');
 const { createTraits } = require('./agent-traits');
-const { ownPath } = require('./agent-setup/own-tools');
+const { ownPath, managedOf } = require('./agent-setup/own-tools');
 
 const MAX_PROMPT = 64 * 1024;
 // Spaces and parentheses: Antigravity names its models by label.
@@ -314,7 +314,7 @@ function buildCommand(def, options, settingsFile, { pluginDir, trustedDir, newCo
   const { prompt, permission, model, resume, conversation } = options;
   const resumeArgs = !resume ? (newConversation ? def.conversationArgs.args.map((a) => a.replace('{id}', newConversation)) : []) : conversation ? def.resumeSessionArgs.map((a) => a.replace('{id}', conversation)) : def.resumeArgs;
   // def.args may name a script or package ("npx x"), so everything else follows them.
-  const argv = [def.path, ...def.args, ...resumeArgs];
+  const argv = [...(def.start || [def.path]), ...def.args, ...resumeArgs];
   if (permission) argv.push(...(permission === READ_ONLY ? traits.trait(def, 'readOnly') : def.permissionModes[permission]));
   if (model) argv.push(...withFlag(flagName(def.modelArg), cliModel(def, model)));
   if (trustedDir && !settingsFile) argv.push(...trustArgs(def, trustedDir, traits.trait(def, 'trust')));
@@ -399,6 +399,11 @@ function createAgents({ cfg, store, resolvePath, versionOf = async () => null, p
         }
       }
       const resolved = Object.assign({ path }, def);
+      // Windows: a version ghostdev keeps is started itself and not through its .cmd, so that
+      // nothing of a prompt has to survive cmd.exe.
+      const own = process.platform === 'win32' && path && ownPath(cfg)[0] && P.dirname(path).toLowerCase() === ownPath(cfg)[0].toLowerCase() ? builtins.find((d) => d.command === def.command) : null;
+      const kept = own && managedOf(cfg.stateDir, own.id);
+      if (kept && (!kept.script || fs.existsSync(kept.node))) Object.assign(resolved, { start: [...(kept.script ? [kept.node] : []), P.join(kept.path, kept.target)], startEnv: kept.env || {} });
       const names = !checked.resume && def.conversationArgs ? await versionOf(def.modelProvider ? builtins.find((d) => d.id === def.modelProvider.driver) : def).catch(() => null) : null;
       const chooses = !!names && compareVersions(names, def.conversationArgs.since) >= 0;
       return {

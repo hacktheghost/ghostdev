@@ -19,6 +19,8 @@ In the order a newcomer needs it. The [README](../README.md) has the quick start
 | [Configuration](configuration.md) | Every variable and installer option, the built-in sign-in |
 | [Reverse proxy](reverse-proxy.md) | HTTPS, a login in front, identity proxies |
 | [Desktop application](../desktop/README.md) | Windows and Linux: what it does, building it |
+| [Desktop updates](desktop-updates.md) | Updating in place, the update server, signing keys, releases |
+| [Agents and tools installed by ghostdev](software.md) | Installing and updating the agent CLIs, PowerShell 7 and Git |
 | [Upgrading from 2.0](upgrading-v2-to-v3.md), [from 1.x](upgrading.md) | |
 | [After a restart](resume.md) | Resuming sessions, and agents put to sleep |
 | [Host stats](host-stats.md) | Processor, memory and disk in the top bar |

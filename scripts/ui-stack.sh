@@ -37,6 +37,10 @@
 #   --demo         a small git repository with changes in the files root (demo/)
 #   --desktop      the server believes the desktop application started it (GHOSTDEV_DESKTOP_VERSION,
 #                  no update checks): what only the application shows
+#   --updates PACKAGE  the same, installed as PACKAGE (windows-x64, linux-x64-appimage, linux-x64-deb,
+#                  linux-x64-rpm) and just updated from 0.0.9. It asks an update server the check
+#                  starts itself, on UI_STACK_UPDATE_PORT, and accepts the key in the file
+#                  UI_STACK_UPDATE_KEY. "none": a build that has no update server yet
 #   --preview      the preview proxy on a second free loopback port (UI_STACK_PREVIEW_ORIGIN),
 #                  so the preview browser can show ports of a workspace
 #   --open         no entry key: any local program may open the address, any number of
@@ -62,7 +66,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FAKE_USAGE=0 CALM_USAGE=0 FAKE_AGENT=0 DEMO=0 DESKTOP=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0 RELAY=0 HOST_TERMINAL=0 TTYD=0 SSO=0 FAKE_NPM=0 FAKE_PROVIDER=0 LABEL=ui-stack PUBLISHER="" FAKE_HOST=0 FAKE_SSH=0 FAKE_LOAD=0
+FAKE_USAGE=0 CALM_USAGE=0 FAKE_AGENT=0 DEMO=0 DESKTOP=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0 RELAY=0 HOST_TERMINAL=0 TTYD=0 SSO=0 FAKE_NPM=0 FAKE_PROVIDER=0 LABEL=ui-stack PUBLISHER="" FAKE_HOST=0 FAKE_SSH=0 FAKE_LOAD=0 UPDATES=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --fake-usage) FAKE_USAGE=1 ;;
@@ -77,6 +81,7 @@ while [[ $# -gt 0 ]]; do
     --fake-provider) FAKE_PROVIDER=1 ;;
     --demo) DEMO=1 ;;
     --desktop) DESKTOP=1 ;;
+    --updates) UPDATES="${2:?--updates needs a package}" DESKTOP=1; shift ;;
     --preview) PREVIEW=1 ;;
     --open) OPEN=1 ;;
     --auth) AUTH=1 ;;
@@ -146,9 +151,9 @@ unset TMUX TMUX_PANE GHOSTDEV_TMUX_SOCKET GHOSTDEV_TMUX_USER GHOSTDEV_HOST_ENDPO
   GHOSTDEV_TERMINAL GHOSTDEV_URL GHOSTDEV_WS GHOSTDEV_TOKEN GHOSTDEV_SESSION \
   GHOSTDEV_WORKSPACE GHOSTDEV_API GHOSTDEV_CLI GHOSTDEV_SKILL GHOSTDEV_AGENT_HINT \
   GHOSTDEV_GUARD_MEM_MB GHOSTDEV_GUARD_LOAD GHOSTDEV_GUARD_DISK_MB GHOSTDEV_GUARD_HEAVY GHOSTDEV_HEAVY \
-  GHOSTDEV_HOST_STATS_MODULE GHOSTDEV_FAKE_AGENT GHOSTDEV_AGENT_REGISTRY GHOSTDEV_AGENT_UPDATES \
+  GHOSTDEV_HOST_STATS_MODULE GHOSTDEV_FAKE_AGENT GHOSTDEV_AGENT_REGISTRY GHOSTDEV_AGENT_UPDATES GHOSTDEV_SOFTWARE_EVERY_MS \
   GHOSTDEV_DESKTOP_VERSION GHOSTDEV_DESKTOP_PACKAGE GHOSTDEV_UPDATE_URL GHOSTDEV_DEFAULT_SHELL GHOSTDEV_AGENT_PATH GHOSTDEV_PROVIDERS_ORIGIN GHOSTDEV_FAKE_LOG_DIR GHOSTDEV_NODE_DIST GHOSTDEV_PLUGIN_CATALOG GHOSTDEV_SHELL GHOSTDEV_TTYD_PORT GHOSTDEV_CHECK_ORIGIN \
-  GHOSTDEV_PUBLISHER_FILE GHOSTDEV_TRUSTED_PROXIES GHOSTDEV_INSTALL_BASIC_AUTH GHOSTDEV_INSTALL_TELEGRAM_TOKEN ${!GHOSTDEV_AUTH@}
+  GHOSTDEV_UPDATE_URL GHOSTDEV_UPDATE_ALLOW_HTTP GHOSTDEV_UPDATES_DIR GHOSTDEV_PUBLISHER_FILE GHOSTDEV_TRUSTED_PROXIES GHOSTDEV_INSTALL_BASIC_AUTH GHOSTDEV_INSTALL_TELEGRAM_TOKEN ${!GHOSTDEV_AUTH@}
 
 TMUX_SOCKET="$(node -e 'console.log(require(process.argv[1]).loadConfig({ HOME: process.argv[2], GHOSTDEV_STATE_DIR: process.argv[3] }).tmuxSocket)' \
   "$ROOT/server/lib/config.js" "$TMP_HOME" "$STATE_DIR")"
@@ -219,6 +224,8 @@ fi
 AGENT_UPDATES=""
 REGISTRY_URL=""
 AGENT_PATH_SET=()
+# What ghostdev would download comes from nowhere, unless there are stand-ins for it (--fake-npm).
+export GHOSTDEV_SOFTWARE_SOURCES=http://127.0.0.1:9
 if [[ "$FAKE_CLIS" -eq 1 || "$NO_CLIS" -eq 1 ]]; then
   # Agents are looked for in one folder of this stack: the stand-ins, or nothing at all. No
   # agent CLI of this machine is found, asked or run.
@@ -301,6 +308,7 @@ if [[ "$FAKE_NPM" -eq 1 ]]; then
   for _ in $(seq 100); do [[ -s "$WORK/sources.port" ]] && break; sleep 0.1; done
   REGISTRY_URL="http://127.0.0.1:$(cat "$WORK/sources.port")"
   AGENT_PATH_SET=("GHOSTDEV_AGENT_PATH=$WORK/npm-bin" "GHOSTDEV_NODE_DIST=$REGISTRY_URL")
+  export GHOSTDEV_SOFTWARE_SOURCES="$REGISTRY_URL"
   AGENT_UPDATES=on
   BIN_DIR="$WORK/npm-bin:$BIN_DIR"
 fi
@@ -405,6 +413,28 @@ free_port() { node -e 'const s = require("net").createServer(); s.listen(0, "127
 # The server attaches the terminals another machine opens here: it has to know where ttyd is.
 TTYD_PORT="$(free_port)"
 
+DESKTOP_SET=()
+[[ "$DESKTOP" -eq 0 ]] || DESKTOP_SET=(GHOSTDEV_DESKTOP_VERSION=0.1.0 GHOSTDEV_UPDATE_URL=off)
+if [[ -n "$UPDATES" ]]; then
+  UPDATE_PORT="$(free_port)"
+  DESKTOP_SET=(GHOSTDEV_DESKTOP_VERSION=0.1.0 "GHOSTDEV_DESKTOP_PACKAGE=$UPDATES" "GHOSTDEV_UPDATE_URL=http://127.0.0.1:$UPDATE_PORT")
+  [[ "$UPDATES" != none ]] || DESKTOP_SET=(GHOSTDEV_DESKTOP_VERSION=0.1.0 GHOSTDEV_DESKTOP_PACKAGE=windows-x64 GHOSTDEV_UPDATE_URL=)
+  export UI_STACK_UPDATE_PORT="$UPDATE_PORT" UI_STACK_UPDATE_KEY="$WORK/update-key.pem"
+  node - "$ROOT" "$WORK" "$STATE_DIR" "${PUBLISHER:-$ROOT/server/data/publisher.json}" "$UPDATES" <<'JS'
+const [, , root, work, state, publisher, kind] = process.argv, fs = require('fs');
+const key = require(`${root}/server/test/helpers/update-site.js`).makeKey();
+fs.writeFileSync(`${work}/update-key.pem`, key.pem, { mode: 0o600 });
+const facts = JSON.parse(fs.readFileSync(publisher, 'utf8'));
+facts.updates = { url: null, keys: kind === 'none' ? [] : [key.pub] };
+fs.writeFileSync(`${work}/publisher.json`, JSON.stringify(facts));
+const file = `${state}/state.json`;
+const doc = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { version: 1, data: {} };
+doc.data['mod:desktop:update'] = { seen: '0.0.9', latest: { version: '0.1.0', notes: { en: 'Updates from inside the application.', es: 'Actualizaciones desde la propia aplicación.' } } };
+fs.writeFileSync(file, JSON.stringify(doc), { mode: 0o600 });
+JS
+  PUBLISHER="$WORK/publisher.json"
+fi
+
 WEB_ROOT="$ROOT/web" HEALTH=/api/healthz SSO_SET=()
 if [[ "$SSO" -eq 1 ]]; then
   # The identity proxy connects from an address of its own (all of 127/8 is this machine), so
@@ -435,7 +465,7 @@ env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" GHOSTDEV_TTYD
   GHOSTDEV_STATE_DIR="$STATE_DIR" GHOSTDEV_FILES_ROOT="$FILES_ROOT" \
   GHOSTDEV_WEB_ROOT="$WEB_ROOT" GHOSTDEV_STATS_BIND=127.0.0.1 GHOSTDEV_STATS_PORT="$PORT" \
   GHOSTDEV_ENTER_KEY="$ENTER_KEY" GHOSTDEV_NODE_LABEL="$LABEL" GHOSTDEV_SHOW_PUBLIC_IP=false \
-  $([[ "$DESKTOP" -eq 1 ]] && echo GHOSTDEV_DESKTOP_VERSION=0.1.0 GHOSTDEV_UPDATE_URL=off) \
+  "${DESKTOP_SET[@]}" \
   GHOSTDEV_PUSH=false GHOSTDEV_LOGIN_PATH=false GHOSTDEV_AUTH="$AUTH_MODE" "${SSO_SET[@]}" \
   GHOSTDEV_PUBLISHER_FILE="$PUBLISHER" \
   $([[ "$FAKE_AGENT" -eq 1 ]] && echo GHOSTDEV_FAKE_AGENT=1) \

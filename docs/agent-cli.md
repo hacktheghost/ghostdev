@@ -162,6 +162,16 @@ A refused write, a failed connection and an exceeded limit end with exit status 
 - `test <id>` sends one small request, which the provider charges.
 - `spend [id]` prints what ghostdev counted; `balance [id]` what the provider last said, and `--refresh` asks again.
 
+## Not for agents: installing agents
+
+`ghostdev agents` lists the agent CLIs (and PowerShell 7 and Git on Windows) with their version, the newest one and who installed them. For the user, in a terminal outside ghostdev, it also installs and updates them, the same way as the interface ([software.md](software.md)). Inside a workspace only the list and `versions` work; the rest ends with status 3.
+
+- `install <id> [--method managed|script]` and `update [id...]` print each step on standard error and the result on standard output. Ctrl-C cancels, and nothing is left behind. `--no-wait` returns at once. `update` without a name puts in every new version of what ghostdev installed.
+- `versions [id]` shows the version in use, the one to go back to and the history; `rollback <id>` goes back and skips the version it leaves; `remove <id>` deletes what ghostdev installed.
+- `keep <id>|all on|off`, `skip <id> [VERSION|none]`, `pause` and `resume` are the settings of the updates.
+- A failed installation ends with status 5 and says why; a cancelled one with 8.
+- It reaches the server as `ghostdev plugins` does.
+
 ## Not for agents: companies
 
 `ghostdev company list|show|report|cycle|approve|veto|tell|pause|resume|kill` runs [companies](companies.md) from a terminal outside ghostdev. A company is named by its name or id. It reaches the server as `ghostdev plugins` does; inside a workspace these are refused.
@@ -180,7 +190,7 @@ A refused write, a failed connection and an exceeded limit end with exit status 
 | 5 | Refused by the current state (claimed, waiting, a limit), or a check did not pass |
 | 6 | Sending too fast |
 | 7 | Server unreachable |
-| 8 | The user declined to give files |
+| 8 | The user declined to give files; an installation was cancelled |
 | 9 | No answer yet to a request for files (it stays open), or it expired; `run-heavy --max-wait` ran out |
 
 ## Permission prompts in Claude Code

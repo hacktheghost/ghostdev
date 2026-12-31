@@ -192,6 +192,24 @@ const HELP = `usage: ghostdev <command> [options]
                                   (--url, --state-dir: another server than this machine's
                                   usual one. Inside a workspace only the list works)
 
+  agents                          the agent CLIs (and PowerShell 7 and Git on Windows): version,
+                                  newest version, who installed them, whether they are kept
+                                  up to date, and what is being installed
+  agents install <id> [--method managed|script]
+                                  install it, showing each step; Ctrl-C cancels and leaves
+                                  nothing behind
+  agents update [id...]           put in the newest version of these, or of everything that
+                                  ghostdev keeps up to date and has one
+  agents versions [id]            the version in use, the one to go back to, and what changed
+  agents rollback <id>            go back to the version before, and skip this one
+  agents remove <id>              only what ghostdev installed
+  agents cancel <id>
+  agents keep <id>|all on|off     keep it up to date by itself, or not
+  agents skip <id> [VERSION|none] not that version (the newest when none is said)
+  agents pause|resume             all updates that nobody asked for
+                                  (--no-wait: do not follow it; --url and --state-dir as above.
+                                  Inside a workspace only the list and the versions work)
+
   company list                    the companies of agents, their state and what waits for you
   company show <company>          departments, objectives, the plan and what holds it back
   company report <company>        the report of its last cycle
@@ -1582,6 +1600,121 @@ async function machine([action = 'status', ...words], flags, env) {
   }
 }
 
+// ---- agents: what lib/software installs and keeps up to date ----------------------------------
+
+const BY = { ghostdev: 'ghostdev', npm: 'npm', brew: 'Homebrew', winget: 'winget', volta: 'Volta', bun: 'Bun', vendor: "the vendor's installer", store: 'the Store or winget', msi: 'an MSI package', dotnet: '.NET', installer: 'its installer' };
+const CAUSE = {
+  noSpace: 'the disk is full', checksum: 'the download does not match its checksum', permission: 'no permission to write there', network: 'the server was not reached', http: 'the server gave an answer that was not expected',
+  proxy: 'the proxy refused', certificate: 'the certificate was not accepted', forbidden: 'the server refused, or does not serve this region', busy: 'its files are in use', engine: 'it needs a newer Node',
+  notOnPath: 'it was installed and is not found', noCommand: 'the package has no such command', timeout: 'it took too long', noVersion: 'it does not say its version', exits: 'the new version does not start', noBuild: 'there is no build for this machine'
+};
+const stepSays = { node: 'getting Node', download: 'downloading', install: 'installing', check: 'checking that it starts' };
+const waitSays = (w) => (!w ? 'starting' : w.code === 'busy' ? `waiting: ${w.params.count} session(s) of it are in the middle of a turn` : w.code === 'other' ? `waiting for ${line(w.params.name)}` : `waiting: ${line(w.params.says || 'the machine is short of resources')}`);
+
+function printSoftware(v) {
+  for (const i of v.items) {
+    const job = v.jobs.find((j) => j.id === i.id && ['queued', 'running'].includes(j.state));
+    const state = !i.available ? 'not installed' : i.problem ? `cannot start (${line(i.problem.code)})` : i.version || '?';
+    const notes = [i.available && i.by ? `by ${BY[i.by] || line(i.by)}` : '', i.update ? `${i.latest} is out${i.skipped ? ' (skipped)' : ''}` : '', i.available ? (i.keep ? 'kept up to date' : i.selfUpdates ? 'updates itself' : '') : '', job ? `${job.action}: ${job.state === 'queued' ? waitSays(job.wait) : stepSays[(job.steps.find((s) => s.state === 'running') || {}).id] || 'working'}` : ''].filter(Boolean);
+    out(`${i.id.padEnd(12)} ${state.padEnd(16)} ${line(i.name)}${notes.length ? `  (${notes.join('; ')})` : ''}`);
+  }
+  if (!v.updates) out('looking for new versions is turned off (GHOSTDEV_AGENT_UPDATES=off)');
+  else if (v.paused) out('updates are paused: ghostdev agents resume');
+  else if (v.nextAt) out(`next look for new versions: ${when(v.nextAt)}`);
+}
+
+// Follows a job to its end, a line for each step. Ctrl-C cancels it.
+async function follow(api, job) {
+  let said = '';
+  const tell = (text) => { if (text !== said) { said = text; process.stderr.write(`${line(job.name)}: ${text}\n`); } };
+  const stop = () => { tell('cancelling'); api.post('/software/cancel', { id: job.id }, 20000).catch(() => {}); };
+  process.on('SIGINT', stop);
+  try {
+    for (;;) {
+      const found = (await api.get('/software', 60000)).jobs.find((j) => j.id === job.id);
+      if (!found || found.key !== job.key) throw new Failure(EXIT.CONFLICT, 'it was replaced by another request');
+      if (!['queued', 'running'].includes(found.state)) return found;
+      tell(found.state === 'queued' || found.wait ? waitSays(found.wait) : stepSays[(found.steps.find((s) => s.state === 'running') || {}).id] || 'working');
+      await new Promise((r) => { setTimeout(r, 700); });
+    }
+  } finally { process.off('SIGINT', stop); }
+}
+function printJob(j) {
+  if (j.state === 'done') return out(`${line(j.name)} ${line(j.to)}${j.from && j.from !== j.to ? ` (was ${line(j.from)})` : ''}${j.action === 'install' ? `. Sign in: Settings > Agents and accounts` : ''}`);
+  if (j.state === 'cancelled') return out(`${line(j.name)}: cancelled, nothing was changed`);
+  if (j.state !== 'failed') return out(`${line(j.name)}: ${j.state === 'queued' ? waitSays(j.wait) : 'going on'}`);
+  out(`${line(j.name)}: ${CAUSE[j.cause] || `failed (${line(j.cause)})`}${j.kept ? `; ${line(j.kept)} stays in use` : ''}`);
+  if (j.detail) out(indent(j.detail.split('\n').slice(-8).join('\n')));
+  if (j.others.includes('script') && j.method !== 'script') out(`another way, the vendor's installer: ghostdev agents install ${j.id} --method script`);
+  return undefined;
+}
+
+async function agentsCommand(argv, env) {
+  const flags = {}, words = [];
+  for (let i = 0; i < argv.length; i++) {
+    const m = /^--(json|help|no-wait|method|url|state-dir)(?:=([\s\S]*))?$/.exec(argv[i]);
+    if (!m) { if (/^-/.test(argv[i])) throw usage(`unknown option ${argv[i]}`); words.push(argv[i]); continue; }
+    if (['json', 'help', 'no-wait'].includes(m[1])) { flags[m[1]] = true; continue; }
+    flags[m[1]] = m[2] !== undefined ? m[2] : argv[++i];
+    if (flags[m[1]] === undefined) throw usage(`--${m[1]} needs a value`);
+  }
+  if (flags.help) return [null, () => process.stdout.write(HELP)];
+  const [action = 'list', ...rest] = words;
+  if (!['list', 'install', 'update', 'versions', 'rollback', 'remove', 'cancel', 'keep', 'skip', 'pause', 'resume'].includes(action)) throw usage(`unknown agents command "${action}"`);
+  // What is installed on the computer is the user's to decide, not an agent's.
+  if (inWorkspace(env) && !['list', 'versions'].includes(action)) throw new Failure(EXIT.AUTH, `"agents ${action}" is the user's: Settings > Agents, or a terminal outside ghostdev`);
+  const api = connectAsUser(env, flags);
+  const all = await api.get('/software', 60000);
+  const known = (id) => { const found = all.items.find((i) => i.id === id); if (!found) throw new Failure(EXIT.MISSING, `there is no "${line(id)}" here: ${all.items.map((i) => i.id).join(', ')}`); return found; };
+  const one = () => { only(rest, 1); return known(need(rest[0], 'which one (ghostdev agents)')); };
+  const run_ = async (jobs) => {
+    const ends = [];
+    for (const job of jobs) ends.push(flags['no-wait'] ? job : await follow(api, job));
+    return [ends.length === 1 ? ends[0] : ends, () => ends.forEach(printJob), ends.some((j) => j.state === 'failed') ? EXIT.CONFLICT : ends.some((j) => j.state === 'cancelled') ? EXIT.DECLINED : 0];
+  };
+  switch (action) {
+    case 'list': only(rest, 0); return [all, () => printSoftware(all)];
+    case 'install': { const i = one(); return run_([(await api.post('/software/install', { id: i.id, action: 'install', method: flags.method || null }, 60000)).job]); }
+    case 'update': {
+      if (!rest.length) await api.post('/software/check', {}, 120000);
+      const fresh = rest.length ? null : await api.get('/software', 60000);
+      const wanted = rest.length ? rest.map(known) : fresh.items.filter((i) => i.available && i.mine && i.update && !i.skipped);
+      if (!wanted.length) return [[], () => out('everything ghostdev installed is up to date')];
+      const jobs = [];
+      for (const i of wanted) jobs.push((await api.post('/software/install', { id: i.id, action: 'update', method: flags.method || null }, 60000)).job);
+      return run_(jobs);
+    }
+    case 'versions': {
+      only(rest, 1);
+      const list = rest.length ? [known(rest[0])] : all.items.filter((i) => i.available);
+      const history = all.history.filter((e) => list.some((i) => i.id === e.id));
+      return [{ items: list.map(({ id, name, version, latest, previous, path, notes }) => ({ id, name, version, latest, previous, path, notes })), history }, () => {
+        for (const i of list) out(`${i.id.padEnd(12)} ${i.version || 'not installed'}${i.latest && i.latest !== i.version ? `, newest ${i.latest}` : ''}${i.previous ? `, can go back to ${i.previous}` : ''}${i.path ? `  ${line(i.path)}` : ''}`);
+        for (const e of history) out(`  ${when(e.at)}  ${line(e.name)}  ${e.action === 'remove' ? 'removed' : `${e.from || 'nothing'} -> ${e.to || '?'}`}${e.ok ? '' : `  failed: ${CAUSE[e.cause] || line(e.cause)}`}${e.by === 'schedule' ? '  (by itself)' : e.by === 'outside' ? '  (not by ghostdev)' : ''}`);
+      }];
+    }
+    case 'rollback': return run_([(await api.post('/software/rollback', { id: one().id }, 60000)).job]);
+    case 'remove': { const i = one(); return [await api.post('/software/remove', { id: i.id }, 60000), () => out(`${line(i.name)} was removed`)]; }
+    case 'cancel': { const { job } = await api.post('/software/cancel', { id: one().id }, 20000); return [job, () => printJob(job)]; }
+    case 'keep': {
+      only(rest, 2);
+      const [id, value] = rest;
+      if (!['on', 'off'].includes(value)) throw usage('say which one, or "all", and "on" or "off"');
+      if (id !== 'all') known(id);
+      const v = await api.post('/software/settings', Object.assign({ keep: value === 'on' }, id === 'all' ? {} : { id }), 60000);
+      return [v, () => out(`${id === 'all' ? 'what ghostdev installs' : id}: ${value === 'on' ? 'kept up to date' : 'not updated by itself'}`)];
+    }
+    case 'skip': {
+      only(rest, 2);
+      const i = known(need(rest[0], 'which one'));
+      const version = rest[1] === 'none' ? null : rest[1] || i.latest;
+      if (version === undefined || (version === null && rest[1] !== 'none')) throw new Failure(EXIT.CONFLICT, 'the newest version is not known: say which one');
+      return [await api.post('/software/settings', { id: i.id, skip: version }, 60000), () => out(version ? `${i.id}: ${line(version)} is skipped` : `${i.id}: nothing is skipped`)];
+    }
+    default: only(rest, 0); return [await api.post('/software/settings', { paused: action === 'pause' }, 60000), () => out(action === 'pause' ? 'updates are paused' : 'updates go on')];
+  }
+}
+
 // ---- companies ---------------------------------------------------------------------------
 
 function parseCompany(argv) {
@@ -1730,8 +1863,8 @@ async function main(argv) {
         return 0;
       }
     }
-    if (['plugins', 'providers', 'company'].includes(argv[0])) {
-      const [data, print, status = 0] = await ({ plugins, providers, company })[argv[0]](argv.slice(1), process.env);
+    if (['plugins', 'providers', 'company', 'agents'].includes(argv[0])) {
+      const [data, print, status = 0] = await ({ plugins, providers, company, agents: agentsCommand })[argv[0]](argv.slice(1), process.env);
       if (json) out(JSON.stringify(data));
       else print();
       return status;

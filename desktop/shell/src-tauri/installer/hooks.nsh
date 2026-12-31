@@ -3,7 +3,8 @@
 ; The session host (ghostdev-host.exe) and the bundled Node go on running after the window is
 ; closed: that is what keeps the sessions alive. Windows does not let a running program be
 ; written over, so an update over them failed with "Error opening file for writing". Before any
-; file is copied, and before any is removed, everything that runs from the install folder is
+; file is copied they are moved aside, and the sessions go on (handover.ps1). When that cannot be
+; done, and before the program is removed, everything that runs from the install folder is
 ; stopped, after asking when sessions would end with it.
 ;
 ; The folder goes to PowerShell in an environment variable, never inside the command: a path
@@ -51,10 +52,37 @@
   Pop $1
 !macroend
 
+; Leaves $0 at 0 when the files can be written with the sessions still running. The script is
+; read and run as a command: a policy that forbids script files does not stop it.
+!macro GHOSTDEV_HAND_OVER
+  System::Call 'kernel32::SetEnvironmentVariable(t "GHOSTDEV_INSTDIR", t "$INSTDIR\")'
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\handover.ps1" "${TAURIDIR}\installer\handover.ps1"
+  System::Call 'kernel32::SetEnvironmentVariable(t "GHOSTDEV_HANDOVER", t "$PLUGINSDIR\handover.ps1")'
+  !insertmacro GHOSTDEV_PS "& ([scriptblock]::Create([IO.File]::ReadAllText($$env:GHOSTDEV_HANDOVER)))"
+  Pop $0
+  Pop $1
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
-  !insertmacro GHOSTDEV_STOP_RUNNING
+  ${If} ${FileExists} "$INSTDIR\ghostdev-host.exe"
+    !insertmacro GHOSTDEV_HAND_OVER
+    ${If} $0 != 0 ; also "error": PowerShell did not run
+      DetailPrint "The sessions cannot go on during the installation ($0)"
+      !insertmacro GHOSTDEV_STOP_RUNNING
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+; What nothing runs from any more; the rest waits for the next start of ghostdev.
+!macro NSIS_HOOK_POSTINSTALL
+  Delete "$INSTDIR\ghostdev-host.replaced-*.exe"
+  Delete "$INSTDIR\node.replaced-*.exe"
+  ClearErrors
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro GHOSTDEV_STOP_RUNNING
+  Delete "$INSTDIR\ghostdev-host.replaced-*.exe"
+  Delete "$INSTDIR\node.replaced-*.exe"
 !macroend

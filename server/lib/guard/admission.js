@@ -7,14 +7,14 @@
 const { MB, GB, rank } = require('./levels');
 
 // Memory of one more, until some have been measured.
-const COSTS = { agent: 600 * MB, browser: 700 * MB, preview: 64 * MB, heavy: 1536 * MB, shell: 16 * MB };
+const COSTS = { agent: 600 * MB, browser: 700 * MB, preview: 64 * MB, heavy: 1536 * MB, install: 512 * MB, shell: 16 * MB };
 const LIMITS = { min: 200 * MB, max: 4 * GB };
 const HOLD_MS = 60000; // how long what was let in is counted on top of what is seen
 // What a kind of start is, for its cost. The others are an agent.
-const KIND = { browser: 'browser', preview: 'preview', heavy: 'heavy', shell: 'shell' };
+const KIND = { browser: 'browser', preview: 'preview', heavy: 'heavy', install: 'install', shell: 'shell' };
 const NAMES = {
   agent: 'an agent', workspace: 'a workspace', delegation: 'a crew member', mission: 'a mission', automation: 'an automation run',
-  company: 'a company cycle', browser: 'an agent browser', preview: 'a preview', heavy: 'a heavy job', restore: 'a restored session'
+  company: 'a company cycle', browser: 'an agent browser', preview: 'a preview', heavy: 'a heavy job', install: 'an installation', restore: 'a restored session'
 };
 
 // learned: { [agent]: bytes } kept between runs; save(learned) is called when it changed.

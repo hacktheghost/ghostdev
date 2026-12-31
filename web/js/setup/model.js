@@ -13,8 +13,9 @@ const READY = new Set(['in', 'saved', 'key']);
  *   'absent'   can be installed from here
  *   'manual'   not installed, and there is no command for this system
  * Installed ones first. One its vendor replaced is only listed while it is installed.
+ * managed(id): whether ghostdev can install it itself, without a command.
  */
-export function agentRows(agents, versions = {}, accounts = {}) {
+export function agentRows(agents, versions = {}, accounts = {}, managed = () => false) {
   const rows = [];
   for (const a of agents) {
     if (a.id === 'shell') continue;
@@ -22,7 +23,7 @@ export function agentRows(agents, versions = {}, accounts = {}) {
     const available = info ? !!info.available : !!a.available;
     if (!available && (!a.builtin || info?.superseded)) continue;
     const signed = account ? (account.accounts.find((x) => x.active) || account.accounts[0])?.state : null;
-    const state = !available ? (info?.installCommand ? 'absent' : 'manual')
+    const state = !available ? (info?.installCommand || managed(a.id) ? 'absent' : 'manual')
       : info?.problem ? 'broken' : READY.has(signed) || !a.builtin ? 'ready' : signed === 'out' ? 'out' : 'unknown';
     rows.push({ id: a.id, name: a.name, state, version: (available && info?.installed) || null, problem: info?.problem || null });
   }

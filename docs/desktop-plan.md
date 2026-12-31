@@ -411,10 +411,10 @@ The outline:
 
 ## 8. Phase 6: packaging (outline)
 
-> **Status (2026-12-31).** Written: the installer with its own pages in four languages, PATH and start with Windows as options, the page of prerequisites (as the setup page inside the application) and the Linux packages with their metadata. The installer's new pages have not run on Windows. Not done: signing, by decision, and the updater's key (P2). See [`desktop/README.md`](../desktop/README.md#the-windows-installer).
+> **Status (2026-12-31).** Written: the installer with its own pages in four languages, PATH and start with Windows as options, the page of prerequisites (as the setup page inside the application) and the Linux packages with their metadata. The installer's new pages have not run on Windows. The application updates itself ([desktop-updates.md](desktop-updates.md)) once the owner has made the signing key and there is an update server (P2). Not done: code signing, by decision. See [`desktop/README.md`](../desktop/README.md#the-windows-installer).
 
 - `tauri.conf.json`: identifier `dev.ghostdev.desktop`; NSIS, `installMode: currentUser`; WebView2 `downloadBootstrapper`; `externalBin` for `ghostdev-host` and `node` (official build, version and SHA-256 pinned in the repository, renamed with the target triple); `resources` for `server/`, `web/`, `bin/` (as `lib/`), the launchers (as `bin/`), `agent-skill/`.
-- Updater: key pair generated once; public key in the configuration; private key in CI secrets and offline with the owner; `latest.json` on GitHub Releases; update installs on quit; the sidecar is stopped first; the host is left alone and replaced when it has no session.
+- Updater: [desktop-updates.md](desktop-updates.md).
 - Deep link `ghostdev://open?workspace=<8 of [a-z0-9]>&session=<session name>`; anything else ignored; delivered through `onOpen`.
 - Prerequisites page: Windows build, Git for Windows, shells found, agents found.
 - Start at sign-in (hidden in the tray), off by default.
@@ -441,44 +441,7 @@ Not built. The supervisor, the host and the server have Unix code paths, and Tau
 
 ### Update notice
 
-The application says when there is a newer version; it does not download or install it. Its server reads a small public JSON file 20 seconds after the start and once a day (`server/modules/desktop.js`); when the version there is higher, the window shows "Update available" in the top bar with the notes, a link to the download for its own package and "Hide until the next version". Settings, About has the switch and "Check now". The request is a plain `GET` without version, system or identifier; whoever hosts the file sees an IP address and the time. When the file is missing or cannot be read nothing is shown outside Settings.
-
-`GHOSTDEV_UPDATE_URL` names another file, or `off`. The default is `https://github.com/hacktheghost/ghostdev/releases/latest/download/desktop-manifest.json`: until a release has that file, the check finds nothing. It also needs the repository to be public.
-
-To publish a version:
-
-1. Raise `version` in `desktop/Cargo.toml` and in `desktop/shell/src-tauri/tauri.conf.json`, both to the same. (Tags `desktop-v0.1.0-preview.N` all build version 0.1.0, which is never newer than itself.)
-2. Tag, let the workflow finish, download the artifacts and try them.
-3. Make a GitHub release that is not a draft or a pre-release (`latest` skips those) with the packages and a file `desktop-manifest.json`:
-   ```json
-   {
-     "version": "0.2.0",
-     "notes": { "en": "What changed, in a few lines.", "es": "Qué ha cambiado, en pocas líneas." },
-     "page": "https://github.com/hacktheghost/ghostdev/releases/tag/desktop-v0.2.0",
-     "downloads": {
-       "windows-x64": "https://github.com/hacktheghost/ghostdev/releases/download/desktop-v0.2.0/ghostdev_0.2.0_x64-setup.exe",
-       "linux-x64-appimage": "https://github.com/hacktheghost/ghostdev/releases/download/desktop-v0.2.0/ghostdev_0.2.0_amd64.AppImage",
-       "linux-x64-deb": "https://github.com/hacktheghost/ghostdev/releases/download/desktop-v0.2.0/ghostdev_0.2.0_amd64.deb",
-       "linux-x64-rpm": "https://github.com/hacktheghost/ghostdev/releases/download/desktop-v0.2.0/ghostdev-0.2.0-1.x86_64.rpm"
-     }
-   }
-   ```
-   Only `version` is required. `notes` may be one text or one per language (`en`, `es`, `pt`, `fr`; English is the fallback). A package without a link gets the `page`. Links that are not `https` are ignored, and so is a file over 64 KiB.
-
-Every later release that becomes `latest`, a server release included, must carry the file again, or the address stops working.
-
-### Real auto-update: what is needed
-
-Tauri's updater downloads a package, checks its signature against a public key in the application, and installs it. The plugin is registered and unused. To turn it on:
-
-1. **The owner makes the key**, on a machine of theirs: `cargo tauri signer generate -w ghostdev-updater.key`, with a password. The private key and its password are kept offline as well: without them no installed application can ever be updated again, and whoever has them can install code on every one.
-2. **Public key** (the content of `ghostdev-updater.key.pub`) in `plugins.updater.pubkey` of `tauri.conf.json`, in place of the placeholder, and `bundle.createUpdaterArtifacts: true`.
-3. **GitHub secrets**: `TAURI_SIGNING_PRIVATE_KEY` (the content of the key file) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
-4. **Workflow**: both secrets as `env` of the two `cargo tauri build` steps; the `.sig` file of each package among the artifacts; a last job, after `windows` and `linux`, with `permissions: contents: write`, that makes a draft release with the packages and `latest.json`: `{ "version", "notes", "pub_date", "platforms": { "windows-x86_64": { "url", "signature" }, "linux-x86_64": { "url", "signature" } } }`, where `signature` is the content of the `.sig` file.
-5. **Code** that does not exist: ask the updater, download, and install when the application quits, after the server is stopped (on Windows the installer replaces the running `ghostdev-host.exe`, so a host kept alive has to be handled first). On Linux check which packages the updater can replace: an AppImage it can; a `.deb` or `.rpm` needs an administrator and may best keep the notice.
-6. The first version with the key has to be installed by hand; the ones before it cannot check a signature.
-
-This is independent of code signing (SmartScreen, Gatekeeper), which needs certificates of its own.
+Done, and more than a notice: the application updates itself from a server of ours. Everything about it is in [desktop-updates.md](desktop-updates.md).
 
 ## 9. Not in this plan
 

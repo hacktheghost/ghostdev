@@ -28,6 +28,7 @@ const P = require('path');
 const { spawn, spawnSync } = require('child_process');
 const { connect: hostClient } = require('../../host/examples/client');
 const ws = require('../../../server/modules/relay/ws');
+const { manifest, updateSite } = require('../../../server/test/helpers/update-site');
 
 const [outArg, command, ...args] = process.argv.slice(2);
 if (!command) { console.error('usage: node linux.js <output folder> <command> [arguments]'); process.exit(2); }
@@ -137,9 +138,9 @@ async function terminal(name) {
 
 async function run() {
   // A newer version to be told about, so that the picture shows the notice.
-  const publisher = http.createServer((req, res) => res.end(JSON.stringify({ version: '99.0.0', notes: 'Served by the smoke test.', page: 'https://example.com/' })));
-  await new Promise((r) => publisher.listen(0, '127.0.0.1', r));
-  const manifestUrl = `http://127.0.0.1:${publisher.address().port}/desktop-manifest.json`;
+  const site = await updateSite();
+  site.channels.stable = site.channels.preview = manifest(null, '99.0.0', site.content);
+  const manifestUrl = site.url;
 
   let child = start(manifestUrl);
   const { port, key, env } = await stack(child);
@@ -158,7 +159,9 @@ async function run() {
   equal("variables of the AppImage in the terminal's environment", left, '0');
   ok("a terminal runs a line, in the user's environment");
 
-  await sleep(25000); // the first update check comes 20 seconds after the start
+  // The first check comes 20 to 40 seconds after the start.
+  await until('the window to ask the update server', () => site.asked.length, 60000);
+  await sleep(2000);
   picture('window');
 
   process.kill(app().pid, 'SIGTERM');
