@@ -7,6 +7,7 @@ const os = require('os');
 const P = require('path');
 const http = require('http');
 const { spawn } = require('child_process');
+const { WIN } = require('./helpers/platform');
 const { createUsage } = require('../lib/usage');
 
 const BIN = P.join(__dirname, '..', '..', 'bin', 'ghostdev-statusline');
@@ -37,7 +38,7 @@ test.after(() => {
 const userStatusLine = (command) => fs.writeFileSync(P.join(config, 'settings.json'),
   JSON.stringify(command === null ? {} : { statusLine: { type: 'command', command } }));
 
-function run(input, { metaFile = meta, env = {} } = {}) {
+function runOnce(input, { metaFile = meta, env = {} } = {}) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [BIN, metaFile], {
       env: Object.assign({}, process.env, { CLAUDE_CONFIG_DIR: config }, env)
@@ -47,6 +48,17 @@ function run(input, { metaFile = meta, env = {} } = {}) {
     child.on('close', (code) => resolve({ code, out }));
     child.stdin.end(input);
   });
+}
+
+// The wrapper gives the user's command 10 seconds. On a Windows runner a start of Git Bash was seen
+// to hang (once, ci run 53003978093), and then the wrapper rightly prints nothing: that outcome,
+// and no other failure, is tried once more.
+async function run(input, options) {
+  const from = Date.now();
+  const result = await runOnce(input, options);
+  if (!WIN || Date.now() - from < 10000 || result.code !== 1 || result.out) return result;
+  console.log('[statusline.test] Git Bash did not start in 10 seconds; tried once more');
+  return runOnce(input, options);
 }
 
 const INPUT = JSON.stringify({ model: { display_name: 'M' }, cost: { total_cost_usd: 1 } });

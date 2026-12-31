@@ -13,6 +13,7 @@ const { createPolicy, parseRule, classify, plain, DEFAULT_ALLOW } = require('../
 const { createProxy } = require('../modules/browser/proxy');
 const { browserArgs, browserEnv, createSession } = require('../modules/browser/session');
 const { build, render } = require('../modules/browser/snapshot');
+const { posixOnly } = require('./helpers/platform');
 const { redactUrl } = require('../modules/browser/actions');
 const { createLive, LEVELS } = require('../modules/browser/live');
 const { readInput } = require('../modules/browser');
@@ -66,6 +67,17 @@ test('a browser that starts and never answers is ended, and what it said is told
   await assert.rejects(createSession({ binary: 'x', dir, env: {}, launch, startMs: 50, limits: {}, changed() {}, ended() {}, userInControl: () => false }),
     /did not answer in 0\.05 seconds: one \| remote debugging requires a non-default data directory$/);
   assert.strictEqual(killed, 1);
+});
+
+test('a browser that gives up at its start: its reason is told, not the broken pipe or the crash dump', { skip: posixOnly('the stand-in is a script') }, async (t) => {
+  const dir = fs.mkdtempSync(P.join(os.tmpdir(), 'gdcrash-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // It hangs up with the first message unread (ECONNRESET), and says why a moment before it exits.
+  const said = ['[1:1:1231/1.2:ERROR:dbus/bus.cc:405] no bus', '[1:1:1231/1.3:FATAL:content/zygote.cc:130] No usable sandbox! See the page.', 'Received signal 6',
+    ...Array.from({ length: 40 }, (_, i) => `#${i} 0x56b97e428e33 (/opt/a/long/path/to/the/browser/chrome+0x6e7ce32)`), '  r8: 00003a90000a0769  r9: 0000000000000001', '[end of stack trace]', ''].join('\n');
+  const binary = P.join(dir, 'browser');
+  fs.writeFileSync(binary, `#!${process.execPath}\nconst fs = require('fs');\nsetTimeout(() => { fs.closeSync(3); fs.closeSync(4); setTimeout(() => { fs.writeSync(2, ${JSON.stringify(said)}); process.exit(1); }, 200); }, 200);\n`, { mode: 0o755 });
+  await assert.rejects(createSession({ binary, dir, env: {}, limits: {}, changed() {}, ended() {}, userInControl: () => false }), { message: 'No usable sandbox! See the page.' });
 });
 
 test('keys are named as people write them', () => {

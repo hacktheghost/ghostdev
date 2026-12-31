@@ -281,7 +281,7 @@ exports.register = (app, options = {}) => {
       } catch (e) {
         if (e.status) throw e;
         const sandbox = /sandbox|namespace/i.test(e.message);
-        throw fail(502, 'start', `the browser did not start: ${String(e.message).slice(0, 400)}${sandbox ? ' (in a container without user namespaces, set GHOSTDEV_BROWSER_NO_SANDBOX=1; see docs/agent-browser.md)' : ''}`, { detail: String(e.message).slice(0, 200) });
+        throw fail(502, 'start', `the browser did not start: ${String(e.message).slice(0, 400)}${sandbox ? ' (on Ubuntu, install Google Chrome from its .deb package; in a container without user namespaces, set GHOSTDEV_BROWSER_NO_SANDBOX=1; see docs/agent-browser.md)' : ''}`, { detail: String(e.message).slice(0, 200) });
       }
       if (closing || session.stopped()) { await session.stop('stopped'); throw fail(409, 'ended', 'the browser was closed'); }
       Object.assign(slot, { session, ended: null, usedAt: Date.now(), actions: createActions({ session, policy: slot.policy, navigationMs: limits.navigationMs,

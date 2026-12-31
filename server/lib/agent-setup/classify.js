@@ -25,8 +25,8 @@ const CAUSES = [
 ];
 
 // A terminal breaks long lines, sometimes inside a word: each cause is also looked for in the
-// text with the lines joined.
-const joined = (text) => text.replace(/\r/g, '').replace(/([^\n]{60,})\n(?=\S)/g, '$1');
+// text with the lines joined. A line npm begins with its own name is never the rest of another.
+const joined = (text) => text.replace(/\r/g, '').replace(/([^\n]{60,})\n(?=\S)(?!npm (?:ERR!|WARN|error|warn)\s)/g, '$1');
 
 const redact = (text) => String(text || '').replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi, '$1***@');
 

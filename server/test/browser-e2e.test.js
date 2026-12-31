@@ -180,8 +180,9 @@ test('what an agent may not open', { skip }, async () => {
   assert.deepStrictEqual(secret.requests, []);
 });
 
-test('nor may a page reach it: fetch, image, frame, form, WebSocket, worker, WebRTC, WebTransport', { skip }, async () => {
+test('nor may a page reach it: fetch, image, frame, form, WebSocket, worker, WebRTC, WebTransport', { skip }, async (t) => {
   const udp = dgram.createSocket('udp4');
+  t.after(() => udp.close()); // open, it would keep this file from ending when the test fails
   let packets = 0;
   udp.on('message', () => { packets++; });
   await new Promise((r) => udp.bind(0, '127.0.0.1', r));
@@ -217,7 +218,6 @@ test('nor may a page reach it: fetch, image, frame, form, WebSocket, worker, Web
   assert.match(log, /blocked: no process of this workspace listens on port/);
   assert.match(log, /blocked: port \d+ belongs to ghostdev itself/);
   assert.match(log, /ws:\/\/127\.0\.0\.1:\d+\/ {2}blocked/);
-  udp.close();
 
   // Nothing is asked of the user, and nothing granted.
   const asked = await one.input(`(async () => { const out = {}; for (const name of ['geolocation', 'notifications', 'camera', 'microphone', 'clipboard-read']) out[name] = (await navigator.permissions.query({ name })).state;

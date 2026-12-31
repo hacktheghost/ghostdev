@@ -171,6 +171,7 @@ fn replaced(name: &str) -> bool {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU32, Ordering};
 
     /// Made by `server/test/helpers/update-site.js`: what the server accepts, this accepts.
     fn fixture(name: &str) -> String {
@@ -178,8 +179,11 @@ mod tests {
         all[name].as_str().unwrap().to_owned()
     }
 
-    fn state(name: &str, signature: &str, change: impl Fn(&mut Value)) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("gd-sup-update-{name}-{}", std::process::id()));
+    /// A folder of its own for every call: the tests run side by side, and two of them use the
+    /// same signatures.
+    fn state(signature: &str, change: impl Fn(&mut Value)) -> PathBuf {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!("gd-sup-update-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("updates")).unwrap();
         fs::write(dir.join("updates/ghostdev-0.2.0.AppImage"), fixture("content")).unwrap();
@@ -192,7 +196,7 @@ mod tests {
     }
 
     fn verified(signature: &str, keys: &[String]) -> Result<Verified, &'static str> {
-        let dir = state(signature, signature, |_| {});
+        let dir = state(signature, |_| {});
         let result = ready(&dir, "0.1.0").unwrap().verify(keys).map_err(|failure| failure.code);
         fs::remove_dir_all(dir).unwrap();
         result
@@ -214,7 +218,7 @@ mod tests {
             assert_eq!(verified(signature, &keys).err(), Some("desktopUpdate.signature"), "{signature}");
         }
         assert_eq!(verified("signed", &[]).err(), Some("desktopUpdate.noKey"));
-        let dir = state("changed", "signed", |_| {});
+        let dir = state("signed", |_| {});
         fs::write(dir.join("updates/ghostdev-0.2.0.AppImage"), "something else").unwrap();
         assert_eq!(ready(&dir, "0.1.0").unwrap().verify(&keys).err().unwrap().code, "desktopUpdate.signature");
         fs::remove_dir_all(dir).unwrap();
@@ -222,16 +226,16 @@ mod tests {
 
     #[test]
     fn only_a_newer_version_in_its_folder_is_ready() {
-        let dir = state("newer", "signed", |_| {});
+        let dir = state("signed", |_| {});
         assert!(ready(&dir, "0.2.0-preview.3").is_some_and(|r| r.on_quit));
         assert!(ready(&dir, "0.2.0").is_none() && ready(&dir, "0.3.0-preview.1").is_none(), "never back");
         fs::remove_dir_all(dir).unwrap();
         for file in ["../ghostdev-0.2.0.AppImage", "ghostdev-/../../x", "/bin/sh", "ghostdev-none"] {
-            let dir = state("file", "signed", |ready| ready["file"] = file.into());
+            let dir = state("signed", |ready| ready["file"] = file.into());
             assert!(ready(&dir, "0.1.0").is_none(), "{file}");
             fs::remove_dir_all(dir).unwrap();
         }
-        let dir = state("named", "signed", |ready| ready["manifest"]["version"] = "0.9.0".into());
+        let dir = state("signed", |ready| ready["manifest"]["version"] = "0.9.0".into());
         assert!(ready(&dir, "0.1.0").is_none());
         fs::remove_dir_all(dir).unwrap();
         assert!(ready(Path::new("/nowhere"), "0.1.0").is_none());
@@ -239,7 +243,7 @@ mod tests {
 
     #[test]
     fn an_attempt_is_told_to_the_next_start() {
-        let dir = state("attempt", "signed", |_| {});
+        let dir = state("signed", |_| {});
         assert!(!just_installed(&dir, "0.2.0"));
         note_attempt(&dir, "0.2.0", Some(7), true, None);
         assert!(just_installed(&dir, "0.2.0") && !just_installed(&dir, "0.1.0"));

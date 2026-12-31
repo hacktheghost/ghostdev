@@ -47,6 +47,14 @@ Two failures, both from causes in the product. The fixes were checked on Linux o
 | `resume.test.js`, "shells come back empty in the folder they were in": the folder never changed after `cd` | The tests use Git Bash there. The session host started the shell of a workspace without the variables of the default shell (`shellEnv`), where its prompt hook is; and the hook told `$PWD`, a path such as `/d/a/x` that Windows does not know | `launch` adds `shellEnv` of `setDefaults` to the default shell; the hook tells the path of `pwd -W`, with OSC 9;9 as the other shells do. The test waits for the prompt before typing, and its loose session is the default shell: a bare `cmd.exe` has no hook |
 | `assistant.test.js`, "ending a session or archiving a workspace waits for the user": no `notice` | `GET /events` counted a client only once its first data was gathered, and lost what was emitted meanwhile. Gathering takes longer since `restore` is part of it. The same on the session host on Linux | The client counts from the start; what is emitted meanwhile follows the first data (`lib/events.js`) |
 
+### The first run of `ci.yml` (53003978093)
+
+1356 passed, 1 failed, 96 skipped. The same job in `desktop.yml` passed on the same commit, with the same Node, host, limits and command.
+
+| Test | Cause | What was done |
+|---|---|---|
+| `statusline.test.js`, "without a server, a settings file or a command": exit 1 and no output after 10.5 s | The user's `echo` in Git Bash printed nothing in the 10 seconds the wrapper gives it, and was ended. The starts right before and after took a fraction of a second, so one start hung; why is not known | The tests of that file try exactly that case once more and say so in the output. The wrapper is unchanged |
+
 ## Also changed in the product
 
 Found while reading, with no test failing for it:

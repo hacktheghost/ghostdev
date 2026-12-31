@@ -102,10 +102,11 @@ async function stack(child) {
   return { port, key: found.env.GHOSTDEV_ENTER_KEY, env: found.env };
 }
 
-// Everything the page needs has been asked for by the window, and answered.
+// Everything the page needs has been asked for by the window, and answered. A window that was
+// open before has the files in its cache, and "304 Not Modified" is the answer to them.
 async function windowLoaded(what) {
-  for (const line of ['GET /api/local/enter 302', 'GET / 200', 'GET /js/main.js 200', 'GET /api/events 200']) {
-    await until(`${what}: ${line}`, () => fs.readFileSync(trace, 'utf8').split('\n').includes(line));
+  for (const line of [/^GET \/api\/local\/enter 302$/m, /^GET \/ (200|304)$/m, /^GET \/js\/main\.js (200|304)$/m, /^GET \/api\/events 200$/m]) {
+    await until(`${what}: ${line}`, () => line.test(fs.readFileSync(trace, 'utf8')));
   }
 }
 
