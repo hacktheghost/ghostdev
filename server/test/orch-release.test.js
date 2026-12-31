@@ -319,6 +319,19 @@ test('the end of a mission releases everybody, the lead after its own grace, and
   assert.strictEqual((await sessionsOf(builder.id)).length, 1);
 });
 
+test('the end of a mission lets a turn end first', async () => {
+  const crew = await t.squad({ release: { after: LONG.after } }, { builder: { agent: 'claude' } });
+  const { mission, lead } = await t.assign(crew);
+  // Two "minutes" are too short for a turn here, so the turn is one that lasts longer than them.
+  const builder = (await t.hand(lead, 'builder', 'busy:20 a long turn')).who;
+  await waitFor(async () => (await t.row(mission.id, 'builder')).state === 'busy', { what: 'busy' });
+  await ok(t.report(builder, 'done', { uncommitted: true }));
+  const at = Date.now();
+  await ok(t.report(lead, 'finished'));
+  const row = await released(mission.id, 'builder');
+  assert.ok(row.released.at - at >= 180, `closed after ${row.released.at - at} ms`);
+});
+
 test('a stopped mission: who works gets to write its summary; resuming wakes who has open work', async () => {
   const crew = await t.squad({ release: { after: LONG.after } });
   const { mission, lead } = await t.assign(crew);

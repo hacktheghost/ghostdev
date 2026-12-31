@@ -50,7 +50,7 @@ Crews saved before these settings existed use the defaults.
 
 The lead is told in one line, with the number of uncommitted files. You are not notified; it is in the activity.
 
-**When a mission ends** members and helpers are released at once, and the lead `leadAfter` minutes later; talking to the lead starts its time again. After a stop, an agent at work has up to two minutes to send its summary. The lead of an open mission, or one in review, is never released. With `after` at never, nobody is released at the end either. The mission's summary says how many sessions were closed. What you start in those workspaces afterwards is yours and is left alone.
+**When a mission ends** members and helpers are released at once, and the lead `leadAfter` minutes later; talking to the lead starts its time again. One in the middle of a turn has up to two minutes to end it, and after a stop to send its summary. The lead of an open mission, or one in review, is never released. With `after` at never, nobody is released at the end either. The mission's summary says how many sessions were closed. What you start in those workspaces afterwards is yours and is left alone.
 
 **By hand.** In the mission view: "Release" and "Wake" on each card, "Release finished" and "Release all" for the mission. The lead has `ghostdev crew release <name>`, `--finished` or `--all`. Neither closes an agent at work unless you confirm (`--force`), which cancels its open tasks.
 

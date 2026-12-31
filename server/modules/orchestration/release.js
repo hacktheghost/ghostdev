@@ -18,7 +18,7 @@ const { clip, oneLine } = require('./common');
 const briefings = require('./briefings');
 
 const SETTLE_MS = 10 * 1000;     // from the summary of a stopped mission to the end of that agent
-const SUMMARY_MINUTES = 2;       // how long an agent at work gets to write it
+const SUMMARY_MINUTES = 2;       // how long an agent at work gets to write it, or to end its turn
 const LOOK_MS = 15 * 1000;       // between looks, when nothing says that something changed
 const RESUME_CHECK_MS = 10 * 1000; // a CLI that refuses the conversation has ended by then
 const MARK_MS = 10 * 1000;       // between two looks at what is merged
@@ -152,7 +152,8 @@ function createRelease(ctx) {
         const told = entry.toldAt > m.over.at ? Math.max(entry.toldAt, entry.idleSince || now) + scaled(SETTLE_MS) : Infinity;
         return { due: Math.min(told, m.over.at + SUMMARY_MINUTES * minuteMs), hold: null, rule: 'mission', now: true };
       }
-      return { due: now, hold: null, rule: 'mission', now: true };
+      // In the middle of a turn: it may finish it, for as long.
+      return { due: held === 'busy' ? m.over.at + SUMMARY_MINUTES * minuteMs : now, hold: null, rule: 'mission', now: true };
     }
     const why = needed(m, entry);
     // Nothing is running any more (a restart of the machine took it, or the user closed it) and
