@@ -212,4 +212,9 @@ test('Windows: contain and refuse, never freeze', async (t) => {
   w.sleepers.add('gw-idle0000-1');
   await w.run(80);
   assert.deepStrictEqual(w.slept, ['gw-idle0000-1']);
+  // A session that is closed: there is nothing to continue, and no signal is sent.
+  assert.strictEqual(w.guard.frozen('gw-small000-1'), null);
+  w.guard.closed('gw-small000-1');
+  assert.ok(!w.guard.view().sessions.some((s) => s.session === 'gw-small000-1'));
+  assert.deepStrictEqual(w.log, []);
 });
