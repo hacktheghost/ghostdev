@@ -360,7 +360,8 @@ function homeView(root) {
   let heard = '';
   function paint() {
     const all = data.sorted();
-    if (!data.companies.has(prefs.id)) prefs.id = all[0]?.id || null;
+    // Before the list is here, the one that was asked for is not forgotten.
+    if (!data.companies.has(prefs.id) && data.status.state === 'ready') prefs.id = all[0]?.id || null;
     const c = company();
     page.hidden = !c;
     root.querySelector('.or-head').hidden = !c;

@@ -414,7 +414,7 @@ test('a provider running out of money is told on Telegram; other notices are not
   const stateDir = tmp();
   const { createEvents } = require('../lib/events');
   const events = createEvents();
-  register({ HttpError: Error, cfg: { env: {}, stateDir, filesRoot: stateDir }, agentRoute() {}, route() {}, events, workspaces: { get: () => null } });
+  register({ HttpError: Error, cfg: { env: {}, stateDir, filesRoot: stateDir }, agentRoute() {}, route() {}, events, telegram: { provide() {} }, workspaces: { get: () => null } });
   const waiting = () => { try { return fs.readdirSync(outbox.outboxPath(stateDir)).filter((n) => n.endsWith('.req.json')); } catch (e) { return []; } };
   const low = { level: 'attention', title: 'DeepSeek', body: 'The balance of DeepSeek is 1.50 USD', code: 'provider.lowBalance' };
   events.emit('notice', low);

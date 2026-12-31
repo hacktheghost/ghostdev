@@ -23,7 +23,7 @@ const widths = arg('--width', '1440,390').split(',');
 const failures = [];
 const expect = (what, ok, got) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok || got === undefined ? '' : ': ' + JSON.stringify(got)}`); if (!ok) failures.push(what); return ok; };
 const api = async (method, path, body, headers = { 'X-Ghostdev': '1' }) => {
-  const res = await fetch(`${origin}/api${path}`, { method, headers: { ...headers, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const res = await fetch(`${origin}/api${path}`, { method, headers: { ...headers, 'Content-Type': 'application/json', Connection: 'close' }, body: body ? JSON.stringify(body) : undefined });
   const text = await res.text();
   if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text}`);
   return JSON.parse(text);
@@ -148,6 +148,13 @@ for (const width of widths) {
   const notices = JSON.stringify(inbox);
   expect('the inbox has the plan and the report', /company\.plan/.test(notices) && /company\.report/.test(notices));
 
+  // ---- its settings, in Spanish ----
+  const settings = browser(width, ...evaluate(`(await import('/js/i18n/index.js')).setLang('es');`), ...open(c.id), ...show(width, '18-es'), ...text('.co-section h3'), ...evaluate(`(await import('/js/orch/company/form.js')).openCompanyForm(${JSON.stringify(c.id)}); await new Promise((r) => setTimeout(r, 1200));`),
+    ...show(width, '19-settings-es'), ...text('.co-form legend'), ...fill('.co-form [data-field="limits.missionsPerDay"]', '6'), ...fits, '--click', '.co-form button[type=submit]', '--sleep', '900', ...evaluate(`(await import('/js/i18n/index.js')).setLang('en');`));
+  expect('both pages are in Spanish', /Departamentos/.test(JSON.stringify(settings)) && /Frenos/.test(JSON.stringify(settings)), settings);
+  c = await get();
+  expect('a setting is saved, and the rest stays', c.limits.missionsPerDay === 6 && c.departments.length === 4 && c.objectives.length === 5 && c.state === 'running' && c.ceilings.services.fake === null && c.digest?.trigger.cron === '0 9 * * 1', c);
+
   // ---- a brake: Claude is at 88 % of its window, the ceiling is 70 % ----
   const member = (n) => ({ name: n, role: 'lead', agent: 'claude', lead: true });
   const crewA = await api('POST', '/crews/create', { name: `Mando ${width}`, projects: 'all', members: [member('jefa')] });
@@ -162,6 +169,11 @@ for (const width of widths) {
     '--click', '.co-tools .btn:nth-child(2)', '--wait', '.co-banner.is-paused', '--sleep', '400', ...show(width, '15-paused'));
   expect('the page says which meter holds it, and at how much', /Claude/.test(said[0]?.at || '') && /%|limit/.test(said[0]?.at || ''), said);
   expect('pause', (await api('GET', `/companies/get?id=${held.id}`)).state === 'paused');
+
+  // ---- opened before the list has come: the one that was asked for, not the first ----
+  const early = browser(width, ...evaluate(`const home = await import('/js/orch/company/home.js'); const d = await import('/js/orch/company/data.js');
+    d.companies.clear(); d.status.state = 'loading'; home.openCompanies(${JSON.stringify(held.id)}); await new Promise((r) => setTimeout(r, 200)); await d.load(); await new Promise((r) => setTimeout(r, 400));`), ...read(`document.querySelector('.co-pick').value`));
+  expect('a company opened before the list has come is the one that shows', early.some((v) => v.at === held.id), early);
 
   // ---- stop everything ----
   browser(width, ...open(c.id), '--click', '.co-tools .btn.danger', '--sleep', '500', ...show(width, '16-kill'), '--click', 'dialog[open] .btn.danger', '--wait', '.co-banner.is-killed', '--sleep', '600', ...show(width, '17-killed'));
