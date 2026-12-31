@@ -237,6 +237,8 @@ export default {
   or_cmApproved: ['Approval notice', 'Aviso de aprobación', 'Aviso de aprovação', 'Avis d’accord'],
   or_cmDenied: ['Denial notice', 'Aviso de rechazo', 'Aviso de recusa', 'Avis de refus'],
   or_cmCancelled: ['Cancellation', 'Cancelación', 'Cancelamento', 'Annulation'],
+  or_cmMachine: ['Word about the machine', 'Aviso sobre la máquina', 'Aviso sobre a máquina', 'Message sur la machine'],
+  or_crPausedMachine: ['Paused: the machine is about to run out of resources. It goes on by itself when there is room.', 'En pausa: la máquina está a punto de quedarse sin recursos. Continúa sola cuando haya sitio.', 'Em pausa: a máquina está prestes a ficar sem recursos. Continua sozinha quando houver espaço.', 'En pause : la machine est presque à court de ressources. La mission reprend seule quand il y a de la place.'],
   or_cmStop: ['Stop order', 'Orden de parar', 'Ordem de parar', 'Ordre d’arrêt'],
   or_cmResume: ['Resume order', 'Orden de seguir', 'Ordem de retomar', 'Ordre de reprise'],
   or_caState: ['{member}: {state}', '{member}: {state}', '{member}: {state}', '{member} : {state}'],
@@ -284,6 +286,7 @@ export default {
   or_mcApproved: ['Approved: {name} may start “{title}”', 'Aprobado: {name} puede empezar «{title}»', 'Aprovado: {name} pode começar “{title}”', 'Accord : {name} peut commencer « {title} »'],
   or_mcDenied: ['Denied: “{title}” for {name}', 'Rechazado: «{title}» para {name}', 'Recusado: “{title}” para {name}', 'Refusé : « {title} » pour {name}'],
   or_mcCancelled: ['Cancelled: “{title}”', 'Cancelada: «{title}»', 'Cancelada: “{title}”', 'Annulée : « {title} »'],
+  or_mcMachine: ['The machine: whether to give out more work now', 'La máquina: si conviene repartir más trabajo ahora', 'A máquina: se convém distribuir mais trabalho agora', 'La machine : faut-il distribuer plus de travail maintenant'],
   or_mcStop: ['Stop work on “{title}” and summarise', 'Deja de trabajar en «{title}» y resume', 'Pare de trabalhar em “{title}” e resuma', 'Arrêtez « {title} » et résumez'],
   or_mcResume: ['Resume work on “{title}”', 'Sigue con «{title}»', 'Retome “{title}”', 'Reprenez « {title} »'],
 

@@ -26,7 +26,7 @@ function parseStat(text) {
 // Programs whose name alone says little are looked at by their arguments.
 const DIRECT = [
   [/^(cargo|rustc|clippy-driver)$/, 'rust'], [/^(cc1|cc1plus|collect2|ld|ld\.lld|lld|mold|clang(\+\+)?(-\d+)?|g\+\+|gcc|make|gmake|ninja|cmake|bazel)$/, 'build'],
-  [/^(chrome|chromium|chromium-browse|headless_shell|chrome-headless|firefox)/, 'browser'],
+  [/^(chrome(?!_crashpad)|chromium|chromium-browse|headless_shell|chrome-headless|firefox)/, 'browser'],
   [/^(tsc|esbuild|webpack|gradle|mvn|swift-build|xcodebuild|go-build)/, 'build'], [/^(pytest|py\.test|jest|vitest|playwright)/, 'tests'],
   [/^(docker-buildx|buildkitd|buildah)$/, 'containers']
 ];

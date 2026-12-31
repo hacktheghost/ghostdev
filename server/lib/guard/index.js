@@ -99,7 +99,7 @@ function createGuard({ cfg, store, events, notices, launches, workspaces, termin
 
   let machineDefaults = null, reading = null, state = { level: 'normal', reasons: [], since: 0, raw: 'normal' };
   let processes = new Map(), scannedAt = -Infinity, seen = [], outside = [];
-  let timer = null, stopped = false, busy = null, told = '', favoured = false, listed = [], resting = false, started = false;
+  let timer = null, stopped = false, busy = null, told = '', favoured = false, listed = [], resting = false, started = false, spared = null;
   let frozeAt = -Infinity, thawedAt = -Infinity, thawWait = THAW_MS, nobodyLeft = null, closedAt = -Infinity;
   const cgroups = new Map();
   const frozen = new Map((store.get('guardFrozen') || []).map((f) => [f.session, f]));
@@ -108,7 +108,9 @@ function createGuard({ cfg, store, events, notices, launches, workspaces, termin
   const persistFrozen = () => { store.set('guardFrozen', [...frozen.values()]); if (started) changed(); };
 
   const limits = () => Object.assign({}, machineDefaults, defaults.limits, settings().limits);
-  const levels = createLevels(Object.assign({ limits }, options.levels));
+  // What is made up does not need to be waited for.
+  const fake = !!env.GHOSTDEV_GUARD_FAKE;
+  const levels = createLevels(Object.assign({ limits }, fake ? { rise: { warning: 1000, contain: 1000, emergency: 1000 }, fall: { warning: 2000, contain: 2000, emergency: 2000 } } : {}, options.levels));
 
   const heavy = createHeavyQueue({
     now, slots: () => settings().heavySlots,
@@ -310,6 +312,9 @@ function createGuard({ cfg, store, events, notices, launches, workspaces, termin
       for (const f of [...frozen.values()]) thawOne(f, 'off');
       if (state.level !== 'normal') { state = { level: 'normal', reasons: [], since: now(), raw: 'normal' }; announce(); }
       if (!resting) { resting = true; incidents.rest(); }
+      // Even then: what the unit spares the server from (a negative score) is not the terminals'.
+      if (spared === null) spared = platform === 'linux' && parseInt(await source.read('/proc/self/oom_score_adj'), 10) < 0;
+      if (spared && now() - scannedAt >= SCAN_MS) await look(now());
       return;
     }
     resting = false;
@@ -348,6 +353,7 @@ function createGuard({ cfg, store, events, notices, launches, workspaces, termin
     return busy;
   }
   function interval() {
+    if (fake) return 1000;
     const near = reading && machineDefaults && reading.memAvailable < limits().memWarning * 1.5 * MB;
     return Math.min(EVERY[state.level], state.raw !== 'normal' || near || settling.length ? EVERY.warning : Infinity);
   }
@@ -419,7 +425,7 @@ function createGuard({ cfg, store, events, notices, launches, workspaces, termin
     // Before anything is served: what the last run left, and what this system offers.
     async start() {
       started = true;
-      if (mode() === 'off') { if (frozen.size) await tick(); return; }
+      if (mode() === 'off') { await tick(); if (spared) arm(SCAN_MS); return; }
       const crashed = incidents.recover();
       if (crashed) {
         const p = crashed.timeline[crashed.timeline.length - 1] || {};

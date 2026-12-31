@@ -24,12 +24,12 @@ export const mayAsk = (method, path) => !routes || String(path).startsWith('auth
 
 // What a named command or panel needs, by its id; the first that fits. Nothing here: anybody.
 const NEEDS = [
-  ['owner', /^(project\.add|session\.new|sessions\.all|accounts\.|agents\.|machines\.|agent\.|ghost\.|harness\.|browser\.|or\.(fanout|automations?|compare|crew)\b)/],
+  ['owner', /^(project\.add|session\.new|sessions\.all|accounts\.|agents\.|machines\.|agent\.|machine\.|ghost\.|harness\.|browser\.|or\.(fanout|automations?|compare|crew)\b)/],
   ['editor', /^(workspace\.new|terminal\.new|pane\.split|ws\.(unread|child|archive|delete)$|or\.task$|in\.(checkpoint|runChecks)$|fg\.|chat\.stop$|view\.search$|files\.(attach|requests)$)/],
 ];
 export const commandAllowed = (id) => atLeast(NEEDS.find(([, ids]) => ids.test(id))?.[0]);
 
 const PANELS = { search: 'editor', 'agent-browser': 'owner', preview: 'editor' };
 export const panelAllowed = (id) => atLeast(PANELS[id]);
-const SECTIONS = { agents: 'owner', limits: 'owner', remote: 'owner', browser: 'owner', ghost: 'owner', people: 'owner' };
+const SECTIONS = { agents: 'owner', limits: 'owner', remote: 'owner', browser: 'owner', ghost: 'owner', people: 'owner', machine: 'owner' };
 export const sectionAllowed = (id) => atLeast(SECTIONS[id]);
