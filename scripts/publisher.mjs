@@ -35,6 +35,10 @@ function tauri(source) {
   const { homepage, ...bundle } = conf.bundle;
   conf.bundle = Object.assign(bundle, { publisher: facts.legalName || facts.publisher, copyright: facts.copyright, shortDescription: facts.summary, longDescription: facts.description },
     facts.website ? { homepage: facts.website } : {});
+  // Never contacted: ghostdev's server fetches the manifest and the package, and the plugin gets
+  // the keys from the application (desktop/shell/src-tauri/src/update.rs). The first key is what
+  // `cargo tauri signer` compares with.
+  conf.plugins.updater = { pubkey: facts.updates.keys[0] || '', requireSignedVersion: true, endpoints: [], windows: { installMode: 'passive' } };
   return JSON.stringify(conf, null, 2) + '\n';
 }
 

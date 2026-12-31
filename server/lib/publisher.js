@@ -9,6 +9,7 @@
  */
 const fs = require('fs');
 const P = require('path');
+const { readKey } = require('../modules/desktop/minisign');
 
 const FILE = P.join(__dirname, '..', 'data', 'publisher.json');
 const EMAIL = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"'.]+$/;
@@ -43,10 +44,17 @@ function readPublisher(raw) {
     facts[key] = doc.published === true ? url(doc.url) : null;
     if (doc.published === true && !facts[key]) problems.push(`${key} is published but has no https address`);
   }
+  // Where the desktop application gets its updates, and the public keys it accepts them from
+  // (docs/desktop-updates.md). The application has the keys compiled in; this is what it is built from.
+  const updates = given.updates && typeof given.updates === 'object' ? given.updates : {};
+  const keys = Array.isArray(updates.keys) ? updates.keys : [];
+  facts.updates = { url: url(updates.url), keys: keys.filter(readKey) };
+  if (updates.url && !facts.updates.url) problems.push('updates.url is not an https address');
+  if (facts.updates.keys.length !== keys.length || (updates.keys !== undefined && !Array.isArray(updates.keys))) problems.push('updates.keys has something that is not a public key of `cargo tauri signer generate`');
   // Whether the installers carry a code-signing signature. Anything but true is no.
   facts.signed = given.signed === true;
   if (typeof given.signed !== 'boolean' && given.signed !== undefined) problems.push('signed is not true or false');
-  for (const key of Object.keys(given)) if (key !== 'signed' && !(key in FIELDS) && !DOCUMENTS.includes(key)) problems.push(`${key} is not a known field`);
+  for (const key of Object.keys(given)) if (key !== 'signed' && key !== 'updates' && !(key in FIELDS) && !DOCUMENTS.includes(key)) problems.push(`${key} is not a known field`);
   facts.product = facts.product || 'ghostdev';
   facts.publisher = facts.publisher || facts.product;
   facts.copyright = facts.copyrightYear ? `© ${facts.copyrightYear} ${facts.legalName || facts.publisher}` : null;

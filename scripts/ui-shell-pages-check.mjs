@@ -64,6 +64,10 @@ const js = (code) => ['--eval', code];
 const expect = (what, code) => js(`(async () => { for (let i = 0; i < 40; i++) { if (${code}) return true; await new Promise((r) => setTimeout(r, 50)); } throw new Error(${JSON.stringify(what)}); })()`);
 
 for (const lang of ['en', 'es', 'pt', 'fr']) {
+  await look(`install-${lang}`, `/index.html?lang=${lang}&step=install`, ['--wait', '#splash',
+    ...expect('the page does not say that it installs', `!document.getElementById('installing').hidden && document.getElementById('steps').hidden && document.getElementById('said').textContent`), ...js(`new Promise((r) => setTimeout(r, 1500))`)]);
+}
+for (const lang of ['en', 'es', 'pt', 'fr']) {
   await look(`start-${lang}`, `/index.html?lang=${lang}&step=host`, ['--wait', '#splash',
     ...expect('the first step is not the current one', `document.querySelector('[data-step=host]').className === 'now'`),
     ...js(`window.step = 'server'`),

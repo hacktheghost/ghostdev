@@ -57,7 +57,7 @@ Environment of the server, on top of the inherited one with the script's `unset`
 | `GHOSTDEV_SHOW_PUBLIC_IP` | `false` (`Config::show_public_ip`) |
 | `GHOSTDEV_PUSH` | `false` (`Config::push`) |
 | `GHOSTDEV_STOP_ON_STDIN` | `1` (not in the script: Windows has no SIGTERM) |
-| `GHOSTDEV_DESKTOP_VERSION`, `GHOSTDEV_DESKTOP_PACKAGE` | the application's version and which package it is; only from the application itself. They turn on the [update notice](../docs/desktop-plan.md#update-notice) |
+| `GHOSTDEV_DESKTOP_VERSION`, `GHOSTDEV_DESKTOP_PACKAGE` | the application's version and which package it is; only from the application itself. They turn on [updates](../docs/desktop-updates.md) |
 | `GHOSTDEV_FILES_ROOT` | only when `Config::files_root` is set; the server's default is the user's home |
 
 ### Commands the server runs on Windows
@@ -78,7 +78,7 @@ A server that stops or dies takes these commands with it: Node ends its direct c
 
 Output of both children is appended to `<state>/logs/host.log` and `server.log`; the error page shows the end of it.
 
-`ghostdev-desktop` adds only the window parts: the main window (start page, then the gateway; navigation limited by `nav::allowed` to the bundled pages and `http://127.0.0.1:<port>`), `window.ghostdevShell` with `reveal` ("Show in folder") and `pickFolder` (the system's folder dialog), the window's remembered size and place, a tray icon with Open and Quit, the single-instance plugin, the `ghostdev://` scheme, the updater plugin, and the Quit question.
+`ghostdev-desktop` adds only the window parts: the main window (start page, then the gateway; navigation limited by `nav::allowed` to the bundled pages and `http://127.0.0.1:<port>`), `window.ghostdevShell` with `reveal` ("Show in folder") and `pickFolder` (the system's folder dialog), the window's remembered size and place, a tray icon with Open and Quit, the single-instance plugin, the `ghostdev://` scheme, updates (`installUpdate`: [how](../docs/desktop-updates.md)), and the Quit question.
 
 **"Show in folder".** The page never names a path to the shell. It asks the server for a ticket (`POST /api/fs/reveal` or `/api/drops/reveal`), which checks that the file is in an allowed folder, and calls the command `reveal` with it. The shell trades the ticket for the path at `GET /api/local/reveal` (once, within 15 seconds) and runs `explorer.exe /select,"…"`, `open -R` or, on Linux, `xdg-open` on the folder (`supervisor/src/reveal.rs`). Permissions:
 
@@ -99,7 +99,7 @@ Checked in a browser at 1440 and 390 pixels by `scripts/ui-shell-pages-check.mjs
 ### Decisions left to the owner
 
 - **P1, what Quit does with live sessions.** Both behaviours exist (`QuitMode::KeepAgents`, `QuitMode::StopAll`). The default is `QuitPolicy::Ask`, the ADR's proposal: with a live session the Quit window asks; with none, everything stops. To decide otherwise, change `QuitPolicy::default()` in `request_quit` (`shell/src-tauri/src/main.rs`) or read it from settings (`QuitPolicy::parse` takes `ask`, `keep`, `stop`).
-- **P2, the update signing key.** The updater plugin is registered and configured, but `plugins.updater.pubkey` in `tauri.conf.json` is the placeholder `REPLACE_WITH_UPDATER_PUBLIC_KEY_OWNER_DECISION_P2`, `bundle.createUpdaterArtifacts` is `false`, and no code asks for an update. When the owner has decided who holds the key: `cargo tauri signer generate`, put the public key in the configuration, the private key in the CI secret `TAURI_SIGNING_PRIVATE_KEY`, set `createUpdaterArtifacts` to `true`, and confirm the endpoint (now `https://github.com/hacktheghost/ghostdev/releases/latest/download/latest.json`). The installer is not code-signed either: see [what Windows says about it](#what-windows-says-about-an-unsigned-installer).
+- **P2, the update signing key and the update server.** Everything is written, and waits for a key and an address: the exact commands are in [desktop-updates.md](../docs/desktop-updates.md#making-it-once). Until then builds are complete, say in About that there is no update server yet, and CI makes `ghostdev-updates` unsigned. The installer is not code-signed either: see [what Windows says about it](#what-windows-says-about-an-unsigned-installer).
 
 ## Build on Windows, step by step
 
@@ -120,7 +120,7 @@ Nobody has done this yet. Expect to correct these steps.
    CI downloads the official `node.exe` 20.19.2 instead and checks its SHA-256.
 8. `cargo install tauri-cli --version 2.13.1 --locked`.
 9. Run from the checkout: `cd shell\src-tauri` then `cargo tauri dev`.
-10. Installer: `cargo tauri build --bundles nsis`. Result: `desktop\target\release\bundle\nsis\ghostdev_0.1.0_x64-setup.exe`, per user, no administrator.
+10. Installer: `cargo tauri build --bundles nsis`. Result: `desktop\target\release\bundle\nsis\ghostdev_0.1.0-dev_x64-setup.exe`, per user, no administrator. For another version: `node scripts/desktop-version.mjs 0.2.0 --config version.json`, then `cargo tauri build --config version.json`.
 
 The same in CI: [`.github/workflows/desktop.yml`](../.github/workflows/desktop.yml), by hand (`workflow_dispatch`) or on a `desktop-v*` tag; the installer is an artifact of the run. The jobs for Windows (Linux has [its own section](#linux)):
 
@@ -129,7 +129,7 @@ The same in CI: [`.github/workflows/desktop.yml`](../.github/workflows/desktop.y
   2. The host's tests, the protocol's, the supervisor's unit tests and `tests/control.rs`.
   3. **The stack test**, `tests/stack.rs`: the supervisor starts the host and `node server/index.js` exactly as the installed application does, waits for `/api/healthz`, and the test goes on through the gateway with the access cookie, as the window would: a workspace on a plain folder with the default shell (PowerShell), a line typed into it and its result read back, `ghostdev status` typed into it (the launcher of `bin/win`), a project on a git repository, a worktree workspace with an agent that is given Claude Code's hook settings and whose `ghostdev-hook` and `ghostdev-statusline` commands have to reach the server, a second session with a prompt as an argument, closing a session, an ordered stop. A second test starts an agent that is a batch file. A failed test prints the end of `logs/server.log` and `logs/host.log`.
   4. Only then the sidecars and the installer.
-  5. The installer over a running session host, without a window: the update that once failed.
+  5. An older version (0.0.9, built from the same sources) and the installer over it as the updater runs it, with a session running that has to go on: `shell/smoke/windows-update.js`. After the installer is kept, the older version updates itself, with its button pressed in the window.
   6. **Every page of the installer, with pictures**: see [The Windows installer](#the-windows-installer). Artifact `installer-screens`, also when the step fails.
   7. The installer and its `SHA256SUMS`: artifact `ghostdev-windows-x64-unsigned`.
 - `server-tests`: `cd server && node --test` with `GHOSTDEV_HOST_BIN`, every server of the tests on the session host. It runs next to the first job and does not hold the installer back, because the suite was written on Linux and its first runs on Windows will find tests that assume a POSIX system. It is not `continue-on-error`: a failure makes the run red, and its last step lists every failed and every skipped test (the TAP file is an artifact).
@@ -170,7 +170,7 @@ What `shell/smoke/linux.js` shows when it passes: the packaged application start
 
 - `ghostdev.desktop`: the menu entry (a template of Tauri's bundler), with generic name, comment and keywords in four languages and `StartupWMClass`.
 - `icons/`: 16 to 256 pixels, from `web/brand`; larger ones come from there directly.
-- `dev.ghostdev.desktop.metainfo.xml`: the AppStream entry. It is written by `node scripts/linux-metadata.mjs` from the version and the publisher's facts; `--check` fails when it is out of date. Run it after a change of version. It names no screenshots, because there is no address for them yet.
+- `dev.ghostdev.desktop.metainfo.xml`: the AppStream entry. It is written by `node scripts/linux-metadata.mjs` from the version and the publisher's facts; `--check` fails when it is out of date. CI runs it with the version of the tag. It names no screenshots, because there is no address for them yet.
 - **The licence is a marked placeholder**, `LicenseRef-undecided`, in the AppStream entry and in the packages, until the owner adds a `license` to the publisher's file (`server/data/publisher.json`). The repository's own `LICENSE` is MIT; whether the packages say the same is the owner's decision. A software centre may show the placeholder as a proprietary licence.
 
 CI checks that the files are in the packages and runs `desktop-file-validate` and `appstreamcli validate` on them (step "The menu entry and the AppStream entry"). Neither tool has been run on them yet.
@@ -267,7 +267,7 @@ On Linux (this machine has no WebKitGTK, no pkg-config and no display):
 
 | Page | What it does |
 |---|---|
-| Welcome | What ghostdev is, that no administrator is needed, the version, and that the build is unsigned |
+| Welcome | What ghostdev is, that no administrator is needed, the version, and that the build is unsigned. When an older version is there: what it is, and **Update**, which does everything and opens ghostdev again; **More options** goes on to the pages below |
 | Licence | Only when `bundle.licenseFile` is set. It is not |
 | A version is there already | An older one: update (chosen) or remove it first. The same: install again or uninstall. A newer one: remove it first (chosen) or install over it |
 | Options | Folder with the space it needs and has; shortcut on the desktop (on); start with Windows (off); the `ghostdev` command in the user's PATH (off); open at the end (on). An update starts with what the installed version has |
@@ -284,10 +284,10 @@ No binary is added to those Tauri's installer has, nothing is packed or hidden, 
 
 - `installer.nsi`: the template, from the one of **tauri-bundler 2.11.1**, which is the bundler of the Tauri CLI 2.13.1 that the workflow pins. When that version changes, compare Tauri's template again; what is ours is marked `ghostdev:`. Installing, updating and removing are Tauri's; ours are the pages, the options, the language, the removal of data and three values of the uninstall entry.
 - `ui.nsh`: how things are drawn. `pages.nsh`: the pages and what their choices do. `lang/`: the texts, the same names in four files.
-- `hooks.nsh`: before files are copied or removed, everything that runs from the install folder is stopped (the session host and the bundled Node outlive the window), after asking when sessions would end with it. Without it an update stopped at "Error opening file for writing: ghostdev-host.exe".
+- `hooks.nsh`: the session host and the Node that sessions use outlive the window, and Windows does not let a running program be written over. Before files are copied `handover.ps1` stops the window and its server and moves those two aside, so that the sessions go on; when it cannot, and before an uninstall, everything that runs from the folder is stopped, after asking when sessions would end with it.
 - `panel.png`: the picture at the left, three times its size, drawn from `web/brand` and `wordmark.svg` by `make-art.sh` (ImageMagick 7). Run it again when the brand changes.
 
-Switches of the installer and the uninstaller: `/S` without a window, `/P` with the progress only, `/LANG=1033|3082|1046|1036`, `/DPI=144` to draw for another scale. `/D=folder`, last, for the installer; `/DELETEAPPDATA` for the uninstaller.
+Switches of the installer and the uninstaller: `/S` without a window, `/P` with the progress only, `/DOWNGRADE` to let either put an older version over a newer one (refused otherwise, exit code 3), `/UPDATE` and `/R` as the updater gives them, `/LANG=1033|3082|1046|1036`, `/DPI=144` to draw for another scale. `/D=folder`, last, for the installer; `/DELETEAPPDATA` for the uninstaller.
 
 ### What Windows says about an unsigned installer
 

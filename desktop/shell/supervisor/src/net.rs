@@ -10,6 +10,11 @@ pub fn free_port() -> io::Result<u16> {
     Ok(listener.local_addr()?.port())
 }
 
+/// Whether nothing listens on that loopback port.
+pub fn is_free(port: u16) -> bool {
+    port != 0 && TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
+}
+
 /// `GET <path>` on `127.0.0.1:<port>`; the status and the body, at most `limit` bytes. The
 /// answer must be a plain one (`Content-Length`, no chunks), as the server's own routes for
 /// the shell send.

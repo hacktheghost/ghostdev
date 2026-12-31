@@ -6,6 +6,8 @@ const TEXTS = {
     stepHost: 'Preparing your terminals',
     stepServer: 'Starting ghostdev on this computer',
     stepOpen: 'Opening the window',
+    stepInstall: 'Updating ghostdev',
+    installWait: 'It opens again by itself. Leave the computer on meanwhile.',
     longer: 'The first start after installing or updating takes longer: Windows checks the new files.',
     failed: 'ghostdev could not start',
     causeMissing: 'A file of the program is missing.',
@@ -43,6 +45,8 @@ const TEXTS = {
     stepHost: 'Preparando tus terminales',
     stepServer: 'Iniciando ghostdev en este equipo',
     stepOpen: 'Abriendo la ventana',
+    stepInstall: 'Actualizando ghostdev',
+    installWait: 'Se vuelve a abrir solo. No apagues el equipo mientras tanto.',
     longer: 'El primer inicio después de instalar o actualizar tarda más: Windows revisa los archivos nuevos.',
     failed: 'ghostdev no pudo iniciarse',
     causeMissing: 'Falta un archivo del programa.',
@@ -80,6 +84,8 @@ const TEXTS = {
     stepHost: 'Preparando os seus terminais',
     stepServer: 'Iniciando o ghostdev neste computador',
     stepOpen: 'Abrindo a janela',
+    stepInstall: 'Atualizando o ghostdev',
+    installWait: 'Ele abre de novo sozinho. Não desligue o computador enquanto isso.',
     longer: 'O primeiro início depois de instalar ou atualizar demora mais: o Windows verifica os arquivos novos.',
     failed: 'Não foi possível iniciar o ghostdev',
     causeMissing: 'Falta um arquivo do programa.',
@@ -117,6 +123,8 @@ const TEXTS = {
     stepHost: 'Préparation de vos terminaux',
     stepServer: 'Démarrage de ghostdev sur cet ordinateur',
     stepOpen: 'Ouverture de la fenêtre',
+    stepInstall: 'Mise à jour de ghostdev',
+    installWait: 'Il se rouvre tout seul. N’éteignez pas l’ordinateur pendant ce temps.',
     longer: 'Le premier démarrage après une installation ou une mise à jour est plus long : Windows vérifie les nouveaux fichiers.',
     failed: 'ghostdev n’a pas pu démarrer',
     causeMissing: 'Il manque un fichier du programme.',
@@ -168,6 +176,11 @@ const invoke = (command) => window.__TAURI__.core.invoke(command);
 const STEPS = ['host', 'server', 'open'];
 
 function showStep(step) {
+  // A new version is being put in place: the steps of a start come after it, in the new one.
+  const installing = step === 'install';
+  $('steps').hidden = installing;
+  $('installing').hidden = !installing;
+  if (installing) { $('longer').hidden = true; $('said').textContent = t('stepInstall'); }
   const at = STEPS.indexOf(step);
   for (const li of document.querySelectorAll('#steps li')) {
     const i = STEPS.indexOf(li.dataset.step);
@@ -178,7 +191,7 @@ function showStep(step) {
 
 async function follow() {
   let shown = null;
-  if (navigator.userAgent.includes('Windows')) setTimeout(() => { $('longer').hidden = false; }, 6000);
+  if (navigator.userAgent.includes('Windows')) setTimeout(() => { $('longer').hidden = shown === 'install'; }, 6000);
   for (;;) {
     // Refused once the window is on its way to the interface: then there is nothing to show.
     const step = await invoke('startup_step').catch(() => null);

@@ -3,8 +3,11 @@ use std::process::Child;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use ghostdev_proto::PROTOCOL;
+
 use crate::children::{spawn_host, spawn_server};
 use crate::control::{read_host_json, HostClient, HostInfo};
+use crate::net::is_free;
 use crate::state::{ensure_state_dir, enter_key, log_tail, InstanceLock};
 use crate::{free_port, http_status, Backoff, Error, Layout, QuitMode, Result};
 
@@ -32,7 +35,7 @@ pub struct Config {
     pub home: Option<PathBuf>,
     /// `GHOSTDEV_FILES_ROOT`; `None` leaves the server's default, the user's home.
     pub files_root: Option<PathBuf>,
-    /// A fixed port; `None` picks a free one at every start of the server.
+    /// A fixed port; `None` takes the one of the last time, or a free one when that is in use.
     pub port: Option<u16>,
     /// The host's `--idle-exit`. Not 0 as in the dev script: a host left behind by
     /// "keep agents running" must go away by itself once its last session ends.
@@ -43,7 +46,7 @@ pub struct Config {
     pub push: bool,
     /// The application's version, for the server's update check. `None`, as in most tests: no check.
     pub app_version: Option<String>,
-    /// Which download a newer version would be: a key of the update manifest (docs/desktop-plan.md).
+    /// Which download a newer version would be: a key of the update manifest (docs/desktop-updates.md).
     pub package: &'static str,
     pub timeouts: Timeouts,
 }
@@ -141,6 +144,8 @@ impl Restart {
     }
 }
 
+/// In the state directory: where the server listened the last time.
+const PORT_FILE: &str = "desktop-port";
 const POLL_STEP: Duration = Duration::from_millis(20);
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(2);
 /// How often a host this process did not start is asked whether it is still there.
@@ -191,6 +196,9 @@ impl Supervisor {
         cfg.layout.check()?;
         ensure_state_dir(&cfg.state_dir)?;
         let lock = InstanceLock::acquire(&cfg.state_dir)?;
+        if let Some(dir) = cfg.layout.host_bin.parent() {
+            crate::update::remove_replaced(dir);
+        }
         on_step(Step::Host);
         let (mut host, host_info, host_origin) = start_host(&cfg)?;
         on_step(Step::Server);
@@ -392,6 +400,22 @@ impl Drop for Supervisor {
     }
 }
 
+/// A host of a version that speaks another protocol, left by an update: nothing of this version
+/// can use its sessions, and it would keep the new host from starting. The user was told before
+/// updating that they end (`sessions` of `GET /desktop/update`); the server offers to resume them.
+fn end_foreign_host(cfg: &Config) {
+    let Ok(info) = read_host_json(&cfg.state_dir) else { return };
+    if info.protocol == PROTOCOL {
+        return;
+    }
+    let Ok(mut client) = HostClient::connect_as(&info, info.protocol, CONTROL_TIMEOUT) else { return };
+    let _ = client.shutdown(true);
+    let deadline = Instant::now() + cfg.timeouts.stop_grace;
+    while cfg.state_dir.join("host.json").exists() && Instant::now() < deadline {
+        sleep(POLL_STEP);
+    }
+}
+
 /// Adopt the host `host.json` points at when it answers `hello`; otherwise start one
 /// and wait until the `host.json` it writes (its pid in it) is there and it answers.
 fn start_host(cfg: &Config) -> Result<(Option<Child>, HostInfo, HostOrigin)> {
@@ -399,6 +423,7 @@ fn start_host(cfg: &Config) -> Result<(Option<Child>, HostInfo, HostOrigin)> {
     if let Some(info) = adopt() {
         return Ok((None, info, HostOrigin::Adopted));
     }
+    end_foreign_host(cfg);
     let mut child = spawn_host(cfg)?;
     let deadline = Instant::now() + cfg.timeouts.host_ready;
     let log = || log_tail(&cfg.state_dir.join("logs").join("host.log"), 2048);
@@ -425,14 +450,21 @@ fn start_host(cfg: &Config) -> Result<(Option<Child>, HostInfo, HostOrigin)> {
     }
 }
 
+/// The port of the last time, while nobody else has it: sessions that went on without the window,
+/// as during an update, were told the server's address when they started and report there.
+fn last_port(cfg: &Config) -> Option<u16> {
+    let text = std::fs::read_to_string(cfg.state_dir.join(PORT_FILE)).ok()?;
+    text.trim().parse().ok().filter(|port| *port >= 1024 && is_free(*port))
+}
+
 /// Start the server on a free port with a fresh enter key and wait for `/api/healthz`.
 /// A free port can be taken between the choice and the bind: with no fixed port, a
 /// server that exits early is tried again on another port, three times in all.
 fn start_server(cfg: &Config) -> Result<(Child, u16, String)> {
     let tries = if cfg.port.is_some() { 1 } else { 3 };
     let mut last = Error::Server("not started".into());
-    for _ in 0..tries {
-        let port = match cfg.port {
+    for attempt in 0..tries {
+        let port = match cfg.port.or_else(|| last_port(cfg).filter(|_| attempt == 0)) {
             Some(port) => port,
             None => free_port().map_err(|e| Error::io("cannot find a free loopback port", e))?,
         };
@@ -446,6 +478,7 @@ fn start_server(cfg: &Config) -> Result<(Child, u16, String)> {
                 break;
             }
             if matches!(http_status(port, "/api/healthz", Duration::from_millis(500)), Ok(200)) {
+                let _ = std::fs::write(cfg.state_dir.join(PORT_FILE), port.to_string());
                 return Ok((child, port, key));
             }
             if Instant::now() >= deadline {

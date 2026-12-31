@@ -12,6 +12,7 @@
   "securityEmail": null,
   "repository": "https://github.com/hacktheghost/ghostdev",
   "signed": false,
+  "updates": { "url": null, "keys": [] },
   "terms": { "published": false, "url": null },
   "privacy": { "published": false, "url": null }
 }
