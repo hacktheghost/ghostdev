@@ -63,8 +63,8 @@ palette, the overview, all sessions, the inbox and the top bar ask it.
 ## Back and forth
 
 A workspace that belongs to a mission says so in the top bar ("part of"), one click from the
-mission. On a phone it is the second line of the title, and an entry of the menu. The tooltip of
-its tabs says it as well.
+mission. On a phone it is a button with the mark alone beside the title, and an entry of the ⋯ menu
+that says the name. The tooltip of its tabs says it as well.
 
 ## Nothing comes back by itself
 

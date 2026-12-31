@@ -20,6 +20,8 @@ A new company is **paused**. Nothing runs until you start it.
 | Objective | A standing goal with a result that can be checked, a priority and a department. The missions that served it are linked to it. Only you mark one achieved |
 | Cycle | One turn of the chief, and the record of it |
 
+In the sidebar everything a company makes is under **Companies**: the company, its cycle, the chief and the missions of that cycle, with earlier cycles behind one line. Nothing of it is among your workspaces. A plan that waits for you and an objective said to be reached are counted on the heading, also while it is closed.
+
 ## The cycle
 
 1. **Briefing.** The server gives the chief the objectives, what each department did since the last cycle, open and failed missions, what you told it, and the budget left.

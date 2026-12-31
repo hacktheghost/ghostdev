@@ -68,6 +68,8 @@ ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-t
 
 ### Changed
 
+- Each thing in its own place in the sidebar: Workspaces is what you made, Sessions the plain terminals, Missions what crews make and Companies what companies make, each with its count, what needs you (also while closed), its own filter and its own archive. The filter box searches all of them; the command palette, all sessions, the overview and the inbox follow the same rule; a workspace says which mission or company it is part of, one click away. An agent's workspace can be kept among yours. See [docs/workspaces.md](docs/workspaces.md#whose-things-are-where).
+- With no tab open there is a start page. ghostdev no longer makes a session called `main` by itself, nor again after you closed it; `ghostdev-ttyd session` without a name is refused.
 - Settings are a dialog with sections, a search field and a page per section on phones, instead of one long popover. The command palette opens a section or a single setting by name. A module adds a section with one `registerSection` call (`web/js/settings/surface.js`).
 - The side panel's tabs have icons and never scroll out of sight: when the names do not fit, the open panel keeps its name, and a menu lists all of them. The order is fixed, and a right click changes it.
 - The top bar folds what does not fit, in order: the host's meters, this machine's meters (one trouble indicator for both), the service meters (one button with the limit that will stop you first, and a panel with all), the machine's name. The search field keeps 300 px.
@@ -86,6 +88,7 @@ ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-t
 
 ### Fixed
 
+- A tab whose session had ended made it anew when the page was loaded or looked at again.
 - An idle agent without hooks could count as busy for four seconds, and its idle time start over, when its screen was read together with others.
 
 ## [2.0.0] - 2026-12-28

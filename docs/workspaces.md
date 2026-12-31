@@ -14,12 +14,32 @@ A **workspace** is one task. There are three kinds:
 
 Creating a worktree also copies the files listed in `.worktreeinclude` (only those git ignores) and runs the project's setup command in the workspace's first terminal. A failed creation can be retried.
 
-A workspace has **sessions**: tmux sessions named `gw-<workspace>-<n>`, each with an agent or a shell. When the agent exits, the terminal stays on a shell. Other tmux sessions appear under "Sessions" and behave as in 2.0.
+A workspace has **sessions**: tmux sessions named `gw-<workspace>-<n>`, each with an agent or a shell. When the agent exits, the terminal stays on a shell. Other tmux sessions appear under "Sessions" ([below](#whose-things-are-where)).
 
 - **Archive** closes the workspace's terminals and keeps the folder and branch. **Restore** brings it back.
 - **Delete** removes the worktree. Uncommitted changes, and a branch with commits found nowhere else, need separate confirmation. Base branches (`main`, `master`, the project's default) are never deleted, and project checkouts and plain folders are never removed from disk.
 
 After a reboot the sessions of a workspace stay in their tabs as stopped, and can be resumed: [resume.md](resume.md).
+
+### Whose things are where
+
+The sidebar keeps each kind of thing in a place of its own. The rule and its reasons: [design/scopes.md](design/scopes.md).
+
+| Place | What is in it |
+|---|---|
+| **Workspaces** | What you made: by hand, from an issue or a pull request, with a fan-out, by one of your automations. And what you kept (below). "Archived" at its foot holds your own archived ones only |
+| **Sessions** | Plain terminals without a workspace. It is there while there are any |
+| **Missions** | The missions of your [crews](crews.md): the lead, whom it started, and their helpers. One line once it is over; a day later it is under "Finished" |
+| **Companies** | Each [company](companies.md), its cycle, the chief and the missions of that cycle. Earlier cycles are behind one line |
+
+- A heading opens and closes its place, and this is remembered. It says how many are in it and, in amber, how many need you, also while it is closed. Press the amber number to go to the first.
+- The `⋯` of a heading shows everything, only what is at work or only what needs you, and does things to the whole place, such as **Archive the workspaces of finished missions**. Files and branches stay.
+- The filter box looks everywhere, in closed and finished things too, and says where it found something.
+- A workspace of a mission or a company says what it is part of in the top bar; press it to go there.
+- **Keep in my workspaces**, in the menu of an agent's workspace, moves it to yours. It is then not archived with its mission. **Return to its mission** gives it back.
+- The command palette, all sessions, the project overview and the inbox use the same places.
+
+**No terminal starts by itself.** With no tab open there is a start page: new terminal, new workspace, open a folder, and what you can pick up again. Closing the tab of a plain terminal leaves it running and says so, with **End it** beside it. A session that ended does not come back when the page is loaded again. (Until 3.0 a session called `main` was made anew each time; one you still have stays until you end it.)
 
 ### Open a folder
 

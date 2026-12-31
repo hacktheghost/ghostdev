@@ -199,7 +199,7 @@ try {
   // 4. All the others.
   check(await press('.content.on .stopped-view button', 'Resume all'), 'the pane offers the others too');
   await page.until(`document.querySelectorAll('iframe.terminal.on').length === 2`);
-  await wait('all five sessions (the page keeps one called main)', () => sessions().length === 5);
+  await wait('all four sessions, and none that nobody asked for', () => sessions().length === 4);
   await sleep(1500);
   const after = await places();
   const first = after[0][0][1];

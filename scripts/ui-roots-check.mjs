@@ -66,8 +66,10 @@ const eventually = (test, what) => `new Promise((done, fail) => { const end = Da
   if (value) done(value === true ? true : String(value)); else if (Date.now() > end) fail(new Error(${JSON.stringify('never: ' + what)})); else setTimeout(look, 100); })(); })`;
 const says = (sel, text) => ['--eval', eventually(`[...document.querySelectorAll(${JSON.stringify(sel)})].some((el) => el.textContent.includes(${JSON.stringify(text)}))`, `${sel} saying ${text}`)];
 const noDialog = ['--eval', eventually(`!document.querySelector('dialog[open]')`, 'the dialogs to close')];
-// With the button of the sidebar, which on a phone is in the drawer.
-const addByPath = (path, name) => ['--eval', mod('app/shell.js', `m.revealSidebar(); return 'sidebar';`), '--sleep', '400', '--click', '#side-add-project', '--wait', '#add-project[open]',
+// With the button of the sidebar; on a phone, in the drawer, it is in the menu of "Workspaces".
+const addProject = (width) => (Number(width) > 480 ? ['--click', '#side-add-project']
+  : ['--click', '#more-workspaces', '--sleep', '200', '--eval', `[...document.querySelectorAll('.menu button')].find((b) => /Add project/.test(b.textContent)).click()`]);
+const addByPath = (width, path, name) => ['--eval', mod('app/shell.js', `m.revealSidebar(); return 'sidebar';`), '--sleep', '400', ...addProject(width), '--wait', '#add-project[open]',
   '--wait', '#ap-repos .repo', // the list pushes the fields down when it arrives
   '--click', '#ap-path', '--type', path, ...(name ? ['--click', '#ap-name', '--type', name] : []), '--click', '#ap-add'];
 
@@ -85,7 +87,7 @@ for (const width of widths) {
   const name = `Colibri ${width}`;
 
   // ---- the owner's case ----
-  shot(width, [...addByPath(plain + '/', name), '--wait', '#folder-allow', ...says('#add-project .form-error', files), '--shot', `${out}-outside`,
+  shot(width, [...addByPath(width, plain + '/', name), '--wait', '#folder-allow', ...says('#add-project .form-error', files), '--shot', `${out}-outside`,
     '--click', '#folder-allow', '--wait', '#root-allow', ...says('.root-facts', plain), '--shot', `${out}-allow`,
     '--click', '#root-allow', '--wait', '#folder-open', '--wait', '#folder-init', '--shot', `${out}-notrepo`,
     '--click', '#folder-open', ...noDialog, '--wait', 'iframe.content.terminal.on', '--sleep', '1500', '--shot', `${out}-folder`,
@@ -103,7 +105,7 @@ for (const width of widths) {
   expect(`${width}: it was not made a repository`, !existsSync(join(plain, '.git')));
 
   // ---- a repository: allowed and added in one go, then a worktree ----
-  shot(width, [...addByPath(repo), '--click', '#folder-allow', '--click', '#root-allow', '--wait', '#new-workspace[open]', '--sleep', '500', '--shot', `${out}-repo`,
+  shot(width, [...addByPath(width, repo), '--click', '#folder-allow', '--click', '#root-allow', '--wait', '#new-workspace[open]', '--sleep', '500', '--shot', `${out}-repo`,
     '--click', '#nw-name', '--type', 'Fix cart', '--eval', `(() => { const s = document.getElementById('nw-agent'); s.value = 'shell'; s.dispatchEvent(new Event('change')); return s.value; })()`,
     '--click', '#nw-create', ...noDialog, '--wait', 'iframe.content.terminal.on', '--sleep', '500']);
   const project = (await api('GET', '/projects')).find((p) => p.path === repo);
@@ -112,7 +114,7 @@ for (const width of widths) {
   expect(`${width}: its worktree is with the others (${tree?.path})`, tree?.kind === 'worktree' && existsSync(join(tree.path, 'index.js')) && tree.path.startsWith(realpathSync(files)));
 
   // ---- a plain folder made a repository ----
-  shot(width, [...addByPath(notes), '--click', '#folder-allow', '--click', '#root-allow', '--click', '#folder-init', ...says('.ask-command', `git -C ${notes} init`), '--shot', `${out}-init`,
+  shot(width, [...addByPath(width, notes), '--click', '#folder-allow', '--click', '#root-allow', '--click', '#folder-init', ...says('.ask-command', `git -C ${notes} init`), '--shot', `${out}-init`,
     '--click', 'dialog[open] .ask .btn.primary', '--wait', '#new-workspace[open]',
     '--eval', eventually(`document.querySelector('#nw-kind input[value="main"]').checked`, 'the project folder to be chosen, for want of a commit'),
     '--click', '#nw-name', '--type', 'Notes', '--eval', `(() => { const s = document.getElementById('nw-agent'); s.value = 'shell'; s.dispatchEvent(new Event('change')); return s.value; })()`,

@@ -355,10 +355,10 @@ Permission is `manual`, `auto` or `yolo`. Prompts are at most 64 KB.
 | `POST /roots/remove` | `{ id }` | 409 `root.inUse` (`params.names`) while something needs it |
 | `POST /projects/update` | `{ id, name?, defaultBase?, setup? }` | `setup` is a shell command, at most 4096 characters |
 | `POST /projects/remove` | `{ id, force? }` | 409 if it has workspaces; deletes no files |
-| `GET /workspaces` | | |
+| `GET /workspaces` | | A workspace that a mission made has `origin`: `{ mission, title, crew, crewName, name, role, company }`, with `role` `lead`, `member`, `helper` or `chief` and `company` `{ id, cycle, name, n }` or null. The server writes it; `name` is null for people the company is not shared with |
 | `POST /workspaces/create` | `{ projectId, name, base?, branch?, agent?, prompt?, permission?, model?, parentId?, kind?, path?, start?, fetch?, upstream?, reuseBranch? }` | `kind`: `worktree` (default), `main`, `dir` (with `path`). For a worktree whose branch does not start at the base (a pull request): `start` is the commit or ref the new branch starts at, while `base` stays what changes are compared with; `fetch: { remote, ref }` brings it in first, where `remote` is a remote of the project and `ref` is `refs/heads/<branch>` or a forge's pull request ref such as `refs/pull/12/head` (with `fetch`, `start` is a full commit id used when the fetch fails); `upstream: "origin/topic"` sets the branch to track; `reuseBranch: true` takes over an existing local `branch` as it is, 409 `workspace.branchInUse` when a folder or workspace has it. 400 `workspace.badFetch`, `workspace.noStart`, `workspace.badUpstream`, `workspace.badReuse`; a failed fetch ends the creation with `workspace.fetchFailed` |
 | `POST /workspaces/terminal` | `{ id, agent?, prompt?, permission?, model?, resume? }` | Returns `{ session }` |
-| `POST /workspaces/update` | `{ id, name?, note?, unread?, parentId? }` | |
+| `POST /workspaces/update` | `{ id, name?, note?, unread?, parentId?, adopted? }` | `adopted`: keep an agent's workspace among the user's own (only where there is an `origin`); it is then not archived with its mission |
 | `POST /workspaces/retry`, `/archive`, `/restore` | `{ id }` | |
 | `POST /workspaces/delete` | `{ id, force?, forceUnmerged?, deleteBranch? }` | 409 with `dirty`, `unmerged`, `commits` when work would be lost |
 

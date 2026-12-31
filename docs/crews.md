@@ -68,6 +68,10 @@ A wake is a start like any other: the [resource guard](machine-guard.md) may ref
 
 **The first hour on a server that already had missions.** The first time a version that does all this starts, nothing is closed or archived by itself for 60 minutes. Within five minutes you get one notice that says who would be closed and when, and the same list stands above "Not in use" and "Crews" until the hour is over or you press "Understood". **Keep** on a crew sets both its times to never; "Undo", or the crew editor, brings them back. Closing by hand works during that hour. Restarting the server does not start it again. A new server has no such hour.
 
+### In the sidebar
+
+A mission and its agents are under **Missions**, not among your workspaces: the lead, the members it started and their helpers, each with its role. A released agent is dimmed and says "Released". When the mission ends it closes to one line, and a day later it moves to "Finished"; its archived workspaces are listed under it. **Keep in my workspaces** moves one to yours, and then the crew's settings do not archive it. More: [workspaces.md](workspaces.md#whose-things-are-where).
+
 ### Not in use
 
 "Not in use" in the sidebar (shown with a count when there is something) lists the agents nobody needs: finished members, leads of missions that are over, and any other agent that has sat at its prompt for longer than the time you choose there (one hour by default). You close one or all; nothing on that list is closed without you, except what the rules above close. A session on screen, waiting for you, with a message or a check pending is not listed. Each one is looked at again before it is closed.

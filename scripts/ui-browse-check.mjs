@@ -72,7 +72,9 @@ const disabled = (yes) => eventually(`${q('#br-choose')}.disabled === ${yes}`, `
 const noDialog = eventually(`!${q('dialog[open]')}`, 'the dialogs to close');
 const goTo = (path) => ['--click', '#br-path', '--type', path, '--key', 'Enter', ...at(path)]; // focus selects what is there
 const sidebar = ['--eval', mod('app/shell.js', `m.revealSidebar(); return 'sidebar';`), '--sleep', '400'];
-const openFolder = [...sidebar, '--click', '#side-open-folder', '--wait', '#browse-folder[open]'];
+// The buttons above the list; on a phone they are the second and the third entry of the menu of "Workspaces".
+const press = (width, id) => (Number(width) > 480 ? ['--click', '#' + id]
+  : ['--click', '#more-workspaces', '--sleep', '200', '--eval', `[...document.querySelectorAll('.menu button')][${id === 'side-open-folder' ? 1 : 2}].click()`]);
 // Nothing sticks out, and with a finger nothing is too small for one.
 const fits = eventually(`(() => { const d = ${q('#browse-folder')}; const box = d.getBoundingClientRect();
   const coarse = matchMedia('(pointer: coarse)').matches;
@@ -85,6 +87,7 @@ for (const name of ['Desktop', 'Documents', 'Downloads', 'code', 'Música']) mkd
 const git = (cwd, ...argv) => execFileSync('git', argv, { cwd, stdio: 'pipe' });
 
 for (const width of widths) {
+  const openFolder = [...sidebar, ...press(width, 'side-open-folder'), '--wait', '#browse-folder[open]'];
   const phone = Number(width) <= 480;
   const top = join(realpathSync(work), `opt-${width}`);
   const dir = (...parts) => { const path = join(top, ...parts); mkdirSync(path, { recursive: true }); return path; };
@@ -134,7 +137,7 @@ for (const width of widths) {
   // ---- "Browse…" beside a field ----
   shot(width, 'declining to allow leaves everything as it was', [...openFolder, ...goTo(shop), '--click', '#br-choose', '--wait', '#root-allow', '--key', 'Escape', ...noDialog]);
   expect(`${width}: nothing was allowed or added`, !(await api('/roots')).roots.some((r) => r.path === shop) && !(await api('/projects')).some((p) => p.path === shop));
-  shot(width, 'Add project, Browse, allow, Add', [...sidebar, '--click', '#side-add-project', '--wait', '#ap-repos .repo', '--click', '#ap-browse', ...at(home), ...goTo(top), '--click', row('shop'), ...at(shop),
+  shot(width, 'Add project, Browse, allow, Add', [...sidebar, ...press(width, 'side-add-project'), '--wait', '#ap-repos .repo', '--click', '#ap-browse', ...at(home), ...goTo(top), '--click', row('shop'), ...at(shop),
     '--click', '#br-choose', '--click', '#root-allow', ...eventually(`!${q('#allow-folder')} && ${q('#ap-path')}.value === ${JSON.stringify(shop)}`, 'the field filled in'), '--sleep', '200', '--shot', `${out}-field`,
     '--click', '#ap-add', '--wait', '#new-workspace[open]']);
   expect(`${width}: ${shop} is a project`, (await api('/projects')).some((p) => p.path === shop));
@@ -146,9 +149,9 @@ for (const width of widths) {
 
   // ---- the desktop application, and the languages ----
   const shell = (body) => ['--eval', `(() => { window.asked = []; window.ghostdevShell = { pickFolder: async (start) => { window.asked.push(start); ${body} } }; return 'shell'; })()`];
-  shot(width, 'the dialog of the system where there is one', [...shell(`return ${JSON.stringify(join(plain, 'agent'))};`), ...sidebar, '--click', '#side-open-folder', '--wait', '#folder-open',
+  shot(width, 'the dialog of the system where there is one', [...shell(`return ${JSON.stringify(join(plain, 'agent'))};`), ...sidebar, ...press(width, 'side-open-folder'), '--wait', '#folder-open',
     ...eventually(`window.asked.length === 1 && !${q('#browse-folder')}`, 'the dialog of the system'), ...eventually(`${q('#ap-folder')}.textContent === ${JSON.stringify(join(plain, 'agent'))}`, 'its folder')]);
-  shot(width, 'it is cancelled, and then it fails: ours', [...shell('return null;'), ...sidebar, '--click', '#side-open-folder', '--sleep', '500', ...noDialog, ...shell(`throw new Error('no dialog here');`), '--click', '#side-open-folder', '--wait', '#browse-folder[open]', ...at(home)]);
+  shot(width, 'it is cancelled, and then it fails: ours', [...shell('return null;'), ...sidebar, ...press(width, 'side-open-folder'), '--sleep', '500', ...noDialog, ...shell(`throw new Error('no dialog here');`), ...press(width, 'side-open-folder'), '--wait', '#browse-folder[open]', ...at(home)]);
   shot(width, 'over the relay: the allowed folders and nothing above them', ['--eval', `(() => { const real = window.fetch; window.fetch = (url, o = {}) => real(url, String(url).includes('roots/browse') ? { ...o, headers: { ...o.headers, 'X-Ghostdev-Relay': 'phone' } } : o); return 'phone'; })()`,
     ...openFolder, ...at(realpathSync(files)), ...says('.br-note', 'Only the allowed folders'), ...eventually(`${q('#br-up')}.disabled && !${q('.br-place[data-kind="system"]')} && document.querySelectorAll('.br-crumbs .crumb').length === 1`, 'no way up'),
     '--click', `.br-place[title=${JSON.stringify(plain)}]`, ...at(plain), '--sleep', '200', '--shot', `${out}-relay`]);
