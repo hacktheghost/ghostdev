@@ -8,6 +8,7 @@ const P = require('path');
 const { createCrewBox, refusal, waitFor } = require('./helpers/orch-crew');
 const { fakeClis } = require('./helpers/fake-clis');
 const { createUnused } = require('../modules/orchestration/unused');
+const { createAuto } = require('../modules/checks/auto');
 
 const GRACE = 1000;             // the default ten minutes
 const LONG = { after: 600 };    // a minute of real time: nothing is released by itself meanwhile
@@ -178,6 +179,20 @@ test('not while its screen cannot be read', async () => {
     assert.strictEqual((await sessionsOf(builder.id)).length, 1);
   } finally { tmux.captureStyled = read; }
   await released(mission.id, 'builder');
+});
+
+test('a turn that ended holds nobody back for checks its project does not have', () => {
+  let ended;
+  const spaces = { with: { id: 'with', projectId: 'p1' }, without: { id: 'without', projectId: 'p2' }, folder: { id: 'folder', projectId: null } };
+  const auto = createAuto({
+    app: { cfg: { env: {} }, beforeComplete: { add() {} }, hooks: { on(fn) { ended = fn; } }, events: { on() {} }, workspaces: { get: (id) => spaces[id] || null } },
+    config: { of: (project) => ({ checks: project === 'p1' ? [{ name: 'tests', when: 'onStop' }] : [{ name: 'tests', when: 'manual' }] }) },
+    debounceMs: 60000
+  });
+  for (const id of Object.keys(spaces)) ended({ session: `gw-${id}-1`, workspaceId: id }, { hook_event_name: 'Stop' });
+  assert.deepStrictEqual(Object.keys(spaces).map((id) => auto.waiting(id)), [true, false, false]);
+  auto.stop();
+  assert.strictEqual(auto.waiting('with'), false);
 });
 
 test('not while a check of its work runs', async () => {
