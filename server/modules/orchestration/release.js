@@ -31,6 +31,7 @@ const RESUME_CHECK_MS = 10 * 1000; // a CLI that refuses the conversation has en
 const MARK_MS = 10 * 1000;       // between two looks at what is merged
 const ACTIVE_SLACK_MS = 5000;
 const FIRST_MINUTES = 60;        // on a server that already had missions
+const TELL_MINUTES = 5;          // of them, at most, to find out who is at work before the notice
 const RETRY_MS = 10 * 1000;      // between two tries to wake an agent there was no room for
 const RATE_WINDOW_MS = 10 * 60 * 1000;
 const RATE_MAX = 20;
@@ -293,7 +294,7 @@ function createRelease(ctx) {
       if (shown) missions.emit(m);
     }
     if (dirty) missions.persist();
-    if (first.until !== null && !first.told) announceFirst(list);
+    if (first.until !== null && !first.told) announceFirst(list, wait);
     await Promise.all([...groupBy(due, (x) => x.m)].map(([m, items]) => releaseDue(m, items.map((x) => x.entry))));
     await lookAtLeftovers(list, wait);
     await tidy(wait);
@@ -363,10 +364,15 @@ function createRelease(ctx) {
     }
     return [...byCrew.values()];
   }
-  function announceFirst(list) {
+  function announceFirst(list, wait) {
+    const all = forecast(list);
+    // A server that has just started takes every agent for busy until its screen has been still
+    // for a while, and this is said once: it has to name who it is about.
+    const latest = first.until - (FIRST_MINUTES - TELL_MINUTES) * minuteMs;
+    if (Date.now() < latest && all.some((c) => c.agents.some((a) => a.hold === 'busy'))) { wait(latest); return; }
     first.told = true;
     saveFirst();
-    const found = forecast(list).map((c) => Object.assign(c, { agents: c.agents.filter((a) => a.hold !== 'never') })).filter((c) => c.agents.length);
+    const found = all.map((c) => Object.assign(c, { agents: c.agents.filter((a) => a.hold !== 'never') })).filter((c) => c.agents.length);
     if (!found.length) return;
     const closing = found.flatMap((c) => c.agents).filter((a) => a.at !== null).length;
     const later = found.flatMap((c) => c.agents).length - closing;

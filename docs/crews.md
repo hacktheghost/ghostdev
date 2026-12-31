@@ -66,7 +66,7 @@ A wake is a start like any other: the [resource guard](machine-guard.md) may ref
 
 **After a server restart** the time goes on from where it was. Members that had finished are not offered to be resumed.
 
-**The first hour on a server that already had missions.** The first time a version that does all this starts, nothing is closed or archived by itself for 60 minutes. You get one notice that says who would be closed and when, and the same list stands above "Not in use" and "Crews" until the hour is over or you press "Understood". **Keep** on a crew sets both its times to never; "Undo", or the crew editor, brings them back. Closing by hand works during that hour. Restarting the server does not start it again. A new server has no such hour.
+**The first hour on a server that already had missions.** The first time a version that does all this starts, nothing is closed or archived by itself for 60 minutes. Within five minutes you get one notice that says who would be closed and when, and the same list stands above "Not in use" and "Crews" until the hour is over or you press "Understood". **Keep** on a crew sets both its times to never; "Undo", or the crew editor, brings them back. Closing by hand works during that hour. Restarting the server does not start it again. A new server has no such hour.
 
 ### Not in use
 

@@ -62,7 +62,7 @@ function browse(width, ...steps) {
   return values;
 }
 const read = (mark) => `(() => { const p = document.querySelector('.cr-first'); return { mark: '${mark}', hidden: p.hidden, text: p.innerText, acts: [...p.querySelectorAll('[data-act]')].map((b) => b.dataset.act),
-  small: [...p.querySelectorAll('button')].filter((b) => b.getBoundingClientRect().height < (innerWidth < 500 ? 40 : 24)).length, wide: document.documentElement.scrollWidth > innerWidth }; })()`;
+  small: [...p.querySelectorAll('button')].filter((b) => b.getBoundingClientRect().height < (innerWidth < 500 ? 40 : 24)).length, wide: document.documentElement.scrollWidth > innerWidth, raw: /\\b(or|ma)_[a-z]/i.test(document.body.innerText) }; })()`;
 
 const keeps = await crewWithFinished('Harbour');
 const closes = await crewWithFinished('Lantern');
@@ -84,17 +84,19 @@ await until('the server to answer', () => get('/healthz').then(() => true, () =>
 
 const notice = await until('the notice', async () => (await get('/notices')).find((n) => n.code === 'crew.releaseSoon'));
 const first = await get('/crews/release/first');
-expect('the notice names both crews and the end of the hour', notice.params.until === first.until && first.crews.length === 2 && /Harbour|Lantern/.test(notice.body), notice);
+expect('the notice says when the hour ends and who of both crews would be closed', notice.params.until === first.until && notice.params.closing === 4 && /Harbour: .*Lantern: |Lantern: .*Harbour: /.test(notice.body), notice);
 
 const unused = `import('/js/orch/crews/unused.js').then((m) => m.openUnused())`;
+// The app has started, with its strings: the sidebar that shows it is not on a phone's screen.
+const READY = `import('/js/i18n/index.js').then(async (i) => { while (!i.has('or_crTitle')) await new Promise((r) => setTimeout(r, 50)); })`;
 const KEEP = `.cr-first [data-crew="${keeps.crew}"]`;
-const [asked, kept] = browse(1440, '--eval', unused, '--wait', KEEP, '--sleep', '300', '--eval', read('asked'), '--shot', `${out}-asked`,
+const [asked, kept] = browse(1440, '--eval', READY, '--eval', unused, '--wait', KEEP, '--sleep', '300', '--eval', read('asked'), '--shot', `${out}-asked`,
   '--click', `${KEEP} [data-act="keep"]`, '--wait', `${KEEP} [data-act="undo"]`, '--sleep', '200', '--eval', read('kept'), '--shot', `${out}-kept`);
-expect('1440: the list stands above "Not in use", with Keep for each crew', asked && !asked.hidden && asked.acts.join() === 'keep,keep,dismiss' && /Bo \(/.test(asked.text) && !asked.wide && !asked.small, asked);
+expect('1440: the list stands above "Not in use", with Keep for each crew', asked && !asked.hidden && asked.acts.join() === 'keep,keep,dismiss' && /Bo \(/.test(asked.text) && !asked.wide && !asked.small && !asked.raw, asked);
 expect('1440: a crew that is kept says so', kept?.acts.includes('undo') && /only closed by hand/.test(kept.text), kept);
-const [phone, away] = browse(390, '--eval', `import('/js/orch/crews/home.js').then((m) => m.openCrews())`, '--wait', KEEP, '--sleep', '300', '--eval', read('phone'), '--shot', `${out}-phone`,
+const [phone, away] = browse(390, '--eval', READY, '--eval', `import('/js/orch/crews/home.js').then((m) => m.openCrews())`, '--wait', KEEP, '--sleep', '300', '--eval', read('phone'), '--shot', `${out}-phone`,
   '--click', '.cr-first [data-act="dismiss"]', '--sleep', '800', '--eval', read('away'));
-expect('390: the same above the crews, within the screen and large enough to touch', phone && !phone.hidden && phone.acts.includes('undo') && !phone.wide && !phone.small, phone);
+expect('390: the same above the crews, within the screen and large enough to touch', phone && !phone.hidden && phone.acts.includes('undo') && !phone.wide && !phone.small && !phone.raw, phone);
 expect('390: put away, it is gone', away?.hidden === true, away);
 expect('nobody was closed within the hour', Date.now() > first.until || (!(await member_(closes, 'Bo')).released && !(await member_(keeps, 'Bo')).released));
 
