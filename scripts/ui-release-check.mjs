@@ -117,7 +117,11 @@ for (const width of [1440, 390]) {
     '--click', '[data-act="close-all"]', '--wait', OK, '--click', OK, '--wait', '.cr-unused .or-state', '--sleep', '300', '--eval', list('none'), '--shot', `${out}-unused-empty`);
   expect(`${width}: the view lists the two members that finished`, two?.rows.length === 2 && two.rows.every((r) => r.includes(`Farewell ${width}`)) && !two.wide, two);
   expect(`${width}: closing one leaves the other`, one?.rows.length === 1, one);
-  expect(`${width}: closing all leaves none, and only the lead runs`, none?.rows.length === 0 && !await open(second.bo.ws) && !await open(second.cy.ws) && await open(second.lead.ws), none);
+  // An agent on its way out is off the list already; its program has a few seconds to end.
+  const running = async () => ({ bo: await open(second.bo.ws), cy: await open(second.cy.ws), lead: await open(second.lead.ws) });
+  await until('both closed', async () => { const r = await running(); return !r.bo && !r.cy; }, 10000).catch(() => {});
+  const left = await running();
+  expect(`${width}: closing all leaves none, and only the lead runs`, none?.rows.length === 0 && !left.bo && !left.cy && left.lead, { none, left });
   await post('/crews/missions/stop', { id: second.id });
 
   // The setting, in the editor.
