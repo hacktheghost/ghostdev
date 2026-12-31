@@ -4,7 +4,7 @@ import * as store from '../core/store.js';
 import { refresh } from '../core/live.js';
 import { isOwner } from '../core/role.js';
 import { settings, saveSetting } from '../core/settings.js';
-import { IS_MAC, keyLabel } from '../core/platform.js';
+import { keyLabel } from '../core/platform.js';
 import { t } from '../i18n/index.js';
 import { createDialog, dialogHead, dialogShowing, openDialog } from '../ui/dialog.js';
 import { openMenu } from '../ui/menu.js';
@@ -64,7 +64,7 @@ export function openNewSession(preset = {}, error = null) {
   const submit = h('button', { type: 'submit', class: 'btn primary', id: 'ns-start', text: t('ns_start') });
   const modelField = field(t('model'), model);
   const permissionField = field(t('permissions'), permission);
-  const promptField = field(t('firstPrompt'), prompt, h('span', { class: 'field-hint keys-hint', text: t(IS_MAC ? 'submitHintMac' : 'submitHint', { key: keyLabel('Mod+Enter') }) }));
+  const promptField = field(t('firstPrompt'), prompt, h('span', { class: 'field-hint keys-hint', text: t('ns_keys', { key: keyLabel('Mod+Enter') }) }));
   const form = h('form', { class: 'form', novalidate: true },
     h('div', { class: 'form-body' },
       h('p', { class: 'field-hint', text: t('ns_hint') }),

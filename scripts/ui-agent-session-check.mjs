@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const { UI_STACK_ORIGIN: origin, UI_STACK_URL: entry, UI_STACK_FILES: files, UI_STACK_PROVIDER_KEY: key } = process.env;
+const { UI_STACK_ORIGIN: origin, UI_STACK_URL: entry, UI_STACK_FILES: files, UI_STACK_SERVER: server, UI_STACK_PROVIDER_KEY: key } = process.env;
 if (!origin || !files || !key) { console.error('ui-agent-session-check: run it as its first lines say'); process.exit(2); }
 const arg = (name, fallback) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback);
 const out = arg('--out', '/tmp/ghostdev-agent-session');
@@ -52,7 +52,7 @@ const es = evaluate(`(await import('/js/i18n/index.js')).setLang('es'); await wa
 
 await call('POST', '/providers/save', { preset: 'deepseek', key, peak: null });
 await call('POST', '/projects/add', { path: 'demo' });
-const command = `${process.execPath} ${join(here, '..', 'bin', 'ghostdev')} agent start deepseek --mode auto --url ${origin} --state-dir ${join(dirname(files), 'state')}`;
+const command = `${process.execPath} ${join(here, '..', 'bin', 'ghostdev')} agent start deepseek --mode auto --url ${new URL(server).origin} --state-dir ${join(dirname(files), 'state')}`;
 
 for (const width of arg('--width', '1440,390').split(',')) {
   console.log(`\n${width} px`);
@@ -75,7 +75,7 @@ for (const width of arg('--width', '1440,390').split(',')) {
   await call('POST', '/providers/test', { id: 'deepseek' });
   await call('POST', '/providers/save', { id: 'deepseek', caps: { day: 0.0000001 } });
   seen = browse(width, '--sleep', '1500', es, drawer(width), read('side', side), plus, read('menu', menu), shot('6-menu-es'), pick('DeepSeek'), set('ns-permission', 'auto'), set('ns-prompt', 'hola', 'input'), start, read('refused', dialog), shot('7-cap-es'));
-  expect('in Spanish: no key without its text', !/\bns_|scp_|or_[a-z]/.test(JSON.stringify([seen.menu, seen.refused, seen.side])) && /Nueva sesión de agente/.test(seen.refused?.text) && seen.menu?.some((x) => /^DeepSeek/.test(x)), [seen.menu, seen.refused?.text]);
+  expect('in Spanish: no key without its text', !/\bns_|scp_|or_[a-z]|\bnull\b/.test(JSON.stringify([seen.menu, seen.refused, seen.side])) && /Nueva sesión de agente/.test(seen.refused?.text) && seen.menu?.some((x) => /^DeepSeek/.test(x)), [seen.menu, seen.refused?.text]);
   expect('a spent cap: said in the dialog, with what was typed still there', /DeepSeek/.test(seen.refused?.error) && seen.refused.prompt === 'hola' && (await started()).length === 1, seen.refused);
 
   await call('POST', '/providers/save', { id: 'deepseek', caps: { day: 100 } });

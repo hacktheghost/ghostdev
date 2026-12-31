@@ -26,6 +26,6 @@ export function showLimitWarning(box, { agent, model, pick }) {
   const name = w.limit.model || (w.limit.bucket ? `${w.limit.bucket}, ${limitName(w.limit)}` : limitName(w.limit));
   const text = t(w.kind === 'model' ? 'warnModel' : w.kind === 'all' ? 'warnAll' : 'warnDefault', { name });
   box.replaceChildren(icon('blocked'), h('span', { class: 'limit-warning-text', text: [text, resetText(w.limit)].filter(Boolean).join(' ') }),
-    w.suggestions.length ? h('span', { class: 'limit-warning-picks' }, h('span', { text: t('warnTry') }),
-      w.suggestions.map((m) => h('button', { type: 'button', class: 'btn', text: m, onclick: () => pick(m) }))) : null);
+    ...(w.suggestions.length ? [h('span', { class: 'limit-warning-picks' }, h('span', { text: t('warnTry') }),
+      w.suggestions.map((m) => h('button', { type: 'button', class: 'btn', text: m, onclick: () => pick(m) })))] : []));
 }

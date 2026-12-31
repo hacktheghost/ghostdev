@@ -27,6 +27,7 @@ export default {
   ns_hint: ['It works in a folder, without a workspace or a branch of its own, and is listed under Sessions.', 'Trabaja en una carpeta, sin espacio de trabajo ni rama propios, y queda en Sesiones.', 'Trabalha em uma pasta, sem espaço de trabalho nem branch próprios, e fica em Sessões.', 'Il travaille dans un dossier, sans espace de travail ni branche à lui, et se trouve sous Sessions.'],
   ns_folder: ['Folder', 'Carpeta', 'Pasta', 'Dossier'],
   ns_folderHint: ['Empty: the main folder of ghostdev.', 'Vacío: la carpeta principal de ghostdev.', 'Vazio: a pasta principal do ghostdev.', 'Vide : le dossier principal de ghostdev.'],
+  ns_keys: ['{key} starts it.', '{key} la inicia.', '{key} inicia a sessão.', '{key} la démarre.'],
   ns_start: ['Start', 'Iniciar', 'Iniciar', 'Démarrer'],
   ns_none: ['No open sessions.', 'No hay sesiones abiertas.', 'Nenhuma sessão aberta.', 'Aucune session ouverte.'],
 
