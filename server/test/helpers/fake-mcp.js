@@ -1,6 +1,8 @@
 'use strict';
 // A small MCP server for the tests of the hub. FAKE_MCP_LOG: a file that gets every call.
 const fs = require('fs');
+// A bare `node --test` takes every file under test/ for a test: without its log this one is not being used as a server, and waiting on stdin would hold the run for ever.
+if (!process.env.FAKE_MCP_LOG) process.exit(0);
 const rl = require('readline').createInterface({ input: process.stdin });
 const tools = [
   { name: 'read', description: 'Reads', inputSchema: { type: 'object', properties: { x: { type: 'string' } } }, annotations: { readOnlyHint: true } },
