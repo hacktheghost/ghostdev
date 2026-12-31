@@ -16,7 +16,8 @@ Var GdFolderLabel
 Var GdSpaceLabel
 Var GdNeeds          ; megabytes, both of them, for the texts
 Var GdFree
-Var GdVersionBefore  ; for the texts
+Var GdVersionBefore  ; for the texts; empty when nothing is installed
+Var GdOneClick       ; 1 when the first page was left with "Update": no other page is shown
 Var GdDrive
 Var GdDataKept      ; 1 when the worktrees stay, 2 when something could not be removed
 
@@ -187,8 +188,95 @@ Function GdReadChoices
   ClearErrors
 FunctionEnd
 
+; What is installed and how it compares: $VersionCompareResult is 1 when it is older than this,
+; 0 when it is the same and -1 when it is newer.
+Function GdCompare
+  StrCpy $GdVersionBefore ""
+  StrCpy $VersionCompareResult 1
+  Call FindWixInstall
+  StrCpy $WixUninstallKey "$WixSearchResult"
+  ${If} $WixUninstallKey != ""
+    ReadRegStr $ExistingVersion HKLM "$WixUninstallKey" "DisplayVersion"
+  ${Else}
+    ReadRegStr $0 SHCTX "${UNINSTKEY}" "UninstallString"
+    ${IfThen} $0 == "" ${|} Return ${|}
+    ReadRegStr $ExistingVersion SHCTX "${UNINSTKEY}" "DisplayVersion"
+    ; Every preview before the builds took their version from the tag called itself 0.1.0, which
+    ; is newer than 0.1.0-preview.29. The later ones leave a value beside it.
+    ReadRegStr $0 SHCTX "${UNINSTKEY}" "VersionFromTag"
+    ${If} $ExistingVersion == "0.1.0"
+    ${AndIf} $0 == ""
+      StrCpy $ExistingVersion "0.1.0-preview"
+    ${EndIf}
+  ${EndIf}
+  StrCpy $GdVersionBefore $ExistingVersion
+  ${IfThen} $GdVersionBefore == "" ${|} StrCpy $GdVersionBefore "?" ${|}
+  nsis_tauri_utils::SemverCompare "${VERSION}" $ExistingVersion
+  Pop $VersionCompareResult
+  ; What cannot be compared is treated as older: updating over it is what the user came for
+  ${If} $VersionCompareResult <> 0
+  ${AndIf} $VersionCompareResult <> -1
+    StrCpy $VersionCompareResult 1
+  ${EndIf}
+  ClearErrors
+FunctionEnd
+
+; Without a window nobody can be asked, so an older version goes over a newer one only when the
+; caller says /DOWNGRADE. Exit code 3.
+Function GdRefuseDowngrade
+  ${IfNot} ${Silent}
+  ${AndIf} $PassiveMode <> 1
+  ${AndIf} $UpdateMode <> 1
+    Return
+  ${EndIf}
+  Call GdCompare
+  ${If} $VersionCompareResult = -1
+    ClearErrors
+    ${GetOptions} $InstallerArgs "/DOWNGRADE" $0
+    ${If} ${Errors}
+      !insertmacro WriteErrorToConsole "$(silentDowngrades)"
+      MessageBox MB_OK|MB_ICONSTOP "$(silentDowngrades)" /SD IDOK
+      SetErrorLevel 3
+      Quit
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
+FunctionEnd
+
+; An older version is installed: one button brings it up to date, as it was set up.
+Function GdWelcomeUpdate
+  StrCpy $GdOneClick 1
+  ${GdTitle} "$(gd_updateTitle)" "$(gd_updateSub)"
+  ${GdButtons} "" "$(gd_update)" "$(gd_cancel)" "$(gd_more)"
+  ${GdBegin} ""
+  GetFunctionAddress $0 GdWelcomeMore
+  nsDialogs::OnBack $0
+  StrCpy $GdY 0
+  ${GdPara} "" 0 "$(gd_updateBody)" $GdFontText ${GD_FG} 14
+  ${GdPara} "" 0 "$(gd_updateSessions)" $GdFontText ${GD_FG} 20
+  !if "${UNINSTALLERSIGNCOMMAND}" == ""
+    ${GdPara} "" 0 "$(gd_unsigned)" $GdFontSmall ${GD_DIM} 0
+  !endif
+  ${GdShow} ""
+FunctionEnd
+
+; "More options" goes on to the pages the button skips.
+Function GdWelcomeMore
+  Pop $0
+  StrCpy $GdOneClick 0
+  System::Call 'user32::PostMessageW(p $HWNDPARENT, i 0x408, p 1, p 0)'
+  Abort
+FunctionEnd
+
 Function GdWelcome
   ${IfThen} $PassiveMode = 1 ${|} Abort ${|}
+  Call GdCompare
+  ${If} $GdVersionBefore != ""
+  ${AndIf} $VersionCompareResult = 1
+  ${AndIf} $WixUninstallKey == ""
+    Call GdWelcomeUpdate
+    Return
+  ${EndIf}
   ${GdTitle} "$(gd_welcomeTitle)" "$(gd_welcomeLine)"
   ${GdButtons} "" "$(gd_next)" "$(gd_cancel)" ""
   ${GdBegin} ""
@@ -223,24 +311,9 @@ Function GdExisting
     Call PageReinstall
     Abort
   ${EndIf}
-  Call FindWixInstall
-  StrCpy $WixUninstallKey "$WixSearchResult"
-  ${If} $WixUninstallKey != ""
-    ReadRegStr $ExistingVersion HKLM "$WixUninstallKey" "DisplayVersion"
-  ${Else}
-    ReadRegStr $0 SHCTX "${UNINSTKEY}" "UninstallString"
-    ${IfThen} $0 == "" ${|} Abort ${|}
-    ReadRegStr $ExistingVersion SHCTX "${UNINSTKEY}" "DisplayVersion"
-  ${EndIf}
-  StrCpy $GdVersionBefore $ExistingVersion
-  ${IfThen} $GdVersionBefore == "" ${|} StrCpy $GdVersionBefore "?" ${|}
-  nsis_tauri_utils::SemverCompare "${VERSION}" $ExistingVersion
-  Pop $VersionCompareResult
-  ; What cannot be compared is treated as older: updating over it is what the user came for
-  ${If} $VersionCompareResult <> 0
-  ${AndIf} $VersionCompareResult <> -1
-    StrCpy $VersionCompareResult 1
-  ${EndIf}
+  ${IfThen} $GdOneClick = 1 ${|} Abort ${|}
+  Call GdCompare
+  ${IfThen} $GdVersionBefore == "" ${|} Abort ${|}
 
   ${If} $VersionCompareResult = 0
     ${GdTitle} "$(gd_sameTitle)" "$(gd_sameSub)"
@@ -337,6 +410,7 @@ FunctionEnd
 
 Function GdOptions
   ${IfThen} $PassiveMode = 1 ${|} Abort ${|}
+  ${IfThen} $GdOneClick = 1 ${|} Abort ${|}
   ${GdTitle} "$(gd_optTitle)" "$(gd_optSub)"
   ${GdButtons} "" "$(gd_install)" "$(gd_cancel)" "$(gd_back)"
   ${GdBegin} ""
@@ -444,6 +518,10 @@ FunctionEnd
 Function GdDone
   ${IfThen} $PassiveMode = 1 ${|} Abort ${|}
   StrCpy $GdFinished 1
+  ${If} $GdOneClick = 1
+    Call RunMainBinary ; it says itself what is new
+    Abort
+  ${EndIf}
   ${GdTitle} "$(gd_doneTitle)" "$(gd_doneSub)"
   ; Back closes without opening: see GdDoneBack
   ${If} $GdWantStart = 1

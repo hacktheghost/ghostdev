@@ -329,6 +329,8 @@ Function .onInit
 
   Call GdReadChoices ; ghostdev: what the installed version has, before it may be removed
 
+  Call GdRefuseDowngrade ; ghostdev: also when this template allows them, with its window
+
   ; Abort downgrades if they are disabled, in the modes that skip the reinstall page choice:
   ; silent, passive and update
   !if "${ALLOWDOWNGRADES}" == "false"
@@ -446,6 +448,7 @@ Section Install
   WriteRegStr SHCTX "${UNINSTKEY}" "DisplayName" "${PRODUCTNAME}"
   WriteRegStr SHCTX "${UNINSTKEY}" "DisplayIcon" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\""
   WriteRegStr SHCTX "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr SHCTX "${UNINSTKEY}" "VersionFromTag" "1" ; ghostdev: see GdCompare
   WriteRegStr SHCTX "${UNINSTKEY}" "Publisher" "${MANUFACTURER}"
   WriteRegStr SHCTX "${UNINSTKEY}" "InstallLocation" "$\"$INSTDIR$\""
   WriteRegStr SHCTX "${UNINSTKEY}" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
@@ -481,7 +484,9 @@ Section Install
   ; because the options page will be skipped
   ${If} $PassiveMode = 1
   ${OrIf} ${Silent}
-    Call CreateOrUpdateDesktopShortcut
+    ${If} $GdHadDesktop = 1 ; ghostdev: not again when the user removed it
+      Call CreateOrUpdateDesktopShortcut
+    ${EndIf}
   ${EndIf}
   Call GdApplyChoices ; ghostdev: desktop shortcut, start with Windows, PATH
 

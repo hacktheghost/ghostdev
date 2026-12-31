@@ -126,6 +126,15 @@ function Tick($window, $text) {
   if ([Win]::Send($b, 0xF0, 0, 0) -ne 1) { Problem "'$text' did not get checked" }
 }
 
+# Two pages in a row have the same title: a page is also known by a control only it has.
+function Control($window, $text, $seconds = 20) {
+  $deadline = (Get-Date).AddSeconds($seconds)
+  while (-not ([Win]::Children($window) | Where-Object { [Win]::Class($_) -eq 'Button' -and [Win]::Text($_) -eq $text })) {
+    if ((Get-Date) -gt $deadline) { Desktop 'control-MISSING'; throw "there is no '$text' on the page" }
+    Start-Sleep -Milliseconds 100
+  }
+}
+
 function Gone($what, $seconds = 30) {
   $deadline = (Get-Date).AddSeconds($seconds)
   while ((Wizard) -ne [IntPtr]::Zero) {
@@ -201,6 +210,28 @@ function CheckGone {
   if (Autostart) { Problem 'it still starts with Windows' }
 }
 
+# The window of ghostdev itself.
+function AppWindow {
+  foreach ($h in [Win]::Top()) {
+    $id = [uint32]0; [void][Win]::GetWindowThreadProcessId($h, [ref]$id)
+    $r = [Win+Rect]::new(); [void][Win]::GetWindowRect($h, [ref]$r)
+    if (($r.R - $r.L) -gt 200 -and (Get-Process -Id $id -ErrorAction SilentlyContinue).Path -eq "$dir\ghostdev.exe") { return $h }
+  }
+}
+function WaitApp {
+  $deadline = (Get-Date).AddSeconds(60)
+  do { Start-Sleep -Milliseconds 50; $app = AppWindow } while (-not $app -and (Get-Date) -lt $deadline)
+  $app
+}
+function StopApp {
+  for ($i = 0; $i -lt 20; $i++) {
+    $mine = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase) })
+    if (-not $mine.Count) { return }
+    $mine | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 300
+  }
+}
+
 # ---- the walk ----------------------------------------------------------------------------------
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 if ($screen.Width -lt 1600) {
@@ -255,18 +286,47 @@ try {
     $out1 = & "$env:SystemRoot\System32\cmd.exe" /d /c "set PATH=$command;$env:SystemRoot\System32&& ghostdev --help" 2>&1 | Out-String
     if ($out1 -notmatch 'ghostdev') { Problem "the ghostdev command says: $out1" }
 
-    # An older version is there, a newer one, and this one
+    # An older version is there: one button, and ghostdev is open again with everything as it was
+    Set-ItemProperty $uninstKey DisplayVersion '0.0.1'
+    Start-Process $Setup -ArgumentList $arg
+    $w = Page $t.gd_updateTitle $t.gd_updateSub.Replace('$GdVersionBefore', '0.0.1').Replace('${VERSION}', $version) "$n-update"
+    Picture $w "$n-update"
+    Press $w 1
+    if (WaitApp) { Picture (AppWindow) "$n-update-app" } else { Desktop "$n-update-app-MISSING"; Problem 'the update did not open ghostdev' }
+    Gone 'the update'
+    CheckInstalled $true $true
+    $now = (Get-ItemProperty $uninstKey).DisplayVersion
+    if ($now -ne $version) { Problem "after the update Windows lists version $now, not $version" }
+    StopApp
+
+    # A preview from before the versions came from the tags: 0.1.0, which has to count as older
+    Set-ItemProperty $uninstKey DisplayVersion '0.1.0'
+    Remove-ItemProperty $uninstKey VersionFromTag
+    Start-Process $Setup -ArgumentList $arg
+    $w = Page $t.gd_updateTitle $null "$n-update-legacy"
+    Press $w 2
+    Gone 'the installer after Cancel'
+    Set-ItemProperty $uninstKey VersionFromTag '1'
+
+    # "More options" of an older version, a newer one, and this one
     foreach ($case in @(
-        @{ v = '0.0.1'; title = $t.gd_updateTitle; name = 'update' },
+        @{ v = '0.0.1'; title = $t.gd_updateTitle; name = 'update-more' },
         @{ v = '99.0.0'; title = $t.gd_newerTitle; name = 'newer' },
         @{ v = $version; title = $t.gd_sameTitle; name = 'same' })) {
       Set-ItemProperty $uninstKey DisplayVersion $case.v
       Start-Process $Setup -ArgumentList $arg
-      $w = Page $t.gd_welcomeTitle $null "$n-$($case.name)"
-      Press $w 1
-      $w = Page $case.title $null "$n-$($case.name)"
+      if ($case.name -eq 'update-more') {
+        $w = Page $t.gd_updateTitle $null "$n-update-more"
+        Press $w 3
+        Control $w $t.gd_clean
+        Start-Sleep -Milliseconds 350
+      } else {
+        $w = Page $t.gd_welcomeTitle $null "$n-$($case.name)"
+        Press $w 1
+        $w = Page $case.title $null "$n-$($case.name)"
+      }
       Picture $w "$n-$($case.name)"
-      if ($case.name -eq 'update') {
+      if ($case.name -eq 'update-more') {
         # All the way: the choices of before are ticked, and the files are written again
         Press $w 1
         $w = Page $t.gd_optTitle $null "$n-update-options"
@@ -333,15 +393,7 @@ try {
   $w = Page $t.gd_welcomeTitle $null 'open'; Press $w 1
   $w = Page $t.gd_optTitle $null 'open'; Press $w 1
   $w = Page $t.gd_doneTitle $t.gd_doneSub 'open' 300; Press $w 1
-  function AppWindow {
-    foreach ($h in [Win]::Top()) {
-      $id = [uint32]0; [void][Win]::GetWindowThreadProcessId($h, [ref]$id)
-      $r = [Win+Rect]::new(); [void][Win]::GetWindowRect($h, [ref]$r)
-      if (($r.R - $r.L) -gt 200 -and (Get-Process -Id $id -ErrorAction SilentlyContinue).Path -eq "$dir\ghostdev.exe") { return $h }
-    }
-  }
-  $deadline = (Get-Date).AddSeconds(60)
-  do { Start-Sleep -Milliseconds 50; $app = AppWindow } while (-not $app -and (Get-Date) -lt $deadline)
+  $app = WaitApp
   if (-not $app) { Desktop 'app-MISSING'; Problem 'ghostdev opened no window' }
   else {
     Picture $app 'app-starting'
