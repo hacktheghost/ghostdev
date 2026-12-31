@@ -12,7 +12,15 @@ You need an account with some balance at [platform.deepseek.com](https://platfor
 2. Paste the key in **API key**, look at the two caps, and press **Save and continue**.
 3. Press **Test connection**: one short message is sent, and you see the answer, how long it took and what it cost.
 
-DeepSeek is then in every list of agents: a new workspace, a new session, a member of a crew, an automation. From a terminal outside ghostdev:
+DeepSeek is then in every list of agents: a new workspace, a session without one (the **+** of **Sessions** in the sidebar, then **DeepSeek…**), a member of a crew, an automation. In a terminal of ghostdev that is open already:
+
+```bash
+ghostdev agent start deepseek                 # --mode auto, --model deepseek-v4-pro
+```
+
+It starts there with the provider's address, key and caps, and the terminal becomes a session of that agent under **Sessions**. The key is not typed, shown or part of any command. Typing `claude` yourself starts Claude Code with your own account, not DeepSeek.
+
+To add the provider from a terminal instead of the settings:
 
 ```bash
 ghostdev providers add deepseek --file ./key.txt     # or: pass show deepseek | ghostdev providers add deepseek

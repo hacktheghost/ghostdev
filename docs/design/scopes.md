@@ -15,8 +15,9 @@ A thing is listed **once**, under whoever asked for it:
 
 1. **Workspaces**: what the user made, by hand, from an issue, with Ghost, a fan-out or an
    automation of theirs, and what they explicitly kept ("Keep in my workspaces"). By project.
-2. **Sessions**: plain terminals without a workspace. The section exists only while there are any,
-   and a plain terminal exists only because somebody asked for it.
+2. **Sessions**: what the user runs without a workspace: plain terminals, and agents started in a
+   folder. Each exists only because somebody asked for it. The section is there once there is a
+   project or a workspace, also when it is empty: its "+" is where an agent is started without one.
 3. **Missions**: what a crew mission made. Mission, its lead, members and helpers below.
 4. **Companies**: what a company made. Company, cycle, the chief and the missions of that cycle. A
    mission a company assigned is the company's, never listed under Missions too.
@@ -38,6 +39,16 @@ Somebody a company is not shared with is not told its name.
 
 `web/js/workspaces/scope.js` is the only place that turns this into a scope. The sidebar, the
 palette, the overview, all sessions, the inbox and the top bar ask it.
+
+## An agent without a workspace
+
+State, hooks, chat, usage, the key and caps of a provider and the way back after a restart all hang on
+a workspace. So a session of an agent is one inside, a folder workspace marked `loose`, and never one
+to the user: `scopeOf` puts it under Sessions, it cannot be archived, it takes its folder from nobody
+and the server drops it with its last session. `ghostdev agent start` gives a plain terminal such a
+workspace and renames its tmux session; `was` on the record tells the pages which tab to move. The
+server writes the launch folder and the command runs it in place, so that the key is in no argument,
+answer or screen.
 
 ## The sidebar
 

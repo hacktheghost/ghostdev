@@ -23,7 +23,8 @@ import { buildSidebar } from './model.js';
 import { buildScopes } from './scopes.js';
 import { createHeads } from './heads.js';
 import { archiveAll, setAdopted } from './tidy.js';
-import { isUsers, openers, partOf } from '../workspaces/scope.js';
+import { newSessionMenu, openNewSession, startable } from '../workspaces/new-session.js';
+import { isAgents, isUsers, openers, partOf } from '../workspaces/scope.js';
 import { needsYou } from '../core/status.js';
 import * as crewData from '../orch/crews/data.js';
 import * as companyData from '../orch/company/data.js';
@@ -179,10 +180,10 @@ function workspaceMenu(row, at) {
     '-',
     ...partItems(ws),
     '-',
-    ready && { needs: 'editor', label: t('archiveWorkspace'), icon: 'archive', action: () => actions.archive(ws.id) },
+    ready && !ws.loose && { needs: 'editor', label: t('archiveWorkspace'), icon: 'archive', action: () => actions.archive(ws.id) },
     ws.status === 'archived' && { needs: 'editor', label: t('restore'), icon: 'restore', action: () => actions.restore(ws.id) },
     ws.status === 'error' && { needs: 'editor', label: t('retry'), icon: 'refresh', action: () => actions.retry(ws.id) },
-    ws.status !== 'creating' && { needs: 'editor', label: t(ws.kind && ws.kind !== 'worktree' ? 'forgetWorkspace' : 'deleteWorkspace'), icon: 'trash', danger: true, action: () => actions.remove(ws.id) },
+    ws.status !== 'creating' && { needs: 'editor', label: t(ws.loose ? 'killSession' : ws.kind && ws.kind !== 'worktree' ? 'forgetWorkspace' : 'deleteWorkspace'), icon: 'trash', danger: true, action: () => actions.remove(ws.id) },
   ], at);
 }
 
@@ -283,30 +284,32 @@ function renderNow() {
   const mine = workspaces.filter((w) => here(w.id));
   const own = mine.filter(isUsers);
   const plain = loose.filter((s) => here(s.name));
+  const started = mine.filter((w) => w.loose && w.status !== 'archived'); // agents, under Sessions
   const common = { sessionsOf: store.sessionsOf, stoppedOf: store.lostOf, filter: filter.value, selected, open };
   const model = buildSidebar({ projects, workspaces: own, loose: [], view: open.view.workspaces, ...common });
-  const sessions = buildSidebar({ projects: [], workspaces: [], loose: plain, view: open.view.sessions, ...common }).sessions;
+  const sessions = buildSidebar({ projects: [], workspaces: [], agents: started, loose: plain, view: open.view.sessions, ...common }).sessions;
   const others = machineRows({ machines: machines(), projects: store.allProjects(), workspaces, loose, roleText, ...common });
   const supported = store.data.supported;
   // Until both lists are here nothing is said of missions: they would come and go.
   const known = crewData.status.missions !== 'loading' && companyData.status.state !== 'loading';
   const agents = buildScopes({
-    workspaces: known ? mine.filter((w) => !isUsers(w)) : [], missions: known ? [...crewData.missions.values()] : [], companies: known ? [...companyData.companies.values()] : [],
+    workspaces: known ? mine.filter(isAgents) : [], missions: known ? [...crewData.missions.values()] : [], companies: known ? [...companyData.companies.values()] : [],
     known: crewData.status.missions === 'ready' && companyData.status.state === 'ready', roleText, view: open.view, folds: open.folds, ...common,
   });
-  first = { ...firstOf(own, plain), missions: agents.missions.first, companies: agents.companies.first };
+  first = { ...firstOf(own, plain, started), missions: agents.missions.first, companies: agents.companies.first };
   tidy = { missions: agents.missions.past, companies: agents.companies.past };
   const asking = (list) => list.filter((s) => s && needsYou(s)).length;
   const scopes = {
     workspaces: { rows: model.workspaces, count: own.filter((w) => w.status !== 'archived').length, asks: asking(own.filter((w) => w.status !== 'archived').flatMap((w) => store.sessionsOf(w.id))) },
-    sessions: { rows: sessions, count: plain.length, asks: asking(plain.map((s) => s.info)) },
+    sessions: { rows: sessions, count: plain.length + started.length, asks: asking([...started.flatMap((w) => store.sessionsOf(w.id)), ...plain.map((s) => s.info)]), none: t('ns_none') },
     missions: { ...agents.missions, none: t(agents.missions.any ? 'scp_missionsOver' : 'scp_noMissions') },
     companies: { ...agents.companies, none: t('scp_noCompanies') },
   };
-  // A plain session is there because somebody asked for one; missions and companies once there is a
-  // crew or a company. The ways in are at the foot of the sidebar, not in empty boxes.
+  // Sessions are the owner's; empty, they say so beside the "+", but not over the first steps of a new
+  // machine. Missions and companies are there once there is a crew or a company.
+  const begun = own.length > 0 || projects.length > 0;
   $('side-workspaces').hidden = !supported || (!!query && !model.workspaces.length && !model.archived.length);
-  $('side-sessions').hidden = !plain.length || (!!query && !sessions.length);
+  $('side-sessions').hidden = (!plain.length && !started.length && !(begun && supported && atLeast('owner'))) || (!!query && !sessions.length);
   $('side-missions').hidden = !supported || !known || !(agents.missions.any || crewData.crews.size) || (!!query && !agents.missions.rows.length);
   $('side-companies').hidden = !supported || !known || !agents.companies.any || (!!query && !agents.companies.rows.length);
   for (const [id, tree] of TREES) {
@@ -367,10 +370,12 @@ const TREES = [['workspaces', 'ws-tree'], ['sessions', 'session-tree'], ['missio
 let heads = null;
 let first = {};
 let tidy = {};
-const firstOf = (own, plain) => {
-  const ws = own.find((w) => w.status !== 'archived' && store.sessionsOf(w.id).some(needsYou));
+const firstOf = (own, plain, started) => {
+  const asks = (w) => w.status !== 'archived' && store.sessionsOf(w.id).some(needsYou);
+  const ws = own.find(asks);
+  const agent = started.find(asks);
   const s = plain.find((x) => x.info && needsYou(x.info));
-  return { workspaces: ws && { type: 'workspace', id: ws.id }, sessions: s && { type: 'session', id: s.name } };
+  return { workspaces: ws && { type: 'workspace', id: ws.id }, sessions: agent ? { type: 'workspace', id: agent.id } : s && { type: 'session', id: s.name } };
 };
 function go(scope) {
   const to = first[scope];
@@ -386,15 +391,19 @@ function go(scope) {
 const run = (id) => () => { closeDrawer(); scopeCommands[id]?.(); };
 /** How a scope's menu reaches the views of other modules (orch/): each fills in its own. */
 export const scopeCommands = { crews: null, assign: null, companies: null, newCompany: null };
+const sessionItems = () => [
+  { needs: 'owner', label: t('ns_terminal'), icon: 'terminal', action: () => { closeDrawer(); wb.newLooseSession(); } },
+  startable().length > 0 && { needs: 'owner', label: t('ns_new'), icon: 'agent', action: () => { closeDrawer(); openNewSession(); } },
+];
 const headItems = {
   workspaces: () => [
     { needs: 'editor', label: t('newWorkspace'), icon: 'plus', action: () => openNewWorkspace() },
     { needs: 'owner', label: t('br_open'), icon: 'folder', action: () => $('side-open-folder').click() },
     { needs: 'owner', label: t('addProject'), icon: 'folder-plus', action: () => $('side-add-project').click() },
-    { needs: 'owner', label: t('newSession'), icon: 'terminal', action: () => { closeDrawer(); wb.newLooseSession(); } },
+    ...sessionItems(),
   ],
   sessions: () => [
-    { needs: 'owner', label: t('newSession'), icon: 'plus', action: () => { closeDrawer(); wb.newLooseSession(); } },
+    ...sessionItems(),
     { label: t('allSessions'), icon: 'sessions', action: () => { closeDrawer(); allSessions(); } },
   ],
   missions: () => [
@@ -454,7 +463,7 @@ export function init({ onNavigate }) {
   $('side-empty-accounts').addEventListener('click', () => { closeDrawer(); openAccounts(); });
   $('side-empty-install').addEventListener('click', () => { closeDrawer(); openAgents(); });
   $('side-all-sessions').addEventListener('click', () => { closeDrawer(); allSessions(); });
-  $('side-new-session').addEventListener('click', () => { closeDrawer(); wb.newLooseSession(); });
+  $('side-new-session').addEventListener('click', () => newSessionMenu($('side-new-session'), closeDrawer));
   store.on('sessions', render);
   store.on('workspaces', render);
   store.on('projects', render);

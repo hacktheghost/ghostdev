@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { buildSidebar } from '../model.js';
 import { buildScopes } from '../scopes.js';
 import { machineRows } from '../../machines/model.js';
-import { isUsers, partOf, scopeOf, whereOf } from '../../workspaces/scope.js';
+import { isAgents, isUsers, partOf, scopeOf, whereOf } from '../../workspaces/scope.js';
 import strings from '../../i18n/scopes.js';
 
 const NOW = 1e12, HOUR = 3600e3;
@@ -17,7 +17,7 @@ const mission = (id, status, more = {}) => ({ id, title: 'Mission ' + id, status
 const company = (more = {}) => ({ id: 'acme', name: 'Acme', state: 'running', createdAt: 1, objectives: [], departments: [], budget: { active: 1 }, cycle: null, ...more });
 const build = (workspaces, more = {}) => {
   const { sessions = {}, ...rest } = more;
-  return buildScopes({ workspaces: workspaces.filter((w) => !isUsers(w)), sessionsOf: (id) => sessions[id] || [], roleText: (m, o) => o.role, now: NOW, ...rest });
+  return buildScopes({ workspaces: workspaces.filter(isAgents), sessionsOf: (id) => sessions[id] || [], roleText: (m, o) => o.role, now: NOW, ...rest });
 };
 const keys = (rows) => rows.map((r) => `${r.level} ${r.key}`);
 
@@ -121,4 +121,17 @@ test('every text in four languages with the same values; every key that is used 
   for (const s of ['held', 'starting', 'thinking', 'proposed', 'running', 'closed', 'failed', 'cancelled', 'skipped']) assert.ok(strings['scp_cy_' + s], s);
   const html = fs.readFileSync(new URL('../index.html', web), 'utf8');
   for (const [, key] of html.matchAll(/data-i18n(?:-aria)?="(scp_\w+)"/g)) assert.ok(strings[key], key);
+});
+
+test('a session of an agent without a workspace: under Sessions, with its state, and nowhere else', () => {
+  const list = [mine('mine'), mine('ds', { projectId: null, kind: 'dir', loose: true, agent: 'deepseek', name: 'DeepSeek', path: '/srv/notes' }), agent('lead', 'm', 'lead')];
+  assert.deepEqual([scopeOf(list[1]), isUsers(list[1]), isAgents(list[1]), whereOf(list[1])], ['sessions', false, false, '']);
+  const open = { collapsed: new Set(), groups: new Set(), parents: new Set() };
+  const side = (more) => buildSidebar({ projects: [], workspaces: [], agents: [list[1]], loose: [{ name: 'g-dev-1', label: 'dev-1', info: BUSY }], sessionsOf: (id) => (id === 'ds' ? [ASKS] : []), open, ...more });
+  assert.deepEqual(side().sessions.map((r) => [r.key, r.type, r.level, r.state]), [['w:ds', 'workspace', 1, 'perms'], ['s:g-dev-1', 'session', 1, undefined]]);
+  assert.deepEqual([side({ filter: 'notes' }), side({ filter: 'deepseek' }), side({ view: 'needs' })].map((x) => x.sessions.map((r) => r.key)), [['w:ds'], ['w:ds'], ['w:ds']]);
+  assert.deepEqual(keys(build(list).missions.rows).filter((k) => /ds/.test(k)), []);
+  const there = list.map((w) => ({ ...w, id: w.id + '@far', projectId: w.projectId && w.projectId + '@far' }));
+  const rows = machineRows({ machines: [{ id: 'far', name: 'Far', state: 'online' }], projects: [], workspaces: there, loose: [], sessionsOf: () => [], stoppedOf: () => [], roleText: () => '', open: { ...open, folds: new Map() } });
+  assert.equal(rows.filter((r) => r.key === 'w:ds@far').length, 1, 'once, inside its machine');
 });

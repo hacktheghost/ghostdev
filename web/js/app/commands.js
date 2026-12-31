@@ -10,6 +10,7 @@ import { setPaletteSource } from '../palette/index.js';
 import { backgroundText, looseName, sessionLabel, stateName } from '../sessions/labels.js';
 import { allSessions, nextWaiting } from '../sessions/actions.js';
 import * as actions from '../workspaces/actions.js';
+import { openNewSession, startable } from '../workspaces/new-session.js';
 import { openNewWorkspace } from '../workspaces/new-dialog.js';
 import { openAddProject, openFolder, openProjectSettings } from '../workspaces/projects.js';
 import { openAgents } from '../settings/agents.js';
@@ -37,7 +38,8 @@ export const COMMANDS = [
   { id: 'project.add', title: () => t('addProject'), icon: 'folder-plus', run: () => openAddProject(thenWorkspace), when: () => store.data.supported },
   { id: 'folder.open', title: () => t('br_open'), icon: 'folder', run: () => openFolder(thenWorkspace), when: () => store.data.supported },
   { id: 'terminal.new', title: () => t('newTerminal'), icon: 'terminal', key: { code: 'KeyN' }, hint: keyLabel('Alt+N'), run: () => wb.newTab() },
-  { id: 'session.new', title: () => t('newSession'), icon: 'terminal', run: () => wb.newLooseSession(), when: () => !!wb.currentWorkspace() },
+  { id: 'session.newAgent', title: () => t('ns_new'), icon: 'agent', run: () => openNewSession(), when: () => startable().length > 0 },
+  { id: 'session.new', title: () => t('ns_terminal'), icon: 'terminal', run: () => wb.newLooseSession(), when: () => !!wb.currentWorkspace() },
   { id: 'tab.close', title: () => t('closeTabShort'), icon: 'x', key: { code: 'KeyW' }, hint: keyLabel('Alt+W'), run: () => { const tab = wb.activeTab(); if (tab) wb.closeTab(tab.id); }, when: () => !!wb.activeTab() },
   { id: 'pane.splitRight', title: () => t('splitRight'), icon: 'split-right', key: { code: 'Backslash' }, hint: keyLabel('Alt+Backslash'), run: () => wb.split('right') },
   { id: 'pane.splitDown', title: () => t('splitDown'), icon: 'split-down', key: { code: 'Minus' }, hint: keyLabel('Alt+Minus'), run: () => wb.split('bottom') },
@@ -74,7 +76,7 @@ export const applies = (command) => commandAllowed(command.id) && (!command.when
 // The heading a command is listed under, by the start of its id; the first that fits. What is
 // new and unknown here goes under "Open".
 const GROUPS = [
-  ['create', /^(workspace\.new|project\.add|folder\.open|terminal\.new|session\.new|or\.(fanout|task|automation|crew\.\w+)|fg\.fromIssue)$/],
+  ['create', /^(workspace\.new|project\.add|folder\.open|terminal\.new|session\.new(Agent)?|or\.(fanout|task|automation|crew\.\w+)|fg\.fromIssue)$/],
   ['here', /^(ws\.|in\.(activity|checkpoints?|checks|runChecks)$|fg\.pr$|or\.compare$|files\.attach$)/],
   ['agents', /^(agent\.|chat\.|session\.face|ghost\.)/],
   ['panels', /^(view\.(panel|files|changes|search|info)$|browser\.)/],
@@ -101,7 +103,7 @@ export const shortcutList = () => [
   [keys('Alt+Shift+M'), t('win_menu')],
 ];
 
-const GROUP_OF = { workspaces: 'workspace', missions: 'mission', companies: 'company' };
+const GROUP_OF = { workspaces: 'workspace', sessions: 'session', missions: 'mission', companies: 'company' };
 function workspaceItems(current) {
   return store.workspaces()
     .filter((ws) => !store.isTemp(ws.id))
@@ -152,9 +154,11 @@ export function paletteItems() {
     atLeast('editor') && { id: 'project:new:' + p.id, group: 'project', title: t('newWorkspaceIn', { name: p.name }), subtitle: [machineName(p.id), t('project')].filter(Boolean).join(' · '), icon: 'plus', run: () => openNewWorkspace({ projectId: p.id }) },
     atLeast('owner') && { id: 'project:settings:' + p.id, group: 'project', title: t('projectSettings', { name: p.name }), subtitle: [machineName(p.id), t('project')].filter(Boolean).join(' · '), icon: 'settings', run: () => openProjectSettings(p.id) },
   ].filter(Boolean));
+  // One for each agent, found by its name; with nothing typed the command above is enough.
+  const starts = startable().map((a) => ({ id: 'start:' + a.id, group: 'start', title: t('ns_with', { agent: a.name }), subtitle: t('sessions'), agent: a.id, run: () => openNewSession({ agent: a.id }) }));
   const panelItems = panels.panelList().filter((p) => !OWN_COMMAND.has(p.id)).map((p) => ({ id: 'panel:' + p.id, group: 'action', section: 'panels', title: t('showPanelNamed', { name: p.title(t) }), icon: p.icon, run: () => panels.open(p.id) }));
   const commands = COMMANDS.filter(applies).map((c) => ({ id: 'cmd:' + c.id, group: 'action', section: groupOf(c.id), title: c.title(), icon: c.icon, hint: c.hint, run: c.run }));
-  return [...workspaceItems(current), ...sessionItems(current), ...projects, ...commands, ...panelItems];
+  return [...workspaceItems(current), ...sessionItems(current), ...projects, ...starts, ...commands, ...panelItems];
 }
 
 export function init() {

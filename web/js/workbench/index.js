@@ -218,10 +218,13 @@ function tabInfo(id) {
 function recents() {
   const sessions = [...store.looseSessions().map((s) => ({ name: s.name, state: store.sessionStatus(s) })), ...store.lostOf(null).map((p) => ({ name: p.session, state: 'stopped' }))]
     .map((s) => ({ id: 's:' + s.name, title: looseName(s.name), sub: t('session'), state: s.state, run: () => openSession(s.name) }));
+  // A session of an agent stands with them, though it is kept like a workspace.
+  const started = store.workspaces().filter((w) => w.loose && w.status === 'ready').sort((a, b) => (b.lastActive || 0) - (a.lastActive || 0))
+    .map((w) => ({ id: 'w:' + w.id, title: w.name, sub: t('session'), state: store.workspaceState(w), run: () => select(w.id) }));
   const visited = (w) => (recent.indexOf(w.id) + 1 || recent.length + 1);
   const workspaces = store.workspaces().filter((w) => w.status === 'ready' && isUsers(w)).sort((a, b) => visited(a) - visited(b) || (b.lastActive || 0) - (a.lastActive || 0))
     .map((w) => ({ id: 'w:' + w.id, title: w.name, sub: [store.project(w.projectId)?.name, w.kind === 'dir' ? '' : w.branch].filter(Boolean).join(' · '), state: store.workspaceState(w), run: () => select(w.id) }));
-  return [...sessions.slice(0, 4), ...workspaces].slice(0, 7);
+  return [...[...started, ...sessions].slice(0, 4), ...workspaces].slice(0, 7);
 }
 
 // ---- painting ----
@@ -253,6 +256,7 @@ function renderNow() {
   if (windows) taskbar.render(layout, { workspace: !!ws });
   drawStates({
     recents: current === SESSIONS && !layout.tabs.size && isOwner() ? recents() : null,
+    agents: actions.canStartAgent?.(),
     key: current, ws, tabCount: layout.tabs.size, loaded: store.data.loaded.workspaces,
     closed: ws ? [...store.sessionsOf(ws.id).map((s) => s.name), ...store.lostOf(ws.id).map((p) => p.session)].filter((name) => layout.closed.has(name)).length : 0,
   });
@@ -907,7 +911,23 @@ function syncWorkspace(key, layout) {
   if (changed) saveLayout(key, layout);
 }
 
+// An agent was started in an open terminal (`ghostdev agent start`): the terminal goes on as a session
+// of that agent. Its tab leaves with it, and who was looking at it still is.
+function followAgents(layout) {
+  for (const s of store.allSessions()) {
+    if (!s.was || !store.workspace(s.workspaceId)?.loose) continue;
+    const tab = [...layout.tabs.values()].find((x) => x.kind === 'terminal' && s.was.includes(x.session));
+    if (!tab) continue;
+    const watched = current === SESSIONS && activeTab()?.id === tab.id;
+    layer?.remove(tab.id);
+    removeTab(layout, tab.id);
+    saveLayout(SESSIONS, layout);
+    if (watched) setTimeout(() => select(s.workspaceId), 0);
+  }
+}
+
 function syncLoose(layout) {
+  followAgents(layout);
   const stale = plain.stale(layout.tabs.values());
   for (const id of stale) removeTab(layout, id);
   if (stale.length) saveLayout(SESSIONS, layout);
@@ -1100,6 +1120,7 @@ export function init({ actions: injected, terminalHooks }) {
     newTab, reopenAll,
     allSessions: () => actions.allSessions(),
     newWorkspace: () => actions.newWorkspace(),
+    newSession: () => actions.newSession(),
     addProject: () => actions.addProject(),
     setup: () => actions.setup(),
     openFolder: () => actions.openFolder(),

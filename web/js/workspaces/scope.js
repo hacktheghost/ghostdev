@@ -1,4 +1,5 @@
-// Whose a workspace is: the user's, a crew mission's or a company's (docs/design/scopes.md).
+// Whose a workspace is: the user's, a crew mission's or a company's, or no workspace to the user but
+// a session of an agent (`loose`) (docs/design/scopes.md).
 // The one place that says so; the sidebar, the palette, the overview, all sessions, the inbox
 // and the top bar ask here. The server writes `origin`; `adopted` is the user's word over it.
 import { t } from '../i18n/index.js';
@@ -7,8 +8,10 @@ import { missions } from '../orch/crews/data.js';
 import { companies } from '../orch/company/data.js';
 
 export const SCOPES = ['workspaces', 'sessions', 'missions', 'companies'];
-export const scopeOf = (ws) => (!ws?.origin || ws.adopted ? 'workspaces' : ws.origin.company ? 'companies' : 'missions');
+export const scopeOf = (ws) => (ws?.loose ? 'sessions' : !ws?.origin || ws.adopted ? 'workspaces' : ws.origin.company ? 'companies' : 'missions');
 export const isUsers = (ws) => scopeOf(ws) === 'workspaces';
+/** Made for a mission or a company. */
+export const isAgents = (ws) => !!ws?.origin && !isUsers(ws);
 
 /** What opens the page of a mission or a company; its module fills it in. */
 export const openers = { mission: null, company: null };
@@ -41,4 +44,4 @@ export function partOf(ws) {
 }
 
 /** Where a workspace lives, for a line under its name in a list of everything: '' for the user's. */
-export const whereOf = (ws) => (isUsers(ws) ? '' : partOf(ws).title);
+export const whereOf = (ws) => (isAgents(ws) ? partOf(ws).title : '');

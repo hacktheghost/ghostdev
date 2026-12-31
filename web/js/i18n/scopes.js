@@ -18,6 +18,18 @@ export default {
   scp_noneWork: ['Nothing is at work here.', 'Nada trabaja aquí ahora.', 'Nada trabalha aqui agora.', 'Rien ne travaille ici.'],
   scp_noneNeeds: ['Nothing here needs you.', 'Nada aquí te necesita.', 'Nada aqui precisa de você.', 'Rien ici ne vous attend.'],
 
+  // ---- a session without a workspace ----
+  ns_title: ['New agent session', 'Nueva sesión de agente', 'Nova sessão de agente', 'Nouvelle session d’agent'],
+  ns_new: ['New agent session', 'Nueva sesión de agente', 'Nova sessão de agente', 'Nouvelle session d’agent'],
+  ns_terminal: ['New terminal session', 'Nueva sesión de terminal', 'Nova sessão de terminal', 'Nouvelle session de terminal'],
+  ns_with: ['New session with {agent}', 'Nueva sesión con {agent}', 'Nova sessão com {agent}', 'Nouvelle session avec {agent}'],
+  ns_agents: ['An agent', 'Un agente', 'Um agente', 'Un agent'],
+  ns_hint: ['It works in a folder, without a workspace or a branch of its own, and is listed under Sessions.', 'Trabaja en una carpeta, sin espacio de trabajo ni rama propios, y queda en Sesiones.', 'Trabalha em uma pasta, sem espaço de trabalho nem branch próprios, e fica em Sessões.', 'Il travaille dans un dossier, sans espace de travail ni branche à lui, et se trouve sous Sessions.'],
+  ns_folder: ['Folder', 'Carpeta', 'Pasta', 'Dossier'],
+  ns_folderHint: ['Empty: the main folder of ghostdev.', 'Vacío: la carpeta principal de ghostdev.', 'Vazio: a pasta principal do ghostdev.', 'Vide : le dossier principal de ghostdev.'],
+  ns_start: ['Start', 'Iniciar', 'Iniciar', 'Démarrer'],
+  ns_none: ['No open sessions.', 'No hay sesiones abiertas.', 'Nenhuma sessão aberta.', 'Aucune session ouverte.'],
+
   // ---- missions ----
   scp_noMissions: ['No missions yet.', 'Todavía no hay misiones.', 'Ainda não há missões.', 'Aucune mission pour l’instant.'],
   scp_missionsOver: ['No missions under way.', 'No hay misiones en curso.', 'Nenhuma missão em andamento.', 'Aucune mission en cours.'],

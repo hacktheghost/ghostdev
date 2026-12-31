@@ -54,6 +54,7 @@ function startPage(model, api) {
     h('div', { class: 'state-actions' },
       workspaces && (projects ? button(t('newWorkspace'), () => api.newWorkspace(), 'primary', 'plus') : button(t('br_open'), () => api.openFolder(), 'primary', 'folder')),
       terminal,
+      model.agents && button(t('ns_new'), () => api.newSession(), '', 'agent'),
       workspaces && (projects ? button(t('br_open'), () => api.openFolder(), '', 'folder') : button(t('addProject'), () => api.addProject(), '', 'folder-plus')),
       workspaces && !projects ? button(t('su_open'), () => api.setup(), '', 'ghost') : null),
     model.recents.length ? h('h2', { id: 'start-pick', text: t('scp_startPick') }) : null,
@@ -118,7 +119,7 @@ export function createStates(stateEl, bannerEl, api) {
   return function render(model) {
     const { key, ws, tabCount, closed, loaded } = model;
     // Only rebuild on a change, so focus and selection survive live updates.
-    const home = key === 'sessions' ? [store.data.supported, store.projects().length > 0, model.recents?.map((r) => [r.id, r.title, r.sub])] : null;
+    const home = key === 'sessions' ? [store.data.supported, model.agents, store.projects().length > 0, model.recents?.map((r) => [r.id, r.title, r.sub])] : null;
     const sig = tabCount ? '' : JSON.stringify([key, home, ws?.status, ws?.step, ws?.error, ws?.name, ws?.branch, ws?.base, ws?.kind, closed, loaded, document.documentElement.lang]);
     if (sig !== stateKey) {
       stateKey = sig;

@@ -143,7 +143,7 @@ const scopes = `const n = (id) => document.querySelector('#fold-' + id + ' .side
 const inScope = (what, at, asks) => {
   same(`${what}: the user's are the user's`, [at.user, at.archived], [['1 project demo', '2 workspace Fix the login', '2 workspace Try the new parser'], ['1 archived ' + (what.includes('Spanish') ? 'Archivados' : 'Archived')]]);
   same(`${what}: the missions, the one under way open and the one that ended shut`, at.missions, ['1 mission Dark mode', '2 workspace Ada', '3 workspace Bo', '3 workspace Cy', '1 mission Translate the site']);
-  same(`${what}: the counts, what needs the user, and no empty section of sessions`, [at.n, at.asks, at.sessions, at.wide], [['2', '2', '1'], asks, false, false]);
+  same(`${what}: the counts, what needs the user, and Sessions with its way in, though empty`, [at.n, at.asks, at.sessions, at.wide], [['2', '2', '1'], asks, true, false]);
 };
 for (const width of widths) {
   console.log(`\n${width} px: scopes`);

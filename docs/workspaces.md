@@ -28,7 +28,7 @@ The sidebar keeps each kind of thing in a place of its own. The rule and its rea
 | Place | What is in it |
 |---|---|
 | **Workspaces** | What you made: by hand, from an issue or a pull request, with a fan-out, by one of your automations. And what you kept (below). "Archived" at its foot holds your own archived ones only |
-| **Sessions** | Plain terminals without a workspace. It is there while there are any |
+| **Sessions** | What runs without a workspace: plain terminals, and agents you started in a folder (below) |
 | **Missions** | The missions of your [crews](crews.md): the lead, whom it started, and their helpers. One line once it is over; a day later it is under "Finished" |
 | **Companies** | Each [company](companies.md), its cycle, the chief and the missions of that cycle. Earlier cycles are behind one line |
 
@@ -40,6 +40,15 @@ The sidebar keeps each kind of thing in a place of its own. The rule and its rea
 - The command palette, all sessions, the project overview and the inbox use the same places.
 
 **No terminal starts by itself.** With no tab open there is a start page: new terminal, new workspace, open a folder, and what you can pick up again. Closing the tab of a plain terminal leaves it running and says so, with **End it** beside it. A session that ended does not come back when the page is loaded again. (Until 3.0 a session called `main` was made anew each time; one you still have stays until you end it.)
+
+### An agent without a workspace
+
+For a question, or work in a folder that needs no branch, start an agent as a session: the **+** of **Sessions**, **New agent session** on the start page, or the name of the agent in the command palette. It offers the agents a new workspace offers, model providers included, with their modes, models and limits. The folder is the one of the workspace you are in, else the last one you used; empty means the main folder of ghostdev.
+
+- It is under **Sessions** with the agent's mark and state, tells you when it needs you, and can be resumed after a restart, like any other.
+- It takes the folder from nobody: a workspace, or another session, can use the same one. Agents that write to the same files at once get in each other's way; give each a workspace for that.
+- **Kill session** in its menu ends it. Files stay as they are.
+- In a terminal that is open, `ghostdev agent start <id>` does the same there, with `--mode` and `--model`. `ghostdev agents` lists the ids. It is refused where an agent is at work already, and outside ghostdev's terminals.
 
 ### Open a folder
 

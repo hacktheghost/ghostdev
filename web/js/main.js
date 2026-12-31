@@ -21,6 +21,7 @@ import * as inbox from './topbar/inbox.js';
 import * as panels from './panels/host.js';
 import * as sessions from './sessions/actions.js';
 import * as workspaces from './workspaces/actions.js';
+import { openNewSession, startable } from './workspaces/new-session.js';
 import { openNewWorkspace, setAddProject } from './workspaces/new-dialog.js';
 import { openAddProject, openFolder } from './workspaces/projects.js';
 import * as shell from './app/shell.js';
@@ -74,6 +75,8 @@ wb.init({
     stoppedNote,
     allSessions: sessions.allSessions,
     newWorkspace: () => openNewWorkspace(),
+    newSession: () => openNewSession(),
+    canStartAgent: () => startable().length > 0,
     addProject: openAddProject,
     setup: openSetup,
     openFolder: () => openFolder({ onAdded: (p) => openNewWorkspace({ projectId: p.id }) }),

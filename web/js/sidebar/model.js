@@ -27,11 +27,12 @@ export const inView = (view, sessions, state) => !view || view === 'all'
 
 /*
  * input: { projects, workspaces, sessionsOf(id), loose: [{name, label, open, info}],
+ *          agents: the workspaces that are sessions of an agent to the user,
  *          stoppedOf(id): its sessions that can be started again, filter, selected, open: {collapsed:Set(projectId), groups:Set, parents:Set, archived},
  *          view: 'all' | 'work' | 'needs' }
  * returns { workspaces: rows, sessions: rows, archived: rows }
  */
-export function buildSidebar({ projects, workspaces, sessionsOf, stoppedOf = () => [], loose, filter = '', selected, open, view = 'all' }) {
+export function buildSidebar({ projects, workspaces, sessionsOf, stoppedOf = () => [], loose, agents = [], filter = '', selected, open, view = 'all' }) {
   const query = fold(filter.trim());
   const matches = (...texts) => !query || texts.some((x) => x && fold(x).includes(query));
   const projectOf = new Map(projects.map((p) => [p.id, p]));
@@ -114,10 +115,13 @@ export function buildSidebar({ projects, workspaces, sessionsOf, stoppedOf = () 
     }
   }
 
-  const sessionRows = loose
+  const agentRows = agents
+    .filter((w) => w.status !== 'archived' && matches(w.name, w.path, w.agent) && (!partial || w.id === selected || inView(view, sessionsOf(w.id), w.status)))
+    .sort(byCreated).map((w) => wsRow(w, 1));
+  const sessionRows = agentRows.concat(loose
     .filter((s) => matches(s.name, s.label))
     .filter((s) => !partial || s.selected || inView(view, s.info ? [s.info] : []))
-    .map((s) => ({ type: 'session', key: 's:' + s.name, level: 1, ...s }));
+    .map((s) => ({ type: 'session', key: 's:' + s.name, level: 1, ...s })));
 
   const archivedAll = (partial ? [] : workspaces).filter((w) => w.status === 'archived').sort((a, b) => (b.lastActive || 0) - (a.lastActive || 0));
   const archivedShown = archivedAll.filter((w) => matches(w.name, w.branch, projectName(w.projectId)));

@@ -19,7 +19,7 @@ export async function createWorkspace(params, { branchHint } = {}) {
   const kind = params.kind || (params.projectId ? 'worktree' : 'dir');
   const previous = wb.currentKey();
   store.addTemp({
-    id, projectId: params.projectId || null, name: params.name, kind, path: params.path || null,
+    id, projectId: params.projectId || null, name: params.name || store.agentName(params.agent), kind, loose: !!params.loose, path: params.path || null,
     branch: kind === 'worktree' ? params.branch || branchHint || null : null, base: kind === 'worktree' ? params.base : null,
     parentId: params.parentId || null, groupId: null, agent: params.agent && params.agent !== 'shell' ? params.agent : null,
     status: 'creating', step: kind === 'worktree' ? 'fetch' : 'agent',
@@ -232,6 +232,10 @@ async function destroy(ws, deleteBranch) {
 export async function remove(id) {
   const ws = store.workspace(id);
   if (!ws || store.isTemp(id)) return;
+  if (ws.loose) { // to the user a session, not a workspace
+    if (await askDialog({ title: t('killTitle', { name: ws.name }), body: t('killBody'), okLabel: t('killSession'), danger: true })) await destroy(ws, false);
+    return;
+  }
   if (ws.kind && ws.kind !== 'worktree') {
     const ok = await askDialog({ title: t('forgetTitle', { name: ws.name }), body: t('forgetBody'), okLabel: t('forgetWorkspace'), danger: true });
     if (ok) await destroy(ws, false);
