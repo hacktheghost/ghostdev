@@ -33,6 +33,8 @@ A frozen process is stopped (`SIGSTOP`, or the kernel's cgroup freezer) and cont
 - An agent started before this version was installed stays awake itself; only the commands it runs are stopped.
 - A model's connection may time out while its agent is frozen. The agent CLIs retry; some may show an error and wait for the next message.
 
+A frozen agent that is released or closed ([crews.md](crews.md#closing-agents-that-are-no-longer-in-use)) is not woken up to say goodbye: its terminal is closed first, and its processes, continued after that, end at once and give their memory back. An agent that is being released is never frozen. Waking a released agent is asked for like any start.
+
 **Killing** is the last step, only after 60 seconds of emergency with nobody left to freeze, one every 10 seconds: spare agent processes that ghostdev keeps ready, then idle agents whose conversation can be resumed (they go to sleep), then sessions marked **May be closed** in the panel. Nothing else is closed. Each is in the incident, and a closed session gives a notice.
 
 ## Heavy commands

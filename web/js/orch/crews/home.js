@@ -12,6 +12,7 @@ import { openCrewView } from './views.js';
 import { confirmDeleteCrew, openCrewEditor } from './editor.js';
 import { openAssign } from './assign.js';
 import { openOffice } from './office.js';
+import { createFirst } from './first.js';
 
 const prefs = { tab: 'missions', crew: '', project: '' };
 const views = new Set();
@@ -27,6 +28,7 @@ export function openCrews(intent = {}) {
 function homeView(root) {
   root.classList.add('cr-home');
   const body = h('div', { class: 'cr-page' });
+  const first = createFirst();
   const tabs = ['missions', 'crews'].map((id) => {
     const el = h('button', { type: 'button', class: 'cr-seg-btn', text: t(id === 'missions' ? 'or_crMissions' : 'or_crTitle'), onclick: () => { prefs.tab = id; paint(); } });
     el.dataset.tab = id;
@@ -42,7 +44,7 @@ function homeView(root) {
       h('div', { class: 'or-head-tools' },
         button(t('or_crNew'), () => openCrewEditor(), { icon: 'plus', needs: 'owner' }),
         button(t('or_crAssignMission'), () => assign({ crewId: prefs.crew || undefined, projectId: prefs.project || undefined }), { kind: 'primary', needs: 'owner' }))),
-    body);
+    first.el, body);
 
   // Rebuilt only when something changed: a phone closes the list of a select that is.
   function fillFilter(select, all, list, value) {
@@ -139,5 +141,5 @@ function homeView(root) {
   const offs = [data.on('crews', later), data.on('missions', later), store.on('projects', later)];
   views.add(paint);
   paint();
-  return { destroy() { views.delete(paint); cancelAnimationFrame(frame); for (const off of offs) off(); } };
+  return { destroy() { views.delete(paint); first.destroy(); cancelAnimationFrame(frame); for (const off of offs) off(); } };
 }

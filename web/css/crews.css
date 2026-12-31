@@ -259,3 +259,13 @@ button.cr-name:hover, .cr-link:hover { text-decoration: underline; }
 .cr-unused-row:hover { background: var(--surface); }
 .cr-unused-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .cr-unused-row .cr-link { text-align: left; font-size: 12.5px; overflow-wrap: anywhere; }
+
+/* The first hour on a server that had crews: who would be closed, and Keep for each crew. */
+.cr-first { flex: none; margin: 10px 12px 0; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); }
+.cr-first[hidden] { display: none; }
+.cr-first h3 { margin: 0 0 4px; font-size: 14px; }
+.cr-first p { margin: 0; max-width: 76ch; font-size: 12.5px; }
+.cr-first ul { list-style: none; margin: 8px 0; padding: 0; }
+.cr-first li { display: flex; align-items: center; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); }
+.cr-first-crew { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; overflow-wrap: anywhere; }
+.cr-first-end { display: flex; justify-content: flex-end; }

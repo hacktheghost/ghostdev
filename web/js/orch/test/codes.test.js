@@ -177,3 +177,14 @@ test('what a company tells is said in the user\'s language', () => {
   held.params.brakes.push({ code: 'brand.new', params: {} });
   assert.equal(noticeText(held, x).body, 'server words'); // half a translation would hide a reason
 });
+
+test('the notice of the first hour says when and who, and a start the machine refuses is said in its own words', () => {
+  const crews = [{ id: 'c1', name: 'Squad', agents: [{ name: 'Bo', at: 5 }, { name: 'Cy', at: 6 }] }, { id: 'c2', name: 'Idle', agents: [] }];
+  for (let lang = 0; lang < 4; lang++) {
+    const said = noticeText({ code: 'crew.releaseSoon', title: 'x', body: 'y', params: { until: 4, closing: 2, later: 3, crews } }, tools(lang));
+    assert.match(said.body, /date\(4,here\).*Squad: Bo \(date\(5,here\)\), Cy \(date\(6,here\)\)\. 3 /);
+    assert.doesNotMatch(said.body + said.title, /or_|\{/);
+    assert.doesNotMatch(said.body, /Idle/);
+  }
+  assert.equal(errorText({ code: 'provider.capDay', params: {}, message: 'as sent' }, tools(0)), 'as sent', 'never half a sentence');
+});

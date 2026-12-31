@@ -216,4 +216,4 @@ function createCrews(ctx) {
   };
 }
 
-module.exports = { createCrews };
+module.exports = { createCrews, RELEASE };

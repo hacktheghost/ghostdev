@@ -104,7 +104,7 @@ API: [api.md](api.md#companies).
 
 ## When an agent is no longer used
 
-The chief's workspace is archived two minutes after its cycle ends. Members of finished missions keep their workspace, with the branch you may want.
+The rules of the crews decide ([crews.md](crews.md#closing-agents-that-are-no-longer-in-use)). The members of a finished mission are released as in any other, and keep their workspace, with the branch you may want. The chief is there for one cycle only: two minutes after it ends its session is closed and its workspace archived, whatever its crew's times say. An agent that was released no longer counts for "Agents at once".
 
 ## Not tested
 

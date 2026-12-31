@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { activityView, buildFeed, buildTree, draftChanges, draftProblems, filterFeed, flattenTree, mergeEntries, messagePreview, portraitPath, rebaseDraft, searchRoles, sessionAction, stateView, takes, toolView, useView, withLead } from '../crews/model.js';
+import { activityView, buildFeed, buildTree, draftChanges, draftProblems, filterFeed, flattenTree, mergeEntries, messagePreview, portraitPath, rebaseDraft, searchRoles, sessionAction, stateView, takes, toolView, useView, withLead, outlook } from '../crews/model.js';
 import { reasonWords, sentence, BRIEF_KEYS, REASON_KEYS, RELEASE_KEYS } from '../crews/sentences.js';
 
 const js = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -175,4 +175,10 @@ test('a draft saves what was changed in it, and follows the crew in the rest', (
 
 test('a crew takes missions in its projects', () => {
   assert.deepEqual([takes({ projects: 'all' }, 'p'), takes({ projects: ['p'] }, 'p'), takes({ projects: ['q'] }, 'p'), takes({ projects: ['q'] }, '')], [true, true, false, false]);
+});
+
+test('the first hour: who closes and when, in order, and how many are still at work', () => {
+  const agents = [{ name: 'b', at: 20, hold: null }, { name: 'a', at: 10, hold: null }, { name: 'c', at: null, hold: 'work' }, { name: 'd', at: null, hold: 'never' }];
+  const { soon, later } = outlook({ agents });
+  assert.deepEqual([soon.map((a) => a.name), later], [['a', 'b'], 1]);
 });

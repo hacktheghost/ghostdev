@@ -134,12 +134,29 @@ test('a provider from the key to the bill', async (t) => {
     });
 
     await t.test('at the cap no new session starts, and it says why', async () => {
+      // An agent of a crew that runs on it, released before the cap is reached.
+      const crew = (await post('/crews/create', { name: 'On a provider', projects: 'all', members: [{ name: 'lead', role: 'lead', agent: 'deepseek', lead: true, instructions: 'x' }] })).json;
+      const mission = (await post('/crews/assign', { crew: crew.id, project: project.id, title: 'One', body: 'x' })).json;
+      const row = async () => (await get(`/crews/missions/get?id=${mission.id}`)).json.members.find((m) => m.lead);
+      await waitFor(async () => (await row()).session, { what: 'the lead of the crew', timeout: 30000 });
+      await post('/crews/missions/stop', { id: mission.id });
+      const let_go = await post('/crews/members/release', { id: mission.id, ws: (await row()).ws, force: true });
+      assert.strictEqual(let_go.status, 200, let_go.text);
+
       await post('/providers/save', { id: 'deepseek', caps: { day: 0.0001 } });
+      const wake = await post('/crews/members/wake', { id: mission.id, ws: (await row()).ws });
+      assert.deepStrictEqual([wake.status, wake.json.code], [409, 'provider.capDay'], wake.text);
+      await post('/messages/send', { to: (await row()).ws, body: 'one more thing' });
+      await waitFor(async () => { const x = await row(); return x.released && x.wakeWaits && x.wakeWaits.code === 'provider.capDay'; }, { what: 'why it is not woken' });
       const r = await post('/workspaces/create', { projectId: project.id, name: 'one more', agent: 'deepseek', prompt: 'x' });
       assert.deepStrictEqual([r.status, r.json.code], [409, 'provider.capDay'], r.text);
       assert.ok((await app.get('/sessions')).some((s) => s.name === first.session), 'what runs goes on');
       const notes = (await get('/notices')).text;
       assert.ok(notes.includes('provider.capReached'), notes.slice(0, 300));
+
+      await post('/providers/save', { id: 'deepseek', caps: { day: 100 } });
+      await waitFor(async () => { const x = await row(); return !x.released && x.session; }, { what: 'the agent woken once the cap allows it', timeout: 30000 });
+      await post('/providers/save', { id: 'deepseek', caps: { day: 0.0001 } });
     });
 
     await t.test('the table as CSV; bad requests are refused', async () => {

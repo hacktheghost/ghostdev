@@ -14,7 +14,14 @@
 //   wokenAt    when it was woken last; `awake`: by the user, for nothing given to it yet
 //   toldAt     when it sent its summary of a stopped mission
 //   merged     its branch is contained in the lead's or in the base, and its checkout is clean
+//   retired    since when it is not needed again whatever happens (the chief of a company, after
+//              its cycle): released as at the end of a mission, and its workspace is archived
+//   wakeWaits  { code, message, params, tried }: written to while released, and refused a start
+//
+// A server that had missions before it knew of all this releases nobody by itself for an hour
+// after its first start (`first`), and tells the user once who would be, with a way to keep them.
 const { clip, oneLine } = require('./common');
+const { RELEASE } = require('./crews');
 const briefings = require('./briefings');
 
 const SETTLE_MS = 10 * 1000;     // from the summary of a stopped mission to the end of that agent
@@ -23,8 +30,16 @@ const LOOK_MS = 15 * 1000;       // between looks, when nothing says that someth
 const RESUME_CHECK_MS = 10 * 1000; // a CLI that refuses the conversation has ended by then
 const MARK_MS = 10 * 1000;       // between two looks at what is merged
 const ACTIVE_SLACK_MS = 5000;
+const FIRST_MINUTES = 60;        // on a server that already had missions
+const RETRY_MS = 10 * 1000;      // between two tries to wake an agent there was no room for
 const RATE_WINDOW_MS = 10 * 60 * 1000;
 const RATE_MAX = 20;
+
+const codeOf = (e) => String((e && e.extra && e.extra.code) || '');
+// The start itself was refused, whatever the agent is started with: by the machine or the cap of a provider.
+const noStart = (e) => /^(machine|provider)\./.test(codeOf(e));
+// It may be possible later.
+const mayPass = (e) => /^(machine|provider|crew\.limit)\./.test(codeOf(e));
 
 const isAgentSession = (s) => !!s.workspaceId && !!s.agent && s.agent !== 'shell';
 const alive = (s) => s.state === 'busy' || s.state === 'input' || s.state === 'perms' || (s.state === 'error' && !/^exit status/.test(s.detail || ''));
@@ -45,11 +60,25 @@ function createRelease(ctx) {
   let leftovers = app.store.get('crewLeftovers') || []; // agents of removed missions: { ws, lead, over, minutes }
   let timer = null, soon = null, running = null, again = false, stopped = false, lastSweep = 0;
 
+  // { until, told, dismissed, kept: { crew: its setting before } }; until null: a new server.
+  let first = app.store.get('crewRelease');
+  const saveFirst = () => app.store.set('crewRelease', first);
+  if (!first) {
+    first = { until: missions.all().some((m) => m.agents.length) ? Date.now() + FIRST_MINUTES * minuteMs : null, told: false, dismissed: false, kept: {} };
+    saveFirst();
+  } else if (first.until !== null && !first.told) {
+    first.until = Date.now() + FIRST_MINUTES * minuteMs; // it stopped before it could say so
+    saveFirst();
+  }
+  const early = () => first.until !== null && Date.now() < first.until;
+
   const over = (m) => !isOpen(m);
   const isLead = (m, entry) => m.lead === entry.ws;
   const settingsOf = (m) => {
     const crew = crews.peek(m.crew);
-    return crew ? crews.releaseOf(crew) : (m.over && m.over.settings) || crews.releaseOf(null);
+    if (crew) return crews.releaseOf(crew);
+    const last = (m.over && m.over.settings) || crews.releaseOf(null);
+    return first.kept[m.crew] ? Object.assign({}, last, { after: null, leadAfter: null }) : last;
   };
   const ready = (id) => (app.workspaces.get(id) || {}).status === 'ready';
   const saveLeftovers = () => app.store.set('crewLeftovers', leftovers);
@@ -132,13 +161,21 @@ function createRelease(ctx) {
 
   // When the rule releases it: { due, hold, rule }; `due` null: not by itself, or not yet (`hold`).
   function judge(m, entry, own, now) {
+    const v = byRule(m, entry, own, now);
+    if (v.due !== null && first.until !== null) v.due = Math.max(v.due, first.until);
+    return v;
+  }
+  function byRule(m, entry, own, now) {
     const set = settingsOf(m);
     const lead = isLead(m, entry);
     const minutes = lead ? set.leadAfter : set.after;
     const no = (hold) => ({ due: null, hold, rule: null });
+    const held = sessionHold(own);
+    if (entry.retired && !(entry.wokenAt > entry.retired)) {
+      return { due: held === 'busy' ? entry.retired + SUMMARY_MINUTES * minuteMs : now, hold: null, rule: 'mission', now: true };
+    }
     if (minutes === null) return no('never');
     if (lead && !over(m)) return no('mission');
-    const held = sessionHold(own);
     const patient = (from, rule, extra = null) => {
       const hold = extra || held || (messages.counts(entry.ws).queued > 0 ? 'message' : app.inUse.of(entry.ws) ? 'check' : null);
       if (hold) return no(hold);
@@ -147,6 +184,7 @@ function createRelease(ctx) {
     };
     if (over(m)) {
       if (lead || m.over.old || entry.wokenAt > m.over.at) return patient(m.over.at, 'mission');
+      if (m.killed) return { due: now, hold: null, rule: 'mission', now: true }; // nobody is asked for anything
       // Asked for a summary: it gets a moment to write it.
       if (m.status === 'stopped' && given(m, entry).some((d) => d.state === 'open')) {
         const told = entry.toldAt > m.over.at ? Math.max(entry.toldAt, entry.idleSince || now) + scaled(SETTLE_MS) : Infinity;
@@ -221,7 +259,6 @@ function createRelease(ctx) {
     const due = [];
     for (const m of all) {
       let shown = false;
-      if (over(m) && !m.over) { endedAt(m, true); dirty = true; }
       for (const entry of pendingRelease(m)) {
         const now = Date.now();
         if (entry.released) {
@@ -231,6 +268,11 @@ function createRelease(ctx) {
           else {
             if (reopened.has(entry.ws) !== there.length > 0) shown = true;
             if (there.length) reopened.add(entry.ws); else reopened.delete(entry.ws);
+            if (entry.wakeWaits) {
+              if (there.length || !messages.counts(entry.ws).queued) { delete entry.wakeWaits; dirty = shown = true; }
+              else if (now - entry.wakeWaits.tried >= scaled(RETRY_MS)) wakeForMessage(m, entry);
+              else wait(entry.wakeWaits.tried + scaled(RETRY_MS));
+            }
             continue;
           }
         }
@@ -251,6 +293,7 @@ function createRelease(ctx) {
       if (shown) missions.emit(m);
     }
     if (dirty) missions.persist();
+    if (first.until !== null && !first.told) announceFirst(list);
     await Promise.all([...groupBy(due, (x) => x.m)].map(([m, items]) => releaseDue(m, items.map((x) => x.entry))));
     await lookAtLeftovers(list, wait);
     await tidy(wait);
@@ -282,6 +325,7 @@ function createRelease(ctx) {
 
   // Agents of missions the user removed from the list.
   async function lookAtLeftovers(list, wait) {
+    if (early()) { if (leftovers.length) wait(first.until); return; }
     for (const x of [...leftovers]) {
       const own = list.filter((s) => isAgentSession(s) && s.workspaceId === x.ws && s.created * 1000 <= x.over);
       const now = Date.now();
@@ -299,6 +343,72 @@ function createRelease(ctx) {
       }
       if (gone) { leftovers = leftovers.filter((y) => y !== x); saveLeftovers(); }
     }
+  }
+
+  // ---- the first hour on a server that had missions ----------------------------
+
+  // Who runs, by crew: when each would be released (`at`), or what holds it back for now.
+  function forecast(list) {
+    const byCrew = new Map();
+    for (const m of missions.all()) {
+      for (const entry of m.agents) {
+        if (entry.released || !ready(entry.ws)) continue;
+        const own = sessionsOf(m, entry, list).filter(alive);
+        if (!own.length) continue;
+        const crew = crews.peek(m.crew);
+        if (!byCrew.has(m.crew)) byCrew.set(m.crew, { crew: m.crew, name: crew ? crew.name : m.crewName, kept: isKept(m.crew), agents: [] });
+        const v = judge(m, entry, own, Date.now());
+        byCrew.get(m.crew).agents.push({ name: entry.name, ws: entry.ws, lead: isLead(m, entry), mission: m.id, title: m.title, session: own[0].name, at: v.due, hold: v.hold });
+      }
+    }
+    return [...byCrew.values()];
+  }
+  function announceFirst(list) {
+    first.told = true;
+    saveFirst();
+    const found = forecast(list).map((c) => Object.assign(c, { agents: c.agents.filter((a) => a.hold !== 'never') })).filter((c) => c.agents.length);
+    if (!found.length) return;
+    const closing = found.flatMap((c) => c.agents).filter((a) => a.at !== null).length;
+    const later = found.flatMap((c) => c.agents).length - closing;
+    const clock = (at) => new Date(at).toTimeString().slice(0, 5);
+    const names = found.map((c) => { const due = c.agents.filter((a) => a.at !== null); return due.length ? `${c.name}: ${due.map((a) => `${a.name} at ${clock(a.at)}`).join(', ')}` : null; }).filter(Boolean);
+    app.notify({
+      level: 'attention', workspaceId: null, title: 'Agents that are no longer in use will be closed',
+      body: clip(`Nothing is closed before ${clock(first.until)}. ${names.length ? `Then: ${names.join('; ')}. ` : ''}${later ? `${later} more once their work is finished. ` : ''}Only sessions end; files and branches stay. To keep the agents of a crew: Not in use > Keep`, 600),
+      code: 'crew.releaseSoon', params: { until: first.until, closing, later, crews: found.slice(0, 20).map((c) => ({ id: c.crew, name: c.name, agents: c.agents.filter((a) => a.at !== null).slice(0, 20).map(({ name, at }) => ({ name, at })) })) }
+    });
+  }
+  // For the page: null when there is nothing (more) to say.
+  async function firstView() {
+    if (!early() || first.dismissed) return { until: null, crews: [] };
+    return { until: first.until, crews: forecast(await app.sessions.list()) };
+  }
+  const isKept = (id) => {
+    const crew = crews.peek(id);
+    if (!crew) return !!first.kept[id];
+    const set = crews.releaseOf(crew);
+    return set.after === null && set.leadAfter === null;
+  };
+  // { crew, keep }: its agents are never released by themselves, or as it was before.
+  async function keep(body) {
+    const id = body.crew;
+    if (typeof id !== 'string' || !missions.all().some((m) => m.crew === id)) throw refuse(404, 'crew.notFound', 'no such crew');
+    const on = body.keep !== false;
+    if (on !== isKept(id)) {
+      const crew = crews.peek(id);
+      const { after, leadAfter } = crews.releaseOf(crew);
+      const before = first.kept[id] || RELEASE;
+      if (crew) await crews.update({ id, release: on ? { after: null, leadAfter: null } : { after: before.after, leadAfter: before.leadAfter } });
+      if (on) first.kept[id] = { after, leadAfter }; else delete first.kept[id];
+      saveFirst();
+      kick();
+    }
+    return firstView();
+  }
+  function dismissFirst() {
+    first.dismissed = true;
+    saveFirst();
+    return { until: null, crews: [] };
   }
 
   async function sweep() {
@@ -357,6 +467,13 @@ function createRelease(ctx) {
       if (at > Date.now()) { wait(at); continue; }
       stale.delete(id);
       let changed = false;
+      for (const entry of m.agents.filter((a) => a.retired && a.released && ready(a.ws))) {
+        // A terminal of the user is open there, or it is being woken: later.
+        if (waking.has(entry.ws) || (await app.sessions.list()).some((s) => s.workspaceId === entry.ws)) {
+          stale.set(id, Date.now() + scaled(4 * LOOK_MS));
+          wait(stale.get(id));
+        } else if (await archive(m, entry)) changed = true;
+      }
       const candidates = m.agents.filter((a) => a.released && a.ws !== m.lead && ready(a.ws));
       for (const entry of candidates) {
         const merged = await isMerged(m, entry).catch(() => false);
@@ -364,7 +481,10 @@ function createRelease(ctx) {
         if (!!entry.merged !== merged) { entry.merged = merged; changed = true; }
       }
       const everybody = m.agents.every((a) => a.ws === m.lead || a.released || !ready(a.ws));
-      if (over(m) && m.status !== 'stopped' && !m.tidied && everybody) {
+      if (over(m) && m.status !== 'stopped' && !m.tidied && everybody && early()) {
+        stale.set(id, first.until);
+        wait(first.until);
+      } else if (over(m) && m.status !== 'stopped' && !m.tidied && everybody) {
         const set = settingsOf(m);
         m.tidied = true;
         changed = true;
@@ -373,14 +493,18 @@ function createRelease(ctx) {
           // A terminal of the user is open there, or an agent is being woken: it is in use.
           const list = await app.sessions.list();
           if (list.some((s) => s.workspaceId === entry.ws) || waking.has(entry.ws) || !await isMerged(m, entry).catch(() => false)) continue;
-          try {
-            await app.workspaces.archive(entry.ws);
-            log(m, 'archived', { member: ref(m, entry.ws), by: 'server', branch: (app.workspaces.get(entry.ws) || {}).branch || null });
-          } catch (e) { console.error(`[crews] archive of ${entry.name}: ${e.message}`); }
+          await archive(m, entry);
         }
       }
       if (changed && missions.peek(id)) missions.touch(m);
     }
+  }
+  async function archive(m, entry) {
+    try {
+      await app.workspaces.archive(entry.ws);
+      log(m, 'archived', { member: ref(m, entry.ws), by: 'server', branch: (app.workspaces.get(entry.ws) || {}).branch || null });
+      return true;
+    } catch (e) { console.error(`[crews] archive of ${entry.name}: ${e.message}`); return false; }
   }
   function branchMoved(ws) {
     for (const m of missions.all()) {
@@ -421,11 +545,15 @@ function createRelease(ctx) {
           ({ session } = await app.workspaces.terminal(id, Object.assign({}, options, {
             resume: true, conversation: memory.conversation, account: memory.account || undefined, prompt: line || undefined
           })));
-        } catch (e) { console.error(`[crews] ${entry.name} could not continue its conversation: ${e.message}`); }
+        } catch (e) {
+          if (noStart(e)) throw e; // a new conversation would be refused as well
+          console.error(`[crews] ${entry.name} could not continue its conversation: ${e.message}`);
+        }
       }
       const how = session ? 'conversation' : 'briefing';
       if (!session) await app.workspaces.terminal(id, Object.assign({}, options, { prompt: briefing() }));
       Object.assign(entry, { released: null, merged: false, idleSince: null, wokenAt: Date.now(), toldAt: null });
+      delete entry.wakeWaits;
       log(m, 'woken', { member: ref(m, id), by: ref(m, by), how, task });
       if (session) proveResumed(m, entry, session, { options, briefing, by, task });
       missions.touch(m);
@@ -448,7 +576,8 @@ function createRelease(ctx) {
         if (!s || alive(s)) continue;
         if (s.state !== 'error' || releasing.has(id) || entry.released || !ready(id)) return;
         await app.sessions.end(session);
-        await app.workspaces.terminal(id, Object.assign({}, options, { prompt: briefing() }));
+        // It takes the place of the one that just ended: the machine has let it in already.
+        await app.machine.as({ kind: 'agent', force: true }, () => app.workspaces.terminal(id, Object.assign({}, options, { prompt: briefing() })));
         for (const d of given(m, entry)) if (d.state === 'open') d.updatedAt = Date.now();
         log(m, 'woken', { member: ref(m, id), by: ref(m, by), how: 'briefing', task });
         missions.touch(m);
@@ -575,7 +704,7 @@ function createRelease(ctx) {
     const crew = crews.peek(m.crew);
     const spec = dispatch.specOf(crew, entry) || entry.memory;
     if (!spec) throw refuse(409, 'crew.memberGone', 'that member is no longer in the crew');
-    if (isOpen(m) && crew) missions.needSlot(crew);
+    if (isOpen(m) && crew) missions.needSlot(crew, m.company);
     entry.awake = true; // holds its slot from now on
     const options = { agent: spec.agent, model: spec.model, permission: spec.permission };
     try {
@@ -591,12 +720,23 @@ function createRelease(ctx) {
   }
 
   // A message or a task from the user to one released agent wakes it: what was sent is typed in
-  // once the agent waits.
+  // once the agent waits. Where there is no room for it now (the machine, a cap, a limit of the
+  // crew) its card says why it waits, and it is tried again while the message is there.
+  function wakeForMessage(m, entry) {
+    const waits = Object.assign({ code: null, message: '', params: {} }, entry.wakeWaits, { tried: Date.now() });
+    entry.wakeWaits = waits;
+    wakeByUser({ id: m.id, ws: entry.ws }).catch((e) => {
+      if (mayPass(e)) entry.wakeWaits = Object.assign(waits, { code: codeOf(e), message: e.message, params: (e.extra && e.extra.params) || {} });
+      else { delete entry.wakeWaits; console.error(`[crews] ${e.message}`); }
+      if (missions.peek(m.id)) missions.touch(m);
+      kick();
+    });
+  }
   messages.onSend((x) => {
     if (x.from !== 'human' || x.to === 'all' || x.recipients.length !== 1 || /^crew\./.test(x.code || '')) return;
     const id = x.recipients[0].id;
     const m = missions.all().find((y) => { const e = entryOf(y, id); return e && e.released && !reopened.has(id); });
-    if (m && ready(id)) wakeByUser({ id: m.id, ws: id }).catch((e) => console.error(`[crews] ${e.message}`));
+    if (m && ready(id)) wakeForMessage(m, entryOf(m, id));
   });
 
   // ---- for the rest of the module --------------------------------------------
@@ -610,13 +750,34 @@ function createRelease(ctx) {
     kick();
   }
 
+  // An agent that is not needed again: the chief of a company, once its cycle is over.
+  // False: no mission knows it any more.
+  function retire(ws) {
+    const found = entries(ws);
+    for (const { m, entry } of found) {
+      if (entry.retired) continue;
+      entry.retired = Date.now();
+      stale.set(m.id, 0);
+      missions.touch(m);
+    }
+    kick();
+    return found.length > 0;
+  }
+
   const entries = (ws) => missions.all().map((m) => ({ m, entry: entryOf(m, ws) })).filter((x) => x.entry);
 
   app.keepStopped.add((ws) => leftovers.some((x) => x.ws === ws) || entries(ws).some(({ m, entry }) => (entry.released && !reopened.has(ws)) ||
-    (isOpen(m) && !isLead(m, entry) && !entry.awake && settingsOf(m).after !== null && !needed(m, entry))));
+    (!early() && isOpen(m) && !isLead(m, entry) && !entry.awake && settingsOf(m).after !== null && !needed(m, entry))));
   // An agent that leaves because it was asked to is no news.
   app.quietFinish.add((ws) => releasing.has(ws));
 
+  // Where the last start left off; and missions that ended before the server knew of all this.
+  const old = missions.all().filter((m) => over(m) && !m.over);
+  for (const m of old) endedAt(m, true);
+  if (old.length) missions.persist();
+  for (const m of missions.all()) if ((m.over && m.tidied === false) || m.agents.some((a) => a.retired && a.released)) stale.set(m.id, 0);
+
+  app.machine.onChange(kick); // room again for who waits to be woken
   app.events.on('sessions', kick);
   app.events.on('message', kick);
   app.events.on('check-run', kick);
@@ -625,7 +786,7 @@ function createRelease(ctx) {
   app.events.on('git', ({ ws } = {}) => { if (ws) branchMoved(ws); });
 
   return {
-    sweep, kick, asleep, wake, doneBy, byLead, one, several, wakeByUser, many, entries, endedAt, sessionHold,
+    sweep, kick, asleep, wake, doneBy, byLead, one, several, wakeByUser, many, entries, endedAt, sessionHold, retire, firstView, keep, dismissFirst,
     reopened: (ws) => reopened.has(ws),
     releasing: (ws) => releasing.has(ws),
     // Wait until nobody of `m` is being closed.
@@ -639,7 +800,8 @@ function createRelease(ctx) {
       return {
         released: gone ? Object.assign({}, entry.released, { by: ref(m, entry.released.by) }) : null,
         idleSince: gone ? null : entry.idleSince || null, releaseAt: gone ? null : v.due, releaseHold: gone ? null : v.hold,
-        merged: gone && !!entry.merged && ready(entry.ws)
+        merged: gone && !!entry.merged && ready(entry.ws),
+        wakeWaits: gone && entry.wakeWaits && entry.wakeWaits.code ? { code: entry.wakeWaits.code, message: entry.wakeWaits.message, params: entry.wakeWaits.params } : null
       };
     },
 

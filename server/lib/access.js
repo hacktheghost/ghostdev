@@ -169,6 +169,7 @@ GET /fanout GET /fanout/get POST /fanout/create POST /fanout/pick POST /fanout/r
 POST /messages/read POST /pastes/remove
 GET /crews/roster POST /crews/create POST /crews/update POST /crews/delete POST /crews/assign
 POST /crews/missions/stop POST /crews/missions/resume POST /crews/missions/remove POST /crews/missions/release
+GET /crews/release/first POST /crews/release/keep POST /crews/release/dismiss
 GET /companies/templates GET /companies/report POST /companies/preview
 POST /companies/create POST /companies/setup POST /companies/update POST /companies/delete
 POST /companies/pause POST /companies/resume POST /companies/kill POST /companies/cycle POST /companies/plan/decide POST /companies/message

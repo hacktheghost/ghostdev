@@ -33,6 +33,7 @@ export function initCrews() {
     { needs: 'owner', label: t('or_crAssignMission'), icon: 'or-crew', action: () => assign({ projectId: row.id }) },
     { label: t('or_crTitle'), icon: 'or-crew', action: () => openCrews({ tab: 'missions', project: row.id }) },
   ]));
+  noticeOpeners.push((n) => { if (n.code !== 'crew.releaseSoon') return false; openUnused(); return true; });
   // What asks for a decision, or says how a mission ended, is answered in its office.
   noticeOpeners.push((n) => {
     if (!/^(crew\.approve$|mission\.)/.test(n.code || '') || !data.missions.has(n.params?.mission)) return false;

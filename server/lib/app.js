@@ -205,7 +205,7 @@ function createApp(cfg, version, options = {}) {
     const model = (record.usage && record.usage.model) || (seen && seen.model) || record.model;
     return models.quota(record.agent, model, { account: record.account || 'default' });
   };
-  const sessions = createSessions({ observe: (list) => restore.observe(list), closing: (name) => restore.closing(name), quitOf: (id) => trait(id, 'quit'), tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish, handedOver: succeeded.of, needsUser: needsUser.of, frozenOf: guard.frozen,
+  const sessions = createSessions({ observe: (list) => restore.observe(list), closing: (name) => restore.closing(name), quitOf: (id) => trait(id, 'quit'), tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish, handedOver: succeeded.of, needsUser: needsUser.of, frozenOf: guard.frozen, closed: guard.closed,
     agentLogs, screenOf: (id) => trait(id, 'screen'), onPrompt: hooks.turnStarted, limitOf,
     // A Qwen session stopped on a quota sentence: its usage view marks the limit reached.
     onLimit: (record, text) => { const def = agents.get(record.agent); const base = def && agents.traits.family(def); if (base && base.id === 'qwen' && !def.modelProvider) qwenUsage.hit(text, record.model); } });

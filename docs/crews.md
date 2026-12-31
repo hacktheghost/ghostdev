@@ -56,13 +56,17 @@ The lead is told in one line, with the number of uncommitted files. You are not 
 
 **By hand.** In the mission view: "Release" and "Wake" on each card, "Release finished" and "Release all" for the mission. The lead has `ghostdev crew release <name>`, `--finished` or `--all`. Neither closes an agent at work unless you confirm (`--force`), which cancels its open tasks.
 
-**Waking.** Delegating to a released agent wakes it; so does "Wake", or a message from you to it. It starts in the same workspace, in the same conversation when its CLI can resume an exact one ([resume.md](resume.md)); otherwise, or if the CLI refuses that conversation in its first ten seconds, in a new one with a briefing that lists what it had done. Waking needs a free place (`maxActive`) but does not count as another agent started.
+**Waking.** Delegating to a released agent wakes it; so does "Wake", or a message from you to it. It starts in the same workspace, in the same conversation when its CLI can resume an exact one ([resume.md](resume.md)); otherwise, or if the CLI refuses that conversation in its first ten seconds, in a new one with a briefing that lists what it had done. Waking needs a free place (`maxActive`, and the company's own limit) but does not count as another agent started.
 
-**How a session ends.** An agent at an empty prompt is asked to leave with its CLI's own command (`/exit` in Claude Code and Antigravity; `/quit` in Codex, Gemini CLI, Qwen Code and Kiro) and has five seconds; then the session is closed. Other agents, and any that is at work when you force it, are just closed. Your own shells in that workspace are not touched.
+A wake is a start like any other: the [resource guard](machine-guard.md) may refuse it, and so may the cap of a [model provider](providers.md#caps). "Wake" then says why, with **Start anyway** where the guard allows it. A delegation waits in the queue when the machine is the reason. When it was a message from you, the message is kept, the agent's card says why it is not woken yet, and it is tried again every ten seconds.
+
+**How a session ends.** An agent at an empty prompt is asked to leave with its CLI's own command (`/exit` in Claude Code and Antigravity; `/quit` in Codex, Gemini CLI, Qwen Code and Kiro) and has five seconds; then the session is closed. Other agents, any that is at work when you force it, and one the resource guard has frozen, are just closed. Your own shells in that workspace are not touched.
 
 **Merged workspaces.** A released agent whose branch is contained in the lead's branch or in the base, with nothing uncommitted, is marked "merged: can be archived". When a mission finishes (`done` or `failed`), those are archived as the settings say, unless a terminal is open there. Archiving keeps the folder and the branch. Nothing is ever deleted.
 
 **After a server restart** the time goes on from where it was. Members that had finished are not offered to be resumed.
+
+**The first hour on a server that already had missions.** The first time a version that does all this starts, nothing is closed or archived by itself for 60 minutes. You get one notice that says who would be closed and when, and the same list stands above "Not in use" and "Crews" until the hour is over or you press "Understood". **Keep** on a crew sets both its times to never; "Undo", or the crew editor, brings them back. Closing by hand works during that hour. Restarting the server does not start it again. A new server has no such hour.
 
 ### Not in use
 

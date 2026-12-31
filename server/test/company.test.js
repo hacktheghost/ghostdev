@@ -304,6 +304,30 @@ test('the workspace of the chief is archived after its cycle', async () => {
   await waitFor(async () => (await t.ws(chief.id)).status === 'archived', { what: 'the archived workspace' });
   const { cycles } = await t.get(`/companies/cycles?id=${c.id}`);
   assert.deepStrictEqual([cycles.length, cycles[0].status, cycles[0].left.length], [1, 'closed', 2]);
+  // The release of the crews did it: once, and the place it took is free.
+  const m = (await t.get('/crews/missions')).find((x) => x.lead === chief.id);
+  const row = m.members.find((r) => r.ws === chief.id);
+  assert.deepStrictEqual([row.released.rule, row.released.by, m.sessionsClosed], ['mission', 'server', 1]);
+  const { entries } = await t.get(`/crews/missions/activity?id=${m.id}`);
+  assert.deepStrictEqual(['released', 'archived'].map((type) => entries.filter((e) => e.type === type).length), [1, 1]);
+  assert.strictEqual((await get(c)).budget.active, 0);
+});
+
+test('a finished mission of a company: its agents are released once, and count no more', async () => {
+  const c = await company({ autonomy: 'acts' });
+  await post('/crews/update', { id: c.eng.id, release: { leadAfter: 0 } });
+  const chief = await cycle(c);
+  await t.ok(chief.do('assign', plan(c)));
+  await t.ok(chief.do('submit', { text: 'Go.' }));
+  const v = await until(c, (x) => x.cycle.items[0].mission, 'the mission');
+  const { mission } = v.cycle.items[0];
+  await waitFor(async () => (await t.mission(mission)).lead, { what: 'its lead' });
+  await finish(mission);
+  const m = await waitFor(async () => { const x = await t.mission(mission); return x.members.every((r) => !r.ws || r.released) && x; }, { what: 'everybody released', timeout: 30000 });
+  assert.strictEqual(m.sessionsClosed, 1);
+  assert.strictEqual((await t.get(`/crews/missions/activity?id=${mission}`)).entries.filter((e) => e.type === 'released').length, 1);
+  assert.strictEqual((await t.ws(m.lead)).status, 'ready', 'a member keeps its workspace');
+  await waitFor(async () => (await get(c)).budget.active === 0, { what: 'nobody at work' });
 });
 
 test('the command: the chief inside its cycle, the user outside', async () => {

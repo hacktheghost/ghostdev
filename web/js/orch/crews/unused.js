@@ -14,6 +14,7 @@ import * as wb from '../../workbench/index.js';
 import { button, minutesText, option, stateBlock } from '../ui.js';
 import { errorText, failText } from '../text.js';
 import * as data from './data.js';
+import { createFirst } from './first.js';
 import { openOffice } from './office.js';
 import { openCrewView } from './views.js';
 
@@ -91,11 +92,12 @@ function unusedView(root) {
   const all = button('', () => close(rows, all), { kind: 'danger' });
   all.dataset.act = 'close-all';
   const body = h('div', { class: 'cr-page' });
+  const first = createFirst();
   root.append(
     h('div', { class: 'or-head' },
       h('div', { class: 'or-head-text' }, h('h2', { class: 'or-title', text: t('or_unTitle') }), h('p', { class: 'or-meta cr-unused-note', text: t('or_unNote') })),
       h('div', { class: 'or-head-tools' }, h('label', { class: 'cr-unused-for', for: 'cr-unused-for' }, h('span', { class: 'muted', text: t('or_unFor') }), threshold), all)),
-    body);
+    first.el, body);
 
   function rowFor(row) {
     const why = row.why === 'finished' ? t('or_unFinished', { title: row.missionTitle }) : row.why === 'mission-over' ? t('or_unOver', { title: row.missionTitle }) : '';
@@ -133,5 +135,5 @@ function unusedView(root) {
   const clock = setInterval(() => { if (!document.hidden) paint(); }, 30000);
   paint();
   load();
-  return { destroy() { views.delete(paint); off(); clearInterval(clock); } };
+  return { destroy() { views.delete(paint); first.destroy(); off(); clearInterval(clock); } };
 }

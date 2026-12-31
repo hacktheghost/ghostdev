@@ -69,7 +69,7 @@ function createMissions(ctx) {
     for (const m of missions.values()) {
       if (!isOpen(m) || (crew && m.crew !== crew) || (company && !(m.company && m.company.id === company))) continue;
       if (!m.lead) starting++;
-      else if (!m.leadGone) seen.add(m.lead);
+      else if (!m.leadGone && !(entryOf(m, m.lead) || {}).released) seen.add(m.lead);
       for (const d of m.delegations) {
         if (d.state === 'open') seen.add(d.ws);
         else if (d.state === 'starting') { if (d.ws) seen.add(d.ws); else starting++; }
@@ -126,7 +126,7 @@ function createMissions(ctx) {
     const facts = id ? parts.presence.of(id) : Object.assign({}, parts.presence.of(null),
       starting ? { state: 'starting', stateSource: 'mission', agentRunning: false } : { state: 'not-started', stateSource: 'mission', agentRunning: false });
     const count = id ? counts(id) : { unread: 0, queued: 0 };
-    const use = id ? parts.release.of(m, entry) : { released: null, idleSince: null, releaseAt: null, releaseHold: null, merged: false };
+    const use = id ? parts.release.of(m, entry) : { released: null, idleSince: null, releaseAt: null, releaseHold: null, merged: false, wakeWaits: null };
     if (use.released && ws && ws.status === 'ready') Object.assign(facts, { state: 'released', stateSource: 'mission', agentRunning: false, session: null });
     return Object.assign({
       member, name: entry ? entry.name : crewMember.name, role: entry ? entry.role : crewMember.role,

@@ -605,7 +605,10 @@ See [crews.md](crews.md).
 | `POST /crews/missions/stop`, `/resume`, `/remove` | `{ id }` |
 | `POST /crews/missions/release` | `{ id, which: "finished" or "all", force? }` |
 | `POST /crews/members/release` | `{ id, ws, force? }`: `id` is the mission |
-| `POST /crews/members/wake` | `{ id, ws }` |
+| `POST /crews/members/wake` | `{ id, ws }`. 409 `machine.*`, `provider.*` or `crew.limit.*` when there is no room |
+| `GET /crews/release/first` | The first hour on a server that had missions: `{ until, crews: [{ crew, name, kept, agents: [{ name, ws, lead, mission, title, session, at, hold }] }] }`; `until` is null when there is nothing to say |
+| `POST /crews/release/keep` | `{ crew, keep? }`: never release its agents by itself (`keep: false` undoes it) |
+| `POST /crews/release/dismiss` | `{}`: put that list away |
 | `GET /sessions/unused` | `minutes` (5 to 10080, default 60): how long an agent outside a crew must have been idle |
 | `POST /sessions/unused/close` | `{ sessions: [name], minutes? }` |
 | `GET /crews/requests` | `mission` |

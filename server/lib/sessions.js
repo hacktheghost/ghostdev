@@ -60,7 +60,7 @@ function exitState(record) {
 // `inspector` (inspector.js) finds Claude in the panes of sessions that were not started here.
 // `changed()` is called after an action that alters the list, so that clients hear soon.
 function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed, quietFinish = () => false, handedOver = () => false, needsUser = () => null,
-  observe = async () => {}, closing = () => {}, quitOf = () => null, agentLogs = null, screenOf = () => null, onPrompt = () => {}, onLimit = () => {}, limitOf = () => null, frozenOf = () => null }) {
+  observe = async () => {}, closing = () => {}, quitOf = () => null, agentLogs = null, screenOf = () => null, onPrompt = () => {}, onLimit = () => {}, limitOf = () => null, frozenOf = () => null, closed = () => {} }) {
   const screens = createScreens(tmux.captureMany);
   const activity = createActivity();
   const wasWorking = new Map(); // session -> its screen said it was working
@@ -254,6 +254,7 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
 
   // The session is over for ghostdev, whether or not the terminal backend still had it.
   async function forget(s) {
+    closed(s);
     hooks.drop(s);
     if (launches.get(s)) {
       await launches.remove(s);
@@ -274,7 +275,8 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
     if (seen && onlyIdle && (seen.state === 'busy' || seen.state === 'perms')) return { closed: false, asked: false, exited: false };
     if (seen && onlyIdle && await draft(s, 'unread')) return { closed: false, asked: false, exited: false };
     const record = launches.get(s);
-    const quit = seen && seen.state === 'input' && running(record) ? quitOf(record.agent) : null;
+    // One the guard has frozen reads nothing: it is closed as it is, not woken up for it.
+    const quit = seen && seen.state === 'input' && !seen.frozen && running(record) ? quitOf(record.agent) : null;
     let asked = false, exited = false;
     if (quit) {
       closing(s); // where the session ends with its program, it is not a lost one

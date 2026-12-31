@@ -42,11 +42,13 @@ function createCrewSystem({ app, board, messages, valid }) {
     app, crews, missions, messages, roles,
     conclude: (ws, text) => dispatch.conclude(ws, text),
     kickQueue: () => dispatch.kick(),
-    // An agent of a company is no longer in use. The chief changed nothing and there is one per
-    // cycle: its workspace is archived. Members keep theirs, with the branch the user may want.
+    // An agent of a company is no longer in use: release.js decides, as for every crew. The chief
+    // changed nothing and there is one per cycle: its workspace is archived too.
     unused(ws, { role }) {
-      const found = role === 'chief' ? app.workspaces.get(ws) : null;
-      if (found && found.status === 'ready') app.workspaces.archive(ws).catch((e) => console.error(`[companies] archiving the chief's workspace: ${e.message}`));
+      if (role !== 'chief') { release.kick(); return; }
+      if (release.retire(ws)) return;
+      // Its mission was removed from the list.
+      if ((app.workspaces.get(ws) || {}).status === 'ready') app.workspaces.archive(ws).catch((e) => console.error(`[companies] archiving the chief's workspace: ${e.message}`));
     }
   });
   Object.assign(missions.parts, { dispatch, presence, pressure: createPressure({ app, crews, missions, dispatch }), company: companies.forMissions });
@@ -116,6 +118,10 @@ function createCrewSystem({ app, board, messages, valid }) {
   post('/crews/missions/release', release.several);
   post('/crews/members/release', release.one);
   post('/crews/members/wake', release.wakeByUser);
+  // The first hour on a server that had missions before it knew of releases.
+  get('/crews/release/first', release.firstView);
+  post('/crews/release/keep', release.keep);
+  post('/crews/release/dismiss', release.dismissFirst);
   get('/sessions/unused', unused.list);
   post('/sessions/unused/close', unused.close);
 

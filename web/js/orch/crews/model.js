@@ -50,6 +50,12 @@ export function useView(row) {
   if (row.releaseAt) return { kind: 'closes', at: row.releaseAt };
   return row.idleSince && row.releaseHold === 'never' ? { kind: 'idle', at: row.idleSince } : null;
 }
+/** What the first hour of a server says of one crew to say: { soon: [{ name, at }], later: how many whose work is not finished }. */
+export function outlook(crew) {
+  const soon = crew.agents.filter((a) => a.at).sort((a, b) => a.at - b.at);
+  return { soon, later: crew.agents.filter((a) => !a.at && a.hold !== 'never').length };
+}
+
 /** What can be done about its session: 'release', 'wake' or null. The lead of an open mission stays. */
 export function sessionAction(row, mission) {
   if (!row?.ws || row.state === 'archived' || row.state === 'removed' || row.state === 'starting') return null;

@@ -201,3 +201,61 @@ test('ghostdev machine: what an agent may see, and what is the user\'s', { skip 
   const id = incidents.out.split('\n').find((l) => /emergency/.test(l)).split(' ')[0];
   assert.match((await cli(null, ['machine', 'incidents', id]).done).out, /freeze builder/);
 });
+
+test('released while frozen: closed as it is, nothing of it stays, and it is woken when there is room', { skip }, async () => {
+  const { mission, lead } = await t.assign(await t.squad());
+  const { who } = await t.hand(lead, 'builder', 'a piece');
+  await t.ok(t.report(who, 'built it', { uncommitted: true }));
+  const pid = await waitFor(() => agentPid(who.session));
+  await waitFor(async () => (await t.row(mission.id, 'builder')).idleSince, { what: 'the end of its turn' });
+  await guard.tick();
+  await t.ok(t.post('/machine/freeze', { session: who.session }));
+  assert.strictEqual(procState(pid), 'T');
+  const at = Date.now();
+  await t.ok(t.post('/crews/members/release', { id: mission.id, ws: who.id }));
+  assert.ok(Date.now() - at < 4000, `nobody waits for what a stopped program cannot answer: ${Date.now() - at} ms`);
+  await waitFor(() => procState(pid) === null, { what: 'its program to be gone, not left stopped' });
+  assert.strictEqual(guard.frozen(who.session), null);
+  assert.ok(!fs.existsSync(P.join(t.app().server.config.stateDir, 'run', who.session, 'frozen')));
+  assert.ok(!(await t.get('/machine')).sessions.some((s) => s.session === who.session), 'not counted');
+  await guard.tick();
+  assert.strictEqual((await t.mission(mission.id)).paused, false);
+
+  await set({ memAvailable: 1500 });
+  refusal(await t.post('/crews/members/wake', { id: mission.id, ws: who.id }), 409, 'machine.contain');
+  assert.ok((await t.row(mission.id, 'builder')).released, 'as it was');
+  await t.ok(t.post('/messages/send', { to: who.id, body: 'one more thing' }));
+  const row = await waitFor(async () => { const r = await t.row(mission.id, 'builder'); return r.wakeWaits && r; }, { what: 'why it waits' });
+  assert.deepStrictEqual([row.wakeWaits.code, !!row.released], ['machine.contain', true]);
+  await set({});
+  const back = await waitFor(async () => { const r = await t.row(mission.id, 'builder'); return !r.released && r; }, { what: 'woken when there is room', timeout: 30000 });
+  assert.strictEqual(back.wakeWaits, null);
+  await waitFor(async () => (await t.get('/messages?limit=500')).find((m) => m.body === 'one more thing').recipients[0].deliveredAt, { what: 'the message typed in', timeout: 30000 });
+});
+
+test('a frozen session whose terminal is gone leaves no stopped program behind', { skip }, async () => {
+  const who = await t.make('gone', { prompt: 'hello' });
+  const pid = await waitFor(() => agentPid(who.session));
+  await guard.tick();
+  await t.ok(t.post('/machine/freeze', { session: who.session }));
+  t.box.tmux('kill-session', '-t', `=${who.session}`); // not by the server
+  await until(() => !guard.frozen(who.session), 'the guard to notice');
+  await waitFor(() => procState(pid) === null, { what: 'its program to end' });
+});
+
+test('an agent that is being released is not frozen', { skip }, async () => {
+  await set({ memTotal: 65536, memAvailable: 60000 }); // past what is held for those started before
+  const [stays, leaves] = [await t.make('stays', { prompt: 'busy:600' }), await t.make('leaves', { prompt: 'busy:600' })];
+  await waitFor(() => agentPid(stays.session) && agentPid(leaves.session));
+  let leaving = true;
+  guard.provide({ owner: (ws) => (ws === leaves.id ? { leaving } : null) });
+  await set({ memAvailable: 500 });
+  await until(() => guard.frozen(stays.session), 'the one that stays to be frozen');
+  await new Promise((r) => setTimeout(r, 3500)); // the time between two
+  await guard.tick();
+  assert.strictEqual(guard.frozen(leaves.session), null);
+  leaving = false;
+  await until(() => guard.frozen(leaves.session), 'the other, once it is not');
+  await set({});
+  await until(() => !guard.frozen(stays.session) && !guard.frozen(leaves.session), 'both to go on');
+});

@@ -5,6 +5,7 @@ import { t } from '../../i18n/index.js';
 import { durationText, minutesText, when } from '../ui.js';
 import { activityView, buildTree, flattenTree, messagePreview, sessionAction, toolView, useView } from './model.js';
 import { ago, portrait, roleName, rowView, stateText } from './ui.js';
+import { errorText } from '../text.js';
 import { refName, releaseWhy } from './sentences.js';
 
 export const MARKS = { queued: 'or_cd_queued', delivered: 'or_cd_delivered', read: 'or_cd_read', undeliverable: 'or_cd_undeliverable' };
@@ -59,6 +60,7 @@ function content(node, incoming, api) {
       view.state === 'background' && row.background > 0 ? h('span', { class: 'muted', text: t(row.background === 1 ? 'or_crBackgroundOne' : 'or_crBackground', { n: row.background }) }) : null,
       row.detail && !tool && view.state !== 'not-started' ? h('span', { class: 'muted cr-clip', title: row.detail, text: row.detail }) : null),
     useLine(row),
+    row.wakeWaits ? h('div', { class: 'cr-line cr-waiting', 'data-waits': row.wakeWaits.code, text: t('or_crWakeWaits', { why: errorText(row.wakeWaits) }) }) : null,
     waiting ? h('div', { class: 'cr-line cr-waiting', text: t('or_cwd_' + waiting.state) + ': ' + waiting.title }) : null,
     row.task ? h('div', { class: 'cr-line cr-task' },
       h('button', { type: 'button', class: 'cr-link', 'data-act': 'task', text: row.task.title, title: row.task.title, onclick: () => api.task(row.task.id) }),

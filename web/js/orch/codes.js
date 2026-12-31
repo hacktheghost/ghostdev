@@ -383,7 +383,7 @@ export function codeText(code, params, x) {
 }
 
 /** An API error: { code, params, message }. */
-export const errorText = (e, x) => codeText(e?.code, e?.params, x) || e?.message || String(e);
+export const errorText = (e, x) => codeText(e?.code, e?.params, x) || refusalText(e, x) || e?.message || String(e);
 
 /** The translated sentence for an error's code, or null. */
 export const knownText = (e, x) => codeText(e?.code, e?.params, x);
@@ -423,6 +423,11 @@ export function noticeText(n, x) {
     const vars = { title: p.title, from: p.from, to: p.to };
     if (n.code === 'crew.approve') return p.from && p.to ? say(x.t(crew[n.code], vars), x.t('or_nApproveBody', vars)) : null;
     return say(x.t(crew[n.code], vars), n.body);
+  }
+  if (n.code === 'crew.releaseSoon' && p.until) {
+    const due = (p.crews || []).filter((c) => c.agents.length).map((c) => `${c.name}: ${x.list(c.agents.map((a) => x.t('or_fiAt', { name: a.name, time: x.date(a.at, undefined) })))}.`);
+    return say(x.t('or_fiTitle'), [x.t('or_nReleaseSoon', { time: x.date(p.until, undefined) }), ...due,
+      p.later ? x.t(p.later === 1 ? 'or_fiLaterOne' : 'or_fiLater', { n: p.later }) + '.' : ''].filter(Boolean).join(' '));
   }
   if (/^company\./.test(n.code || '') && p.name) return companyNotice(n, p, x, say);
   // Core notices: the title stays (a workspace or session name); `detail` is the agent's own words.
