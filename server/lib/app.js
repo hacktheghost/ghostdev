@@ -17,6 +17,7 @@ const { createLaunches, SESSION_RE } = require('./launches');
 const { createLauncher } = require('./launch');
 const { createAgents } = require('./agents');
 const { createAgentVersions } = require('./agent-versions');
+const { createSoftware } = require('./software');
 const { registerAbout } = require('./about');
 const { createProjects } = require('./projects');
 const { createWorkspaces } = require('./workspaces');
@@ -225,6 +226,8 @@ function createApp(cfg, version, options = {}) {
   registerFiles(router.route, cfg, { isBlockedAddress: options.isBlockedAddress || isBlockedAddress, reveal });
   const agentVersions = createAgentVersions({ cfg, agents, resolvePath, terminal: tmux, events,
     sessionsOf: (id) => launches.all().filter((r) => r.agent === id && r.exitCode === null).map((r) => r.session) });
+  const software = createSoftware({ cfg, store, events, notices, agents, agentVersions, guard, sessions: () => sessions.list(), launches, resolvePath, options: options.software });
+  software.routes(router.route);
   registerWork(router.route, { cfg, agents, agentVersions, models, projects, workspaces, gitStats, changed: () => { sessions.refresh(); poke(); } });
   registerAbout(router.route, { cfg, version, agentVersions, terminal: tmux });
   accounts.routes(router.route);
@@ -255,7 +258,7 @@ function createApp(cfg, version, options = {}) {
     routes: router.routes,
     modules,
     // Parts used by the tests.
-    parts: { providers, store, events, workspaces, projects, sessions, launches, tracker, hooks, monitor, tmux, restore, keepAwake, guard },
+    parts: { software, providers, store, events, workspaces, projects, sessions, launches, tracker, hooks, monitor, tmux, restore, keepAwake, guard },
     async start(port, gateway = null) {
       front = { origin: `http://127.0.0.1:${port}`, gateway: !!gateway, cookie: gateway ? gateway.cookie() : '', wsPort: typeof tmux.wsPort === 'function' ? tmux.wsPort : () => tmux.wsPort || 0 };
       baseUrl = options.hookBase || loopbackBase(cfg.bind, port);
@@ -269,6 +272,9 @@ function createApp(cfg, version, options = {}) {
       await guard.start().catch((e) => console.error(`[guard] ${e.stack || e}`));
       if (stopping) return;
       monitor.start();
+      // Before agents are brought back too: a copy that was being changed when the server went down.
+      await software.begin().catch((e) => console.error(`[software] ${e.stack || e}`));
+      if (stopping) return;
       bringBack();
     },
     stop() {
@@ -280,7 +286,7 @@ function createApp(cfg, version, options = {}) {
         workspaces.stop();
         fileChanges.stop();
         usage.stop();
-        flushing.push(agentVersions.setup.stop());
+        flushing.push(software.stop(), agentVersions.setup.stop());
         accounts.stop();
         providers.stop();
         sharedTty.stop();

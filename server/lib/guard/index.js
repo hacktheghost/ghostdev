@@ -97,6 +97,7 @@ function createGuard({ cfg, store, events, notices, launches, workspaces, termin
   const incidents = createIncidents({ stateDir: cfg.stateDir, now, uptime: options.uptime });
   const admission = createAdmission({ now, learned: store.get('guardCosts') || {}, save: (costs) => store.set('guardCosts', costs) });
 
+  const holds = new Set();
   let machineDefaults = null, reading = null, state = { level: 'normal', reasons: [], since: 0, raw: 'normal' };
   let processes = new Map(), scannedAt = -Infinity, seen = [], outside = [];
   let timer = null, stopped = false, busy = null, told = '', favoured = false, listed = [], resting = false, started = false, spared = null;
@@ -387,6 +388,7 @@ function createGuard({ cfg, store, events, notices, launches, workspaces, termin
   function admit(ask = {}) {
     const here = context.getStore() || {};
     const full = Object.assign({}, ask, { kind: here.kind || ask.kind || 'agent', force: ask.force === true || here.force === true });
+    for (const fn of holds) { const held = fn(full); if (held) return Object.assign({ ok: false, bytes: 0, force: false }, held); }
     if (!machineDefaults) return { ok: true, bytes: 0 };
     return admission.decide(full, { level: state.level, reading, limits: limits(), enforce: acting(), heavy: outside.filter((j) => GROWING.has(j.kind)).length });
   }
@@ -485,6 +487,10 @@ function createGuard({ cfg, store, events, notices, launches, workspaces, termin
     onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
     onIncident: (fn) => { incidentListeners.add(fn); return () => incidentListeners.delete(fn); },
     // owner(workspaceId) -> { crew, crewId, mission, name, lead, paused } | null; queue() -> [{ kind, title, name, ... }]
+    // holds(ask) -> { code, message, params } or null: a reason that is not about resources (an
+    // agent that is being updated, lib/software). whenFree(agent, ms): waits for that to be over.
+    holds: (fn) => { holds.add(fn); },
+    whenFree: (agent, ms) => (guard.waiter ? guard.waiter(agent, ms) : Promise.resolve()),
     provide({ owner, queue, spare }) { if (owner) owners.add(owner); if (queue) queues.add(queue); if (spare) spares.add(spare); },
     heavy,
 
@@ -556,7 +562,7 @@ function createGuard({ cfg, store, events, notices, launches, workspaces, termin
 // For what is built without a guard (tests of single modules): lets everything in.
 const OPEN = Object.freeze({
   admit: () => ({ ok: true, bytes: 0 }), require: () => ({ ok: true, bytes: 0 }), as: (what, fn) => fn(), level: () => 'normal', paused: () => false,
-  frozen: () => null, provide() {}, onChange: () => () => {}, onIncident: () => () => {}, launchOptions: () => null
+  frozen: () => null, provide() {}, holds() {}, whenFree: async () => {}, onChange: () => () => {}, onIncident: () => () => {}, launchOptions: () => null
 });
 
 module.exports = { createGuard, OPEN };

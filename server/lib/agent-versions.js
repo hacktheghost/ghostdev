@@ -179,6 +179,12 @@ function createAgentVersions({ cfg, agents, resolvePath, terminal, events = null
 
   return {
     enabled,
+    known,
+    // { available, version, path, problem } of a built-in agent, and what the vendor replaced it with.
+    look: installedOf,
+    supersededOf,
+    npmLatest: (name) => npmLatest(base, name),
+    npmBase: base,
 
     // The installed version of a built-in, or null: what it takes to know which options it has.
     installed: async (def) => (def.setup ? (await installedOf(def)).version : null),

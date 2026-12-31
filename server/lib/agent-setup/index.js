@@ -36,6 +36,7 @@ function createAgentSetup({ cfg, agents, resolvePath, terminal, shells, events =
   const dirs = ownDirs(cfg.stateDir, platform);
   const runs = new Map(); // session -> run
   let stopped = false;
+  let runtimeGone = null;
 
   const emit = () => { if (events && !stopped) state().then((s) => events.emit('agent-setup', s)).catch((e) => logLimited('agent-setup', e)); };
   const runtime = createRuntime({ dirs, env: cfg.env, machine, resolvePath, changed: emit });
@@ -201,6 +202,7 @@ function createAgentSetup({ cfg, agents, resolvePath, terminal, shells, events =
         throw new HttpError(409, 'sessions are running on it', { code: 'agentRuntime.inUse', params: { agents: used.map((a) => a.name).join(', ') } });
       }
       await runtime.remove();
+      if (runtimeGone) await runtimeGone(); // the versions ghostdev keeps that ran on it
       await refresh();
       emit();
     } else throw new HttpError(400, 'action must be install, cancel or remove', { code: 'agentRuntime.action', params: {} });
@@ -209,10 +211,13 @@ function createAgentSetup({ cfg, agents, resolvePath, terminal, shells, events =
 
   return {
     preflight, prepare, state, refresh, runtime: runtimeAction,
+    // For lib/software, which installs without a terminal.
+    parts: { dirs, runtime, facts, machine, plan, engines },
     dismiss({ session } = {}) {
       if (runs.has(session)) { runs.delete(session); emit(); }
       return { ok: true };
     },
+    onRuntimeGone(fn) { runtimeGone = fn; },
     stop() { stopped = true; return runtime.cancel(); }
   };
 }

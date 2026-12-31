@@ -121,8 +121,9 @@ function killTree(child, { grace = 0, platform = process.platform, spawn: start 
 // `env` is merged over the server environment. encoding 'buffer' returns Buffers.
 // `hooks`: the command runs programs of the user's (git hooks), which a timeout has to reach on
 // Windows too. Not for every command: it costs one more process there.
+// `signal`: an AbortSignal that ends it, with everything it started.
 function run(cmd, args = [], options = {}) {
-  const { cwd, timeout = 60000, maxBuffer = 8 << 20, input, env, baseEnv = process.env, encoding = 'utf8', hooks = false, platform = process.platform } = options;
+  const { cwd, timeout = 60000, maxBuffer = 8 << 20, input, env, baseEnv = process.env, encoding = 'utf8', hooks = false, signal: abort = null, platform = process.platform } = options;
   return new Promise((resolve, reject) => {
     let child;
     try {
@@ -151,9 +152,12 @@ function run(cmd, args = [], options = {}) {
     const text = (list) => (encoding === 'buffer' ? Buffer.concat(list) : Buffer.concat(list).toString(encoding));
     child.stdout.on('data', collect(out));
     child.stderr.on('data', collect(err));
-    child.on('error', (e) => { clearTimeout(timer); reject(e); });
+    const aborted = () => stop(Object.assign(new Error(`${cmd} was cancelled`), { code: 'ABORT_ERR' }));
+    if (abort) { if (abort.aborted) aborted(); else abort.addEventListener('abort', aborted, { once: true }); }
+    const over = () => { clearTimeout(timer); if (abort) abort.removeEventListener('abort', aborted); };
+    child.on('error', (e) => { over(); reject(e); });
     child.on('close', (code, signal) => {
-      clearTimeout(timer);
+      over();
       if (failure) return reject(failure);
       resolve({ stdout: text(out), stderr: text(err), code: code !== null ? code : 128 + (os.constants.signals[signal] || 0) });
     });

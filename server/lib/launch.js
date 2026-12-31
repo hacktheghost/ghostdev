@@ -20,9 +20,10 @@ function assertCanLaunch(cfg) {
 
 // `settings` for this session only, in the one --settings '{...}' the CLI takes: folder trust
 // (agent-trust.js) may have put it there already.
-function addSettings(argv, settings) {
+// `at`: how many of argv name the program (node and a script are two).
+function addSettings(argv, settings, at = 1) {
   const i = argv.indexOf('--settings');
-  if (i < 0) { argv.splice(1, 0, '--settings', JSON.stringify(settings)); return; }
+  if (i < 0) { argv.splice(at, 0, '--settings', JSON.stringify(settings)); return; }
   argv[i + 1] = JSON.stringify(Object.assign(JSON.parse(argv[i + 1]), settings));
 }
 
@@ -116,14 +117,14 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
         const wantsMcp = hasMcp(workspaceId);
         const { argv, stdin, conversation } = await command(settingsFile, { pluginDir: files.skillDir, trustedDir, mcpFile: wantsMcp ? P.join(dir, MCP_FILE) : null });
         if (conversation) record.claudeSessionId = conversation;
-        if (signedIn.settings) addSettings(argv, signedIn.settings);
+        if (signedIn.settings) addSettings(argv, signedIn.settings, agent.start ? agent.start.length : 1);
         if (platform === 'win32') assertWindowsLaunch(agent, argv, stdin);
         const shared = { GHOSTDEV_SESSION: session, GHOSTDEV_WORKSPACE: workspaceId, GHOSTDEV_API: baseUrl() };
         const url = `${baseUrl()}/agent/mcp`;
         const mcp = wantsMcp ? { mcpServers: { ghostdev: { type: 'http', url, httpUrl: url, headers: { [HEADER]: record.agentToken } } } } : null; // httpUrl: Qwen Code's name for it
         await writeLaunchDir(dir, {
           cwd, label: agent.name, argv, stdin, setup, mcp, guard: guard && guard.launchOptions(session, agent.id),
-          env: Object.assign({}, signedIn.env, agentEnv({ url: baseUrl(), workspaceId, token: record.agentToken, path, files, stateDir: cfg.stateDir }), shared)
+          env: Object.assign({}, agent.startEnv, signedIn.env, agentEnv({ url: baseUrl(), workspaceId, token: record.agentToken, path, files, stateDir: cfg.stateDir }), shared)
         });
         Object.assign(record, { created: Date.now(), argc: argv.length, command: argv[0] || '' });
         launches.put(record); // before the agent runs, so that its first hook is accepted
