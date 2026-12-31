@@ -27,6 +27,8 @@ Mission states: `planning`, `running`, `review` (waiting for your approval, with
 
 `GHOSTDEV_CREW_MAX` (12) limits crew agents at work across all crews. A repeated brief and delegation loops are refused.
 
+A member on a [model provider](providers.md#permission-modes) has no auto mode: its `auto` edits without asking and asks you before commands. The editor says so beside the mode.
+
 With `autoAllowCrewCommands` on, an agent can run the project's checks, hand work to a member with a wider permission mode than its own lead, and write to other agents, all without asking. These limits and approvals are workflow guards, not security boundaries. Read [SECURITY.md](SECURITY.md#agents-running-without-asking).
 
 ## Closing agents that are no longer in use
@@ -44,7 +46,7 @@ Crews saved before these settings existed use the defaults.
 
 **During a mission** a member or helper is released `after` minutes from its last report, message or turn, once every task it was given is finished and reported. It is not released while:
 
-- it is in a turn, has background work, or shows a permission prompt or a question;
+- it is in a turn, has background work, or shows a permission prompt, a question or a [notice of its CLI](providers.md#notices-that-stop-the-cli);
 - work it delegated is unfinished, or another open task on the board is assigned to it;
 - a question it sent to you or to the lead has no answer (to you: any message with a question mark, or sent after its last report);
 - a message is on its way to it, or something is typed at its prompt and not sent;

@@ -89,15 +89,31 @@ for (const width of option('--width', '1440,390').split(',')) {
     '--sleep', '700', ...say('agents offered', `[...document.querySelectorAll('dialog[open] select option, dialog[open] [role=option], dialog[open] [role=radio], dialog[open] button')].map((e) => e.textContent.trim()).filter((x) => /DeepSeek/.test(x))`),
     '--eval', `(() => { const d = document.querySelector('dialog[open]'); const s = [...d.querySelectorAll('select')].find((x) => [...x.options].some((o) => o.value === 'deepseek')); if (s) { s.value = 'deepseek'; s.dispatchEvent(new Event('change', { bubbles: true })); return 'select'; } const b = [...d.querySelectorAll('button, [role=radio], label')].find((x) => /DeepSeek/.test(x.textContent)); b?.click(); return b ? 'button' : 'none'; })()`,
     '--wait', 'dialog[open] .ag-provider-note', '--sleep', '500', ...scroll('dialog[open] .ag-provider-note'),
+    '--eval', `(() => { const p = document.querySelector('#nw-permission'); p.value = 'auto'; p.dispatchEvent(new Event('change', { bubbles: true })); })()`, ...say('mode', text('dialog[open] .pv-mode')),
     ...say('note', text('dialog[open] .ag-provider-note')), ...fits('the new workspace', 'dialog[open]'), ...shot('pick'),
     '--eval', `document.querySelector('dialog[open]').close()`,
     '--eval', `import('/js/orch/crews/editor.js').then((m) => m.openCrewEditor(${JSON.stringify(crew.id)})).then(() => 1)`, '--wait', '.cr-editor .ag-provider-note', '--sleep', '500',
     ...say('member', `[...document.querySelectorAll('.cr-editor select[data-field$="agent"]')].map((s) => s.value)`), ...scroll('.cr-editor .ag-provider-note'), ...fits('the crew', '.cr-editor'), ...shot('crew')]);
   expect(`${width}: a new workspace offers DeepSeek, and says who is paid`, picked['agents offered']?.length > 0 && /DeepSeek/.test(picked.note), picked);
+  expect(`${width}: where the mode is chosen, it says that auto mode needs a Claude model`, /Claude model/.test(picked.mode || ''), picked.mode);
   expect(`${width}: a member of a crew is DeepSeek`, picked.member?.includes('deepseek'), picked.member);
 
   const ws = await api('POST', '/workspaces/create', { projectId: demo.id, name: `cheap ${width}`, agent: 'deepseek', prompt: 'hello' });
   await until('the session was counted', async () => (await api('GET', '/providers/spend?id=deepseek')).today.sessions.some((s) => s.id !== 'test'));
+
+  // ---- a notice stops its CLI ----
+  const held = await api('POST', '/workspaces/create', { projectId: demo.id, name: `held ${width}`, agent: 'deepseek', permission: 'auto', prompt: 'notice-billing' });
+  const heldSession = async () => (await api('GET', '/sessions')).find((s) => s.workspaceId === held.id && s.notice);
+  await until('the notice was seen', heldSession);
+  const { name } = await heldSession();
+  const waits = browse(width, ['--wait', '#topbar', '--sleep', '1200', ...say('row', `import('/js/sessions/labels.js').then((m) => m.sessionTooltip(${JSON.stringify(name)}))`),
+    '--eval', `import('/js/workbench/index.js').then((m) => { m.select(${JSON.stringify(held.id)}); m.openSession(${JSON.stringify(name)}); return 1; })`, '--sleep', '1200', ...shot('notice-terminal'),
+    '--eval', `document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC', key: 'c', altKey: true, bubbles: true }))`, '--sleep', '1500',
+    ...say('chat', text('.cv-banner.is-notice')), ...fits('the notice', '.cv'), ...shot('notice-chat')]);
+  expect(`${width}: a session at a notice says so, with its words`, /notice/.test(waits.row) && /changing auto mode/.test(waits.row), waits.row);
+  expect(`${width}: the chat shows the notice and the way to the terminal`, /billed as before/.test(waits.chat) && /terminal/i.test(waits.chat), waits.chat);
+  await api('POST', '/sessions/send', { s: name, enter: true });
+  await until('the turn went on', async () => (await api('GET', '/sessions')).some((s) => s.name === name && !s.notice && s.state === 'input'));
 
   // ---- the meter and the billing ----
   const meter = phone ? { button: '#more-limits', body: '#limits-body', pop: '#limits-pop' } : { button: '#usage-provider', body: '#usage-provider-body', pop: '#usage-provider-pop' };
@@ -133,7 +149,7 @@ for (const width of option('--width', '1440,390').split(',')) {
 
   // ---- removed, with its key ----
   await api('POST', '/crews/delete', { id: crew.id });
-  await api('POST', '/workspaces/delete', { id: ws.id, force: true }).catch(() => {});
+  for (const w of [ws, held]) await api('POST', '/workspaces/delete', { id: w.id, force: true }).catch(() => {});
   for (const s of await api('GET', '/sessions')) await api('POST', '/sessions/kill', { s: s.name });
   const gone = browse(width, [...settings, '--wait', '.pv-card', '--click', '.pv-card .iconbtn', '--wait', '#pv-edit-dialog', '--click', '#pe-remove', '--sleep', '400',
     '--eval', `[...document.querySelectorAll('dialog[open]')].at(-1).querySelector('.btn.danger').click()`, '--wait', '#pv-none', ...say('left', `document.querySelectorAll('.pv-card').length`), ...shot('removed')]);
