@@ -188,7 +188,7 @@ GET /relay POST /relay/pair POST /relay/pair/cancel POST /relay/revoke POST /rel
 GET /roots GET /roots/browse POST /roots/check POST /roots/add POST /roots/remove
 POST /artifacts/remove POST /artifacts/links POST /artifacts/share POST /artifacts/unshare
 GET /sessions/restore/settings POST /sessions/restore/settings
-GET /desktop/update POST /desktop/update POST /desktop/update/check
+GET /desktop/update POST /desktop/update POST /desktop/update/check POST /desktop/update/download
 GET /setup POST /setup POST /setup/folder
 GET /db/files POST /db/save POST /db/test POST /db/remove
 GET /mcp-hub POST /mcp-hub/save POST /mcp-hub/remove POST /mcp-hub/check POST /mcp-hub/decide POST /mcp-hub/antigravity

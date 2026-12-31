@@ -80,10 +80,12 @@
       }
     },
     "updater": {
-      "pubkey": "REPLACE_WITH_UPDATER_PUBLIC_KEY_OWNER_DECISION_P2",
-      "endpoints": [
-        "https://github.com/hacktheghost/ghostdev/releases/latest/download/latest.json"
-      ]
+      "pubkey": "",
+      "requireSignedVersion": true,
+      "endpoints": [],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }
