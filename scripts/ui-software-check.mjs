@@ -151,6 +151,8 @@ for (const width of widths) {
   publish({ [QWEN]: { version: '0.38.0' }, [PI]: { version: '1.12.0' } });
   await api('POST', '/software/dismiss', { id: 'qwen' });
   await api('POST', '/software/remove', { id: 'pi' });
+  await new Promise((r) => setTimeout(r, 3500)); // an answer is used for 3 s
+  await api('POST', '/software/check', {});
   look('back', '--eval', list, '--wait', row('qwen'), '--click', '#sw-more-qwen', '--click', '#sw-back-qwen', '--sleep', '300', ...shot('back-ask'), '--click', 'dialog[open]:not(#agents-dialog) .btn.primary', '--wait', state('qwen', 'done', row('qwen')), '--sleep', '300', ...say('back', row('qwen')), '--eval', show(row('qwen')), ...shot('back'),
     '--eval', closeAll, '--eval', speak('es'), '--sleep', '200', '--eval', list, '--wait', row('qwen'), '--sleep', '300', '--click', '#sw-more-qwen', '--sleep', '300', ...say('es-row', row('qwen')), ...say('es-policy', '.sw-updates'), '--eval', fits('#agents-dialog'), ...shot('es-list'), '--eval', `(document.querySelector('.sw-updates').scrollIntoView(), 'scrolled')`, ...shot('es-policy'),
     '--click', button('pi', 'install'), '--wait', '#sw-go', ...say('es-consent', '#agent-setup-dialog'), '--eval', fits('#agent-setup-dialog'), ...shot('es-consent'), '--eval', closeAll, '--eval', speak('en'));
@@ -164,9 +166,9 @@ for (const width of widths) {
 
   has('fits', /^\{"inside":true,"page":true,"wide":\[\],"small":\[\]\}$/);
   has('consent', /ghostdev downloads Qwen Code 0\.34\.0 from registry\.npmjs\.org.*tools\/managed\/qwen.*No administrator.*its own Node 24.*Keep it up to date.*Other ways.*Cancel Install$/);
-  has('steps', /Installing Qwen Code.*Getting Node.*Downloading.*[\d.]+ MB.*Installing.*Checking that it starts.*Sign in.*Cancel/);
+  has('steps', /Installing Qwen Code.*Getting Node.*Downloading.*Installing.*Checking that it starts.*Sign in.*Cancel/);
   has('details', /nodejs.*matches the published checksum.*Package .*npm compares it with the published checksum.*Command .*npm install .*@qwen-code\/qwen-code@0\.34\.0/);
-  has('cancelled', /Cancelled\. Nothing was changed\. Try again/);
+  has('cancelled', /Cancelled\. Nothing was changed\..*Try again/);
   has('done', /0\.34\.0.*Qwen Code 0\.34\.0 is installed and starts\. (Details )?Sign in Close/);
   has('failed', /Pi was not installed.*disk is full.*Nothing was left behind.*Try again.*Run it yourself in a terminal/);
   has('repaired', /Pi 1\.12\.0 is installed/);

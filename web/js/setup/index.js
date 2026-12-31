@@ -308,7 +308,7 @@ export function openSetup() {
     dialog.close();
   }
 
-  async function working(task, actions) {
+  async function during(task, actions) {
     alert.hidden = true;
     busy = true;
     start.disabled = skip.disabled = true;
@@ -325,7 +325,7 @@ export function openSetup() {
     if (kind === 'new') {
       const name = kept.name.trim();
       if (!name) { sayPlain('su_needName', cards.querySelector('#setup-name')); return; }
-      working(async () => {
+      during(async () => {
         // Made by an earlier try that failed later on: it is used, not refused.
         if (kept.made?.name !== name) kept.made = { name, path: (await post('setup/folder', { name })).path };
         await openIn(git ? await projectOf(kept.made.path, { init: true }) : null, kept.made.path);
@@ -333,9 +333,9 @@ export function openSetup() {
       return;
     }
     if (!path) { sayPlain('su_needFolder', cards.querySelector('#setup-browse')); return; }
-    const plain = () => working(() => openIn(null, path));
+    const plain = () => during(() => openIn(null, path));
     if (!git) { plain(); return; }
-    const add = (at, options) => working(async () => openIn(await projectOf(at, options), at), {
+    const add = (at, options) => during(async () => openIn(await projectOf(at, options), at), {
       retry: () => add(at, options),
       useRoot: (root) => add(root),
       openFolder: plain,
