@@ -15,9 +15,11 @@ export function stateOf(p) {
   if (!p.enabled) return 'off';
   if (p.needsKey && !p.key) return 'noKey';
   if (!p.drivers.some((d) => d.installed)) return 'noCli';
+  // The last test failed, and the key was not changed since.
+  if (p.lastTest && !p.lastTest.ok && !(p.key?.savedAt > p.lastTest.at)) return 'failed';
   return p.budget.state;
 }
-export const TONES = { ok: 'ok', none: 'ok', warn: 'warn', reached: 'warn', noKey: 'warn', noCli: 'warn', off: '' };
+export const TONES = { ok: 'ok', none: 'ok', warn: 'warn', reached: 'warn', noKey: 'warn', noCli: 'warn', failed: 'warn', off: '' };
 
 const number = (text) => { const s = String(text ?? '').trim().replace(',', '.'); return s === '' ? null : Number(s); };
 export const amount = number;

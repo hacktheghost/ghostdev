@@ -17,6 +17,8 @@ test('a card says the first thing that stops it', () => {
   assert.equal(stateOf({ ...p, drivers: [{ installed: false }] }), 'noCli');
   assert.equal(stateOf({ ...p, key: null }), 'noKey');
   assert.equal(stateOf({ ...p, enabled: false }), 'off');
+  assert.equal(stateOf({ ...p, lastTest: { ok: false, at: 5 } }), 'failed');
+  assert.equal(stateOf({ ...p, key: { last4: 'abcd', savedAt: 9 }, lastTest: { ok: false, at: 5 } }), 'warn');
 });
 
 test('a row of the models: an empty price is unknown, a comma is a decimal point', () => {

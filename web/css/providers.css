@@ -111,3 +111,5 @@
 .pv-table td:last-child, .pv-table thead th:last-child { padding-right: 0; }
 @media (min-width: 800px) { .form-dialog.pv-wide { max-height: calc(var(--app-height, 100vh) - 80px); } }
 @media (pointer: coarse) { .agent-form input#pv-key, .agent-form input#pe-key, input#pv-key-again { font-size: 16px; } }
+.cr-member-run:has(.ag-provider-note:not([hidden])) { align-items: start; }
+.cr-member-run:has(.ag-provider-note:not([hidden])) .cr-spawn { margin-top: 20px; }

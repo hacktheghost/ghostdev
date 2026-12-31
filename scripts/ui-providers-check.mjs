@@ -103,7 +103,7 @@ for (const width of option('--width', '1440,390').split(',')) {
   const meter = phone ? { button: '#more-limits', body: '#limits-body', pop: '#limits-pop' } : { button: '#usage-provider', body: '#usage-provider-body', pop: '#usage-provider-pop' };
   // On a phone the limits are in the More menu until one is reached.
   const openMeter = [...(phone ? ['--click', '#more-button'] : []), '--click', meter.button];
-  const billed = browse(width, ['--wait', phone ? '#topbar' : meter.button, '--sleep', '1200', ...say('meter', `document.querySelector('${meter.button}').getAttribute('aria-label')`), ...shot('bar'),
+  const billed = browse(width, ['--wait', phone ? '#topbar' : meter.button, '--sleep', '1200', ...say('meter', `document.querySelector('${meter.button}')?.getAttribute('aria-label') || ''`), ...shot('bar'),
     ...openMeter, '--wait', `${meter.body} .pv-open`, ...say('panel', text(meter.body)), ...fits('the meter', meter.pop), ...shot('meter'),
     '--click', `${meter.body} .pv-open`, '--wait', '#pv-billing .pv-hero', ...say('billing', text('#pv-billing')), ...fits('the billing', '#pv-billing'), ...shot('billing'),
     ...say('bars', `[...document.querySelectorAll('#pv-billing .pv-day')].length`),

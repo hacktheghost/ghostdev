@@ -12,6 +12,7 @@ export default {
   pv_state_reached: ['Cap reached', 'Tope alcanzado', 'Teto atingido', 'Plafond atteint'],
   pv_state_off: ['Off', 'Desactivado', 'Desativado', 'Désactivé'],
   pv_state_noKey: ['No key', 'Sin clave', 'Sem chave', 'Pas de clé'],
+  pv_state_failed: ['Last test failed', 'La última prueba falló', 'O último teste falhou', 'Dernier test en échec'],
   pv_state_noCli: ['No CLI installed', 'Sin CLI instalada', 'Nenhuma CLI instalada', 'Aucune CLI installée'],
   pv_keyEnds: ['Key ending in {last4}', 'Clave que termina en {last4}', 'Chave terminada em {last4}', 'Clé finissant par {last4}'],
   pv_runsIn: ['{model} in {cli}', '{model} en {cli}', '{model} no {cli}', '{model} dans {cli}'],
