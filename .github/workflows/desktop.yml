@@ -340,12 +340,31 @@ jobs:
             done
           done
           test -x "$RUNNER_TEMP/squashfs-root/usr/bin/ghostdev-node"
+          # What menus and software centres read, in each of the three.
+          for list in "$(dpkg-deb --contents ./*.deb)" "$(rpm -qplv ./*.rpm)" "$(cd "$RUNNER_TEMP/squashfs-root" && find . -type f)"; do
+            for file in applications/ghostdev.desktop metainfo/dev.ghostdev.desktop.metainfo.xml icons/hicolor/scalable/apps/ghostdev-desktop.svg \
+              icons/hicolor/{16x16,22x22,24x24,32x32,48x48,64x64,128x128,192x192,256x256,512x512}/apps/ghostdev-desktop.png; do
+              grep -qF "usr/share/$file" <<<"$list" || { echo "::error::usr/share/$file is missing"; exit 1; }
+            done
+          done
           sha256sum ./* | tee "$RUNNER_TEMP/logs/SHA256SUMS"
 
       - name: Install the .deb
         run: |
           sudo apt-get install -y "$RUNNER_TEMP"/packages/*.deb
           cat /usr/share/applications/*ghostdev*.desktop
+
+      # The validators of a current distribution: the ones of this runner are of 2022.
+      - name: The menu entry and the AppStream entry
+        run: |
+          node ../scripts/linux-metadata.mjs --check
+          mkdir -p "$RUNNER_TEMP/entries"
+          cp /usr/share/applications/ghostdev.desktop /usr/share/metainfo/dev.ghostdev.desktop.metainfo.xml "$RUNNER_TEMP/entries/"
+          grep -E '^(Name|GenericName|Comment|Keywords)' "$RUNNER_TEMP/entries/ghostdev.desktop"
+          docker run --rm -v "$RUNNER_TEMP/entries:/e:ro" ubuntu:24.04 sh -ec '
+            apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends desktop-file-utils appstream >/dev/null
+            desktop-file-validate /e/ghostdev.desktop
+            appstreamcli validate --no-net --explain /e/dev.ghostdev.desktop.metainfo.xml'
 
       # Supervisor, session host and Node server as the window starts them: a workspace, a shell
       # and an agent, on the files of the packages.
