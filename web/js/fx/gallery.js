@@ -1,4 +1,4 @@
-// Interactive review gallery for GHOST.dev mascot poses, mini ghost, illustrations,
+// Interactive review gallery for ghostdev mascot poses, mini ghost, illustrations,
 // starfield variants, micro-interactions, and celebration/attention moments.
 import { createMascot } from '../assistant/mascot.js';
 import { STATES } from '../assistant/model.js';

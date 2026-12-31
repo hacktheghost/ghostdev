@@ -73,7 +73,7 @@ self.addEventListener('push', (event) => {
   let data = {};
   try { data = (event.data && event.data.json()) || {}; } catch (e) { /* shown as a plain notice */ }
   // Browsers require a notification for every push, so there is always one.
-  const title = typeof data.name === 'string' && data.name ? data.name.slice(0, 80) : 'GHOST.dev';
+  const title = typeof data.name === 'string' && data.name ? data.name.slice(0, 80) : 'ghostdev';
   event.waitUntil(self.registration.showNotification(title, {
     body: pushText(data),
     icon: 'icons/icon-192.png',

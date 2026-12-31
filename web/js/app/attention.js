@@ -11,7 +11,7 @@ import { setUnread } from '../workspaces/actions.js';
 import { noticeTexts } from '../topbar/inbox.js';
 import * as watching from './watching.js';
 
-const BASE_TITLE = 'GHOST.dev — terminal';
+const BASE_TITLE = document.title; // the product's name
 
 export const notificationsSupported = () => 'Notification' in window && window.isSecureContext;
 
@@ -117,7 +117,7 @@ function update() {
   const onScreen = watching.onScreen();
   const waiting = store.allSessions().filter((s) => counts(s, onScreen));
   const ws = wb.currentWorkspace();
-  const base = ws ? ws.name + ' · GHOST.dev' : BASE_TITLE;
+  const base = ws ? `${ws.name} · ${BASE_TITLE}` : BASE_TITLE;
   const title = (waiting.length ? '(' + waiting.length + ') ' : '') + base;
   if (document.title !== title) document.title = title;
   const worst = (list) => (list.some(needsYou) ? 'perms' : list.some(failed) ? 'error' : list.length ? 'done' : '');

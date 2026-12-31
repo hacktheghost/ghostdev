@@ -9,7 +9,7 @@ import { ago } from '../core/format.js';
 import { subscribe } from '../core/live.js';
 import { lang, onLang, t } from '../i18n/index.js';
 import { anchorPopover, refit } from '../topbar/index.js';
-import { addToSection, onShown } from '../settings/surface.js';
+import { onShown } from '../settings/surface.js';
 import { fail } from '../ui/toast.js';
 
 let state = null;
@@ -53,7 +53,7 @@ const ask = (path, body) => post(path, body).then(take, fail);
 
 function buildSettings() {
   const label = (title, hint) => h('span', {}, h('span', { 'data-i18n': title, text: t(title) }), h('small', { 'data-i18n': hint, text: t(hint) }));
-  addToSection('about', h('fieldset', { class: 'set-group', id: 'set-updates-group' },
+  $('about-head').after(h('fieldset', { class: 'set-group', id: 'set-updates-group' },
     h('legend', { class: 'field-label', id: 'set-updates-version' }),
     h('label', { class: 'field check' }, label('upd_switch', 'upd_switchHint'), h('input', { type: 'checkbox', id: 'set-updates', onchange: (e) => ask('desktop/update', { enabled: e.target.checked }) })),
     h('p', { class: 'note', id: 'set-updates-fixed', hidden: true, 'data-i18n': 'upd_fixed', text: t('upd_fixed') }),

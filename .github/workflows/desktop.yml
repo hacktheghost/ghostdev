@@ -157,6 +157,10 @@ jobs:
             cargo install tauri-cli --version $env:TAURI_CLI_VERSION --locked
           }
 
+      - name: Note the commit for Settings, About
+        working-directory: ${{ github.workspace }}
+        run: node scripts/build-info.mjs
+
       - name: Build the unsigned NSIS installer
         working-directory: desktop/shell/src-tauri
         run: cargo tauri build --bundles nsis --target $env:TARGET -- --locked
@@ -284,6 +288,10 @@ jobs:
           if ! cargo tauri --version 2>/dev/null | grep -qF "$TAURI_CLI_VERSION"; then
             cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked --force
           fi
+
+      - name: Note the commit for Settings, About
+        working-directory: ${{ github.workspace }}
+        run: node scripts/build-info.mjs
 
       # The tools that make the AppImage are AppImages themselves; they are unpacked, not mounted.
       # NO_STRIP: their strip does not know the sections of newer libraries.

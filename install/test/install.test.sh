@@ -50,6 +50,8 @@ check "without previews the app frames only itself" grep -qF "frame-src 'self'; 
 check "the app origin proxies no preview" absent api/preview "$site"
 check "CLI installed" test -x "$root/usr/local/bin/ghostdev"
 check "plugin catalog installed" diff -r "$repo/plugins" "$root/usr/local/share/ghostdev/plugins"
+check "changelog installed" cmp -s "$repo/CHANGELOG.md" "$root/usr/local/share/ghostdev/CHANGELOG.md"
+check "publisher and notices installed" cmp -s "$repo/server/data/NOTICES.txt" "$root/opt/ghostdev-server/data/NOTICES.txt"
 check "skill installed" cmp -s "$repo/agent-skill/ghostdev/SKILL.md" "$root/usr/local/share/ghostdev/skill/SKILL.md"
 check "re-run remembers --allow and changes nothing" unchanged
 check "--allow survives" grep -qx 'ALLOW=192.0.2.10' "$conf"

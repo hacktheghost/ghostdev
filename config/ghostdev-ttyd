@@ -110,7 +110,7 @@ args=(-p "${GHOSTDEV_TTYD_PORT:-7681}" -i 127.0.0.1 -b /tty -a -W)
 # ttyd only accepts the credential as an argument, so it is visible in the process list.
 [ -z "${GHOSTDEV_BASIC_AUTH:-}" ] || args+=(-c "$GHOSTDEV_BASIC_AUTH")
 
-# xterm.js theme (GHOST.dev palette).
+# xterm.js theme (ghostdev palette).
 theme='{"background":"#0F1117","foreground":"#E6E9F0","cursor":"#3DE3A0","selectionBackground":"#262B38","black":"#161922","red":"#FF5C6C","green":"#3DE3A0","yellow":"#F5B544","blue":"#5BC8FF","magenta":"#9C8CFF","cyan":"#7CF0C2","white":"#C7CDDA","brightBlack":"#3A4150","brightGreen":"#5CEAB0","brightWhite":"#F5F7FC"}'
 args+=(
   -t fontSize=14

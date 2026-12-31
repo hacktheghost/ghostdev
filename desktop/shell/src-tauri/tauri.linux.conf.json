@@ -3,9 +3,6 @@
   "mainBinaryName": "ghostdev-desktop",
   "bundle": {
     "targets": ["deb", "rpm", "appimage"],
-    "category": "DeveloperTool",
-    "shortDescription": "Terminals and coding agents in one window",
-    "longDescription": "Runs coding agents and shells side by side, each task in its own git worktree. The sessions keep running when the window is closed.",
     "icon": ["../../../web/icons/icon-192.png", "../../../web/icons/icon-512.png"],
     "externalBin": ["binaries/ghostdev-host", "binaries/ghostdev-node"],
     "linux": {

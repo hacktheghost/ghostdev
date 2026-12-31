@@ -1,6 +1,6 @@
 # Push notifications
 
-GHOST.dev can wake a phone or a desktop when an agent asks for approval, asks a question or stops with an error, even with the tab closed. It uses standard Web Push: the server posts an encrypted message to the push service of the browser, and the browser hands it to the app's service worker, which shows the notification.
+ghostdev can wake a phone or a desktop when an agent asks for approval, asks a question or stops with an error, even with the tab closed. It uses standard Web Push: the server posts an encrypted message to the push service of the browser, and the browser hands it to the app's service worker, which shows the notification.
 
 There is no account, no third-party SDK and no dependency. Encryption (RFC 8291, `aes128gcm`) and the server's identity (VAPID, RFC 8292) are implemented with `node:crypto` in `server/modules/push/`.
 
@@ -21,7 +21,7 @@ The switch reports why push is unavailable: no HTTPS, a browser without push, no
 
 ## What leaves the machine, and where it goes
 
-Each push is one HTTPS `POST` from the GHOST.dev server to the endpoint URL the browser gave when it subscribed. That URL belongs to the browser vendor's push service (Google, Mozilla, Apple, Microsoft).
+Each push is one HTTPS `POST` from the ghostdev server to the endpoint URL the browser gave when it subscribed. That URL belongs to the browser vendor's push service (Google, Mozilla, Apple, Microsoft).
 
 **The push service sees:**
 
@@ -45,7 +45,7 @@ Each push is one HTTPS `POST` from the GHOST.dev server to the endpoint URL the 
 
 It never contains the notice's title or body, terminal output, prompts, file names, commands or secrets. The words of the notification ("Needs your approval") are in the service worker, not in the push. The notification is shown by the operating system, so the workspace name and the kind of notice are visible on a lock screen like any other notification.
 
-Nothing is sent when no device is subscribed, and nothing else in GHOST.dev talks to the push services.
+Nothing is sent when no device is subscribed, and nothing else in ghostdev talks to the push services.
 
 ## What is stored
 

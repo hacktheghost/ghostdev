@@ -131,7 +131,7 @@ test('the interface loads from the server port, without nginx and without consol
     const origin = `http://127.0.0.1:${app.port}`;
     // The way the desktop window enters: the key buys the cookie and lands on the interface.
     const page = await browser.page(`${origin}/api/local/enter?k=key-1`);
-    await page.waitFor("location.pathname === '/' && document.readyState === 'complete' && document.title.startsWith('GHOST.dev')");
+    await page.waitFor("location.pathname === '/' && document.readyState === 'complete' && document.title.startsWith('ghostdev')");
     assert.strictEqual(await page.evaluate("fetch('api/stats').then((r) => r.status)"), 200, '/api with the cookie');
     await new Promise((resolve) => setTimeout(resolve, 2000)); // let it make its first requests
     // The one thing missing here is the terminal host: tmux has no websocket of its own, so the

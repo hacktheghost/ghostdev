@@ -291,7 +291,7 @@ test('in front of the real server: the interface, the API with its own guards, l
     const Cookie = enter.headers['set-cookie'][0].split(';')[0];
 
     const index = await call('GET', '/', { Cookie });
-    assert.ok(index.status === 200 && index.text.includes('<title>GHOST.dev'));
+    assert.ok(index.status === 200 && index.text.includes('<title>ghostdev'));
     assert.strictEqual((await call('GET', '/js/main.js', { Cookie })).headers['content-type'], 'text/javascript; charset=utf-8');
     const term = await call('GET', '/tty/?arg=g-main', { Cookie });
     assert.ok(term.status === 200 && term.text.includes('vendor/xterm.js'));

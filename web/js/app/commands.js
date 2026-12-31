@@ -16,6 +16,7 @@ import { openAgents } from '../settings/agents.js';
 import { openAccounts } from '../settings/accounts.js';
 import { openInbox } from '../topbar/index.js';
 import { openSettings } from '../settings/surface.js';
+import { reportProblem } from '../settings/about.js';
 import { byId, machineName, machineOf } from '../machines/index.js';
 import { openMachines } from '../machines/dialog.js';
 import { windowCommands } from './window-commands.js';
@@ -48,6 +49,8 @@ export const COMMANDS = [
   { id: 'sessions.all', title: () => t('cmd_sessions'), icon: 'sessions', run: allSessions },
   { id: 'inbox.open', title: () => t('openInbox'), icon: 'inbox', run: openInbox },
   { id: 'settings.open', title: () => t('openSettings'), icon: 'settings', run: () => openSettings() },
+  { id: 'about.open', title: () => t('about_open'), icon: 'info', run: () => openSettings('about') },
+  { id: 'about.report', title: () => t('about_report'), icon: 'edit', run: reportProblem },
   { id: 'accounts.manage', title: () => t('cmd_accounts'), icon: 'agent', run: openAccounts, when: () => store.data.supported },
   { id: 'agents.manage', title: () => t('manageAgents'), icon: 'agent', run: openAgents, when: () => store.data.supported },
   { id: 'machines.manage', title: () => t('mc_manage'), icon: 'desktop', run: () => openMachines() },
@@ -71,7 +74,7 @@ const GROUPS = [
   ['agents', /^(agent\.|chat\.|session\.face|ghost\.)/],
   ['panels', /^(view\.(panel|files|changes|search|info)$|browser\.)/],
   ['windows', /^(tab\.|pane\.|win\.|view\.(sidebar|mode)$)/],
-  ['settings', /^(settings|accounts|agents|machines|plugins)\./],
+  ['settings', /^(settings|about|accounts|agents|machines|plugins)\./],
 ];
 const groupOf = (id) => GROUPS.find(([, fits]) => fits.test(id))?.[0] || 'open';
 // Panels with a command (and a shortcut) of their own are not listed twice.

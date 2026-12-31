@@ -1,0 +1,16 @@
+{
+  "note": "What ghostdev carries besides Rust crates; read by scripts/notices.mjs. `text` is a file of the repository. `license: null` means nobody has established it: say why in `note`.",
+  "components": [
+    { "group": "runtime", "name": "Node.js", "version": "20.19.2", "license": "MIT", "url": "https://nodejs.org/", "text": "desktop/notices/node-20.19.2.txt", "note": "Shipped with the desktop application. The text covers what Node.js itself includes (V8, OpenSSL, ICU, libuv, npm and others)." },
+    { "group": "runtime", "name": "ttyd", "version": "1.7.7", "license": "MIT", "url": "https://github.com/tsl0922/ttyd", "text": "desktop/notices/ttyd-1.7.7.txt", "note": "Not in the desktop application: the Linux installer downloads it and the Docker image contains it." },
+    { "group": "runtime", "name": "Libraries inside the ttyd release binary", "version": null, "license": null, "url": "https://github.com/tsl0922/ttyd/releases/tag/1.7.7", "note": "The release is one static binary and publishes no list of the libraries built into it." },
+    { "group": "runtime", "name": "System libraries inside the AppImage", "version": null, "license": null, "url": null, "note": "The AppImage tools copy WebKitGTK, GTK and other libraries of the build machine into the AppImage. Which ones, and their licences, are only known from a finished AppImage. The .deb and .rpm packages do not contain them." },
+    { "group": "runtime", "name": "Installer code of NSIS and its Tauri plugin", "version": null, "license": null, "url": "https://github.com/tauri-apps/nsis-tauri-utils", "note": "Tauri's build tool downloads and adds them to the Windows installer. Their licences have not been read for the versions used." },
+    { "group": "interface", "name": "@xterm/xterm", "version": "5.5.0", "license": "MIT", "url": "https://github.com/xtermjs/xterm.js", "text": "web/term/vendor/LICENSE.xterm" },
+    { "group": "interface", "name": "@xterm/addon-fit", "version": "0.10.0", "license": "MIT", "url": "https://github.com/xtermjs/xterm.js", "text": "web/term/vendor/LICENSE.addon-fit" },
+    { "group": "interface", "name": "Background photographs", "version": null, "license": "Public domain (NASA)", "url": "https://www.nasa.gov/nasa-brand-center/images-and-media/", "text": "web/assets/backgrounds/CREDITS.md" },
+    { "group": "interface", "name": "Marks of other services", "version": null, "license": null, "url": null, "note": "The logos of Claude, OpenAI, Antigravity, Gemini, opencode, GitHub, Qwen, Kiro and Pi are trademarks of their owners, shown only to name each service. ghostdev is not affiliated with or endorsed by any of them. The guidelines of several ask for an approval that has not been obtained (docs/brand-assets.md)." },
+    { "group": "interface", "name": "Crew portraits and illustrations", "version": null, "license": null, "url": null, "note": "Made for ghostdev with image models. The portraits are recorded in web/assets/crew/CREDITS.md; the terms of the tools for these files have not been reviewed." },
+    { "group": "interface", "name": "Interface icons", "version": null, "license": null, "url": null, "note": "Line drawings in the source code, without a record of where they come from." }
+  ]
+}

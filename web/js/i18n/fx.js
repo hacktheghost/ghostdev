@@ -13,7 +13,7 @@ export default {
   fxCelebrationDone: ['Task complete', 'Tarea completada', 'Tarefa concluída', 'Tâche terminée'],
   fxCrewDone: ['Crew finished', 'Equipo finalizado', 'Equipe concluída', 'Équipe terminée'],
   fxNeedsApproval: ['Needs approval', 'Requiere aprobación', 'Precisa de aprovação', 'Approbation requise'],
-  fxGalleryTitle: ['GHOST.dev — Visual & Motion Gallery', 'GHOST.dev — Galería visual y de movimiento', 'GHOST.dev — Galeria visual e de movimento', 'GHOST.dev — Galerie visuelle et de mouvement'],
+  fxGalleryTitle: ['ghostdev — Visual & Motion Gallery', 'ghostdev — Galería visual y de movimiento', 'ghostdev — Galeria visual e de movimento', 'ghostdev — Galerie visuelle et de mouvement'],
   fxReducedMotion: ['Reduced motion', 'Movimiento reducido', 'Movimento reduzido', 'Mouvement réduit'],
   fxReplay: ['Replay', 'Repetir', 'Repetir', 'Rejouer'],
 };

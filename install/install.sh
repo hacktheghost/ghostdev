@@ -743,6 +743,8 @@ done
 # The Claude Code skill that teaches agents the ghostdev command, when the tree has one.
 [ ! -d "$REPO/agent-skill/ghostdev" ] || copy_tree "$REPO/agent-skill/ghostdev" "$ROOT/usr/local/share/ghostdev/skill"
 [ ! -d "$REPO/plugins" ] || copy_tree "$REPO/plugins" "$ROOT/usr/local/share/ghostdev/plugins"
+# What is new, for Settings, About.
+[ ! -f "$REPO/CHANGELOG.md" ] || put "$REPO/CHANGELOG.md" "$ROOT/usr/local/share/ghostdev/CHANGELOG.md" 0644
 if [ "$dry" -eq 0 ] && [ -z "$ROOT" ]; then
   # 1.x gave these to the terminal user.
   chown -R root:root /var/www/ghostdev /opt/ghostdev-server
