@@ -35,7 +35,7 @@ const familiesOf = (agent) => FAMILIES[agent] || FAMILIES.any;
 const familyOf = (agent, id) => (Object.entries(familiesOf(agent)).find(([, has]) => new RegExp(has, 'i').test(String(id))) || [null])[0];
 const plain = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
 
-function createModels({ cfg, agents, resolvePath, usage = null, agentLogs = null, runCmd = run, now = Date.now }) {
+function createModels({ cfg, agents, resolvePath, providers = null, usage = null, agentLogs = null, runCmd = run, now = Date.now }) {
   const asking = /^(off|false|0)$/i.test(String((cfg.env && cfg.env.GHOSTDEV_AGENT_MODELS) || '').trim()) ? false : true;
   const cache = new Map(); // agent id -> { at, models, ok }
   const busy = new Map();
@@ -73,9 +73,19 @@ function createModels({ cfg, agents, resolvePath, usage = null, agentLogs = null
     return def;
   };
 
+  // An agent of a model provider has the provider's models, not those of the CLI that drives it.
+  const provided = (def) => (def && def.modelProvider && providers ? providers.models(def.id) : null);
+
   async function list(id, { refresh = false } = {}) {
     const def = require_(id);
     const can = agents.traits.capabilities(def);
+    const theirs = provided(def);
+    if (theirs) {
+      return {
+        agent: def.id, provider: def.provider, source: 'provider', verified: (theirs[0] || {}).verified || null, checkedAt: null,
+        models: theirs.map(entry), service: def.id, families: {}, custom: can.model, change: can.modelSwitch, saved: false, driver: def.modelProvider.driverName, default: def.modelProvider.model
+      };
+    }
     const table = TABLES[familyId(def)] || null;
     const own = await ask(def, refresh);
     return {
@@ -90,6 +100,12 @@ function createModels({ cfg, agents, resolvePath, usage = null, agentLogs = null
 
   function describe(id, model) {
     const def = agents.get(id);
+    const theirs = provided(def);
+    if (theirs) {
+      const name = String(model || '').replace(/\[1m\]$/i, '');
+      const own = theirs.find((m) => m.id === name || m.name === name);
+      return Object.assign(entry({ id: name, name }), own, { provider: def.provider, known: !!own });
+    }
     const base = def ? familyId(def) : null;
     const hit = def && cache.get(def.id);
     // An alias the listing leaves out (`fable`) is still in the table.
@@ -133,6 +149,7 @@ function createModels({ cfg, agents, resolvePath, usage = null, agentLogs = null
   const weight = (l) => (l.state === 'reached' ? 1000 + (l.scope === 'model' ? 0 : 1) : l.pct);
   function quota(id, model, { account = null } = {}) {
     const def = agents.get(id);
+    if (def && def.modelProvider && providers) return providers.quota(def.id); // what is left of its cap
     const base = def ? familyId(def) : null;
     if (!base) return null;
     const chosen = /^(best|default)$/i.test(model || '') ? null : model;

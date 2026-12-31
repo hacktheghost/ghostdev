@@ -41,6 +41,7 @@ const families = {
   perm_: ['manual', 'auto', 'yolo'],
   ws_: ['creating', 'error', 'archived'],
   or_c_: [...CODES.map((c) => keyOf(c).slice(5)), 'cron_never_ever'],
+  or_pf_: ['name', 'key', 'preset', 'api', 'anthropic', 'openai', 'models', 'model', 'price', 'context', 'caps', 'lowBalance', 'period'],
   or_cf_: ['minute', 'hour', 'day_of_month', 'month', 'day_of_week'],
   or_ckw_: ['failing', 'running', 'started', 'notRun'],
 };

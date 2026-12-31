@@ -77,10 +77,14 @@ exports.register = (app, options = {}) => {
   // Claude Code sessions of an extra account (lib/accounts.js) keep their transcripts in that
   // account's folder: <state>/accounts/claude/<account>/projects.
   const accountsDir = P.join(P.resolve(app.cfg.stateDir || '.'), 'accounts');
+  const providersDir = P.join(P.resolve(app.cfg.stateDir || '.'), 'providers');
   function rootOf(adapter, path) {
     const [id, account, folder] = P.relative(accountsDir, path).split(P.sep);
-    return adapter.id === 'claude' && id === 'claude' && /^[a-z0-9]{8}$/.test(account || '') && folder === 'projects'
-      ? P.join(accountsDir, id, account, folder) : adapter.root(app.cfg.env);
+    if (adapter.id === 'claude' && id === 'claude' && /^[a-z0-9]{8}$/.test(account || '') && folder === 'projects') return P.join(accountsDir, id, account, folder);
+    // Those of a model provider (lib/providers), in the folder it has for the CLI.
+    const [provider, driver, own] = P.relative(providersDir, path).split(P.sep);
+    if (adapter.id === 'claude' && driver === 'claude' && own === 'projects' && app.providers && app.providers.has(provider)) return P.join(providersDir, provider, driver, own);
+    return adapter.root(app.cfg.env);
   }
 
   // Only a path under the agent's own directory is ever remembered, and it is checked again,
@@ -481,7 +485,8 @@ exports.register = (app, options = {}) => {
     const out = {
       s: session, ws: ws.id, agent: state.record.agent, adapter: state.adapter.id, cursor: cursor(log.version), reset: false,
       steps: [], more: false, total: log.seq, first: log.steps.length ? log.steps[0].seq : null,
-      pending: pendingOf(session, state), usage: Object.assign({ costUsd: log.meta.costUsd }, log.usage),
+      pending: pendingOf(session, state), // What Claude Code says a provider's model cost is Anthropic's price: ours instead.
+      usage: Object.assign({ costUsd: app.providers && app.providers.has(state.record.agent) ? app.providers.sessionCost(state.record.agent, session) : log.meta.costUsd }, log.usage),
       meta: { title: log.meta.title, model: log.meta.model, permissionMode: log.meta.permissionMode },
       transcript: { size: state.size, lines: state.lines }
     };

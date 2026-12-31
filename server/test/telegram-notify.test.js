@@ -408,3 +408,23 @@ test('ghostdev notify CLI works end-to-end with bot and reports errors plainly',
   assert.strictEqual(disabled.code, 3);
   assert.match(disabled.stderr, /turned off/);
 });
+
+test('a provider running out of money is told on Telegram; other notices are not, nor without the service', async () => {
+  const { register } = require('../modules/telegram-notify');
+  const stateDir = tmp();
+  const { createEvents } = require('../lib/events');
+  const events = createEvents();
+  register({ HttpError: Error, cfg: { env: {}, stateDir, filesRoot: stateDir }, agentRoute() {}, route() {}, events, workspaces: { get: () => null } });
+  const waiting = () => { try { return fs.readdirSync(outbox.outboxPath(stateDir)).filter((n) => n.endsWith('.req.json')); } catch (e) { return []; } };
+  const low = { level: 'attention', title: 'DeepSeek', body: 'The balance of DeepSeek is 1.50 USD', code: 'provider.lowBalance' };
+  events.emit('notice', low);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.deepStrictEqual(waiting(), []);
+  writeHeartbeat(stateDir);
+  events.emit('notice', { level: 'attention', title: 'x', body: 'y', code: 'session.approval' });
+  events.emit('notice', low);
+  const [name] = await waitFor(() => { const l = waiting(); return l.length && l; }, { what: 'the request' });
+  assert.strictEqual(waiting().length, 1);
+  const request = JSON.parse(fs.readFileSync(P.join(outbox.outboxPath(stateDir), name), 'utf8'));
+  assert.deepStrictEqual([request.workspaceName, request.text], ['DeepSeek', low.body]);
+});

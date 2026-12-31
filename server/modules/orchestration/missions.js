@@ -221,7 +221,21 @@ function createMissions(ctx) {
     return briefings.lead({
       crew: crew.name, project: project(m), base: m.base, self: described(self), resumed,
       mission: { id: m.id, title: m.title, body: m.body, rootTask: m.rootTask, gate: m.gate },
-      roster: crew.members.filter((x) => x.id !== self.id).map(described), limits: crew.limits, approveSpawns: crew.approveSpawns
+      roster: crew.members.filter((x) => x.id !== self.id).map(described), limits: crew.limits, approveSpawns: crew.approveSpawns,
+      cheap: app.providers ? app.providers.briefing().map((p) => `${p.id}: ${p.text}`) : []
+    });
+  }
+
+  // Where the money of a model provider goes, and its caps: the leads of open missions hear of
+  // one that is near or reached, whoever spent it (lib/providers).
+  if (app.providers) {
+    app.providers.setMissionOf((ws) => { const m = [...missions.values()].reverse().find((x) => isOpen(x) && entryOf(x, ws)) || [...missions.values()].reverse().find((x) => entryOf(x, ws)); return m ? { id: m.id, title: m.title } : null; });
+    app.providers.onBudget((b) => {
+      const { spent, cap } = b[b.by];
+      const text = briefings.messages.budget({ name: b.name, state: b.state, by: b.by, spent, cap });
+      for (const m of missions.values()) {
+        if (isOpen(m) && m.lead) send(m, 'human', m.lead, text, b.state === 'reached' ? 'crew.budgetReached' : 'crew.budgetNear', { provider: b.name, period: b.by, spent, cap });
+      }
     });
   }
 

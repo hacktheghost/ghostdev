@@ -48,7 +48,7 @@ function coreParts(events) {
   };
 }
 
-async function boot({ state = P.join(tmp, `s${++states}`), at = Date.parse('2026-12-28T10:00:00Z'), env = {}, workspaces = [], core = {} } = {}) {
+async function boot({ state = P.join(tmp, `s${++states}`), at = Date.parse('2026-12-28T10:00:00Z'), env = {}, workspaces = [], core = {}, providers = null } = {}) {
   const clock = { at };
   const router = createRouter();
   const store = createStore(state);
@@ -78,7 +78,7 @@ async function boot({ state = P.join(tmp, `s${++states}`), at = Date.parse('2026
   const projects = new Map([['proj0001', { id: 'proj0001', name: 'demo' }], ['proj0002', { id: 'proj0002', name: 'other' }]]);
   const parts = coreParts(events);
   const deps = {
-    router, cfg: { env }, store, events, workspaces: fake, resolvePath: async () => '', notices: parts.notices, agents: parts.agents,
+    router, cfg: { env }, store, events, workspaces: fake, resolvePath: async () => '', notices: parts.notices, agents: parts.agents, providers,
     projects: { get: (id) => projects.get(id) || null, list: () => [...projects.values()] },
     sessions: { list: async () => sessions, send() {}, peek() {} }
   };
@@ -579,5 +579,31 @@ test('only the last 50 runs are kept', async () => {
   const runs = await app.runs(a);
   assert.strictEqual(runs.length, 50);
   assert.strictEqual(runs[0].startedAt, app.clock.at, 'newest first');
+  await app.close();
+});
+
+test('an agent of a model provider: a scheduled run waits for the lower price, and none starts at its cap', async () => {
+  const low = Date.parse('2026-12-28T12:00:00Z');
+  let budget = { name: 'DeepSeek', state: 'ok', by: null };
+  const providers = { deferUntil: (id, at) => (at < low ? low : null), budget: () => budget };
+  const app = await boot({ providers });
+  const a = await app.save({ trigger: { type: 'interval', minutes: 60 } });
+  await app.advance(61 * 60000);
+  assert.strictEqual(app.requests.length, 0);
+  assert.strictEqual((await app.get(a)).nextRun, low, 'the list says when');
+  assert.strictEqual((await app.runs(a)).length, 0, 'waiting is not a missed run');
+  await app.run(a);
+  await app.settle();
+  assert.strictEqual(app.requests.length, 1, 'a run asked for by hand does not wait');
+  for (const id of app.workspaces.keys()) app.remove(id); // that one is over
+  await app.advance(61 * 60000);
+  assert.strictEqual(app.requests.length, 2);
+  assert.strictEqual((await app.get(a)).deferred, undefined);
+  for (const id of app.workspaces.keys()) app.remove(id);
+  budget = { name: 'DeepSeek', state: 'reached', by: 'day', day: { spent: 2.1, cap: 2, resetsAt: low } };
+  await app.run(a);
+  await app.settle();
+  const [last] = await app.runs(a);
+  assert.deepStrictEqual([last.status, last.reasonCode, last.reasonParams.cap, app.requests.length], ['skipped', 'provider.capDay', 2, 2]);
   await app.close();
 });

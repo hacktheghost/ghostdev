@@ -175,6 +175,18 @@ const HELP = `usage: ghostdev <command> [options]
                                   (--url, --state-dir: another server than this machine's
                                   usual one. Inside a workspace only the list works)
 
+  providers                       the model providers set up here (DeepSeek and others with an API
+                                  key), today's spending and caps, and what can be added
+  providers add <PRESET> [--file PATH] [--cap-day USD|none] [--cap-month USD|none]
+                [--name N] [--model ID[,ID]] [--anthropic-url URL] [--openai-url URL]
+                                  the key comes on standard input or from the first line of
+                                  PATH, never as an argument
+  providers test <id>             one small request: the answer, how long it took, its cost
+  providers spend [id]            tokens and cost today, in 7 days and this month
+  providers balance [id] [--refresh]
+                                  what the provider says is left, and how long it lasts
+  providers remove <id>           with its key
+
   --json    machine-readable output (every command)
   --help    this text
 
@@ -1189,6 +1201,127 @@ async function plugins(argv, env) {
   return [done, () => { out(`${action}d ${id}`); kept(done); }];
 }
 
+// `ghostdev providers ...`: model providers with a key (docs/providers.md). For the user only:
+// it is about keys and money, so a session's token does not reach it.
+const usd = (n) => (n === null || n === undefined ? '-' : `$${n !== 0 && Math.abs(n) < 0.01 ? n.toFixed(4) : n.toFixed(2)}`);
+const coins = (n, currency) => (currency === 'USD' || !currency ? usd(n) : `${n.toFixed(2)} ${line(currency)}`);
+const TESTED = {
+  badKey: 'the provider does not accept this key', noBalance: 'the account has no balance', badModel: 'the provider does not know this model',
+  wrongUrl: 'nothing answers at this address as a model provider does', rateLimit: 'too many requests, or the limit of the plan', denied: 'this key may not do that',
+  server: 'the provider has a problem of its own', refused: 'the provider refused the request', network: 'the address could not be reached', timeout: 'no answer in time', unreadable: 'the answer could not be read',
+};
+async function providers(argv, env) {
+  const flags = {}, words = [];
+  for (let i = 0; i < argv.length; i++) {
+    const m = /^--(name|preset|file|cap-day|cap-month|anthropic-url|openai-url|model|url|state-dir|refresh|json|help)(?:=([\s\S]*))?$/.exec(argv[i]);
+    if (!m) {
+      // Not repeated back: it may be a key.
+      if (/^-/.test(argv[i])) throw usage(/^--(api-)?key\b/.test(argv[i]) ? 'a key is never an argument, where every program of this machine can read it: pipe it in, or use --file PATH' : 'unknown option');
+      words.push(argv[i]);
+    } else if (['refresh', 'json', 'help'].includes(m[1])) flags[m[1]] = true;
+    else {
+      flags[m[1]] = m[2] !== undefined ? m[2] : argv[++i];
+      if (flags[m[1]] === undefined) throw usage(`--${m[1]} needs a value`);
+    }
+  }
+  if (flags.help) return [null, () => process.stdout.write(HELP)];
+  const [action = 'list', id, ...rest] = words;
+  if (rest.length) throw usage(action === 'add' ? 'too many arguments. A key is never one: pipe it in, or use --file PATH' : 'too many arguments');
+  if (!['list', 'add', 'test', 'spend', 'balance', 'remove'].includes(action)) throw usage('unknown providers command');
+  if (env.GHOSTDEV_TOKEN) throw new Failure(EXIT.AUTH, 'model providers belong to the user, not to a workspace: Settings > Model providers, or a terminal outside ghostdev');
+  const api = connectAsUser(env, flags);
+  const all = await api.get('/providers');
+  const cap = (v) => (v === null ? 'no cap' : `of ${usd(v)}`);
+  const balanceLines = (p, b) => {
+    if (!b.supported) return out(`${line(p.name)}: it has no address that tells the balance`);
+    for (const x of b.list || []) {
+      const parts = [x.toppedUp === null ? '' : `topped up ${coins(x.toppedUp, x.currency)}`, x.granted === null ? '' : `granted ${coins(x.granted, x.currency)}`].filter(Boolean).join(', ');
+      out(`${line(p.name)}: ${coins(x.total, x.currency)} left${parts ? ` (${parts})` : ''}${b.low ? '  LOW' : ''}`);
+    }
+    if (b.error) out(`  could not be read now: ${TESTED[b.error.code] || line(b.error.code)}`);
+    if (b.list) out(`  as the provider said on ${new Date(b.readAt).toISOString().slice(0, 16).replace('T', ' ')} UTC`);
+    else if (!b.error) out(`${line(p.name)}: not read yet`);
+    if (b.runway) out(`  about ${b.runway.days} days at ${usd(b.runway.perDay)} a day (your last ${b.runway.over} days)`);
+    if (p.links.topUp) out(`  top up: ${line(p.links.topUp)}`);
+    return undefined;
+  };
+
+  if (action === 'list') {
+    return [all, () => {
+      if (!all.providers.length) out('no model providers yet');
+      for (const p of all.providers) {
+        out(`${p.id.padEnd(14)} ${line(p.name)}  ${line(p.model)} in ${p.driverInUse || 'no installed CLI'}  ${p.key ? `key ...${line(p.key.last4)}` : p.needsKey ? 'no key' : 'no key needed'}${p.enabled ? '' : '  off'}`);
+        if (!p.local) out(`${''.padEnd(14)} today ${usd(p.budget.day.spent)} ${cap(p.caps.day)}, this month ${usd(p.budget.month.spent)} ${cap(p.caps.month)}`);
+      }
+      out(`can be added: ${all.catalog.map((c) => c.id).join(', ')}`);
+    }];
+  }
+
+  if (action === 'add') {
+    const preset = all.catalog.find((c) => c.id === need(id, 'which one to add (ghostdev providers list)'));
+    if (!preset) throw new Failure(EXIT.MISSING, `there is no provider "${line(id)}" in the catalog; for any other use "other"`);
+    let key;
+    if (flags.file !== undefined) {
+      try { key = fs.readFileSync(flags.file, 'utf8').split('\n')[0].trim(); } catch (e) { throw usage(`cannot read ${line(flags.file)}`); }
+    } else if (!process.stdin.isTTY) key = (await readStdin()).split('\n')[0].trim();
+    else if (preset.needsKey) throw usage(`the key comes on standard input or from a file: ghostdev providers add ${preset.id} --file PATH`);
+    const amount = (name) => {
+      if (flags[name] === undefined) return preset.caps[name.slice(4)];
+      if (flags[name] === 'none') return null;
+      if (!/^\d+(\.\d+)?$/.test(flags[name])) throw usage(`--${name} is an amount in USD, or none`);
+      return Number(flags[name]);
+    };
+    const body = { preset: preset.id, key: key || undefined, caps: { day: amount('cap-day'), month: amount('cap-month') } };
+    if (flags.name !== undefined) body.name = flags.name;
+    if (flags['anthropic-url'] !== undefined || flags['openai-url'] !== undefined) body.api = { anthropic: flags['anthropic-url'] || '', openai: flags['openai-url'] || '' };
+    if (flags.model !== undefined) {
+      const ids = flags.model.split(',').map((m) => m.trim()).filter(Boolean);
+      body.models = ids.map((m) => preset.models.find((x) => x.id === m) || { id: m });
+      body.model = ids[0];
+    }
+    const made = await api.post('/providers/save', body);
+    return [made, () => out(`added ${made.id}. Try it (one small request, which the provider charges): ghostdev providers test ${made.id}`)];
+  }
+
+  const chosen = id === undefined && ['spend', 'balance'].includes(action) ? all.providers : all.providers.filter((p) => p.id === need(id, 'the id of the provider'));
+  if (id !== undefined && !chosen.length) throw new Failure(EXIT.MISSING, `there is no provider "${line(id)}" set up`);
+  if (action === 'test') {
+    const r = await api.post('/providers/test', { id }, 45000);
+    return [r, () => {
+      if (r.ok) return out(`ok: ${line(r.model)} answered "${line(r.text)}" in ${r.ms} ms${r.usd === null ? '' : `, ${usd(r.usd)}`}`);
+      return out(`failed: ${TESTED[r.code] || line(r.code)}${r.detail ? ` (${line(r.detail)})` : ''}`);
+    }, r.ok ? 0 : EXIT.CONFLICT];
+  }
+  if (action === 'remove') {
+    const done = await api.post('/providers/remove', { id });
+    return [done, () => out(`removed ${id}, and its key`)];
+  }
+  if (action === 'balance') {
+    const list = [];
+    for (const p of chosen) {
+      if (flags.refresh && p.balance.supported) await api.post('/providers/balance', { id: p.id }, 45000);
+      list.push({ p, b: (await api.get(`/providers/spend?id=${encodeURIComponent(p.id)}`)).balance });
+    }
+    return [list.map(({ p, b }) => ({ id: p.id, name: p.name, balance: b })), () => { if (!list.length) out('no model providers yet'); list.forEach(({ p, b }) => balanceLines(p, b)); }];
+  }
+  const list = [];
+  for (const p of chosen) list.push(Object.assign({ id: p.id }, await api.get(`/providers/spend?id=${encodeURIComponent(p.id)}`)));
+  return [list, () => {
+    if (!list.length) out('no model providers yet');
+    list.forEach((s, i) => {
+      out(line(s.name));
+      out(`  ${''.padEnd(12)}${['requests', 'cached in', 'new in', 'out', 'cost'].map((x) => x.padStart(12)).join('')}`);
+      for (const [name, key] of [['today', 'today'], ['7 days', 'week'], ['this month', 'month']]) {
+        const x = s[key].total;
+        out(`  ${name.padEnd(12)}${[x.requests, x.hit, x.miss, x.out, usd(x.usd)].map((v) => String(v).padStart(12)).join('')}${x.unpriced ? `  (${x.unpriced} without a price)` : ''}`);
+      }
+      out(`  cap: ${s.budget.day.cap === null ? 'none' : usd(s.budget.day.cap)} a day, ${s.budget.month.cap === null ? 'none' : usd(s.budget.month.cap)} a month${s.budget.state === 'reached' ? '  REACHED: no new session starts' : ''}`);
+      if (s.balance.supported) balanceLines(chosen[i], s.balance);
+    });
+    if (list.length) out('counted by ghostdev from the tokens of its own sessions; other uses of the key are not in it');
+  }];
+}
+
 // ---- the MCP hub, for a CLI that only takes programs (Claude Code and Qwen Code get its address) ----
 
 const MCP_CALL_MS = 20 * 60 * 1000; // the server answers, or says it goes on, long before
@@ -1407,11 +1540,11 @@ async function main(argv) {
         return 0;
       }
     }
-    if (argv[0] === 'plugins') {
-      const [data, print] = await plugins(argv.slice(1), process.env);
+    if (argv[0] === 'plugins' || argv[0] === 'providers') {
+      const [data, print, status = 0] = await (argv[0] === 'plugins' ? plugins : providers)(argv.slice(1), process.env);
       if (json) out(JSON.stringify(data));
       else print();
-      return 0;
+      return status;
     }
     const { flags, words } = parse(argv);
     json = !!flags.json;

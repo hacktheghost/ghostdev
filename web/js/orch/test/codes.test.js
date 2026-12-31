@@ -14,7 +14,7 @@ const tools = (lang) => ({
   has: (key) => key in strings,
   t: (key, vars = {}) => (strings[key] ? strings[key][lang].replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m)) : key),
   list: (items) => items.join(', '),
-  date: (ms, zone) => 'date(' + ms + ',' + zone + ')',
+  date: (ms, zone) => 'date(' + ms + ',' + (zone || 'here') + ')',
   span: (ms) => ms / 60000 + 'm',
 });
 
@@ -90,6 +90,8 @@ const CONTRACT = {
   'checkpoint.noGit': {}, 'checkpoint.tooMany': {}, 'checkpoint.paths': {}, 'checkpoint.label': {}, 'checkpoint.busy': {},
   'checkpoint.notReady': { status: 'done' }, 'checkpoint.notFound': {}, 'checkpoint.inProgress': { operation: 'x' },
   'fs.private': {}, 'account.notFound': {}, 'account.noFlow': {}, 'account.isKey': {}, 'account.tooMany': {}, 'account.mode': {}, 'account.nameTaken': {}, 'account.default': {}, 'account.badKey': {},
+  'provider.notFound': {}, 'provider.badField': { field: 'caps' }, 'provider.insecureUrl': { field: 'openai' }, 'provider.keyAgain': {}, 'provider.tooMany': { max: 20 }, 'provider.inUse': { count: 2 }, 'provider.noKey': { provider: 'x' },
+  'provider.capDay': { provider: 'x', spent: 2.1, cap: 2, resetsAt: 1700000000000 }, 'provider.capMonth': { provider: 'x', spent: 2.1, cap: 2, resetsAt: 1700000000000 }, 'provider.capNear': { provider: 'x', spent: 1.7, cap: 2, resetsAt: 1700000000000 }, 'provider.capReached': { provider: 'x', spent: 2.1, cap: 2, resetsAt: 1700000000000 }, 'provider.lowBalance': { provider: 'x', left: 1.5, currency: 'USD', threshold: 2 },
   'account.noSignOut': { agent: 'x', command: 'x' }, 'account.single': { agent: 'x' }, 'account.noKey': { agent: 'x' }, 'account.name': { max: 3 }, 'account.max': { max: 3 }, 'account.inUse': { count: 2 },
 };
 

@@ -78,7 +78,7 @@ function createGuards() {
   };
 }
 
-function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, launcher = null, models = null, gitStats, notices, hooks, agentAuth, auth = null, access = null, upgrades = null, reveal = null, front = () => null,
+function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, launcher = null, models = null, providers = null, gitStats, notices, hooks, agentAuth, auth = null, access = null, upgrades = null, reveal = null, front = () => null,
   hookSettings, terminal, inspector, guard = OPEN, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags(),
   succeeded = createFlags(), needsUser = createNeeds(), conversations = createConversations(), bundles = createBundleSlot(), keepAwake = createFlags() }) {
   const key = (k) => `mod:${name}:${k}`;
@@ -154,10 +154,19 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
       // provideMcp(fn(workspaceId) -> boolean): whether the sessions started there get the MCP hub.
       provideMcp: (fn) => { if (launcher) launcher.setMcpCheck(fn); },
       list: () => agents.list(),
+      // The name the CLI itself wants for a model of this agent.
+      cliModel: (id, model) => { const def = agents.get(id); return def ? agents.cliModel(def, model) : model; },
       // A trait of the CLI an agent runs (lib/agent-traits.js), or null.
       trait: (id, name) => { const def = agents.get(id); return def ? copy(agents.traits.trait(def, name)) : null; }
     },
     // The models of an agent and how much of its account is used (lib/models.js).
+    // Model providers (lib/providers): what is left to spend on one (null for any other agent),
+    // the lines a crew lead reads about them, until when a scheduled run waits for the lower
+    // price, what a session has cost, and onBudget(fn(budget)) when a cap is near or reached.
+    providers: providers ? {
+      budget: (id) => providers.budget(id), briefing: () => providers.briefing(), deferUntil: (id, at) => providers.deferUntil(id, at), home: (id, driver) => providers.home(id, driver),
+      has: (id) => providers.has(id), sessionCost: (id, session) => providers.sessionCost(id, session), onBudget: (fn) => providers.onBudget(fn), setMissionOf: (fn) => providers.setMissionOf(fn)
+    } : null,
     models: models ? { list: models.list, describe: models.describe, quota: models.quota } : null,
     // The newest notices of the user's inbox, oldest first.
     notices: { recent: (limit = 50) => notices.since(0, 1000).slice(-Math.max(1, Math.min(200, limit))) },

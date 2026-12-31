@@ -31,6 +31,10 @@ Programs in your sessions run as your user and can read what you can, including 
 
 Qwen Code also takes a key, but only together with a base URL and a model (`OPENAI_API_KEY` + `OPENAI_BASE_URL` + `OPENAI_MODEL`), which one stored key does not capture; no key form is offered for it. Set those in the environment, or use `/auth` inside the program.
 
+## Services billed by the token
+
+DeepSeek, Kimi, OpenRouter, a local Ollama and others are not accounts of a CLI: they are [model providers](providers.md), in **Settings > Model providers**, with their own key, balance, caps and meter. Each is an agent of its own and does not touch the accounts on this page.
+
 ## Limits
 
 The top bar has a meter per service with the limit that will stop you first. Click it for all of them, with their resets, a warning when the pace so far would use one up early, and where the numbers come from.

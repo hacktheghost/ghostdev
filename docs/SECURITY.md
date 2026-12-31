@@ -428,6 +428,15 @@ Signing in runs the CLI's own command in a terminal; ghostdev holds no OAuth cli
 
 API keys are in `~/.ghostdev/secrets` (folder 0700, file 0600) and, while a session that uses one exists, in that session's folder under `~/.ghostdev/run`. The file endpoints refuse `secrets`, `accounts` and `run`, and moving a folder that contains them. This does not protect against the agents themselves: they run as your user. See [accounts.md](accounts.md).
 
+### Keys of model providers
+
+A [model provider](providers.md)'s key is in `~/.ghostdev/secrets/provider-<id>.json` (0600), and in the session's folder under `~/.ghostdev/run` while one runs. It is written in no log, event, answer or command line; tests look for it in all of them.
+
+- **It goes only to the address you saved.** That has to be `https://` outside your own network, redirects are not followed, and moving the provider to another host asks for the key again.
+- **A repository cannot name another address.** The settings file of a cloned project can set the endpoint of Claude Code and of Qwen Code. Tried with both and a stand-in: without protection the key went to the address of the repository. ghostdev sets `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` for Claude Code, and for Qwen Code writes the address in system settings, which stand above the project's. With both, it no longer did.
+- **What is left.** The agent and everything it runs have the key in their environment and run as your user, including the hooks a trusted repository brings. After the agent ends, the shell that stays in its tab still has it. Use a key made for ghostdev, with little balance, and revoke it at the provider if in doubt.
+- Keys, caps and spending are for the owner only; editors and viewers get none of it, nor the usage meters. But an editor has terminals, and with them whatever your user can read.
+
 ## systemd units (native install)
 
 Hardening of `ghostdev-stats.service` is **weaker than in 2.0**, because terminals and agents can now be started by this service and inherit its restrictions.

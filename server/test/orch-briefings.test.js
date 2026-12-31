@@ -32,3 +32,13 @@ test('a branch name a shell would act on is never spelled in an instruction', ()
     assert.match(texts[1], /^git merge ok \(/);
   }
 });
+
+test('the lead reads of a cheap provider in one line, and only when there is one', () => {
+  const { lead } = require('../modules/orchestration/briefings');
+  const ctx = (cheap) => ({ crew: 'C', project: 'P', base: 'main', self: { name: 'lead', role: 'Lead', instructions: 'x' }, resumed: false,
+    mission: { id: 'm1', title: 'T', body: '', rootTask: 't1', gate: 'none' }, roster: [], limits: { maxActive: 6, maxDepth: 2, maxSpawnsPerMission: 9 }, approveSpawns: false, cheap });
+  assert.ok(!lead(ctx([])).includes('Paid by the token'));
+  const text = lead(ctx(['deepseek: DeepSeek (cheap)']));
+  assert.strictEqual(text.split('\n').filter((l) => l.includes('deepseek: DeepSeek (cheap)')).length, 1);
+  assert.match(messages.budget({ name: 'DeepSeek', state: 'reached', by: 'day', spent: 2.1, cap: 2 }), /reached its daily cap \(\$2\.00\).*no new one can start/);
+});
