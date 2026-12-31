@@ -71,7 +71,13 @@ const databasesShown = (answer, view) => (view.role === 'editor' ? answer
 const dropsShown = (answer, view) => Object.assign({}, answer, { requests: answer.requests.filter((r) => view.ws(r.workspaceId)), offers: answer.offers.filter((o) => view.ws(o.workspaceId)) });
 const statsShown = ({ label, version, files: on, filesRw, touchScroll, ts }, view) => ({ label, version, files: on, filesRw: filesRw && view.role === 'editor', fetchUrl: false, touchScroll, ts });
 
+// For a support request: what somebody the server is shared with sees anyway. The machine, its
+// programs and how people sign in are the Owner's to tell.
+const diagnosticsShown = ({ product, version, commit, desktop }) => ({ product, version, commit, desktop });
+
 const VIEWER = {
+  'GET /about': { open: true }, 'GET /about/news': { open: true }, 'GET /about/notices': { open: true }, 'GET /about/notices/text': { open: true }, // the same on every server
+  'GET /about/diagnostics': { open: true, only: diagnosticsShown },
   'GET /events': { open: true }, // cut event by event: eventFor()
   'GET /stats': { open: true, only: statsShown },
   'GET /agents': { open: true, ...list(() => true, agentShown) },

@@ -1,4 +1,4 @@
-/* GHOST.dev motion language: one coherent set of durations, easings and micro-interaction
+/* ghostdev motion language: one coherent set of durations, easings and micro-interaction
    classes. Only transform and opacity are animated. Every rule respects
    html[data-fx="off"] and prefers-reduced-motion: reduce. */
 

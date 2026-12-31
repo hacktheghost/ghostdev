@@ -17,6 +17,7 @@ import { openAccounts } from '../settings/accounts.js';
 import { openInbox } from '../topbar/index.js';
 import { openSetup } from '../setup/index.js';
 import { openSettings } from '../settings/surface.js';
+import { reportProblem } from '../settings/about.js';
 import { byId, machineName, machineOf } from '../machines/index.js';
 import { openMachines } from '../machines/dialog.js';
 import { windowCommands } from './window-commands.js';
@@ -51,6 +52,8 @@ export const COMMANDS = [
   { id: 'inbox.open', title: () => t('openInbox'), icon: 'inbox', run: openInbox },
   { id: 'settings.open', title: () => t('openSettings'), icon: 'settings', run: () => openSettings() },
   { id: 'setup.open', title: () => t('su_open'), icon: 'ghost', run: openSetup, when: () => store.data.supported },
+  { id: 'about.open', title: () => t('about_open'), icon: 'info', run: () => openSettings('about') },
+  { id: 'about.report', title: () => t('about_report'), icon: 'edit', run: reportProblem },
   { id: 'providers.manage', title: () => t('pv_title'), icon: 'globe', run: () => openSettings('providers'), when: () => store.data.supported },
   { id: 'accounts.manage', title: () => t('cmd_accounts'), icon: 'agent', run: openAccounts, when: () => store.data.supported },
   { id: 'agents.manage', title: () => t('manageAgents'), icon: 'agent', run: openAgents, when: () => store.data.supported },
@@ -75,7 +78,7 @@ const GROUPS = [
   ['agents', /^(agent\.|chat\.|session\.face|ghost\.)/],
   ['panels', /^(view\.(panel|files|changes|search|info)$|browser\.)/],
   ['windows', /^(tab\.|pane\.|win\.|view\.(sidebar|mode)$)/],
-  ['settings', /^(settings|setup|accounts|agents|machines|plugins)\./],
+  ['settings', /^(settings|setup|about|accounts|agents|machines|plugins)\./],
 ];
 const groupOf = (id) => GROUPS.find(([, fits]) => fits.test(id))?.[0] || 'open';
 // Panels with a command (and a shortcut) of their own are not listed twice.

@@ -1,6 +1,6 @@
 // The built-in sign-in (js/app/auth.js). key -> [en, es, pt, fr]
 export default {
-  auth_title: ['Sign in to GHOST.dev', 'Inicia sesión en GHOST.dev', 'Entre no GHOST.dev', 'Connexion à GHOST.dev'],
+  auth_title: ['Sign in to ghostdev', 'Inicia sesión en ghostdev', 'Entre no ghostdev', 'Connexion à ghostdev'],
   auth_user: ['User', 'Usuario', 'Usuário', 'Utilisateur'],
   auth_password: ['Password', 'Contraseña', 'Senha', 'Mot de passe'],
   auth_showPassword: ['Show password', 'Mostrar contraseña', 'Mostrar senha', 'Afficher le mot de passe'],

@@ -10,7 +10,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="ghostdev">
 <meta name="format-detection" content="telephone=no">
-<title>GHOST.dev — terminal</title>
+<title>ghostdev</title>
+<meta name="description" content="Runs coding agents and shells side by side, each task in its own git worktree. The sessions keep running when the window is closed.">
 <link rel="icon" type="image/png" href="ghost-mark.png" id="favicon">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
@@ -29,6 +30,7 @@
 <link rel="stylesheet" href="css/dialogs.css?v=3.0.0">
 <link rel="stylesheet" href="css/browse.css?v=3.0.0">
 <link rel="stylesheet" href="css/settings.css?v=3.0.0">
+<link rel="stylesheet" href="css/about.css?v=3.0.0">
 <link rel="stylesheet" href="css/changes.css?v=3.0.0">
 <link rel="stylesheet" href="css/background.css?v=3.0.0">
 <link rel="stylesheet" href="css/drop.css?v=3.0.0">
@@ -293,6 +295,17 @@
           <label class="field"><span data-i18n="win_defaultLayout"></span>
             <select id="set-layout"><option value="auto" data-i18n="win_layoutLast"></option><option value="tiles" data-i18n="win_tiles"></option><option value="windows" data-i18n="win_windows"></option></select>
           </label>
+          <fieldset class="set-group">
+            <legend class="field-label" data-i18n="legend"></legend>
+            <ul class="legend">
+              <li><span class="dot st-busy"></span><span data-i18n="legendBusy"></span></li>
+              <li><span class="dot st-input"></span><span data-i18n="legendInput"></span></li>
+              <li><span class="dot st-perms"></span><span data-i18n="legendPerms"></span></li>
+              <li><span class="dot st-done"></span><span data-i18n="legendDone"></span></li>
+              <li><span class="dot st-error"></span><span data-i18n="legendError"></span></li>
+              <li><span class="dot st-shell"></span><span data-i18n="legendShell"></span></li>
+            </ul>
+          </fieldset>
         </section>
         <section id="settings-appearance">
           <label class="field"><span><span data-i18n="fxLevel"></span><small data-i18n="fxLevelHint"></small></span>
@@ -340,20 +353,7 @@
         <section id="settings-shortcuts">
           <dl class="shortcuts" id="shortcut-list"></dl>
         </section>
-        <section id="settings-about">
-          <dl id="about-list" class="shortcuts"></dl>
-          <fieldset class="set-group">
-            <legend class="field-label" data-i18n="legend"></legend>
-            <ul class="legend">
-              <li><span class="dot st-busy"></span><span data-i18n="legendBusy"></span></li>
-              <li><span class="dot st-input"></span><span data-i18n="legendInput"></span></li>
-              <li><span class="dot st-perms"></span><span data-i18n="legendPerms"></span></li>
-              <li><span class="dot st-done"></span><span data-i18n="legendDone"></span></li>
-              <li><span class="dot st-error"></span><span data-i18n="legendError"></span></li>
-              <li><span class="dot st-shell"></span><span data-i18n="legendShell"></span></li>
-            </ul>
-          </fieldset>
-        </section>
+        <section id="settings-about"></section>
       </div>
     </div>
   </dialog>
@@ -369,7 +369,7 @@
         <rect x="239" y="215" width="22" height="38" rx="11" fill="#23252B"/>
         <rect x="291" y="215" width="22" height="38" rx="11" fill="#23252B"/>
       </svg>
-      <span class="boot-splash-word">GHOST.DEV</span>
+      <span class="boot-splash-word">ghostdev</span>
     </div>
   </div>
   <div id="boot-error" class="boot-error" role="alert">

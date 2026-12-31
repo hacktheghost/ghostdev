@@ -1,6 +1,6 @@
 'use strict';
 /*
- * ghostdev-server: the backend of the GHOST.dev web terminal and agent workspaces.
+ * ghostdev-server: the backend of the web interface and the agent workspaces.
  *
  * Serves on 127.0.0.1:<port> (default 9090), proxied under /api/ by nginx. By default it has no
  * authentication of its own: the proxy does that. GHOSTDEV_AUTH=password turns on its own

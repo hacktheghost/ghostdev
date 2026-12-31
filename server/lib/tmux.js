@@ -16,7 +16,7 @@ const PANE_FORMAT = ['session_name', 'session_windows', 'session_attached', 'ses
   'pane_width', 'pane_height', 'pane_current_path'].map((f) => `#{${f}}`).join(SEP);
 
 const noServer = (e) => /no server running|error connecting to .*\((?:No such file|Connection refused)|no sessions/i.test(e.stderr || '');
-const noTarget = (e) => noServer(e) || /can't find|session not found|no such session/i.test(e.stderr || '');
+const noTarget = (e) => noServer(e) || /can't find|session not found|no such session|no current target/i.test(e.stderr || '');
 // tmux reads a trailing ";" in an argument as a command separator unless it is escaped.
 const escapeArg = (a) => (a.endsWith(';') ? a.slice(0, -1) + '\\;' : a);
 

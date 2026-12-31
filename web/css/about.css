@@ -1,0 +1,45 @@
+/* Settings, About (js/settings/about.js). */
+.about-head { display: flex; gap: 16px; align-items: flex-start; padding: 4px 0 12px; }
+.about-head > img { flex: none; border-radius: 14px; }
+.about-head > div { min-width: 0; flex: 1; }
+.about-head p { margin: 0; }
+.about-name { font-size: 20px; font-weight: 650; line-height: 1.2; letter-spacing: -.01em; }
+.about-head .shortcuts { margin: 8px 0; }
+.about-head dt { color: var(--text-3); }
+.about-head dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.about-links { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-top: 6px; font-size: 12px; }
+.about-head #about-marks { margin-top: 8px; color: var(--text-3); }
+#settings-about a { color: var(--accent-text); }
+#settings-about .set-group { padding-top: 4px; border-top: 1px solid var(--line); }
+.about-body li summary::marker { color: var(--text-3); font-size: 10px; }
+.about-intro p { margin: 4px 0 0; color: var(--text-2); }
+.about-more { border-top: 1px solid var(--line); }
+.about-more summary { cursor: pointer; }
+.about-more > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 0; list-style: none; }
+.about-more > summary::-webkit-details-marker { display: none; }
+.about-more > summary > .icon { flex: none; width: 14px; height: 14px; color: var(--text-3); transition: transform .12s; }
+.about-more[open] > summary > .icon { transform: rotate(90deg); }
+.about-more > summary > span { display: flex; flex-direction: column; min-width: 0; }
+.about-more small { color: var(--text-3); font-size: 12px; font-weight: 400; }
+.about-body { padding: 0 0 12px 22px; font-size: 12.5px; line-height: 1.5; }
+.about-body h4 { display: flex; align-items: baseline; gap: 8px; margin: 6px 0 0; font-size: 14px; }
+.about-body h5 { margin: 12px 0 4px; font-size: 12px; color: var(--text-2); }
+.about-body ul { margin: 0; padding: 0; list-style: none; }
+.about-body li { border-top: 1px solid var(--line); }
+.about-body li > p, .about-body li > details > summary { margin: 0; padding: 6px 0; }
+.about-body li > details > :not(summary) { margin: 0 0 8px; color: var(--text-2); overflow-wrap: anywhere; }
+.about-body summary > p { display: inline; margin: 0; }
+.about-body input { width: 100%; }
+#about-components summary > small { margin-left: 8px; }
+#about-components .is-open { color: var(--warn); }
+.about-body pre, .about-report pre { max-height: 280px; margin: 0 0 8px; padding: 8px 10px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.about-report { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-top: 4px; }
+.about-report[hidden] { display: none; }
+.about-report pre { width: 100%; margin: 0; }
+.about-report p { margin: 0; }
+.about-address { user-select: all; color: var(--text); }
+@media (pointer: coarse) {
+  .about-more > summary, .about-body li > details > summary { min-height: 44px; }
+  .about-body li > details > summary { padding: 11px 0; }
+  .about-links a { padding: 10px 0; }
+}

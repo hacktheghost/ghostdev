@@ -60,7 +60,7 @@ function askAppServer(bin, methods, { env = process.env, timeout = TIMEOUT_MS } 
       }
       return undefined;
     });
-    say({ method: 'initialize', id: 0, params: { clientInfo: { name: 'ghostdev', title: 'GHOST.dev', version: '1' } } });
+    say({ method: 'initialize', id: 0, params: { clientInfo: { name: 'ghostdev', title: 'ghostdev', version: '1' } } });
   });
 }
 

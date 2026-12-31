@@ -239,7 +239,7 @@ for (const size of sizes) {
     '--eval', "import('/js/panels/host.js').then((m) => { m.open('details'); return 'panel'; })", '--sleep', '900', '--shot', `${out}-panel`,
     '--eval', "import('/js/panels/host.js').then((m) => { m.close(); return 'closed'; })", '--sleep', '200',
     // Once as a person does, with real presses, from the bar to the last section.
-    '--click', '#settings-button || #more-button', '--click-if', '#more-settings', '--click', '#settings-tab-about', '--wait', '#about-list', '--shot', `${out}-settings`,
+    '--click', '#settings-button || #more-button', '--click-if', '#more-settings', '--click', '#settings-tab-about', '--wait', '#about-facts dd', '--shot', `${out}-settings`,
   ], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'] });
   let report;
   try { report = JSON.parse(run.stdout); } catch (e) { console.error(run.stdout); process.exit(2); }

@@ -36,7 +36,8 @@
       "../../../web/": "web/",
       "../../../bin/": "bin/",
       "../../../agent-skill/": "agent-skill/",
-      "../../../plugins/": "plugins/"
+      "../../../plugins/": "plugins/",
+      "../../../CHANGELOG.md": "CHANGELOG.md"
     },
     "createUpdaterArtifacts": false,
     "windows": {

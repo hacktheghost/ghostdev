@@ -67,6 +67,20 @@ For an editor or a viewer every route may also answer `403 auth.role` (`role`, `
 
 `{ "ok": true, "version": "3.0.0", "tmuxSocket": "default" }`. `tmuxSocket` is the socket name only (`"default"`, `"gd-<hash>"`, or the basename of a socket path; `null` when `GHOSTDEV_TERMINAL=host`). Not covered by basic auth nor by the built-in sign-in.
 
+### About
+
+What Settings, About shows. Every role may read it.
+
+| Route | Answer |
+|---|---|
+| `GET /about` | `{ publisher, version, commit, desktop }`. `publisher` is [the publisher file](publisher.md) with `null` for what is missing, and `copyright`; `commit` is `null` when the copy does not know it; `desktop` is `{ version, package }` in the desktop application |
+| `GET /about/news` | `{ releases: [{ version, date, unreleased, intro, sections: [{ title, items }] }] }`: the last three of the changelog, in markdown |
+| `GET /about/notices` | `{ madeFrom, components: [{ group, name, version, license, url, note, texts }] }`. `license: null`: nobody has established it, and `note` says why |
+| `GET /about/notices/text?id=N` | `{ text }`: one of the `texts` |
+| `GET /about/diagnostics` | `{ product, version, commit, desktop, node, system, terminal, interface, signIn, agents }` for the owner; only the first four for editors and viewers |
+
+`404 about.missing`: this copy came without that file, or there is no such text.
+
 ### GET /stats
 
 ```

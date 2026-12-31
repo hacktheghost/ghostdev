@@ -59,7 +59,7 @@ test('a paired phone uses the API, sends files, follows events and loads the app
 
   const page = await phone.fetch('/');
   assert.strictEqual(page.status, 200);
-  assert.match(page.text, /<title>GHOST\.dev/);
+  assert.match(page.text, /<title>ghostdev/);
   const script = await phone.fetch('/js/main.js');
   assert.ok(script.bytes.equals(fs.readFileSync(P.join(WEB, 'js', 'main.js'))));
   assert.strictEqual((await phone.fetch('/js/main.js', { headers: { 'if-none-match': script.headers.etag } })).status, 304);
@@ -84,7 +84,7 @@ test('a paired phone uses the API, sends files, follows events and loads the app
 
   const passed = Buffer.concat(relay.seen.map(([, bytes]) => bytes));
   assert.ok(passed.length > 2 * body.length, 'the relay did carry the file, both ways');
-  for (const word of [marker, 'sessions', 'GHOST.dev', 'text/event-stream', 'devbox', 'Dani', '"k":"http"', '/api/']) assert.ok(!passed.includes(word), `the relay saw "${word}"`);
+  for (const word of [marker, 'sessions', 'ghostdev', 'text/event-stream', 'devbox', 'Dani', '"k":"http"', '/api/']) assert.ok(!passed.includes(word), `the relay saw "${word}"`);
   // Ciphertext does not compress.
   assert.ok(require('zlib').deflateSync(passed.subarray(0, 1 << 20)).length > (1 << 20) * 0.999);
 });

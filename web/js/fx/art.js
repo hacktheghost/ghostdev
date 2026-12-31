@@ -1,4 +1,4 @@
-// Helper to mount GHOST.dev illustrations: serves optimised 3D-clay raster AVIF/WebP (1x/2x)
+// Helper to mount ghostdev illustrations: serves optimised 3D-clay raster AVIF/WebP (1x/2x)
 // when visual effects are "full" (and not save-data), and falls back to the lightweight SVG
 // illustrations for "subtle", "off", or reduced-data mode.
 

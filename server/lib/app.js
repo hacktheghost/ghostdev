@@ -17,6 +17,7 @@ const { createLaunches, SESSION_RE } = require('./launches');
 const { createLauncher } = require('./launch');
 const { createAgents } = require('./agents');
 const { createAgentVersions } = require('./agent-versions');
+const { registerAbout } = require('./about');
 const { createProjects } = require('./projects');
 const { createWorkspaces } = require('./workspaces');
 const { createGitStats } = require('./gitstat');
@@ -224,6 +225,7 @@ function createApp(cfg, version, options = {}) {
   const agentVersions = createAgentVersions({ cfg, agents, resolvePath, terminal: tmux, events,
     sessionsOf: (id) => launches.all().filter((r) => r.agent === id && r.exitCode === null).map((r) => r.session) });
   registerWork(router.route, { cfg, agents, agentVersions, models, projects, workspaces, gitStats, changed: () => { sessions.refresh(); poke(); } });
+  registerAbout(router.route, { cfg, version, agentVersions, terminal: tmux });
   accounts.routes(router.route);
   providers.routes(router.route);
   hooks.register(router.route);

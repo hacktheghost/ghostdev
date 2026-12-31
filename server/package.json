@@ -1,7 +1,7 @@
 {
   "name": "ghostdev-server",
   "version": "3.0.0",
-  "description": "Backend of the GHOST.dev web terminal: agent workspaces, sessions and files. No dependencies.",
+  "description": "The ghostdev server: agent workspaces, sessions and files. No dependencies.",
   "main": "index.js",
   "private": true,
   "engines": { "node": ">=20" },

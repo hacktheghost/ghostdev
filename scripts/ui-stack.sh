@@ -53,6 +53,7 @@
 #   --host-terminal  terminals of the session host instead of tmux: needs GHOSTDEV_HOST_BIN
 #   --ttyd         real terminals: ttyd attached to this stack's tmux with config/tmux.conf, and
 #                  a small proxy in front that puts it at /tty/ (UI_STACK_ORIGIN is the proxy)
+#   --publisher FILE  who publishes ghostdev, instead of server/data/publisher.json (Settings, About)
 #   --label NAME   what this stack calls itself (default: ui-stack)
 #   --keep         keep the temporary folder on exit
 #
@@ -60,7 +61,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 DESKTOP=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0 RELAY=0 HOST_TERMINAL=0 TTYD=0 SSO=0 FAKE_NPM=0 FAKE_PROVIDER=0 LABEL=ui-stack FAKE_HOST=0 FAKE_SSH=0 FAKE_LOAD=0
+FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 DESKTOP=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0 RELAY=0 HOST_TERMINAL=0 TTYD=0 SSO=0 FAKE_NPM=0 FAKE_PROVIDER=0 LABEL=ui-stack PUBLISHER="" FAKE_HOST=0 FAKE_SSH=0 FAKE_LOAD=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --fake-usage) FAKE_USAGE=1 ;;
@@ -82,6 +83,7 @@ while [[ $# -gt 0 ]]; do
     --host-terminal) HOST_TERMINAL=1 ;;
     --ttyd) TTYD=1 ;;
     --keep) KEEP=1 ;;
+    --publisher) PUBLISHER="${2:?--publisher needs a file}"; shift ;;
     --label) LABEL="${2:?--label needs a name}"; shift ;;
     --) shift; break ;;
     -h|--help) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
@@ -144,7 +146,7 @@ unset TMUX TMUX_PANE GHOSTDEV_TMUX_SOCKET GHOSTDEV_TMUX_USER GHOSTDEV_HOST_ENDPO
   GHOSTDEV_GUARD_MEM_MB GHOSTDEV_GUARD_LOAD GHOSTDEV_GUARD_DISK_MB GHOSTDEV_GUARD_HEAVY GHOSTDEV_HEAVY \
   GHOSTDEV_HOST_STATS_MODULE GHOSTDEV_FAKE_AGENT GHOSTDEV_AGENT_REGISTRY GHOSTDEV_AGENT_UPDATES \
   GHOSTDEV_DESKTOP_VERSION GHOSTDEV_DESKTOP_PACKAGE GHOSTDEV_UPDATE_URL GHOSTDEV_DEFAULT_SHELL GHOSTDEV_AGENT_PATH GHOSTDEV_PROVIDERS_ORIGIN GHOSTDEV_FAKE_LOG_DIR GHOSTDEV_NODE_DIST GHOSTDEV_PLUGIN_CATALOG GHOSTDEV_SHELL GHOSTDEV_TTYD_PORT GHOSTDEV_CHECK_ORIGIN \
-  GHOSTDEV_TRUSTED_PROXIES GHOSTDEV_INSTALL_BASIC_AUTH GHOSTDEV_INSTALL_TELEGRAM_TOKEN ${!GHOSTDEV_AUTH@}
+  GHOSTDEV_PUBLISHER_FILE GHOSTDEV_TRUSTED_PROXIES GHOSTDEV_INSTALL_BASIC_AUTH GHOSTDEV_INSTALL_TELEGRAM_TOKEN ${!GHOSTDEV_AUTH@}
 
 TMUX_SOCKET="$(node -e 'console.log(require(process.argv[1]).loadConfig({ HOME: process.argv[2], GHOSTDEV_STATE_DIR: process.argv[3] }).tmuxSocket)' \
   "$ROOT/server/lib/config.js" "$TMP_HOME" "$STATE_DIR")"
@@ -432,6 +434,7 @@ env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" GHOSTDEV_TTYD
   GHOSTDEV_ENTER_KEY="$ENTER_KEY" GHOSTDEV_NODE_LABEL="$LABEL" GHOSTDEV_SHOW_PUBLIC_IP=false \
   $([[ "$DESKTOP" -eq 1 ]] && echo GHOSTDEV_DESKTOP_VERSION=0.1.0 GHOSTDEV_UPDATE_URL=off) \
   GHOSTDEV_PUSH=false GHOSTDEV_LOGIN_PATH=false GHOSTDEV_AUTH="$AUTH_MODE" "${SSO_SET[@]}" \
+  GHOSTDEV_PUBLISHER_FILE="$PUBLISHER" \
   $([[ "$FAKE_AGENT" -eq 1 ]] && echo GHOSTDEV_FAKE_AGENT=1) \
   $([[ "$PREVIEW" -eq 1 ]] && echo "GHOSTDEV_PREVIEW_PORT=$PREVIEW_PORT GHOSTDEV_PREVIEW_ORIGIN=$PREVIEW_ORIGIN") \
   node "$ROOT/server/index.js" >"$WORK/server.log" 2>&1 &

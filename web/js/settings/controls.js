@@ -14,6 +14,7 @@ import { initProviders } from './providers.js';
 import { initPush, syncPush } from './push.js';
 import { initRelay } from './relay.js';
 import { initRoots } from './roots.js';
+import { initAbout } from './about.js';
 import { initMachines } from '../machines/dialog.js';
 import { actionRow, addToSection, initSurface, leaveSettings, registerSection } from './surface.js';
 import { renderLimits } from '../topbar/usage.js';
@@ -58,14 +59,7 @@ function syncGlass() {
   $('glass-reset').disabled = settings.translucency === null && !settings.backgroundDim;
 }
 
-function syncAbout() {
-  const s = store.data.stats || {};
-  const rows = [['appVersion', s.version], ['claudeVersion', s.claudeVersion], ['antigravityVersion', s.antigravityVersion]].filter((r) => r[1]);
-  $('about-list').replaceChildren(...rows.flatMap(([key, value]) => [h('dt', { text: t(key) }), h('dd', { text: value })]));
-}
-
 export function syncSettings() {
-  syncAbout();
   syncBackgrounds();
   syncGlass();
   $('set-lang').value = lang();
@@ -144,4 +138,5 @@ export function init({ shortcutList, onFontSize }) {
   initRelay();
   initMachines();
   initRoots();
+  initAbout();
 }

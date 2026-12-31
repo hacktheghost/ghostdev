@@ -182,6 +182,11 @@ function createAgentVersions({ cfg, agents, resolvePath, terminal, events = null
 
     // The installed version of a built-in, or null: what it takes to know which options it has.
     installed: async (def) => (def.setup ? (await installedOf(def)).version : null),
+    // [{ name, version, broken }] of the built-in agents found here: no path, and nobody is asked.
+    async found() {
+      const all = await Promise.all(known().map(async (def) => ({ def, mine: await installedOf(def) })));
+      return all.filter(({ mine }) => mine.available).map(({ def, mine }) => ({ name: def.name, version: mine.version, broken: !!mine.problem }));
+    },
     // { updates, agents: [...] }. `refresh` reads the installed versions again; the registry
     // keeps its own pace whatever the caller asks.
     async view({ refresh = false } = {}) {

@@ -74,6 +74,8 @@ COPY config/proxy-identity.sh /usr/local/share/ghostdev/proxy-identity.sh
 COPY bin/                  /usr/local/bin/
 # The plugins that come with ghostdev (docs/plugins.md).
 COPY plugins/              /usr/local/share/ghostdev/plugins/
+# What is new, for Settings, About.
+COPY CHANGELOG.md          /usr/local/share/ghostdev/CHANGELOG.md
 # The Claude Code skill for agents, when the tree has one (needs BuildKit, as Compose uses).
 RUN --mount=type=bind,target=/ctx \
     if [ -d /ctx/agent-skill/ghostdev ]; then \
