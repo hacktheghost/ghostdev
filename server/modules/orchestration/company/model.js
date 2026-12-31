@@ -173,7 +173,7 @@ function createModel({ app, crews }) {
     return out;
   }
 
-  return { bad, text, trigger, company, objective };
+  return { bad, text, trigger, ceilings, company, objective };
 }
 
 // Is it quiet at `at`? Hours that pass midnight end the next morning.

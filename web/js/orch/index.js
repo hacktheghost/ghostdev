@@ -26,6 +26,7 @@ import { knownText, noticeText } from './text.js';
 import { failTexts } from '../ui/toast.js';
 import { machineOf } from '../machines/ids.js';
 import { crewCommands, initCrews } from './crews/index.js';
+import { companyCommands, initCompanies } from './company/index.js';
 
 const fanout = (preset) => openFanout(preset, (group) => openCompare(group.id));
 
@@ -52,6 +53,7 @@ function addCommands() {
       { id: 'or:messages:' + p.id, group: 'project', title: t('or_messagesTitle', { name: p.name }), subtitle: t('project'), icon: 'or-chat', run: () => openMessages(p.id) },
     ]),
     ...crewCommands(),
+    ...companyCommands(),
     ...projectGroups().map((g) => ({ id: 'or:compare:' + g.id, group: 'project', title: t('or_compareTitle', { name: g.name }), subtitle: store.project(g.project)?.name || '', icon: 'or-compare', run: () => openCompare(g.id) })),
   ]);
 }
@@ -131,6 +133,7 @@ export function init(register) {
   addSidebar();
   addNewWorkspaceAction();
   initCrews();
+  initCompanies();
   noticeTexts.push(noticeText);
   failTexts.push(knownText);
   renderInbox();

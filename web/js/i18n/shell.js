@@ -71,6 +71,7 @@ export default {
   moreMenu: ['More', 'Más', 'Mais', 'Plus'],
   toolsNav: ['Views', 'Vistas', 'Vistas', 'Vues'],
   toolCrews: ['Crews', 'Equipos', 'Equipes', 'Équipes'],
+  toolCompanies: ['Companies', 'Empresas', 'Empresas', 'Entreprises'],
   toolBoard: ['Tasks', 'Tareas', 'Tarefas', 'Tâches'],
   toolIssues: ['Issues', 'Issues', 'Issues', 'Issues'],
   toolOverview: ['Overview', 'Resumen', 'Visão geral', 'Vue d’ensemble'],

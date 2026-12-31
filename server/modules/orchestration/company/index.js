@@ -941,12 +941,19 @@ function createCompanies(ctx, options = {}) {
     get: (id) => view(find(id)),
     cycles: (id, limit) => structuredClone(entries(find(id)).slice(-Math.max(1, Math.min(KEEP_CYCLES, Number(limit) || 20))).reverse()),
     digests: (id) => structuredClone([...find(id).digests].reverse()),
-    // The first runs a rhythm would give, for the form.
+    // For the form, before anything is saved: the first cycles a rhythm would give (`trigger`), and
+    // what the usage of these agents says under these ceilings (`agents`: [{ agent, model }]).
     preview(body) {
-      const trigger = model.trigger(body.trigger, 'rhythm');
       const next = [];
-      for (let at = now(); next.length < 3;) { at = nextDue(trigger, at); if (at === null) break; next.push(at); }
-      return { next };
+      if (body.trigger !== undefined) {
+        const trigger = model.trigger(body.trigger, 'rhythm');
+        for (let at = now(); next.length < 3;) { at = nextDue(trigger, at); if (at === null) break; next.push(at); }
+      }
+      if (body.agents === undefined) return { next, meters: [] };
+      if (!Array.isArray(body.agents) || body.agents.length > 40 || !body.agents.every((a) => a && typeof a.agent === 'string' && (a.model === undefined || a.model === null || typeof a.model === 'string'))) {
+        throw model.bad('company.choice', 'agents', 'agents must be a list of { agent, model }');
+      }
+      return { next, meters: structuredClone(brakes.meters({ ceilings: model.ceilings(body.ceilings || {}, { all: DEFAULTS.ceilings.all, services: {} }) }, body.agents)) };
     },
     reportText, create, setup, update, remove, pause, resume, kill, runNow, decide, tell, saveObjective, removeObjective, agent, forMissions, digest: (id) => digest(find(id)),
     uses: (crew) => [...companies.values()].filter((c) => c.chief.crew === crew || c.departments.some((d) => d.crew === crew)).map((c) => c.name),

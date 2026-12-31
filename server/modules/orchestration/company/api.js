@@ -23,7 +23,7 @@ function createCompanySystem(ctx) {
   get('/companies/cycles', (query) => ({ cycles: companies.cycles(query.get('id'), query.get('limit')), digests: companies.digests(query.get('id')) }));
   get('/companies/report', (query) => companies.reportText(query.get('id')));
   get('/companies/templates', () => ({ templates: templates(roles), defaults: DEFAULTS }));
-  post('/companies/preview-rhythm', companies.preview);
+  post('/companies/preview', companies.preview);
   post('/companies/create', companies.create);
   post('/companies/setup', companies.setup, SETUP_BODY);
   post('/companies/update', companies.update);
