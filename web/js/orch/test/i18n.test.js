@@ -10,9 +10,9 @@ const js = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (path) => readFileSync(join(js, path), 'utf8');
 const table = async (path) => (await import('data:text/javascript,' + encodeURIComponent(read(path)))).default;
 
-const own = Object.assign({}, ...await Promise.all(['orch', 'crews', 'companies', 'core-codes'].map((n) => table('i18n/' + n + '.js'))));
+const own = Object.assign({}, ...await Promise.all(['orch', 'crews', 'companies', 'proposals', 'core-codes'].map((n) => table('i18n/' + n + '.js'))));
 const shell = Object.assign({}, ...await Promise.all(['common', 'shell', 'workspaces', 'files', 'windows'].map((n) => table('i18n/' + n + '.js'))), await table('panels/changes.i18n.js'));
-const sources = [...['orch', 'orch/crews', 'orch/company'].flatMap((d) => readdirSync(join(js, d)).filter((f) => f.endsWith('.js')).map((f) => d + '/' + f)), 'panels/messages.js', 'panels/preview.js', 'panels/preview-browser.js'];
+const sources = [...['orch', 'orch/crews', 'orch/company'].flatMap((d) => readdirSync(join(js, d)).filter((f) => f.endsWith('.js')).map((f) => d + '/' + f)), 'settings/capabilities.js', 'panels/messages.js', 'panels/preview.js', 'panels/preview-browser.js'];
 const code = sources.map(read).join('\n');
 
 // Keys built from a value: the prefix in the source, and every value it can take.
@@ -55,6 +55,13 @@ const families = {
   or_coEvery_: ['daily', 'weekdays', 'weekly', 'hours', 'manual', 'cron'],
   or_coL_: ['missionsPerCycle', 'missionsPerCycle_d', 'missionsPerDay', 'missionsPerDay_d', 'maxAgents', 'maxAgents_d', 'chiefMinutes', 'chiefMinutes_d'],
   or_cot_: ['software_product_name', 'software_product_purpose', 'software_product_product', 'software_product_product_r', 'software_product_engineering', 'software_product_engineering_r', 'software_product_quality', 'software_product_quality_r', 'software_product_docs', 'software_product_docs_r', 'software_product_o0', 'software_product_o0_m', 'software_product_o1', 'software_product_o1_m', 'software_product_o2', 'software_product_o2_m', 'software_product_o3', 'software_product_o3_m', 'content_studio_name', 'content_studio_purpose', 'content_studio_editorial', 'content_studio_editorial_r', 'content_studio_writing', 'content_studio_writing_r', 'content_studio_distribution', 'content_studio_distribution_r', 'content_studio_o0', 'content_studio_o0_m', 'content_studio_o1', 'content_studio_o1_m', 'content_studio_o2', 'content_studio_o2_m', 'homelab_operations_name', 'homelab_operations_purpose', 'homelab_operations_operations', 'homelab_operations_operations_r', 'homelab_operations_network', 'homelab_operations_network_r', 'homelab_operations_runbooks', 'homelab_operations_runbooks_r', 'homelab_operations_o0', 'homelab_operations_o0_m', 'homelab_operations_o1', 'homelab_operations_o1_m', 'homelab_operations_o2', 'homelab_operations_o2_m'],
+  pr_: ['crew', 'company'],
+  pr_a_: ['permission', 'agent'],
+  pr_n_: ['cut', 'tools', 'agent', 'model', 'skipped', 'lead'],
+  im_: ['project', 'user'],
+  af_: ['same', 'changed', 'gone'],
+  ca_a_: ['user', 'mode', 'never'],
+  ca_w_: ['mission', 'chief', 'ghost', 'user'],
   or_ckw_: ['failing', 'running', 'started', 'notRun'],
 };
 // Chosen at run time, so no call names them.
@@ -62,7 +69,7 @@ const indirect = ['or_reviewBadgeOne', 'or_unreadBadgeOne'];
 
 test('every key the views use exists', () => {
   const used = new Set([...code.matchAll(/\b(?:t|t2)\(\s*(?:[^()'"]*\?\s*)?'([A-Za-z0-9_]+)'(?:\s*:\s*'([A-Za-z0-9_]+)')?/g)].flatMap((m) => [m[1], m[2]]).filter(Boolean));
-  for (const m of code.matchAll(/'(or_[A-Za-z0-9_]+)'/g)) used.add(m[1]);
+  for (const m of code.matchAll(/'((?:or|pr|im|af|de|ca)_[A-Za-z0-9_]+)'/g)) used.add(m[1]);
   for (const [prefix, values] of Object.entries(families)) {
     if (used.delete(prefix)) for (const value of values) used.add(prefix + value);
   }
@@ -85,7 +92,7 @@ test('four languages, same placeholders, nothing left empty', () => {
       assert.ok(typeof value === 'string' && value.trim(), key + ' is empty');
       assert.equal(holes(value), holes(values[0]), key + ' placeholders differ');
     }
-    assert.ok(key.startsWith('or_'), key + ' must not shadow a shell key');
+    assert.match(key, /^(or|pr|im|af|de|ca)_/, key + ' must not shadow a shell key');
     assert.ok(!shell[key], key + ' already exists in the shell');
   }
 });
@@ -94,4 +101,10 @@ test('no visible English is left in the views', () => {
   // Text given straight to the DOM instead of through t().
   const literal = /(?:text|title|placeholder|'aria-label'):\s*'[A-Za-z][a-z]+(?: [A-Za-z]+)+[.?!]?'/g;
   assert.deepEqual(code.match(literal) || [], []);
+});
+
+test('no other module of the interface has a text under the same name', async () => {
+  const mine = Object.keys(await table('i18n/proposals.js'));
+  const others = readdirSync(js, { recursive: true }).map(String).filter((f) => f.endsWith('.js') && !/(^|[\\/])test[\\/]|proposals\.js$/.test(f)).map(read).join('\n');
+  assert.deepEqual(mine.filter((key) => new RegExp(`^\\s*${key}: \\[`, 'm').test(others)), []);
 });

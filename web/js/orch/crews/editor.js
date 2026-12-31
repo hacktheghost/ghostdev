@@ -14,6 +14,11 @@ import { draftChanges, draftProblems, rebaseDraft, searchRoles, withLead } from 
 import * as data from './data.js';
 import { localized, portrait, roleName } from './ui.js';
 import { closeView, openCrewView } from './views.js';
+import { openOffice } from './office.js';
+import { openDesign } from './design.js';
+import { sourceSection } from './source.js';
+import { importer } from './import.js';
+import * as proposals from './proposals.js';
 
 const drafts = new Map(); // view key -> draft
 const bases = new Map(); // view key -> the crew a draft was made from
@@ -46,9 +51,24 @@ const blank = () => ({
 
 const fromCrew = (crew) => ({
   ...structuredClone(crew),
+  members: withFiles(crew.members, crew.source, (f) => f.member === undefined ? null : f.member, 'id'),
   autoAllowCrewCommands: crew.autoAllowCrewCommands !== false,
   release: { ...RELEASE, ...crew.release },
 });
+
+// Each member knows the agent file it came from, whatever it is called later.
+function withFiles(members, source, of, by) {
+  return members.map((m) => ({ ...structuredClone(m), ...(source?.files.some((f) => of(f) === m[by]) ? { file: source.files.find((f) => of(f) === m[by]).path } : {}) }));
+}
+const sourceOf = (draft) => ({ files: draft.members.filter((m) => m.file).map((m) => ({ path: m.file, member: m.name })) });
+
+/** A draft of members that came from files or from a proposal; `source` names the member of each file. */
+const fromParts = (parts, projects) => ({ ...blank(), ...parts, limits: { ...blank().limits, ...parts.limits }, projects, members: withFiles(parts.members, parts.source, (f) => f.member, 'name') });
+
+function fromProposal(p) {
+  const draft = fromParts({ ...p.crew, source: p.source }, p.project ? [p.project] : []);
+  return { ...draft, members: proposals.tagged(draft.members), version: p.version, mission: { title: p.mission?.title || '', body: p.mission?.body || '', gate: 'none' } };
+}
 
 function memberFromRole(role, taken, lead) {
   const base = (role ? localized(role.name) : t('or_crRoleCustomName')).slice(0, 36);
@@ -136,9 +156,20 @@ export function openCrewEditor(id = null) {
   });
 }
 
-function editorView(root, key, id) {
+/** The crew an agent proposes, in the same form: nothing exists until it is sent. */
+export function openProposedCrew(proposal) {
+  const key = 'crew:proposal-' + proposal;
+  openCrewView({ key, title: () => t('pr_reviewTitle', { name: proposals.all.get(proposal)?.name || '' }), icon: 'or-crew', build: (root) => editorView(root, key, null, { proposal }) });
+}
+/** A crew from the agent files of other tools. */
+export function openImport({ projectId } = {}) {
+  openCrewView({ key: 'crew:import', title: () => t('im_title'), icon: 'or-crew', build: (root) => editorView(root, 'crew:import', null, { files: true, projectId }) });
+}
+
+function editorView(root, key, id, extra = {}) {
   root.classList.add('cr-editor');
   let gone = false;
+  let head = null; // of a proposal: it listens while it is shown
   const close = () => { drafts.delete(key); bases.delete(key); closeView(key); };
 
   async function start() {
@@ -161,12 +192,30 @@ function editorView(root, key, id) {
       drafts.set(key, drafts.has(key) ? rebaseDraft(drafts.get(key), bases.get(key), now) : structuredClone(now));
       bases.set(key, now);
     }
+    if (extra.proposal) {
+      const p = proposals.all.get(extra.proposal);
+      if (p?.state !== 'pending') {
+        drafts.delete(key);
+        root.replaceChildren(stateBlock(t('pr_gone'), { actions: [button(t('close'), close)] }));
+        return;
+      }
+      if (!drafts.has(key)) drafts.set(key, fromProposal(p));
+      read = read?.version === drafts.get(key).version ? read : p;
+    }
     if (drafts.has(key)) form(drafts.get(key));
-    else chooser();
+    else if (extra.files) {
+      importer(root, { projectId: extra.projectId, cancel: close, gone: () => gone, use(parts, project) {
+        const draft = { ...fromParts(parts, [project.id]), name: t('im_crewName', { name: project.name }).slice(0, 60), notes: parts.notes };
+        drafts.set(key, draft);
+        form(draft);
+      } });
+    } else chooser();
   }
+  let read = null; // the proposal as it was when this form was made
 
   function chooser() {
     const use = (draft) => { drafts.set(key, draft); form(draft); root.querySelector('#cr-name')?.focus(); };
+    const way = (name, title, note, go) => h('button', { type: 'button', class: 'cr-template', dataset: { way: name }, onclick: go }, h('strong', { text: title }), h('span', { class: 'muted', text: note }));
     const card = (template) => h('button', { type: 'button', class: 'cr-template', dataset: { id: template.id }, onclick: () => use(fromTemplate(template)) },
       h('strong', { text: templateText(template, 'name') }),
       h('span', { class: 'muted', text: templateText(template, 'desc') }),
@@ -177,6 +226,9 @@ function editorView(root, key, id) {
       h('div', { class: 'cr-page' },
         h('h3', { text: t('or_crFromTemplate') }),
         data.templates.length ? h('div', { class: 'cr-templates' }, data.templates.map(card)) : h('p', { class: 'muted', text: t('or_crNoTemplates') }),
+        h('div', { class: 'cr-templates cr-ways' },
+          way('design', t('de_open'), t('de_openNote'), () => openDesign()),
+          way('import', t('im_open'), t('im_openNote'), () => { close(); openImport(); })),
         h('div', null, button(t('or_crFromScratch'), () => use(blank()), { icon: 'plus' }))));
   }
 
@@ -359,8 +411,20 @@ function editorView(root, key, id) {
       return h('div', { class: 'cr-toggle' }, h('label', { class: 'check-row' }, box, h('span', { text: t('or_crR_' + prop) })), h('p', { class: 'muted', text: t('or_crR_' + prop + '_d') }));
     };
 
-    const save = h('button', { type: 'submit', class: 'btn primary', text: id ? t('save') : t('or_crCreate') });
+    // ---- what a proposal has besides: who asks for what, a first mission, and the way to say no ----
+    const p = extra.proposal ? read : null;
+    head?.destroy();
+    head = p ? proposals.proposalHead(p, draft, {
+      changed: () => { paintMembers(); for (const [k] of LIMITS) root.querySelector('#cr-' + k).value = draft.limits[k]; },
+      renew: (keep) => { read = null; if (keep) drafts.get(key).projects = [proposals.all.get(p.id).project].filter(Boolean); else drafts.delete(key); start(); if (!keep) root.scrollTop = 0; },
+    }) : null;
+    const mission = p ? missionSection(draft.mission) : null;
+    const startToo = p ? h('button', { type: 'submit', class: 'btn' + (p.mission ? ' primary' : ''), value: 'start', text: t('pr_createStart') }) : null;
+    const no = p ? button(t('pr_decline'), async () => { if (await proposals.decline(p)) close(); }) : null;
+
+    const save = h('button', { type: 'submit', class: 'btn' + (p?.mission ? '' : ' primary'), text: id ? t('save') : t('or_crCreate') });
     const formEl = h('form', { class: 'cr-page', novalidate: true },
+      head?.el, proposals.notesBox(draft.notes),
       field(t('or_crName'), name),
       field(t('or_crDescription'), description),
       h('fieldset', { class: 'cr-section' }, h('legend', { text: t('or_crProjects') }),
@@ -381,8 +445,11 @@ function editorView(root, key, id) {
           h('li', { text: t('or_crAllowEdits') })),
         toggle('approveSpawns', t('or_crApprove'), t('or_crApproveNote')),
         toggle('paused', t('or_crPaused'), t('or_crPausedNote'))),
-      h('div', { class: 'form-actions cr-actions' }, h('span', { class: 'spacer' }),
-        button(t('cancel'), close), save));
+      id ? sourceSection(data.crews.get(id), draft, { repaint: paintMembers, gone: () => gone }) : null,
+      mission,
+      h('div', { class: 'form-actions cr-actions' }, no, h('span', { class: 'spacer' }),
+        button(t(p ? 'close' : 'cancel'), p ? () => closeView(key) : close), save, startToo));
+    if (head) formEl.addEventListener('change', () => head.repaint());
 
     formEl.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -392,17 +459,30 @@ function editorView(root, key, id) {
       if (problem) { errorAt(errorText(problem), problem.field); return; }
       const bad = LIMITS.find(([k, , min, max]) => !Number.isInteger(draft.limits[k]) || draft.limits[k] < min || draft.limits[k] > max);
       if (bad) { errorAt(errorText({ code: 'crew.range', params: { min: bad[2], max: bad[3] } }), 'limits.' + bad[0]); return; }
-      save.disabled = true;
+      const begin = !!p && e.submitter === startToo;
+      if (begin && !draft.mission.title.trim()) { errorAt(errorText({ code: 'field.required', params: { field: t('or_crMissionTitle') } }), 'mission.title'); return; }
+      const buttons = [save, startToo, no].filter(Boolean);
+      for (const b of buttons) b.disabled = true;
       try {
         draft.name = draft.name.trim();
         draft.description = draft.description.trim();
         // Only what was changed here: the crew may have been given a project or paused meanwhile.
         const body = id ? { id, ...draftChanges(draft, bases.get(key)) } : draftChanges(draft, {});
+        if (!id || draft.relink) body.source = sourceOf(draft);
+        if (p) {
+          const done = await proposals.accept({ id: p.id, version: p.version, crew: body, assign: begin, mission: begin ? { ...draft.mission, title: draft.mission.title.trim() } : undefined });
+          data.upsertCrew(done.crew);
+          close();
+          if (done.missionError) toast(t('pr_missionFailed', { name: done.crew.name, why: errorText(done.missionError) }), 'error');
+          else toast(t('or_crCreated', { name: done.crew.name }), 'success');
+          if (done.mission) { data.upsertMission(done.mission); openOffice(done.mission.id); }
+          return;
+        }
         const crew = await data.saveCrew(body);
         toast(t(id ? 'or_crSaved' : 'or_crCreated', { name: crew.name }));
         close();
       } catch (err) {
-        save.disabled = false;
+        for (const b of buttons) b.disabled = false;
         errorAt(errorText(err), err.field);
       }
     });
@@ -410,12 +490,26 @@ function editorView(root, key, id) {
     paintProjects();
     paintMembers();
     root.replaceChildren(
-      h('div', { class: 'or-head' }, h('h2', { class: 'or-title', text: id ? t('or_crEditTitle', { name: draft.name }) : t('or_crNewTitle') })),
+      h('div', { class: 'or-head' }, h('h2', { class: 'or-title', text: id ? t('or_crEditTitle', { name: draft.name }) : p ? t('pr_reviewTitle', { name: p.name }) : t(extra.files ? 'im_title' : 'or_crNewTitle') })),
       error, formEl);
   }
 
+  function missionSection(m) {
+    const title = h('input', { type: 'text', maxlength: '200', autocomplete: 'off', 'data-field': 'mission.title' });
+    title.value = m.title;
+    title.addEventListener('input', () => { m.title = title.value; });
+    const body = h('textarea', { rows: '6', maxlength: '8000', 'data-field': 'mission.body', placeholder: t('or_crBodyPlaceholder') });
+    body.value = m.body;
+    body.addEventListener('input', () => { m.body = body.value; });
+    const gate = h('input', { type: 'checkbox' });
+    gate.checked = m.gate === 'human';
+    gate.addEventListener('change', () => { m.gate = gate.checked ? 'human' : 'none'; });
+    return h('section', { class: 'cr-section cr-prop-mission' }, h('h3', { text: t('pr_mission') }), h('p', { class: 'muted', text: t('pr_missionNote') }),
+      field(t('or_crMissionTitle'), title), field(t('or_crMissionBody'), body), h('label', { class: 'check-row' }, gate, h('span', { text: t('or_crGate') })));
+  }
+
   start();
-  return { destroy() { gone = true; } };
+  return { destroy() { gone = true; head?.destroy(); } };
 }
 
 export async function confirmDeleteCrew(crew) {

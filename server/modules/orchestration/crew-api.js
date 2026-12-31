@@ -1,7 +1,7 @@
 'use strict';
 // Crews, put together: the routes the UI calls (/crews*), the ones the CLI calls from inside a
 // mission (/agent/crew*), and what they listen to.
-const { coded } = require('./common');
+const { coded, refuser } = require('./common');
 const { createRoles } = require('./roles');
 const { createCrews } = require('./crews');
 const { createActivity } = require('./activity');
@@ -12,19 +12,31 @@ const { createRelease } = require('./release');
 const { createUnused } = require('./unused');
 const { createCompanySystem } = require('./company/api');
 const { createPressure } = require('./pressure');
+const { createAgentFiles } = require('./agent-files');
+const { createProposals } = require('./proposals');
+const { parse: parseData } = require('./yaml');
 
 const BODY = 64 * 1024;
 const CREW_BODY = 512 * 1024; // twelve members with long instructions
 
-// ctx: { app, board, messages, valid }
-function createCrewSystem({ app, board, messages, valid }) {
+// ctx: { app, board, messages, valid, tell }
+function createCrewSystem({ app, board, messages, valid, tell }) {
   const roles = createRoles();
   const activity = createActivity(app);
+  const files = createAgentFiles({ app, roles });
+  // Where the agent files of a crew may be: its projects, and their workspaces for a file that was
+  // only on a branch.
+  const rootsOf = (projects) => {
+    const ids = projects === 'all' ? app.projects.list().map((p) => p.id) : projects;
+    return [...ids.map((id) => app.projects.get(id)).filter(Boolean).map((p) => p.path),
+      ...app.workspaces.list().filter((w) => ids.includes(w.projectId) && w.path && w.status !== 'archived').map((w) => w.path)];
+  };
   let missions = null, dispatch = null, presence = null, companies = null, release = null;
   const crews = createCrews({
     app, roles,
     busy: (crew) => missions.busy(crew),
     usedBy: (crew) => companies.uses(crew),
+    link: (source, crew) => files.link(source, rootsOf(crew.projects), crew.members),
     changed: () => { if (dispatch) dispatch.kick(); if (release) release.kick(); }
   });
   missions = createMissions({ app, board, messages, crews, roles, activity, valid });
@@ -101,6 +113,49 @@ function createCrewSystem({ app, board, messages, valid }) {
   post('/crews/delete', crews.remove);
   post('/crews/assign', (body) => missions.assign(body));
 
+  // ---- proposed by an agent, and imported from the agent files of other tools ----
+
+  const refuse = refuser(HttpError);
+  const proposals = createProposals({ app, crews, missions, companies: () => companies, roles, valid, tell, files });
+  // The Owner's (access.js), and never of a request that carries an agent's token.
+  const own = (handler) => async (req, res, query) => {
+    if (req.headers['x-ghostdev-agent'] !== undefined) throw refuse(403, 'proposal.agent', 'only the user answers a proposal');
+    return handler(req, query);
+  };
+  route('GET', '/crews/proposals', own(() => proposals.list()));
+  route('POST', '/crews/proposals/accept', own(async (req) => proposals.accept(await app.readJson(req, 4 * CREW_BODY))));
+  route('POST', '/crews/proposals/decline', own(async (req) => proposals.decline(await app.readJson(req, BODY))));
+
+  const projectOf = (id) => {
+    const project = app.projects.get(id);
+    if (!project) throw refuse(404, 'project.notFound', 'no such project');
+    return project;
+  };
+  get('/crews/import', (query) => files.sources([projectOf(query.get('project')).path]));
+  post('/crews/import/read', ({ project, paths, lead }) => {
+    if (!Array.isArray(paths) || !paths.length || paths.length > 60 || !paths.every((p) => typeof p === 'string' && p)) throw refuse(400, 'import.paths', 'choose the files to import', { field: 'paths' });
+    return files.toCrew(paths, rootsOf([projectOf(project).id]), { lead: typeof lead === 'string' ? lead : '' });
+  });
+  // Whether the files a crew came from changed, and what the changed ones say now.
+  get('/crews/source', async (query) => {
+    const crew = crews.find(query.get('id'));
+    const found = await files.compare(crew.source, rootsOf(crew.projects));
+    for (const f of found.filter((x) => x.state === 'changed')) {
+      try { const read = await files.toCrew([f.path], rootsOf(crew.projects)); f.now = read.members[read.added ? 1 : 0]; } catch (e) { f.now = null; f.problem = e.message; }
+    }
+    return { files: found, at: crew.source ? crew.source.at : null };
+  });
+  post('/crews/export', async ({ id, project, overwrite }) => {
+    const crew = crews.find(id);
+    const out = await files.exportTo(crew, projectOf(project).path, { overwrite: overwrite === true });
+    // Written over the files the crew came from: they say what the crew says, so they did not "change".
+    const left = crew.source ? (await files.compare(crew.source, rootsOf(crew.projects))).filter((f) => f.state !== 'same') : [];
+    if (left.length && left.every((f) => out.written.includes(f.path))) {
+      await crews.update({ id, source: { files: crew.source.files.map((f) => ({ path: f.path, member: (crew.members.find((m) => m.id === f.member) || {}).name })) } });
+    }
+    return out;
+  });
+
   get('/crews/missions', (query) => fresh(() => missions.list({ crew: query.get('crew'), project: query.get('project') })));
   get('/crews/missions/get', (query) => {
     const id = query.get('id');
@@ -171,6 +226,21 @@ function createCrewSystem({ app, board, messages, valid }) {
     const extra = e.extra || {};
     missions.log(m, 'refused', { member: missions.ref(m, workspaceId), action, reason: extra.code || 'request.failed', params: extra.params || {} });
   }
+
+  // Before the mission's own: any session may propose, and only its workspace is ever asked about.
+  for (const kind of ['crew', 'company']) {
+    app.agentRoute('POST', `/agent/${kind}/propose`, coded(HttpError, async (req, res, query, agent) => {
+      const { text, ...body } = await app.readJson(req, CREW_BODY);
+      if (text === undefined) return proposals.propose(kind, agent, body);
+      // A file as it was written, JSON or YAML; what was given next to it wins.
+      let read;
+      try { read = parseData(text); } catch (e) { throw refuse(400, 'proposal.file', `the file cannot be read: ${e.message}`, {}, { detail: e.message }); }
+      if (!read || typeof read !== 'object' || Array.isArray(read)) throw refuse(400, 'proposal.body', `the file describes no ${kind}`);
+      return proposals.propose(kind, agent, Object.assign({}, read, body));
+    }));
+  }
+  app.agentRoute('GET', '/agent/crew/templates', coded(HttpError, async (req, res, query, agent) => proposals.templates(agent, query.get('id'))));
+  app.agentRoute('GET', '/agent/crew/proposals', coded(HttpError, async (req, res, query, agent) => proposals.ofAgent(agent, query.get('id'))));
 
   app.agentRoute('GET', '/agent/crew', coded(HttpError, (req, res, query, agent) => agentView(agent.workspaceId)));
   const act = (path, action, handler) => app.agentRoute('POST', path, coded(HttpError, async (req, res, query, agent) => {

@@ -110,5 +110,10 @@ const machine = import('../machine/index.js')
   .then((module) => module.init())
   .catch((error) => console.warn('Machine panel not loaded:', error.message));
 
+// What agents can do here, for the user.
+const capabilities = import('../settings/capabilities.js')
+  .then((module) => module.init())
+  .catch((error) => console.warn('List of capabilities not loaded:', error.message));
+
 // Settled once the modules that add a section to the settings have added it, or failed to.
-export const settingsWhole = Promise.all([browser, assistant, plugins, mcpHub, machine]);
+export const settingsWhole = Promise.all([browser, assistant, plugins, mcpHub, machine, capabilities]);

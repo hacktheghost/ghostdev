@@ -100,7 +100,9 @@ test('Claude Code sessions load the skill for that session and may only read wit
   const who = await t.make('claude like', { agent: 'claudish' });
   const report = await t.box.fakeReport(who.session);
   assert.strictEqual(report.argv[report.argv.indexOf('--plugin-dir') + 1], SKILL);
-  assert.deepStrictEqual([report.pluginDir, report.prompt], [SKILL, null], 'the flag is not taken for a prompt');
+  // ghostdev's own tools come with every session, whether or not the user has MCP servers.
+  assert.deepStrictEqual([report.pluginDir, report.prompt], [SKILL, null], 'the flags are not taken for a prompt');
+  assert.match(report.mcp, /mcp\.json$/);
   assert.ok(!(await t.box.fakeReport(a.session)).argv.includes('--plugin-dir'), 'other agents get no such flag');
   const settings = JSON.parse(fs.readFileSync(report.settings, 'utf8'));
   assert.ok(settings.permissions.allow.includes('Bash(ghostdev status)'));

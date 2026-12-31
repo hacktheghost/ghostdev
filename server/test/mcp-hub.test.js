@@ -35,7 +35,8 @@ async function rpc(ws, method, params) {
   assert.strictEqual(m.id, n);
   return m.result || m;
 }
-const names = async (ws) => (await rpc(ws, 'tools/list')).tools.map((t) => t.name);
+// Those of the user's servers: ghostdev's own are in mcp-own-tools.test.js.
+const names = async (ws) => (await rpc(ws, 'tools/list')).tools.map((t) => t.name).filter((name) => name.includes('__'));
 const call = (ws, name, args = {}) => rpc(ws, 'tools/call', { name: `fake__${name}`, arguments: args });
 const said = (r) => r.content[0].text;
 const waiting = () => waitFor(async () => (await hub()).waiting[0], { what: 'a call that waits' });
@@ -174,7 +175,7 @@ test('`ghostdev mcp`: the same over standard input, and nothing outside a sessio
   const ask = [{ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }, { method: 'notifications/initialized' }, { id: 2, method: 'tools/list' }];
   const inside = await run({ GHOSTDEV_URL: `http://127.0.0.1:${app.port}`, GHOSTDEV_WS: one.id, GHOSTDEV_TOKEN: one.token }, [...ask, { id: 3, method: 'tools/call', params: { name: 'fake__read', arguments: {} } }]);
   assert.strictEqual(inside.code, 0);
-  assert.strictEqual(inside.out.find((m) => m.id === 2).result.tools.length, 4);
+  assert.strictEqual(inside.out.find((m) => m.id === 2).result.tools.filter((t) => t.name.includes('__')).length, 4);
   assert.match(said(inside.out.find((m) => m.id === 3).result), /^read/);
   assert.deepStrictEqual((await run({}, ask)).out[1].result, { tools: [] });
 });
@@ -186,7 +187,6 @@ test('sessions get it in a file of their own, never in the arguments', async () 
   assert.deepStrictEqual(argv('qwen', { mcpFile: '/m.json' }), ['/bin/qwen', '--mcp-config', '/m.json', '--prompt-interactive', 'hi']);
   assert.ok(!argv('antigravity', { mcpFile: '/m.json' }).includes('/m.json') && !argv('claude', {}).includes('--mcp-config'));
   const file = (ws) => P.join(app.server.config.stateDir, 'run', ws.session, 'mcp.json');
-  assert.ok(!fs.existsSync(file(one))); // started before there was a server
   const late = await ctx.make('late');
   const { ghostdev } = JSON.parse(fs.readFileSync(file(late), 'utf8')).mcpServers;
   assert.deepStrictEqual([ghostdev.url, ghostdev.headers['x-ghostdev-agent']], [`http://127.0.0.1:${app.port}/agent/mcp`, late.token]);

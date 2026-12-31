@@ -20,6 +20,10 @@ A new company is **paused**. Nothing runs until you start it.
 | Objective | A standing goal with a result that can be checked, a priority and a department. The missions that served it are linked to it. Only you mark one achieved |
 | Cycle | One turn of the chief, and the record of it |
 
+### Proposed by an agent
+
+`ghostdev company propose --file company.yaml` files a proposal: name, purpose, crews with their members, chief, departments and objectives. It appears on top of **Crews** and opens in the company form, under the rules of a proposed crew ([crews.md](crews.md#a-crew-proposed-by-an-agent)). It cannot ask for its brakes: rhythm, autonomy, budget and quiet hours are the defaults until you change them, and the company is created **paused**.
+
 ## The cycle
 
 1. **Briefing.** The server gives the chief the objectives, what each department did since the last cycle, open and failed missions, what you told it, and the budget left.

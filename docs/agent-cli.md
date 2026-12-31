@@ -4,6 +4,66 @@ What an agent in a workspace uses to see its tasks, peers and messages, work in 
 
 Never print or pass on `GHOSTDEV_TOKEN`.
 
+## What there is
+
+`ghostdev capabilities` prints the index every session starts with, `ghostdev help <topic>` the commands and the guide of one topic. Both, `--help`, the skill, the MCP tools and this table come from one file, `server/data/capabilities.json`; a test fails when a command is missing from it.
+
+<!-- capabilities: made by scripts/capabilities.mjs -->
+| Topic | What for | Who | Needs the user | MCP tools |
+|---|---|---|---|---|
+| `crews` | Design a team of agents for the project, or import the agent files it has. You read, change and accept it. | Every session | Yes: the user answers in the app | `crew_propose`, `crew_templates`, `crew_proposals` |
+| `companies` | Several crews with standing objectives and a chief. Created paused, only if you accept it. | Every session | Yes: the user answers in the app | `company_propose` |
+| `messages` | A question or a decision reaches your inbox; agents of the same project write to each other. | Every session | As the session's permission mode says | `status`, `list_agents`, `ask_user`, `send_message`, `read_messages` |
+| `notify` | A message or a file on your phone, when the Telegram bot is set up. | Every session | As the session's permission mode says | `notify_user` |
+| `files` | A card with a place to drop what only you have, and downloads of what the agent made. | Every session | Yes: the user answers in the app | `request_file`, `wait_for_file`, `list_files`, `offer_files` |
+| `pages` | A report, a mock-up or a chart, in the app, to comment on. | Every session | As the session's permission mode says | `publish_page`, `page_comments` |
+| `browser` | A browser of the workspace, which you see live and can take over. | Every session | As the session's permission mode says | `browser_open`, `browser_snapshot`, `browser_act`, `browser_wait`, `browser_screenshot`, `browser_log`, `browser_close` |
+| `databases` | Those you connected and let agents use; read only unless you allow writes. | Every session | As the session's permission mode says | `db_list`, `db_schema`, `db_query` |
+| `tasks` | Take, add and finish the tasks of the project; some need your approval to count as done. | Every session | As the session's permission mode says | `task_list`, `task_add`, `task_claim`, `task_done`, `task_block` |
+| `checks` | The tests and checks you defined, with their last result. | Every session | As the session's permission mode says | `checks_list`, `check_result`, `check_run` |
+| `machine` | Builds and full test suites run one at a time on this machine. | Every session | As the session's permission mode says | `machine_status` |
+| `mission` | In a mission: hand out work, report, write to the crew. Your limits and approvals hold. | In a crew mission | As the session's permission mode says | `crew_status`, `crew_say`, `crew_release`, `delegate`, `spawn_helper`, `report` |
+| `chief` | Only the chief of a company, during its cycle. | The chief of a company | Yes: the user answers in the app | `company_brief`, `company_assign`, `company_skip`, `company_drop`, `company_progress`, `company_submit` |
+| `ghost` | Only Ghost, the assistant: sees every project and asks you before ending anything. | Ghost | Yes: the user answers in the app | - |
+| `help` | This list, and the MCP servers you opened to the project. | Every session | No | `ghostdev_help` |
+| `user` | Schedules, model providers, MCP servers, plugins, people and other machines. Agents only know where these are. | The user only | Not for agents | - |
+<!-- /capabilities -->
+
+### What each agent knows from the start
+
+The index is about 500 tokens; everything else is read when it is needed. Characters, and tokens at four characters each, from `node scripts/capabilities.mjs --size`:
+
+| | Characters | Tokens |
+|---|---|---|
+| The index (`ghostdev capabilities`) | 2,004 | 500 |
+| The skill's description; the skill once opened | 787; 4,193 | 200; 1,050 |
+| Names of the tools; tools with their schemas (in a mission) | 912; 14,964 (17,371) | 230; 3,740 (4,340) |
+
+| Agent | How it knows | Tried with the real CLI |
+|---|---|---|
+| Claude Code, and model providers in it | MCP tools with the index as their instructions, the skill, and the hint. Claude Code loads only the names of tools and the index at the start ([its documentation](https://code.claude.com/docs/en/mcp)) | Not with this |
+| Qwen Code, and model providers in it | MCP tools with the index, and the hint. Whether it shows a server's instructions to the model is not confirmed | Not with this |
+| Codex | MCP tools with the index, by `-c mcp_servers.ghostdev...` for that session. Its documentation asks that the first 512 characters stand alone, and they do | No |
+| Copilot CLI | MCP tools with the index, by `--additional-mcp-config` | No |
+| Antigravity | MCP tools once you press *Connect Antigravity* in Settings; the hint before that | Not with this |
+| Pi | The index as an appended system prompt. It has no MCP | No |
+| Gemini CLI, opencode, Kiro, your own agents | Only `GHOSTDEV_AGENT_HINT`, a variable: an agent that does not look at its environment has to be told once to run `ghostdev capabilities` | No |
+
+A CLI too old for the option starts without the tools: below Codex 0.140.0, Copilot CLI 1.0.121, Qwen Code 0.25.1 or Pi 0.76.0, or when its version cannot be read. The limits are the oldest versions we found evidence for, not the exact ones that brought it.
+
+The tools call the same routes with the same token as the commands: what needs your yes there needs it here, and a tool of a mission exists only in one. `GHOSTDEV_AGENT_TOOLS=off` leaves them out. The list for people is in **Settings > What agents can do**.
+
+## Crews and companies
+
+| Command | Effect |
+|---|---|
+| `ghostdev crew propose [NAME] [--file FILE\|-] [--from PATH]... [--template T] [--member "NAME: ROLE"]... [--purpose T] [--why T] [--mission T]` | Propose a crew to the user; nothing is created |
+| `ghostdev crew templates` | Templates and roles to start from |
+| `ghostdev crew proposals` | Your proposals, with the user's answer |
+| `ghostdev company propose --file FILE\|-` | The same for a company |
+
+Format and rules: [crews.md](crews.md#a-crew-proposed-by-an-agent).
+
 ## Workspace, tasks and messages
 
 | Command | Effect |

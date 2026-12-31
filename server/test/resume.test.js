@@ -12,7 +12,8 @@ const { HOST_BACKEND, WIN } = require('./helpers/platform');
 
 const box = createHarness('gdresume-');
 const bin = P.join(box.tmp, 'cli-bin');
-const ENV = { GHOSTDEV_AGENT_PATH: bin, GHOSTDEV_AGENT_MODELS: 'off' };
+// Without ghostdev's own tools: their arguments have tests of their own (mcp-own-tools, below).
+const ENV = { GHOSTDEV_AGENT_PATH: bin, GHOSTDEV_AGENT_MODELS: 'off', GHOSTDEV_AGENT_TOOLS: 'off', GHOSTDEV_SKILL_DIR: 'off' };
 let app, project;
 
 test.before(async () => {
@@ -140,6 +141,14 @@ test('a Qwen Code session in which nothing was said starts empty; one whose file
   assert.deepStrictEqual(await argv(restored.find((r) => r.was === other.sessions[0]).session), ['--continue']);
 });
 
+test('a version that knows the option for tools gets it, together with the conversation', async () => {
+  await reboot({ GHOSTDEV_AGENT_TOOLS: 'on' });
+  try {
+    const got = await argv((await ready({ name: 'with tools', agent: 'qwen' })).sessions[0]);
+    assert.deepStrictEqual([got[0], got[2], P.basename(got[3]), got.length], ['--session-id', '--mcp-config', 'mcp.json', 4]);
+  } finally { await reboot(); }
+});
+
 test('a version without the option is started without it, and continues the latest', async () => {
   const old = P.join(box.tmp, 'old-bin');
   fs.mkdirSync(old, { recursive: true });
@@ -151,7 +160,8 @@ test('a version without the option is started without it, and continues the late
       const ws = await ready({ name: `old ${agent}`, agent });
       assert.deepStrictEqual(await argv(ws.sessions[0]), [], agent);
     }
-    await reboot({ GHOSTDEV_AGENT_PATH: old });
+    // Nor with an option for tools that it may not know.
+    await reboot({ GHOSTDEV_AGENT_PATH: old, GHOSTDEV_AGENT_TOOLS: 'on', GHOSTDEV_SKILL_DIR: '' });
     assert.deepStrictEqual((await pending()).map((p) => p.how), ['latest', 'latest', 'latest']);
     for (const r of await resume()) assert.deepStrictEqual(await argv(r.session), ['--continue']);
   } finally { await app.close(); app = await box.boot(ENV); }
