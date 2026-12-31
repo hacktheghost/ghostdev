@@ -164,7 +164,8 @@ function runContract(label, { make, shell: sh, supports = {}, skip: skipAll = fa
     // line is typed again. In time: well before the sleep would have ended by itself.
     for (let again = 0; WIN && again < 4 && !(await backend.capture(pane)).includes('after-2'); again++) {
       await sleep(2000);
-      if (!(await backend.capture(pane)).includes('after-2')) await after();
+      // The interrupt itself may have come before the command had started: it is sent again.
+      if (!(await backend.capture(pane)).includes('after-2')) { await backend.send({ s: 'one', keys: ['C-c'] }); await sleep(300); await after(); }
     }
     await shows(pane, 'after-2', undefined, WIN ? 5000 : undefined);
     await fails(backend.send({ s: 'one', keys: ['F13'] }), 400, 'session.badKey');

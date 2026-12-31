@@ -235,10 +235,23 @@ mod tests {
         tree.adopt(&*child).unwrap();
         read_until(&mut *reader, "a");
         assert_eq!(wait(&mut *child), 0);
-        let left = tree.list();
+        // A forked child is still called `sh` until it has become `sleep`, and one that was
+        // killed is listed until it is gone: both are waited for, not raced.
+        let until = |tree: &UnixTree, done: &dyn Fn(&[Proc]) -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                let now = tree.list();
+                if done(&now) || Instant::now() > deadline {
+                    return now;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let left = until(&tree, &|l| l.iter().filter(|p| p.image == "sleep").count() >= 2);
         assert!(left.iter().filter(|p| p.image == "sleep").count() >= 2, "{left:?}");
         tree.kill_all();
-        assert!(tree.list().is_empty(), "{:?}", tree.list());
+        let after = until(&tree, &|l| l.is_empty());
+        assert!(after.is_empty(), "{after:?}");
     }
 
     #[test]
@@ -256,7 +269,7 @@ mod tests {
             if list.iter().any(|p| p.ppid == pid && p.image == "sleep") {
                 break;
             }
-            std::thread::sleep(std::time::Duration::from_millis(20));
+            std::thread::sleep(Duration::from_millis(20));
             list = tree.list();
         }
         assert!(list.iter().any(|p| p.pid == pid && p.image == "sh"), "{list:?}");
