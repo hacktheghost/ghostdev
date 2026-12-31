@@ -44,6 +44,8 @@ Run them in your shell. \`--json\` gives machine-readable output for every one o
 | \`ghostdev msg send <workspace> <TEXT>\` | A message to the agent of any workspace: it is typed to it when it is idle |
 | \`ghostdev assistant kill <session>\` | Ask the user to let you end a session |
 | \`ghostdev assistant archive <workspace>\` | Ask the user to let you archive a workspace (its sessions end; the folder and branch stay) |
+| \`ghostdev crew propose --project <project> --file -\` | Propose a team of agents for a project: the user reads and accepts it in Crews. \`ghostdev help crews\` first |
+| \`ghostdev capabilities\` | Everything else ghostdev lets agents do |
 | \`ghostdev notify <TEXT>\` | A message to the user's Telegram, when that is set up |
 
 A workspace is named by its id (8 characters) or by its name when only one has it.
