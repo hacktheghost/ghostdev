@@ -4,6 +4,31 @@ What an agent in a workspace uses to see its tasks, peers and messages, work in 
 
 Never print or pass on `GHOSTDEV_TOKEN`.
 
+## What there is
+
+`ghostdev capabilities` prints the index every session starts with, `ghostdev help <topic>` the commands and the guide of one topic. Both, `--help`, the skill, the MCP tools and this table come from one file, `server/data/capabilities.json`; a test fails when a command is missing from it.
+
+<!-- capabilities: made by scripts/capabilities.mjs -->
+| Topic | What for | Who | Needs the user | MCP tools |
+|---|---|---|---|---|
+| `crews` | Design a team of agents for the project, or import the agent files it has. You read, change and accept it. | Every session | Yes: the user answers in the app | `crew_propose`, `crew_templates`, `crew_proposals` |
+| `companies` | Several crews with standing objectives and a chief. Created paused, only if you accept it. | Every session | Yes: the user answers in the app | `company_propose` |
+| `messages` | A question or a decision reaches your inbox; agents of the same project write to each other. | Every session | As the session's permission mode says | `status`, `list_agents`, `ask_user`, `send_message`, `read_messages` |
+| `notify` | A message or a file on your phone, when the Telegram bot is set up. | Every session | As the session's permission mode says | `notify_user` |
+| `files` | A card with a place to drop what only you have, and downloads of what the agent made. | Every session | Yes: the user answers in the app | `request_file`, `wait_for_file`, `list_files`, `offer_files` |
+| `pages` | A report, a mock-up or a chart, in the app, to comment on. | Every session | As the session's permission mode says | `publish_page`, `page_comments` |
+| `browser` | A browser of the workspace, which you see live and can take over. | Every session | As the session's permission mode says | `browser_open`, `browser_snapshot`, `browser_act`, `browser_wait`, `browser_screenshot`, `browser_log`, `browser_close` |
+| `databases` | Those you connected and let agents use; read only unless you allow writes. | Every session | As the session's permission mode says | `db_list`, `db_schema`, `db_query` |
+| `tasks` | Take, add and finish the tasks of the project; some need your approval to count as done. | Every session | As the session's permission mode says | `task_list`, `task_add`, `task_claim`, `task_done`, `task_block` |
+| `checks` | The tests and checks you defined, with their last result. | Every session | As the session's permission mode says | `checks_list`, `check_result`, `check_run` |
+| `machine` | Builds and full test suites run one at a time on this machine. | Every session | As the session's permission mode says | `machine_status` |
+| `mission` | In a mission: hand out work, report, write to the crew. Your limits and approvals hold. | In a crew mission | As the session's permission mode says | `crew_status`, `crew_say`, `crew_release`, `delegate`, `spawn_helper`, `report` |
+| `chief` | Only the chief of a company, during its cycle. | The chief of a company | Yes: the user answers in the app | `company_brief`, `company_assign`, `company_skip`, `company_drop`, `company_progress`, `company_submit` |
+| `ghost` | Only Ghost, the assistant: sees every project and asks you before ending anything. | Ghost | Yes: the user answers in the app | - |
+| `help` | This list, and the MCP servers you opened to the project. | Every session | No | `ghostdev_help` |
+| `user` | Schedules, model providers, MCP servers, plugins, people and other machines. Agents only know where these are. | The user only | Not for agents | - |
+<!-- /capabilities -->
+
 ## Workspace, tasks and messages
 
 | Command | Effect |

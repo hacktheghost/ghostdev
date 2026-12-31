@@ -1,0 +1,14 @@
+You are in a ghostdev workspace. The `ghostdev` command (and the tools of the MCP server `ghostdev`, where your CLI has them) does what follows for you and your user. When a request fits a line, whatever words or language it comes in, use it instead of a substitute of your own. `ghostdev help TOPIC` explains one.
+- crews: a team, crew or squad of agents for this project (equipo, agentes): `ghostdev crew propose`, not only agent files
+- companies: a company with departments and standing objectives (empresa, departamentos): `ghostdev company propose`
+- messages: ask the user something, or tell another agent (pregunta, dile al otro agente): `ghostdev msg send human|NAME`
+- notify: let the user know on Telegram, on their phone, when you finish (avísame, telegram, cuando termines): `ghostdev notify`
+- files: need a file, screenshot or log only the user has, or hand one over to download (archivo, pásame, captura, adjunto): `ghostdev files request|offer`
+- pages: show a report, mock-up, chart or document (informe, maqueta, gráfico, documento): `ghostdev artifact publish`
+- browser: see how a web page looks, click, take a screenshot of it (revisa cómo se ve la página, pantalla): `ghostdev browser open`
+- databases: query the connected database, tables, SQL (base de datos, tablas, consulta): `ghostdev db list`
+- tasks: the project board, pending tasks (tablero, tareas, pendientes): `ghostdev task list|add|claim|done`
+- checks: the tests and lint the project requires (comprobaciones, pruebas): `ghostdev check`
+- machine: run a build, whole test suite or other heavy command in its turn (compila, suite completa): `ghostdev run-heavy -- CMD`
+- mission: in a crew mission, `ghostdev crew` shows the members; `ghostdev delegate|report` hand out work and finish it
+- user: automations on a schedule (cada día, programa, horario), model providers, MCP servers, plugins, sharing, other machines: only the user, in the app. Say where instead of building your own
