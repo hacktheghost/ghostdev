@@ -224,6 +224,8 @@ A refused write, a failed connection and an exceeded limit end with exit status 
 
 ## Not for agents: installing agents
 
+`ghostdev agent start <id>` starts an agent in the terminal of ghostdev it is typed in, a model provider with its address and key included ([workspaces.md](workspaces.md#an-agent-without-a-workspace)). For the user: it is refused where an agent is at work.
+
 `ghostdev agents` lists the agent CLIs (and PowerShell 7 and Git on Windows) with their version, the newest one and who installed them. For the user, in a terminal outside ghostdev, it also installs and updates them, the same way as the interface ([software.md](software.md)). Inside a workspace only the list and `versions` work; the rest ends with status 3.
 
 - `install <id> [--method managed|script]` and `update [id...]` print each step on standard error and the result on standard output. Ctrl-C cancels, and nothing is left behind. `--no-wait` returns at once. `update` without a name puts in every new version of what ghostdev installed.
