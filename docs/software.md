@@ -106,7 +106,9 @@ ghostdev agents rollback qwen
 
 Tried on Linux with stand-ins for npm, Node, the registry and the vendors' servers: every way, cancelling, failures, updates by the schedule, versions that do not start, and going back (`server/test/software-e2e.test.js`, `software-units.test.js`, `scripts/ui-software-check.mjs`). The Windows command lines are tested from Linux (`server/test/software-units.test.js`).
 
-Not tried: a real vendor's package installed by ghostdev, and any of it on macOS. PortableGit's silent switches (`-y -o`) are widely used and not in its documentation.
+A CI step on Windows (`server/test/software-real.test.js`) installs PowerShell 7, Git, Pi and Antigravity CLI for real, into a temporary folder; it had not run yet when this was written.
+
+Not tried: a real vendor’s package on Linux or macOS, and the other agents anywhere. PortableGit's silent switches (`-y -o`) are widely used and not in its documentation.
 
 Read on 2026-12-31 for this page: [Installing PowerShell on Windows](https://learn.microsoft.com/powershell/scripting/install/install-powershell-on-windows), the releases of [PowerShell](https://github.com/PowerShell/PowerShell/releases) and [Git for Windows](https://github.com/git-for-windows/git/releases), [Claude Code setup](https://code.claude.com/docs/en/setup), the configuration pages of [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md) and [Qwen Code](https://github.com/QwenLM/qwen-code), [Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference), [opencode](https://opencode.ai/docs/config/), [Antigravity CLI](https://antigravity.google/docs/cli), and the install scripts of Antigravity, Kiro and Codex (read, not run). The sources per agent are in [research/agent-install.md](research/agent-install.md).
 

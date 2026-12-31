@@ -14,7 +14,10 @@ export function withJob(state, job) {
   const old = state.jobs.find((j) => j.id === job.id);
   // Events may come out of order around a new request for the same program.
   if (old && old.key !== job.key && old.queuedAt > job.queuedAt) return state;
-  return { ...state, jobs: [...jobs, job].sort((a, b) => a.queuedAt - b.queuedAt) };
+  // It is there from this moment; the whole of the row follows when the server has looked again.
+  const items = job.state !== 'done' ? state.items : state.items.map((i) => (i.id !== job.id ? i
+    : { ...i, available: true, version: job.to || i.version, problem: null, update: !!i.latest && i.update && i.latest !== job.to, ...(job.method === 'managed' ? { mine: true, by: 'ghostdev' } : {}) }));
+  return { ...state, items, jobs: [...jobs, job].sort((a, b) => a.queuedAt - b.queuedAt) };
 }
 
 const mb = (bytes) => (bytes < 1e7 ? (bytes / 1e6).toFixed(1) : String(Math.round(bytes / 1e6)));
@@ -28,12 +31,6 @@ export function stepsOf(job, { signIn = false } = {}) {
   const steps = job.steps.map((s) => ({ id: s.id, state: s.state, amount: s.state === 'waiting' ? null : amount(s), value: s.state === 'running' && s.total ? Math.min(1, s.received / s.total) : null }));
   if (signIn && job.kind === 'agent' && job.action === 'install') steps.push({ id: 'signin', state: job.state === 'done' ? 'next' : 'waiting', amount: null, value: null });
   return steps;
-}
-/** The one line for a job in a list. */
-export function lineOf(job) {
-  if (job.wait) return waitText(job.wait);
-  const step = job.steps.find((s) => s.state === 'running');
-  return step ? { key: 'sw_s_' + step.id, vars: {} } : { key: 'sw_starting', vars: {} };
 }
 export const waitText = (wait) => ({ key: 'sw_w_' + (['busy', 'machine', 'other'].includes(wait.code) ? wait.code : 'machine'), vars: wait.params || {} });
 

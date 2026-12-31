@@ -89,6 +89,15 @@ test('Windows: Git installed while the server runs is found', async () => {
   assert.ok(m.app.forgot, 'terminals get the new PATH as well');
 });
 
+test('Windows: each shell with its version and whose it is, PowerShell 7 recommended', async () => {
+  const files = { pwsh: 'C:\\L\\Microsoft\\WindowsApps\\pwsh.exe', powershell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', cmd: 'C:\\Windows\\System32\\cmd.exe' };
+  const found = Object.entries(files).map(([id, file]) => ({ id, name: id, file }));
+  const shells = Object.assign(async () => ({ shells: found, default: found[0] }), { invalidate() {}, versionOf: async (file) => (file === files.pwsh ? '7.7.1' : null) });
+  const { shell } = await alone({ LOCALAPPDATA: 'C:\\L', SystemRoot: 'C:\\Windows', PATH: '', GHOSTDEV_TERMINAL: 'host' }, { shells }).get();
+  assert.deepStrictEqual(shell.shells.map((s) => [s.id, s.by, s.version, !!s.recommended]), [['pwsh', 'store', '7.7.1', true], ['powershell', 'windows', null, false], ['cmd', 'windows', null, false]]);
+  assert.strictEqual(shell.better, null, 'there is nothing better to get');
+});
+
 test('the shell: chosen here, kept, and not over the environment', async () => {
   const fake = (env) => async () => ({ shells: list('powershell', 'cmd'), default: { id: env.GHOSTDEV_DEFAULT_SHELL || 'powershell' } });
   const env = { GHOSTDEV_TERMINAL: 'host', PATH: '' };
