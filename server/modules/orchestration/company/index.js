@@ -297,10 +297,13 @@ function createCompanies(ctx, options = {}) {
     if (cyc) {
       for (const i of cyc.items) if (['proposed', 'waiting', 'starting'].includes(i.state)) Object.assign(i, { state: 'dropped', note: 'stopped by the user', hold: [] });
       Object.assign(cyc, { status: 'cancelled', closedAt: now(), brakes: [] });
+      setBrakes(cyc, []);
     }
     const open = ofCompany(c).filter((m) => missions.isOpen(m) && m.lead);
     touch(c);
-    await Promise.all(open.map((m) => missions.kill(m)));
+    // A chief that has handed in its plan is still there for a while.
+    const idle = entries(c).filter((e) => e.ws && !e.tidied && !open.some((m) => m.lead === e.ws)).map((e) => [missions.peek(e.mission), e.ws]).filter(([m]) => m);
+    await Promise.all(open.map((m) => missions.kill(m)).concat(idle.map(([m, ws]) => missions.endAgents(m, [ws]))));
     touch(c);
     return Object.assign(view(c), { stopped: open.map((m) => m.id) });
   }
@@ -337,6 +340,7 @@ function createCompanies(ctx, options = {}) {
   function close(c, cyc) {
     for (const i of cyc.items) if (['proposed', 'waiting'].includes(i.state)) Object.assign(i, { state: 'dropped', note: 'not started before the next cycle' });
     Object.assign(cyc, { status: 'closed', closedAt: now(), brakes: [] });
+    setBrakes(cyc, []);
   }
 
   async function runNow(body) {
@@ -362,6 +366,7 @@ function createCompanies(ctx, options = {}) {
   function fail(c, cyc, code, message, params = {}) {
     for (const i of cyc.items) if (['proposed', 'waiting'].includes(i.state)) Object.assign(i, { state: 'dropped', note: message });
     Object.assign(cyc, { status: 'failed', closedAt: now(), reason: { code, message, params }, brakes: [] });
+    setBrakes(cyc, []);
     app.notify({
       level: 'error', title: `${c.name}: cycle ${cyc.n} failed`, body: message, code: 'company.failed',
       params: { company: c.id, cycle: cyc.id, name: c.name, n: cyc.n, reason: code, message }
@@ -411,6 +416,7 @@ function createCompanies(ctx, options = {}) {
       leftToday: seen.budget.leftToday, active: seen.budget.active, usage: usageRows(seen.budget.meters)
     };
     Object.assign(cyc, { status: 'starting', startedAt: now(), brakes: [] });
+    setBrakes(cyc, []);
     touch(c);
     let started;
     try {
