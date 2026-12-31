@@ -87,11 +87,16 @@ function createMissions(ctx) {
         { limit: 'global' }, { max: globalMax });
     }
   }
+  // Whether the machine has room for a lead (lib/guard), before anything is written down.
+  function roomFor(agent) {
+    const room = app.machine.admit({ kind: 'mission', agent });
+    if (!room.ok) throw refuse(409, room.code, room.message, { machine: { level: app.machine.level(), force: room.force } }, room.params);
+  }
   const hasSlot = (crew) => activeAgents(crew.id) < crew.limits.maxActive && activeAgents(null) < globalMax;
 
   // ---- what can be seen ------------------------------------------------------
 
-  const paused = (m) => { const crew = crews.peek(m.crew); return !!crew && crew.paused; };
+  const paused = (m) => { const crew = crews.peek(m.crew); return (!!crew && crew.paused) || app.machine.paused(); };
 
   function row(m, crewMember, entry, counts) {
     const ws = entry && app.workspaces.get(entry.ws);
@@ -134,7 +139,7 @@ function createMissions(ctx) {
     const crew = crews.peek(m.crew);
     return {
       id: m.id, crew: m.crew, crewName: m.crewName, project: m.project, title: m.title, body: m.body, base: m.base, gate: m.gate,
-      status: m.status, reason: m.reason, paused: paused(m), leadGone: m.leadGone, rootTask: m.rootTask, lead: m.lead,
+      status: m.status, reason: m.reason, paused: paused(m), pausedBy: app.machine.paused() ? 'machine' : null, leadGone: m.leadGone, rootTask: m.rootTask, lead: m.lead,
       members: roster(m),
       delegations: m.delegations.map(delegationView),
       requests: m.delegations.filter((d) => d.state === 'pending').map((d) => Object.assign(delegationView(d), { brief: d.brief })),
@@ -248,6 +253,7 @@ function createMissions(ctx) {
     if (gate !== 'none' && gate !== 'human') throw new HttpError(400, 'gate must be none or human', { field: 'gate', code: 'mission.gate', params: {} });
     const base = valid.text(body.base, 'base', { max: 250 }) || null;
     needSlot(crew);
+    roomFor(lead.agent);
 
     const now = Date.now();
     const m = {
@@ -314,6 +320,7 @@ function createMissions(ctx) {
     const live = await parts.dispatch.liveAgents();
     const { crew, root } = state();
     if (!isOpen(m)) needSlot(crew);
+    if (!live.has(m.lead)) roomFor((crew.members.find((x) => x.lead) || {}).agent);
     const wanted = [...new Set([m.lead, ...m.delegations.filter((d) => d.state === 'open').map((d) => d.ws)])];
     const toRestart = wanted.filter((id) => !live.has(id));
     // Hold exit checks while resume brings stopped sessions back, so a concurrent presence poll

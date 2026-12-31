@@ -19,6 +19,10 @@ RestartSec=3
 KillMode=process
 # Agents run in this unit's cgroup in that case; one running out of memory must not stop it.
 OOMPolicy=continue
+# When memory runs out the kernel ends something: the server is
+# among the last. What agents run is raised to be among the first (docs/machine-guard.md).
+# Where the system does not allow a negative value (some containers) systemd goes on without it.
+OOMScoreAdjust=-900
 
 # Hardening. Everything here is inherited by a tmux server started from this service, and so
 # by every terminal opened in it: only what does not get in the way of a shell is listed.

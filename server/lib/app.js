@@ -34,6 +34,7 @@ const chatAdapters = require('../modules/chat/adapters');
 const { createRestore } = require('./restore');
 const { createHibernation } = require('./hibernate');
 const { createMonitor } = require('./monitor');
+const { createGuard } = require('./guard');
 const { createReveal } = require('./reveal');
 const { registerCore, registerFiles } = require('./routes');
 const { registerWork } = require('./routes-work');
@@ -47,6 +48,7 @@ const { createUpgrades } = require('./upgrades');
 
 // options: isBlockedAddress (SSRF policy), modulesDir, hookBase, events (limits): for tests.
 // options.terminal(cfg): the terminal backend (terminal.js) to use instead of tmux.
+// options.guard: what the resource guard reads and does (guard/index.js), for tests.
 // options.inspector: the process inspector (inspector.js) to use instead of this platform's.
 function createApp(cfg, version, options = {}) {
   if (cfg.roots) cfg.roots.publish();
@@ -57,7 +59,10 @@ function createApp(cfg, version, options = {}) {
   const events = createEvents(options.events);
   const auth = createAuth({ cfg, now: options.authNow });
   let access = null; // who may do what needs the projects and workspaces, made below
-  const router = createRouter({ gate: auth.gate, authorize: (...asked) => access.authorize(...asked) });
+  const router = createRouter({ gate: auth.gate, authorize: (...asked) => access.authorize(...asked),
+    // "Start anyway" is the Owner's word, given with one request; an agent cannot give it.
+    around: (req, route, run) => (req.headers['x-ghostdev-start-anyway'] === '1' && !route.agent && !route.hook && (!req.person || req.person.role === 'owner')
+      ? guard.as({ force: true }, run) : run()) });
   const upgrades = createUpgrades();
   const resolvePath = pathResolver(cfg);
   const notices = createNotices({ log, events });
@@ -81,14 +86,16 @@ function createApp(cfg, version, options = {}) {
   const hookSettings = createHookSettings({ cfg, baseUrl: () => baseUrl });
   const launches = createLaunches({ cfg, store, hookSettings });
   launches.hold(); // until start() has seen which sessions a reboot took
+  const guard = createGuard({ cfg, store, events, notices, launches, terminal: tmux, sessions: () => sessions, watched: watching.has,
+    workspaces: { get: (id) => workspaces.get(id) }, sleep: (...asked) => hibernation.sleep(...asked), changed: () => { sessions.refresh(); poke(); } }, options.guard);
   const launcher = createLauncher({
-    cfg, tmux, launches, hookSettings, resolvePath, baseUrl: () => baseUrl,
+    guard, cfg, tmux, launches, hookSettings, resolvePath, baseUrl: () => baseUrl,
     accountFor: (agent, account) => accounts.forSession(agent, account),
     started: () => { sessions.refresh(); poke(); }
   });
   const agents = createAgents({ cfg, store, resolvePath, versionOf: (def) => agentVersions.installed(def) });
   const projects = createProjects({ cfg, store, git, events });
-  const workspaces = createWorkspaces({ cfg, store, events, git, projects, agents, launcher, launches, tmux, notices });
+  const workspaces = createWorkspaces({ cfg, store, events, git, projects, agents, launcher, launches, tmux, notices, guard });
   const gitStats = createGitStats({ git, lookup: workspaces.gitTarget, onChange: workspaces.gitRefreshed, clients: events.clientCount });
   workspaces.attachStats(gitStats);
   access = createAccess({ cfg, projects, workspaces });
@@ -192,7 +199,7 @@ function createApp(cfg, version, options = {}) {
     const model = (record.usage && record.usage.model) || (seen && seen.model) || record.model;
     return models.quota(record.agent, model, { account: record.account || 'default' });
   };
-  const sessions = createSessions({ observe: (list) => restore.observe(list), tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish, handedOver: succeeded.of, needsUser: needsUser.of,
+  const sessions = createSessions({ observe: (list) => restore.observe(list), tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish, handedOver: succeeded.of, needsUser: needsUser.of, frozenOf: guard.frozen,
     agentLogs, screenOf: (id) => trait(id, 'screen'), onPrompt: hooks.turnStarted, limitOf,
     // A Qwen session stopped on a quota sentence: its usage view marks the limit reached.
     onLimit: (record, text) => { const def = agents.get(record.agent); const base = def && agents.traits.family(def); if (base && base.id === 'qwen') qwenUsage.hit(text, record.model); } });
@@ -216,10 +223,19 @@ function createApp(cfg, version, options = {}) {
   auth.routes(router.route);
   const sharedTty = registerSharedTty(router.route, { cfg, auth, access, sessions, terminal: tmux, upgrades, now: options.authNow });
   const modules = loadModules(options.modulesDir || P.join(__dirname, '..', 'modules'),
-    { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, launcher, models, gitStats, notices, hooks, hookSettings, terminal: tmux, inspector,
+    { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, launcher, models, gitStats, notices, hooks, hookSettings, terminal: tmux, inspector, guard,
       quietFinish: quietTurns, succeeded, keepStopped, keepAwake, needsUser, auth, access, upgrades, reveal, front: () => front, agentAuth: createAgentAuth({ launches, workspaces }) });
 
   let stopping = null;
+  let later = null;
+  // What there was no room for is tried again until it is back or the user has said otherwise.
+  function bringBack() {
+    restore.startup().then((r) => {
+      if (stopping || !r || !r.failed.some((f) => /^machine\./.test(f.code || ''))) return;
+      later = setTimeout(bringBack, 60000);
+      later.unref();
+    }).catch((e) => console.error(`[restore] ${e.stack || e}`));
+  }
   return {
     dispatch: router.dispatch,
     terminal: tmux,
@@ -229,7 +245,7 @@ function createApp(cfg, version, options = {}) {
     routes: router.routes,
     modules,
     // Parts used by the tests.
-    parts: { store, events, workspaces, projects, sessions, launches, tracker, hooks, monitor, tmux, restore, keepAwake },
+    parts: { store, events, workspaces, projects, sessions, launches, tracker, hooks, monitor, tmux, restore, keepAwake, guard },
     async start(port, gateway = null) {
       front = { origin: `http://127.0.0.1:${port}`, gateway: !!gateway, cookie: gateway ? gateway.cookie() : '', wsPort: typeof tmux.wsPort === 'function' ? tmux.wsPort : () => tmux.wsPort || 0 };
       baseUrl = options.hookBase || loopbackBase(cfg.bind, port);
@@ -239,13 +255,18 @@ function createApp(cfg, version, options = {}) {
       launches.release();
       await recovered;
       if (stopping) return;
+      // Before agents are brought back: a machine that has just gone down is not filled up again.
+      await guard.start().catch((e) => console.error(`[guard] ${e.stack || e}`));
+      if (stopping) return;
       monitor.start();
-      restore.startup().catch((e) => console.error(`[restore] ${e.stack || e}`));
+      bringBack();
     },
     stop() {
       if (!stopping) {
         const flushing = []; // what modules still have to write
         events.emit('shutdown', { waitUntil: (promise) => flushing.push(promise) }); // modules drop their timers
+        clearTimeout(later);
+        flushing.push(guard.stop());
         workspaces.stop();
         fileChanges.stop();
         usage.stop();

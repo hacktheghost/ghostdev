@@ -105,5 +105,10 @@ const mcpHub = import('../mcp-hub/index.js')
   .then((module) => module.init())
   .catch((error) => console.warn('MCP hub not loaded:', error.message));
 
+// The resource guard: the level in the bar, the Machine panel.
+const machine = import('../machine/index.js')
+  .then((module) => module.init())
+  .catch((error) => console.warn('Machine panel not loaded:', error.message));
+
 // Settled once the modules that add a section to the settings have added it, or failed to.
-export const settingsWhole = Promise.all([browser, assistant, plugins, mcpHub]);
+export const settingsWhole = Promise.all([browser, assistant, plugins, mcpHub, machine]);

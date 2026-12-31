@@ -400,6 +400,7 @@ const MESSAGES = {
   'crew.cancelled': 'or_mcCancelled',
   'crew.stop': 'or_mcStop',
   'crew.resume': 'or_mcResume',
+  'crew.machine': 'or_mcMachine',
 };
 export const MESSAGE_KEYS = Object.values(MESSAGES);
 

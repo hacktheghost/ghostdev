@@ -442,12 +442,19 @@ Hardening of `ghostdev-stats.service` is **weaker than in 2.0**, because termina
 | `LockPersonality=true` | set | set |
 | `KillMode=process` | not set | set (restarting the server does not kill agents) |
 | `OOMPolicy=continue` | not set | set |
+| `OOMScoreAdjust=-900` | not set | set, in `ttyd.service` too; `-500` for nginx in a drop-in. The guard raises it again for agents and for the commands of terminals |
 
 `ttyd.service` had no hardening in 2.0 and has none now; it gained `OOMPolicy=continue`. If the user ghostdev runs as has `sudo` rights without a password, every agent has them too. To restore `NoNewPrivileges` use `systemctl edit ghostdev-stats`, accepting that `sudo` stops working in terminals this service starts.
 
 ## Plugins
 
 A [plugin](plugins.md) is third-party code or instructions. Installing one runs nothing; enabling it is a separate confirmation of exactly the files that will be used. Panels run in a sandboxed frame without an origin, network or API. An enabled skill or MCP server has the power of the agent that uses it. The threat model, with what is left, is in [plugins.md](plugins.md#threat-model).
+
+## Resource guard
+
+The [guard](machine-guard.md) stops, continues, re-prioritises and in the last resort ends processes, always as the user ghostdev runs as and only below the sessions it knows; the server, tmux, ttyd, nginx and system processes are refused by name as well. Freezing, thawing, closing, the settings and "start anyway" are the Owner's. An agent can read the level and queue its own heavy commands; it cannot freeze others, change the settings or get past a refusal, and it does not see other workspaces' commands. The command lines of heavy programs are shown to the Owner and kept in the incident log, in a folder of the state directory that the file explorer does not open: a secret passed as an argument would be in it, as it is in `ps`.
+
+It protects against accidents, not against an agent that means harm: an agent runs as the same user and can wake or end processes of that user, those of ghostdev included.
 
 ## Other limits
 

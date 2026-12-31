@@ -45,18 +45,28 @@ export const onUnauthorized = (fn) => { unauthorized = fn; };
 
 const isRaw = (body) => typeof body === 'string' || body instanceof Blob || body instanceof ArrayBuffer || ArrayBuffer.isView(body);
 
+// The server had no room for it (machine/index.js): (error) -> true when the user wants it all
+// the same. Only for this machine; another one answers for itself.
+let refused = null;
+export const setRefused = (fn) => { refused = fn; };
+
 export async function request(path, options = {}) {
   const other = routeOf(path, options.query, options.body);
-  return other ? other.run(() => send(other.path, { ...options, query: other.query, body: other.body })) : send(path, options);
+  if (other) return other.run(() => send(other.path, { ...options, query: other.query, body: other.body }));
+  try { return await send(path, options); } catch (e) {
+    if (e.status !== 409 || !(await refused?.(e))) throw e;
+    return send(path, { ...options, anyway: true });
+  }
 }
 
 // expect: 'json' (default) rejects anything else, such as a login page served with 200.
-async function send(path, { method, body, query, timeout, signal, expect = 'json' } = {}) {
+async function send(path, { method, body, query, timeout, signal, expect = 'json', anyway } = {}) {
   const verb = method || (body !== undefined ? 'POST' : 'GET');
   // The server would refuse it: said here at once, without asking.
   if (!mayAsk(verb, path)) throw new ApiError('not allowed for your role', 403, { code: 'auth.role', params: {} });
   const headers = {};
   if (verb !== 'GET' && verb !== 'HEAD') headers['X-Ghostdev'] = '1';
+  if (anyway) headers['X-Ghostdev-Start-Anyway'] = '1';
   let payload;
   if (body !== undefined) {
     if (isRaw(body)) {

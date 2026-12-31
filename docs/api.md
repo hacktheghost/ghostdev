@@ -589,6 +589,23 @@ See [crews.md](crews.md).
 | `GET /crews/requests` | `mission` |
 | `POST /crews/requests/approve`, `/deny` | `{ mission, id }`, `note?` when denying |
 
+## Machine
+
+See [machine-guard.md](machine-guard.md). All of it is the Owner's.
+
+| Endpoint | Query or body | Notes |
+|---|---|---|
+| `GET /machine` | | The summary and `reading`, `limits`, `defaults`, `sessions`, `outside`, `jobs`, `waiting`, `protection`, `costs`, `settings`, `locked`. Sizes in bytes; `limits` in MB and load per core |
+| `GET /machine/summary` | | `{ mode, level, reasons: [{ code, level, params }], since, frozen, heavy: { running, waiting }, paused, incident }`; the `machine` event carries the same |
+| `GET /machine/incidents` | | `{ incidents }`, newest first, each with `timeline`, `top`, `actions`; `unclean` when the server did not stop cleanly |
+| `POST /machine/freeze`, `/thaw`, `/close` | `{ session }` | 409 `machine.noFreeze`, `machine.notFreezable`, `machine.notFrozen` |
+| `POST /machine/settings` | `{ mode?, heavySlots?, limits?, session?, expendable? }` | `null` in `limits` goes back to the default. 400 `machine.badSetting`, 409 `machine.locked` |
+| `POST /machine/heavy`, `/machine/heavy/done` | `{ pid, command, cwd? }`, `{ id, code }` | A place in the queue of heavy commands, held by the process `pid` |
+| `GET /machine/heavy` | `id` | Waits up to 25 s for the turn |
+| `POST /crews/delegations/start` | `{ mission, id }` | Starts a delegation that waits for the machine |
+
+Any route that starts something can answer **409** with `code` `machine.memory`, `machine.contain` or `machine.emergency` and `machine: { level, force }`. With `force: true` the Owner may send the request again with `X-Ghostdev-Start-Anyway: 1`.
+
 ## Checks
 
 See [checks-and-history.md](checks-and-history.md#checks).
@@ -760,6 +777,7 @@ Used by the [`ghostdev` command](agent-cli.md). They need `X-Ghostdev-Agent: <to
 | `/agent/crew` | `/agent/crew/delegate`, `/spawn`, `/report`, `/say` |
 | `/agent/plugins` | |
 | `/agent/checks`, `/agent/checks/run` | `/agent/checks/run` |
+| `/agent/machine`, `/agent/heavy` (`id=`) | `/agent/heavy`, `/agent/heavy/done` |
 | `/agent/db` | `/agent/db/schema` (`{ name, table? }`), `/agent/db/query` (`{ name, sql, max?, write? }`) |
 | `/agent/browser/status` | `/agent/browser/open`, `/snapshot`, `/click`, `/type`, `/press`, `/select`, `/hover`, `/scroll`, `/wait`, `/back`, `/forward`, `/reload`, `/resize`, `/tabs`, `/tab`, `/close`, `/console`, `/network`, `/screenshot`, `/eval` |
 

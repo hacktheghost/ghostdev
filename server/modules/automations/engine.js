@@ -220,6 +220,8 @@ function createEngine(app, options = {}) {
     }
     if (active.total >= max) return skip('limit.global', { max }, `global limit of ${max} working automation workspaces reached`);
     if (closed || !items.has(a.id)) return null;
+    const room = app.machine.admit({ kind: 'automation', agent: a.agent }); // lib/guard
+    if (!room.ok) return skip(room.code, room.params, room.message);
     if (!app.projects.get(a.project)) return fail('project.gone', {}, 'the project no longer exists');
 
     const prompt = withContext(a.prompt, event && event.context);

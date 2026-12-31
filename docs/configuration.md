@@ -122,6 +122,19 @@ The copy that runs on a machine [added by SSH](machines.md#by-ssh) gets its sett
 | `GHOSTDEV_DELIVERY_RETRY_MS` | `2000` | How often a queued message is retried |
 | `GHOSTDEV_DELIVERY_COOLDOWN_MS` | `6000` | Least time between two lines typed into one agent |
 
+## Resource guard
+
+See [machine-guard.md](machine-guard.md). What is set in Settings, Machine wins over these, except `GHOSTDEV_GUARD=off`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GHOSTDEV_GUARD` | `on` | `watch` measures and warns only; `off` turns it off and locks the setting |
+| `GHOSTDEV_GUARD_MEM_MB` | from the machine | Memory available at which *tight*, *under pressure* and *emergency* begin, such as `3280,1968,976` |
+| `GHOSTDEV_GUARD_LOAD` | `1.1,1.6,2.4` | The same as load per core |
+| `GHOSTDEV_GUARD_DISK_MB` | from the disk | Free disk space for *tight* and *under pressure* |
+| `GHOSTDEV_GUARD_HEAVY` | `1` | Heavy commands (`ghostdev run-heavy`) at a time |
+| `GHOSTDEV_GUARD_SCOPES` | `auto` | `off` never puts agents in systemd scopes |
+
 ## Checks and history
 
 | Variable | Default | Meaning |
@@ -268,6 +281,7 @@ Do not configure these. Workspace sessions get `GHOSTDEV_URL`, `GHOSTDEV_WS`, `G
 | `--basic-auth U:P`, `--no-basic-auth` | Password over the whole app; remove it |
 | `--auth password`, `--auth off` | ghostdev's own sign-in (`GHOSTDEV_AUTH`); the password is set with `ghostdev auth set-password` |
 | `--auth proxy` with `--sso-owner NAME`, `--sso-proxy LIST` | [Sign-in by a reverse proxy](#sign-in-by-a-reverse-proxy). Optional: `--sso-header NAME`, `--sso-new-users refuse\|viewer`, `--sso-logout-url URL` |
+| `--agent-limits` | A memory limit and processor share for every agent session (`loginctl enable-linger`), see [machine-guard.md](machine-guard.md#protection-by-the-system). Not undone by `--uninstall` |
 | `--ttyd-version VER` | ttyd release (1.7.7) |
 | `--telegram-token T`, `--telegram-chat IDS` | Set up the bot |
 | `--dry-run` | Show what would change |

@@ -62,6 +62,18 @@ const HELP = `usage: ghostdev <command> [options]
   checks [NAME]                   the project's checks and their last result, or one's output
   check [NAME] [--timeout S]      run a check (or all) and wait for the result
 
+  this machine, which every agent shares:
+  run-heavy [--max-wait S] -- <COMMAND> [ARGS...]
+                                  run a build, a whole test suite or a headless browser when it
+                                  is its turn: one at a time on the machine (unless the user
+                                  allows more), at low priority. Says its place while it waits;
+                                  then the output and the exit status are the command's own.
+                                  --max-wait: give up after S seconds (exit 9)
+  machine status                  how much is left, what the guard is doing, whether something
+                                  new would be started now
+  machine incidents [ID]          when it was short of something, and what was done (user only)
+  machine freeze|thaw <session>   stop an agent where it is, and let it go on (user only)
+
   a browser of this workspace's own, which the user sees and can take over:
   browser open <url> [--new] [--size S]
                                   open a page (localhost:3000, https://...); --new: in a new tab;
@@ -177,7 +189,7 @@ const BOOLEANS = new Set(['json', 'help', 'unread', 'peek', 'mine', 'gate', 'fro
   'new', 'interactive', 'all', 'double', 'right', 'accept', 'append', 'submit', 'full', 'optional', 'wait', 'no-wait', 'write']);
 const VALUES = new Set(['body', 'depends', 'status', 'title', 'agent', 'model', 'task', 'timeout', 'name', 'lines', 'reason', 'ref', 'size', 'max', 'id']);
 const MULTI = new Set(['file']);
-const COMMANDS = ['status', 'peers', 'task', 'msg', 'inbox', 'notify', 'crew', 'delegate', 'spawn', 'report', 'check', 'checks', 'browser', 'assistant', 'files', 'db', 'artifact'];
+const COMMANDS = ['status', 'peers', 'task', 'msg', 'inbox', 'notify', 'crew', 'delegate', 'spawn', 'report', 'check', 'checks', 'browser', 'assistant', 'files', 'db', 'artifact', 'machine'];
 const STDIN_CAP = 64 * 1024;
 const SLOW_MS = 120000;       // starting an agent, or finishing a task that has checks
 const CHECK_WAIT_S = 540;     // under the ten minutes an agent's shell tool allows
@@ -351,7 +363,7 @@ function printCrew(c) {
 const STARTS = {
   open: (r) => `given to ${line(r.to.name)}${r.branch ? ` (branch ${line(r.branch)})` : ''}`,
   starting: (r) => `${line(r.to.name)} is being started`,
-  queued: (r) => `queued for ${line(r.to.name)}: it starts ${r.waitsFor.length ? `when ${r.waitsFor.join(', ')} is done` : 'as soon as it can'}`,
+  queued: (r) => `queued for ${line(r.to.name)}: it starts ${r.machine ? `by itself when the machine has room (${line(r.machine.message)})` : r.waitsFor.length ? `when ${r.waitsFor.join(', ')} is done` : 'as soon as it can'}`,
   pending: (r) => `waiting for the user to approve it (for ${line(r.to.name)}); you will get a message with the answer`
 };
 function printDelegation(r) {
@@ -1225,11 +1237,176 @@ async function mcp(env) {
   return 0;
 }
 
+// ---- the machine ---------------------------------------------------------------
+
+const HEAVY_POLL_MS = 45000;     // the server answers within 25 s
+const HEAVY_SAY_MS = 60000;      // "still waiting", for whoever reads the output
+const HEAVY_RETRY_MS = 3000;
+const HEAVY_GIVE_UP_MS = 90000;  // a server that does not come back does not stop the work
+
+const inWorkspace = (env) => !!(env.GHOSTDEV_URL && env.GHOSTDEV_TOKEN && env.GHOSTDEV_WS);
+const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const onPath = (name, env) => (env.PATH || '').split(P.delimiter).some((dir) => { try { fs.accessSync(P.join(dir, name), fs.constants.X_OK); return true; } catch (e) { return false; } });
+
+// At low priority, in the way each system has. What it starts inherits all of it.
+function runLow(command, args, env) {
+  const os = require('os');
+  const { spawn } = require('child_process');
+  return new Promise((resolve) => {
+    const idle = process.platform === 'linux' && onPath('ionice', env);
+    // The last to get memory's protection: when the kernel has to end something, this goes first.
+    if (process.platform === 'linux') {
+      try { if (Number(fs.readFileSync('/proc/self/oom_score_adj', 'utf8')) < 700) fs.writeFileSync('/proc/self/oom_score_adj', '700'); } catch (e) { /* not allowed here */ }
+    }
+    try { os.setPriority(0, process.platform === 'win32' ? os.constants.priority.PRIORITY_BELOW_NORMAL : Math.max(os.getPriority(0), 15)); } catch (e) { /* as it was */ }
+    const child = idle ? spawn('ionice', ['-c3', command, ...args], { stdio: 'inherit' })
+      : spawn(command, args, { stdio: 'inherit', shell: process.platform === 'win32' });
+    // Ctrl+C reaches the command by itself, being in the same terminal; this one only waits for it.
+    const pass = (signal) => () => { if (signal !== 'SIGINT') child.kill(signal); };
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, pass(signal));
+    child.on('error', (e) => {
+      process.stderr.write(`ghostdev: cannot run ${safe(command)}: ${e.message}\n`);
+      resolve(e.code === 'ENOENT' ? 127 : 126);
+    });
+    child.on('exit', (code, signal) => resolve(code === null ? 128 + (os.constants.signals[signal] || 0) : code));
+  });
+}
+
+async function runHeavy(argv, env) {
+  let maxWait = Infinity, i = 0;
+  for (; i < argv.length; i++) {
+    if (argv[i] === '--') { i++; break; }
+    if (argv[i] === '--help' || argv[i] === '-h') { process.stdout.write(HELP); return 0; }
+    const m = /^--max-wait(?:=(.*))?$/.exec(argv[i]);
+    if (!m) { if (/^--/.test(argv[i])) throw usage(`unknown option ${argv[i]}`); break; }
+    maxWait = Number(m[1] !== undefined ? m[1] : argv[++i]);
+    if (!Number.isFinite(maxWait) || maxWait < 0) throw usage('--max-wait is a number of seconds');
+  }
+  const [command, ...args] = argv.slice(i);
+  if (!command) throw usage('which command? ghostdev run-heavy -- <command>');
+  const say = (text) => process.stderr.write(`[ghostdev] ${safe(text)}\n`);
+  // One inside another already has its turn.
+  if (env.GHOSTDEV_HEAVY) return runLow(command, args, env);
+
+  const agent = inWorkspace(env);
+  const api = agent ? connect(env) : connectAsUser(env, {});
+  const base = agent ? '/agent/heavy' : '/machine/heavy';
+  const place = { command: [command, ...args].join(' ').slice(0, 4000), cwd: process.cwd(), pid: process.pid };
+  const began = Date.now();
+  let job = null, lost = null, said = 0, last = '', alone = false;
+  while (!job || job.state !== 'running') {
+    try {
+      job = job ? await api.get(`${base}?id=${encodeURIComponent(job.id)}`, HEAVY_POLL_MS) : await api.post(base, place);
+      lost = null;
+    } catch (e) {
+      if (!(e instanceof Failure)) throw e;
+      if (job && e.code === EXIT.MISSING) { job = null; continue; } // the server was restarted: ask again
+      // An older server, one without the queue, or one that refuses: the work goes on without it.
+      if (e.code !== EXIT.UNREACHABLE && e.code !== EXIT.SERVER) { say(`no queue on this server (${e.message}); running it at low priority`); alone = true; break; }
+      lost = lost || Date.now();
+      if (Date.now() - lost >= HEAVY_GIVE_UP_MS) { say('ghostdev does not answer; running it at low priority without a turn'); alone = true; break; }
+      if (last !== 'lost') { last = 'lost'; say(`${e.message}; trying again`); }
+      await sleepMs(HEAVY_RETRY_MS);
+      continue;
+    }
+    if (job.state === 'running') break;
+    if ((Date.now() - began) / 1000 >= maxWait) {
+      await api.post(`${base}/done`, { id: job.id }).catch(() => {});
+      throw new Failure(EXIT.WAITING, `it was not its turn within ${maxWait} s (place ${job.place})`, { place: job.place });
+    }
+    const now = `waiting for its turn, place ${job.place}${job.behind.length ? `; before it: ${job.behind.map((c) => line(c).slice(0, 60)).join(' | ')}` : ''}${job.why ? `; ${job.why.message}` : ''}`;
+    if (now !== last || Date.now() - said >= HEAVY_SAY_MS) { last = now; said = Date.now(); say(now); }
+  }
+  if (last && !alone) say('its turn: starting');
+  process.env.GHOSTDEV_HEAVY = '1';
+  const code = await runLow(command, args, env);
+  if (!alone) await api.post(`${base}/done`, { id: job.id, code }, 5000).catch(() => {}); // the server also sees that this process is gone
+  return code;
+}
+
+function parseMachine(argv) {
+  const flags = {}, words = [];
+  for (let i = 0; i < argv.length; i++) {
+    const m = /^--(json|help|url|state-dir)(?:=([\s\S]*))?$/.exec(argv[i]);
+    if (!m) { if (/^-/.test(argv[i])) throw usage(`unknown option ${argv[i]}`); words.push(argv[i]); continue; }
+    if (m[1] === 'json' || m[1] === 'help') { flags[m[1]] = true; continue; }
+    const value = m[2] !== undefined ? m[2] : argv[++i];
+    if (value === undefined) throw usage(`--${m[1]} needs a value`);
+    flags[m[1]] = value;
+  }
+  return { flags, words };
+}
+
+const gb = (bytes) => (bytes === null || bytes === undefined ? '?' : `${(bytes / 1073741824).toFixed(1)} GB`);
+const when = (ms) => (ms ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + 'Z' : '?');
+const LEVEL_SAYS = { normal: 'enough of everything', warning: 'getting tight', contain: 'under pressure: nothing new is started', emergency: 'emergency: missions are paused and agents are being frozen' };
+
+function printMachine(m) {
+  const r = m.reading;
+  out(`${m.level}: ${m.mode === 'off' ? 'the guard is off' : m.mode === 'watch' && m.level !== 'normal' ? 'the guard only watches' : LEVEL_SAYS[m.level] || ''}`);
+  if (m.says) out(`why: ${line(m.says)}`);
+  if (r) out(`memory ${gb(r.memAvailable)} available of ${gb(r.memTotal)}; swap ${gb(r.swapUsed)} of ${gb(r.swapTotal)}; processor ${r.cpu === null || r.cpu === undefined ? '?' : `${Math.round(r.cpu)}%`} of ${r.cores} cores${r.load1 === null || r.load1 === undefined ? '' : `, load ${r.load1}`}`);
+  if (m.admission) out(m.admission.ok ? 'a new agent would be started now' : `a new agent would wait: ${line(m.admission.message)}`);
+  if (m.admission) out(`heavy commands: ${m.jobs.running} running, ${m.jobs.waiting} waiting`);
+  else {
+    for (const s of m.sessions.slice(0, 10)) out(`  ${line(s.session)}  ${gb(s.rss)}  ${Math.round(s.cpu || 0)}%  ${line(s.name)}${s.crew ? `  [${line(s.crew)}: ${line(s.member)}${s.lead ? ', lead' : ''}]` : ''}${s.frozen ? '  FROZEN' : ''}`);
+    for (const j of m.jobs.running) out(`  running: ${line(j.command)}`);
+    for (const j of m.jobs.waiting) out(`  waiting (${j.place}): ${line(j.command)}`);
+    for (const w of m.waiting) out(`  queued: ${line(w.name)} "${line(w.title)}"${w.why ? `: ${line(w.why.message)}` : ''}`);
+  }
+}
+
+function printIncident(i, full) {
+  out(`${i.id}  ${when(i.startedAt)}  ${i.endedAt ? `${Math.max(1, Math.round((i.endedAt - i.startedAt) / 60000))} min` : 'going on'}  ${i.level || i.worst || ''}${i.unclean ? `  the ${i.unclean} went down without a clean stop; last seen ${when(i.lastSeenAt)}` : ''}`);
+  if (!full) return;
+  for (const p of i.timeline || []) out(`    ${when(p.at)}  memory ${gb(p.mem)}  load ${p.load === undefined ? '?' : p.load}  cpu ${p.cpu === undefined || p.cpu === null ? '?' : Math.round(p.cpu)}%  ${p.level || ''}`);
+  for (const a of i.actions || []) out(`    ${when(a.at)}  ${a.type}${a.name ? ` ${line(a.name)}` : ''}${a.to ? ` ${a.from} -> ${a.to}` : ''}`);
+}
+
+async function machine([action = 'status', ...words], flags, env) {
+  const agent = inWorkspace(env);
+  if (agent && action !== 'status') throw new Failure(EXIT.AUTH, `"machine ${action}" is the user's: in the Machine panel, or in a terminal outside ghostdev`);
+  const api = agent ? connect(env) : connectAsUser(env, flags);
+  switch (action) {
+    case 'status': {
+      only(words, 0);
+      const m = await api.get(agent ? '/agent/machine' : '/machine');
+      return [m, () => printMachine(m)];
+    }
+    case 'incidents': {
+      only(words, 1);
+      const { incidents } = await api.get('/machine/incidents');
+      if (!words[0]) return [{ incidents }, () => { if (!incidents.length) out('no incidents'); for (const i of incidents) printIncident(i, false); }];
+      const found = incidents.find((i) => i.id === words[0]);
+      if (!found) throw new Failure(EXIT.MISSING, `there is no incident "${words[0]}"`);
+      return [found, () => printIncident(found, true)];
+    }
+    case 'freeze': case 'thaw': {
+      const session = need(words[0], 'the session (ghostdev machine status)');
+      only(words, 1);
+      const r = await api.post(`/machine/${action}`, { session });
+      return [r, () => out(`${session}: ${action === 'freeze' ? 'frozen; it goes on with: ghostdev machine thaw ' + session : 'goes on'}`)];
+    }
+    default:
+      throw usage(`unknown machine command "${action}"`);
+  }
+}
+
 async function main(argv) {
   let json = argv.includes('--json');
   try {
     if (argv[0] === 'auth') return await auth(argv.slice(1));
     if (argv[0] === 'mcp' && argv.length === 1) return await mcp(process.env);
+    if (argv[0] === 'run-heavy') return await runHeavy(argv.slice(1), process.env);
+    if (argv[0] === 'machine') {
+      const { flags, words } = parseMachine(argv.slice(1));
+      if (!flags.help) {
+        const [data, print] = await machine(words, flags, process.env);
+        if (json) out(JSON.stringify(data));
+        else print();
+        return 0;
+      }
+    }
     if (argv[0] === 'plugins') {
       const [data, print] = await plugins(argv.slice(1), process.env);
       if (json) out(JSON.stringify(data));

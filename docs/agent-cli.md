@@ -80,6 +80,17 @@ Reports arrive as messages when you are idle: do not wait or poll.
 | `ghostdev checks [NAME]` | The project's checks and last results, or one's output |
 | `ghostdev check [NAME] [--timeout S]` | Run one (or all) and wait; default wait 540 seconds |
 
+## The machine
+
+See [machine-guard.md](machine-guard.md).
+
+| Command | |
+|---|---|
+| `ghostdev run-heavy [--max-wait S] -- CMD...` | Waits for its turn among the heavy commands of all agents, runs CMD at low priority and ends with its exit status; 9 if the turn did not come within S seconds. For builds, full test suites, headless browsers |
+| `ghostdev machine status` | The level and why, what is left, heavy commands and what is frozen |
+| `ghostdev machine incidents [ID]` | Not for agents: past incidents |
+| `ghostdev machine freeze SESSION`, `thaw SESSION` | Not for agents: stop a session where it is, and let it go on |
+
 ## The browser
 
 A browser of the workspace's own on the server, which the user sees live and can take over. See [agent-browser.md](agent-browser.md).
@@ -144,7 +155,7 @@ A refused write, a failed connection and an exceeded limit end with exit status 
 | 6 | Sending too fast |
 | 7 | Server unreachable |
 | 8 | The user declined to give files |
-| 9 | No answer yet to a request for files (it stays open), or it expired |
+| 9 | No answer yet to a request for files (it stays open), or it expired; `run-heavy --max-wait` ran out |
 
 ## Permission prompts in Claude Code
 
