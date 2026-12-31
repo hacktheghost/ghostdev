@@ -214,7 +214,7 @@ function createAgentFiles({ app, roles }) {
       const r = roles.get('lead');
       added = true;
       const taken = members.some((m) => m.name.toLowerCase() === 'lead');
-      members.unshift({ name: taken ? 'crew lead' : 'lead', role: r ? 'lead' : 'Lead', agent: spare, model: null, permission: null, instructions: r ? r.instructions : 'Split the work, delegate it, review and merge it, and report.', canSpawn: false, lead: true });
+      members.unshift({ name: taken ? 'crew lead' : 'lead', role: r ? 'lead' : 'Lead', agent: spare, model: null, permission: null, instructions: r ? r.instructions : 'Split the work, delegate it, review and merge it, and report.', canSpawn: !!(r && r.canSpawn), lead: true });
     }
     return { members, source: { files }, skipped, notes, added };
   }
