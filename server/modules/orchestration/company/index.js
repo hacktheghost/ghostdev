@@ -369,7 +369,7 @@ function createCompanies(ctx, options = {}) {
     setBrakes(cyc, []);
     app.notify({
       level: 'error', title: `${c.name}: cycle ${cyc.n} failed`, body: message, code: 'company.failed',
-      params: { company: c.id, cycle: cyc.id, name: c.name, n: cyc.n, reason: code, message }
+      params: Object.assign({}, params, { company: c.id, cycle: cyc.id, name: c.name, n: cyc.n, reason: code, message })
     });
     touch(c);
   }
@@ -404,7 +404,7 @@ function createCompanies(ctx, options = {}) {
       plan: cyc.items.map((i) => ({ id: i.id, department: nameOf(i.department), title: i.title, state: i.state }))
     };
   }
-  const usageRows = (meters) => meters.flatMap((m) => m.rows.filter((r) => r.pct !== null).map((r) => ({ service: m.service, name: m.name, label: r.label, pct: r.pct })));
+  const usageRows = (meters) => meters.flatMap((m) => m.rows.filter((r) => r.pct !== null).map((r) => ({ service: m.service, name: m.name, label: r.label, bucket: r.bucket, model: r.model, windowMins: r.windowMins, weekly: r.weekly, pct: r.pct })));
 
   async function startChief(c, cyc) {
     const chief = chiefOf(c);
@@ -849,7 +849,7 @@ function createCompanies(ctx, options = {}) {
       const c = companies.get(w.company);
       if (w.kind === 'digest') return digest(c).catch((e) => console.error(`[companies] digest: ${e.message}`));
       if (current(c)) return undefined; // what was under way goes on instead
-      add(c, source, { status: 'skipped', closedAt: now(), reason: { code: 'missed', message: 'it was due while the server was not running', params: { due: at } } });
+      add(c, source, { status: 'skipped', closedAt: now(), reason: { code: 'company.missed', message: 'it was due while the server was not running', params: { due: at } } });
       return touch(c);
     },
     each() {

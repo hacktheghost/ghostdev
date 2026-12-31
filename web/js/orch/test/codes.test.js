@@ -8,7 +8,7 @@ import { CODES, MESSAGE_KEYS, codeText, errorText, messageText, noticeText, reas
 
 const js = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const table = async (path) => (await import('data:text/javascript,' + encodeURIComponent(readFileSync(join(js, path), 'utf8')))).default;
-const strings = Object.assign({}, await table('i18n/common.js'), await table('i18n/workspaces.js'), await table('i18n/shell.js'), await table('i18n/orch.js'), await table('i18n/crews.js'), await table('i18n/core-codes.js'));
+const strings = Object.assign({}, await table('i18n/common.js'), await table('i18n/workspaces.js'), await table('i18n/shell.js'), await table('i18n/orch.js'), await table('i18n/crews.js'), await table('i18n/companies.js'), await table('i18n/core-codes.js'));
 
 const tools = (lang) => ({
   has: (key) => key in strings,
@@ -93,6 +93,17 @@ const CONTRACT = {
   'provider.notFound': {}, 'provider.badField': { field: 'caps' }, 'provider.insecureUrl': { field: 'openai' }, 'provider.keyAgain': {}, 'provider.tooMany': { max: 20 }, 'provider.inUse': { count: 2 }, 'provider.noKey': { provider: 'x' },
   'provider.capDay': { provider: 'x', spent: 2.1, cap: 2, resetsAt: 1700000000000 }, 'provider.capMonth': { provider: 'x', spent: 2.1, cap: 2, resetsAt: 1700000000000 }, 'provider.capNear': { provider: 'x', spent: 1.7, cap: 2, resetsAt: 1700000000000 }, 'provider.capReached': { provider: 'x', spent: 2.1, cap: 2, resetsAt: 1700000000000 }, 'provider.lowBalance': { provider: 'x', left: 1.5, currency: 'USD', threshold: 2 },
   'account.noSignOut': { agent: 'x', command: 'x' }, 'account.single': { agent: 'x' }, 'account.noKey': { agent: 'x' }, 'account.name': { max: 3 }, 'account.max': { max: 3 }, 'account.inUse': { count: 2 },
+  // companies
+  'company.text': {}, 'company.required': {}, 'company.tooLong': { max: 3 }, 'company.boolean': {}, 'company.choice': {}, 'company.range': { min: 1, max: 3 },
+  'company.projects': {}, 'company.project': {}, 'company.crew': {}, 'company.crewProjects': { crew: 'x' }, 'company.departments': { max: 8 }, 'company.crewTwice': { crew: 'x' },
+  'company.nameTaken': { name: 'x' }, 'company.rhythm': {}, 'company.interval': { min: 60 }, 'company.quiet': {}, 'company.ceiling': {}, 'company.limits': {},
+  'company.department': {}, 'company.notFound': {}, 'company.tooMany': { max: 3 }, 'company.objectives': { max: 3 }, 'company.departmentUsed': { title: 'x' }, 'company.busy': {},
+  'company.noObjective': {}, 'company.noProject': {}, 'company.paused': {}, 'company.planWaits': {}, 'company.cycleOpen': {}, 'company.noPlan': {}, 'company.plan': {},
+  'company.noItem': {}, 'company.itemState': { title: 'x', state: 'started' }, 'company.missed': { due: 1700000000000 }, 'crew.inCompany': { name: 'x' }, 'crew.limit.company': { max: 3 },
+  quiet: { from: '23:00', to: '07:00' }, 'department.busy': {}, 'limit.day': { max: 4 }, 'limit.agents': { active: 3, max: 3 },
+  'usage.reached': { name: 'x', limit: '5h', windowMins: 300 }, 'usage.ceiling': { name: 'x', limit: '', windowMins: 10080, pct: 88, max: 80 }, 'usage.expired': { name: 'x' }, 'usage.missing': { name: 'x' }, 'usage.stale': { name: 'x' },
+  'provider.off': { name: 'x' }, 'provider.reached': { name: 'x' }, 'provider.noCap': { name: 'x' }, 'provider.ceiling': { name: 'x', pct: 80, max: 70 },
+  'chief.noProject': {}, 'chief.start': { message: 'x' }, 'chief.stopped': {}, 'chief.ended': {}, 'chief.late': { minutes: 45 },
 };
 
 test('every code of the contract, in every language, with nothing left unfilled', () => {
@@ -151,4 +162,16 @@ test('the core\'s notices and failures are said in the user\'s language', () => 
   assert.match(noticeText({ code: 'check.failed', params: { check: 'c', name: 'unit', run: 'r', exitCode: 2 }, title: 't' }, x).body, /«unit» falló \(salida 2\)/);
   assert.equal(noticeText({ code: 'mission.done', params: { title: 'T' }, title: 'x', body: 'summary' }, x).title, 'Misión terminada: T');
   assert.equal(errorText({ code: 'checkpoint.busy', params: {}, message: 'as sent' }, x), 'El agente está trabajando. Espera a que termine o restaura de todos modos.');
+});
+
+test('what a company tells is said in the user\'s language', () => {
+  const x = tools(1);
+  const p = { company: 'c', name: 'Taller', n: 3 };
+  assert.deepEqual(noticeText({ code: 'company.plan', params: p, title: 't', body: 'Fix the login' }, x), { title: 'Taller: aprueba el plan del ciclo 3', body: 'Fix the login' });
+  assert.match(noticeText({ code: 'company.report', params: { ...p, done: 1, blocked: 0, started: 2, waiting: 0, needs: 1 } }, x).body, /Iniciadas: 2/);
+  assert.match(noticeText({ code: 'company.failed', params: { ...p, reason: 'chief.late', minutes: 45, message: 'x' } }, x).body, /45 minutos/);
+  const held = { code: 'company.held', body: 'server words', params: { ...p, brakes: [{ code: 'quiet', params: { from: '23:00', to: '07:00' } }] } };
+  assert.equal(noticeText(held, x).body, 'Horas de silencio, de 23:00 a 07:00.');
+  held.params.brakes.push({ code: 'brand.new', params: {} });
+  assert.equal(noticeText(held, x).body, 'server words'); // half a translation would hide a reason
 });

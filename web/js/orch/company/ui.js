@@ -14,7 +14,7 @@ const tools = { t, has, list: listText, date: whenFull, span };
 /** Why something waits, in the user's language. */
 export function brakeText(b) {
   const p = b.params || {};
-  const text = refusalText(b, tools) || codeText(b.code === 'limit.agents' ? 'company.limit.agents' : b.code === 'limit.day' ? 'company.limit.day' : b.code, p, tools) || b.message;
+  const text = refusalText(b, tools) || (b.code === 'crew.gone' ? t('or_coCrewGoneBrake') : codeText(b.code, p, tools)) || b.message;
   return p.resetsAt ? `${text} ${t('or_coResets', { at: whenFull(p.resetsAt * 1000) })}` : text;
 }
 

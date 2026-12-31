@@ -21,7 +21,7 @@ function usageOf(c, drawn, now, { probe = false } = {}) {
   const { service, name, limits } = drawn;
   const ceiling = ceilingOf(c, service);
   const reached = limits.find((l) => l.state === 'reached');
-  if (reached) return [brake('usage.reached', `${name}: the ${reached.label || 'usage limit'} is reached${at(reached.resetsAt)}`, { service, name, limit: reached.label || '', resetsAt: reached.resetsAt || null })];
+  if (reached) return [brake('usage.reached', `${name}: the ${reached.label || 'usage limit'} is reached${at(reached.resetsAt)}`, { service, name, limit: reached.label || '', windowMins: reached.windowMins || null, resetsAt: reached.resetsAt || null })];
   if (ceiling === null) return []; // the user accepted working without this meter
   const out = [];
   const read = limits.filter((l) => typeof l.pct === 'number');
@@ -30,7 +30,7 @@ function usageOf(c, drawn, now, { probe = false } = {}) {
     const max = weekly ? ceiling.weekly : ceiling.window;
     if (l.pct > max) {
       out.push(brake('usage.ceiling', `${name}: ${l.label || (weekly ? 'weekly limit' : 'usage window')} at ${Math.round(l.pct)} %, above your ceiling of ${max} %${at(l.resetsAt)}`,
-        { service, name, limit: l.label || '', pct: Math.round(l.pct), max, resetsAt: l.resetsAt || null }));
+        { service, name, limit: l.label || '', windowMins: weekly ? WEEK_MINS : l.windowMins || null, pct: Math.round(l.pct), max, resetsAt: l.resetsAt || null }));
     }
   }
   if (out.length) return out;

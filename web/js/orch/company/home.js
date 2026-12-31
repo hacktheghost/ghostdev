@@ -257,7 +257,7 @@ function homeView(root) {
     linkLines(t('or_coRepBlocked'), r.blocked, (m) => h('li', {}, missionStatus(m.status), missionLink(m.mission, m.title))),
   ];
   const spent = (r) => [t(r.spend.missions === 1 ? 'or_coMissionOne' : 'or_coMissions', { n: r.spend.missions }), t(r.spend.agents === 1 ? 'or_coAgentOne' : 'or_coAgents', { n: r.spend.agents }), r.spend.costUsd === null ? '' : money(r.spend.costUsd),
-    ...r.spend.usage.map((u) => `${u.name} ${u.label} ${percent(u.pct)}`)].filter(Boolean).join(' · ');
+    ...r.spend.usage.map((u) => `${u.name} ${limitName(u)} ${percent(u.pct)}`)].filter(Boolean).join(' · ');
 
   function cycleRow(c, e, latest) {
     const dept = (id) => c.departments.find((d) => d.id === id)?.name || t('or_coDeptGone');
@@ -268,7 +268,7 @@ function homeView(root) {
     if (latest && !open.has('seen' + key)) { open.add('seen' + key); open.add(key); }
     const seen = e.saw && [
       t('or_coSawMissions', { open: e.saw.departments.reduce((n, d) => n + d.open.length, 0), done: e.saw.departments.reduce((n, d) => n + d.done.length, 0), failed: e.saw.departments.reduce((n, d) => n + d.failed.length, 0) }),
-      t('or_coSawBudget', { left: e.saw.leftToday }), ...e.saw.usage.map((u) => `${u.name} ${u.label} ${percent(u.pct)}`)].join(' · ');
+      t('or_coSawBudget', { left: e.saw.leftToday }), ...e.saw.usage.map((u) => `${u.name} ${limitName(u)} ${percent(u.pct)}`)].join(' · ');
     return h('li', { class: 'co-cycle is-' + e.status },
       fold(key, h('span', { class: 'co-cycle-head' },
         h('strong', { text: t('or_coCycleN', { n: e.n }) }), chip(e.status, t('or_coCycle_' + e.status)), h('span', { class: 'muted', text: when(e.at) }), h('span', { class: 'co-cycle-brief', text: brief })),
