@@ -27,7 +27,7 @@ A level rises after 3 to 8 seconds of bad readings and falls after 30 to 45 seco
 
 A frozen process is stopped (`SIGSTOP`, or the kernel's cgroup freezer) and continues where it was. It keeps its memory, which the kernel can move to swap; what freezing stops is the growth.
 
-- **Order:** crew members and single agents by weight, then crew leads, then sessions on a screen. They continue in the reverse order, one every 10 seconds, once the level is back to *getting tight* or better.
+- **Order:** crew members and single agents by weight, then crew leads, then sessions on a screen. They continue in the reverse order, one every 10 seconds, as soon as the readings are out of the emergency; if that brings it back, the next ones wait longer.
 - **Never:** the server, ttyd, tmux, nginx, the session host, plain shells, Ghost the assistant, and a session you typed in during the last two minutes.
 - The first process of a terminal is never stopped, because tmux would take it for a job that ended. The wrapper that starts agents (`server/lib/run-agent.sh`) stays awake and holds the agent's processes. It wakes them itself if the server has not renewed the order for 10 minutes, so a server that died does not leave agents frozen.
 - An agent started before this version was installed stays awake itself; only the commands it runs are stopped.
@@ -43,7 +43,7 @@ Agents are not allowed to use it without asking by default: it runs any command.
 
 ## Incidents
 
-Each time the level leaves normal is one incident: the readings, the heaviest sessions at the worst moment, and what was done. The last ones are in the Machine panel, in `ghostdev machine incidents`, and in the state directory (`guard/`). There is a notice when the machine comes under pressure, on an emergency and on recovery, and with the [Telegram bridge](telegram-bridge.md) one message per incident.
+Each time the level leaves normal is one incident: the readings, the heaviest sessions at the worst moment, and what was done. The last ones are in the Machine panel, in `ghostdev machine incidents`, and in the state directory (`machine/incidents.json`). There is a notice when the machine comes under pressure, on an emergency and on recovery, and with the [Telegram bridge](telegram-bridge.md) one message per incident.
 
 If ghostdev did not stop cleanly, it says so at the next start with the last readings, and whether the whole machine went down or only the server.
 

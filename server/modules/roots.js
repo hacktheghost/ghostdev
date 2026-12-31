@@ -4,9 +4,12 @@
  * /roots/add, /roots/remove. Adding one gives the file explorer, agents and terminals a place
  * they could not use before, so it takes the user, on this machine's own interface: not an agent,
  * not a paired phone, and not another ghostdev (machines/shared.js does not share /roots).
+ * GET /roots/browse lists folders to choose one from (lib/browse.js), on the whole machine for
+ * whoever may allow one, and in the allowed folders for the rest.
  */
 const fsp = require('fs').promises;
 const { allows } = require('../lib/roots');
+const { createBrowse } = require('../lib/browse');
 const { MARK: PHONE } = require('./relay/upstream');
 
 exports.register = (app) => {
@@ -42,6 +45,15 @@ exports.register = (app) => {
       main: cfg.filesRoot, roots: await Promise.all(cfg.roots.list().map(view)),
       canChange: !why, reason: why && { code: why.extra.code, params: why.extra.params }
     };
+  });
+
+  const browse = createBrowse({ cfg });
+  app.route('GET', '/roots/browse', async (req, res, query) => {
+    const why = barred(req);
+    const answer = await browse({
+      path: query.get('path'), find: query.get('find'), hidden: query.get('hidden') === '1', places: query.get('places') === '1', limited: !!why
+    });
+    return { ...answer, limited: why && { code: why.extra.code, params: why.extra.params } };
   });
 
   app.route('POST', '/roots/check', async (req) => {

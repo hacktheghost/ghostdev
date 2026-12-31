@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "local",
-  "description": "The bundled pages (start, error, quit question). The gateway on http://127.0.0.1:<port> is remote content: it gets one permission, allow-reveal (\"Show in folder\"), added at run time for the port of the server (enter() in src/main.rs).",
+  "description": "The bundled pages (start, error, quit question). The gateway on http://127.0.0.1:<port> is remote content: it gets two permissions, allow-reveal (\"Show in folder\") and allow-pick-folder (the system's folder dialog), added at run time for the port of the server (enter() in src/main.rs).",
   "local": true,
   "windows": ["main", "error", "quit"],
   "permissions": ["core:event:default"]

@@ -11,7 +11,7 @@ import { backgroundText, looseName, sessionLabel, stateName } from '../sessions/
 import { allSessions, nextWaiting } from '../sessions/actions.js';
 import * as actions from '../workspaces/actions.js';
 import { openNewWorkspace } from '../workspaces/new-dialog.js';
-import { openAddProject, openProjectSettings } from '../workspaces/projects.js';
+import { openAddProject, openFolder, openProjectSettings } from '../workspaces/projects.js';
 import { openAgents } from '../settings/agents.js';
 import { openAccounts } from '../settings/accounts.js';
 import { openInbox } from '../topbar/index.js';
@@ -21,7 +21,7 @@ import { openMachines } from '../machines/dialog.js';
 import { windowCommands } from './window-commands.js';
 import { toggleSidebar } from './shell.js';
 
-const addProjectThenWorkspace = () => openAddProject({ onAdded: (p) => openNewWorkspace({ projectId: p.id }) });
+const thenWorkspace = { onAdded: (p) => openNewWorkspace({ projectId: p.id }) };
 
 /*
  * { id, title(), run(), key?: {code, shift?}, hint?, icon?, when?(), passthrough? }
@@ -31,7 +31,8 @@ const addProjectThenWorkspace = () => openAddProject({ onAdded: (p) => openNewWo
  */
 export const COMMANDS = [
   { id: 'workspace.new', title: () => t('newWorkspace'), icon: 'plus', key: { code: 'KeyN', shift: true }, hint: keyLabel('Alt+Shift+N'), run: () => openNewWorkspace(), when: () => store.data.supported },
-  { id: 'project.add', title: () => t('addProject'), icon: 'folder-plus', run: addProjectThenWorkspace, when: () => store.data.supported },
+  { id: 'project.add', title: () => t('addProject'), icon: 'folder-plus', run: () => openAddProject(thenWorkspace), when: () => store.data.supported },
+  { id: 'folder.open', title: () => t('br_open'), icon: 'folder', run: () => openFolder(thenWorkspace), when: () => store.data.supported },
   { id: 'terminal.new', title: () => t('newTerminal'), icon: 'terminal', key: { code: 'KeyN' }, hint: keyLabel('Alt+N'), run: () => wb.newTab() },
   { id: 'session.new', title: () => t('newSession'), icon: 'terminal', run: () => wb.newLooseSession(), when: () => !!wb.currentWorkspace() },
   { id: 'tab.close', title: () => t('closeTabShort'), icon: 'x', key: { code: 'KeyW' }, hint: keyLabel('Alt+W'), run: () => { const tab = wb.activeTab(); if (tab) wb.closeTab(tab.id); }, when: () => !!wb.activeTab() },
@@ -66,7 +67,7 @@ export const applies = (command) => commandAllowed(command.id) && (!command.when
 // The heading a command is listed under, by the start of its id; the first that fits. What is
 // new and unknown here goes under "Open".
 const GROUPS = [
-  ['create', /^(workspace\.new|project\.add|terminal\.new|session\.new|or\.(fanout|task|automation|crew\.\w+)|fg\.fromIssue)$/],
+  ['create', /^(workspace\.new|project\.add|folder\.open|terminal\.new|session\.new|or\.(fanout|task|automation|crew\.\w+)|fg\.fromIssue)$/],
   ['here', /^(ws\.|in\.(activity|checkpoints?|checks|runChecks)$|fg\.pr$|or\.compare$|files\.attach$)/],
   ['agents', /^(agent\.|chat\.|session\.face|ghost\.)/],
   ['panels', /^(view\.(panel|files|changes|search|info)$|browser\.)/],

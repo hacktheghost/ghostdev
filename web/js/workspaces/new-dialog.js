@@ -10,11 +10,12 @@ import { createDialog, dialogHead, dialogShowing, openDialog } from '../ui/dialo
 import { combobox } from '../ui/combobox.js';
 import { modelPicker } from '../agents/index.js';
 import { can } from '../agents/model.js';
+import { isOwner } from '../core/role.js';
 import { coarsePointer } from '../terminal/keybar.js';
 import { agentsFor, byId, machineOf, machines } from '../machines/index.js';
 import * as wb from '../workbench/index.js';
 import { createWorkspace } from './actions.js';
-import { showFolderError, suggestFolders } from './folder-help.js';
+import { browseButton, browseField, showFolderError, suggestFolders } from './folder-help.js';
 import { showLimitWarning } from '../ui/limit-warning.js';
 
 const FOLDER = '~folder';
@@ -135,7 +136,8 @@ export function openNewWorkspace(preset = {}, error = null) {
   const submit = h('button', { type: 'submit', class: 'btn primary', id: 'nw-create', text: t('createWorkspaceButton') });
 
   const gitFields = h('div', { class: 'field-row' }, field(t('baseBranch'), base), field(t('branchName'), branch));
-  const pathField = field(t('folderPath'), path, h('span', { class: 'field-hint', text: t('folderPathHint') }));
+  const browse = browseButton(path, { id: 'nw-browse' });
+  const pathField = h('div', { class: 'field-block' }, browseField(field(t('folderPath'), path), browse), h('span', { class: 'field-hint', text: t('folderPathHint') }));
   const modelField = field(t('model'), model);
   const agentRow = h('div', { class: 'field-row' }, field(t('agent'), agent), field(t('permissions'), permission), modelField);
   const limitNote = h('p', { class: 'limit-warning', id: 'nw-limit', role: 'status', hidden: true });
@@ -163,8 +165,8 @@ export function openNewWorkspace(preset = {}, error = null) {
   if (fromIssueBtn) promptField.append(fromIssueBtn);
 
   const actionButtons = newWorkspaceActions.map((make) => make({ current: () => current(), close: () => { submitted = true; draft = null; dialog.close(); } }));
-  // They start work on this machine only.
-  const syncMachine = () => { for (const el of [...actionButtons, fromIssueBtn]) if (el) el.hidden = !!state.machine; };
+  // They start work, or look for a folder, on this machine only.
+  const syncMachine = () => { for (const el of [...actionButtons, fromIssueBtn]) if (el) el.hidden = !!state.machine; browse.hidden = !!state.machine || !isOwner(); };
   syncMachine();
 
   const form = h('form', { class: 'form', novalidate: true },

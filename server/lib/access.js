@@ -152,7 +152,7 @@ GET /machine GET /machine/summary GET /machine/incidents POST /machine/freeze PO
 GET /machine/heavy POST /machine/heavy POST /machine/heavy/done
 GET /push/key POST /push/subscribe POST /push/unsubscribe POST /push/test
 GET /relay POST /relay/pair POST /relay/pair/cancel POST /relay/revoke POST /relay/rotate
-GET /roots POST /roots/check POST /roots/add POST /roots/remove
+GET /roots GET /roots/browse POST /roots/check POST /roots/add POST /roots/remove
 POST /artifacts/remove POST /artifacts/links POST /artifacts/share POST /artifacts/unshare
 GET /sessions/restore/settings POST /sessions/restore/settings
 GET /desktop/update POST /desktop/update POST /desktop/update/check

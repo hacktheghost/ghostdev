@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use ghostdev_supervisor::i18n::{text, Lang, Text};
 use ghostdev_supervisor::{
-    deeplink, default_state_dir, external, nav, reveal, Config, Error, Event, Layout, QuitDecision, QuitMode, QuitPolicy, Supervisor,
+    deeplink, default_state_dir, external, nav, pick, reveal, Config, Error, Event, Layout, QuitDecision, QuitMode, QuitPolicy, Supervisor,
 };
 use serde_json::json;
 use tauri::ipc::CapabilityBuilder;
@@ -20,6 +20,7 @@ use tauri::utils::config::BundleType;
 use tauri::utils::platform::bundle_type;
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_dialog::DialogExt;
 
 /// The main window: first the bundled start page, then the gateway.
 const MAIN: &str = "main";
@@ -33,7 +34,10 @@ const QUIT: &str = "quit";
 const BRIDGE: &str = r#"
 if (window.top === window && location.protocol === 'http:' && location.hostname === '127.0.0.1') {
   const invoke = window.__TAURI_INTERNALS__.invoke;
-  Object.defineProperty(window, 'ghostdevShell', { value: Object.freeze({ reveal: (ticket) => invoke('reveal', { ticket }) }) });
+  Object.defineProperty(window, 'ghostdevShell', { value: Object.freeze({
+    reveal: (ticket) => invoke('reveal', { ticket }),
+    pickFolder: (start) => invoke('pick_folder', { start: String(start || '') }),
+  }) });
 }
 "#;
 
@@ -82,15 +86,15 @@ fn show(app: &AppHandle) {
 }
 
 /// Load the gateway in the main window. The address carries the one-time key.
-/// The page may call one command, `reveal`: the capability names this port and no other, and
+/// The page may call two commands, `reveal` and `pick_folder`: the capability names this port and no other, and
 /// is added here because the port is new at every start of the server. One of an earlier port
-/// cannot be taken back, so the command compares the address again.
+/// cannot be taken back, so the commands compare the address again.
 fn enter(app: &AppHandle, url: &str) {
     let (Some(window), Ok(url)) = (app.get_webview_window(MAIN), Url::parse(url)) else { return };
     let origin = url.origin().ascii_serialization();
     let gateway = CapabilityBuilder::new(format!("gateway-{}", url.port().unwrap_or(0))).local(false).remote(origin).window(MAIN);
-    if let Err(error) = app.add_capability(gateway.permission("allow-reveal")) {
-        eprintln!("[shell] \"Show in folder\" will not work: {error}");
+    if let Err(error) = app.add_capability(gateway.permission("allow-reveal").permission("allow-pick-folder")) {
+        eprintln!("[shell] \"Show in folder\" and the system's folder dialog will not work: {error}");
     }
     let _ = window.navigate(url);
 }
@@ -189,7 +193,7 @@ fn request_quit(app: &AppHandle) {
 }
 
 /// The three buttons of the Quit question. Only that window, on a bundled page, may
-/// call them: the gateway's pages have a capability for `reveal` alone, and this
+/// call them: the gateway's pages have a capability for `reveal` and `pick_folder` alone, and this
 /// check does not rely on that alone.
 fn from_quit_window(window: &WebviewWindow) -> bool {
     window.label() == QUIT && window.url().is_ok_and(|url| !url.as_str().starts_with("http://127.0.0.1"))
@@ -224,17 +228,36 @@ fn quit_cancel(window: WebviewWindow) {
     answer_quit(window, None);
 }
 
+/// The server's port, when the window that calls is the main one and shows the interface.
+fn from_interface(window: &WebviewWindow) -> Result<u16, String> {
+    let port = window.state::<Shell>().supervisor().as_ref().map(Supervisor::port);
+    let ours = |port: &u16| window.label() == MAIN && window.url().is_ok_and(|url| nav::gateway(url.as_str(), *port));
+    port.filter(ours).ok_or_else(|| "not from the interface".into())
+}
+
 /// Show a file in the system's file manager: the one `ticket` stands for, which the server
 /// gave to the page after checking the path (`ghostdev_supervisor::reveal`). `async` keeps it
 /// off the main thread: it waits for the server.
 #[tauri::command(async)]
 fn reveal(window: WebviewWindow, ticket: String) -> Result<(), String> {
-    let port = window.state::<Shell>().supervisor().as_ref().map(Supervisor::port);
-    let ours = |port: u16| window.label() == MAIN && window.url().is_ok_and(|url| nav::gateway(url.as_str(), port));
-    match port {
-        Some(port) if ours(port) => reveal::path_of(port, &ticket).and_then(|path| reveal::show(&path)).map_err(|e| e.to_string()),
-        _ => Err("not from the interface".into()),
+    let port = from_interface(&window)?;
+    reveal::path_of(port, &ticket).and_then(|path| reveal::show(&path)).map_err(|e| e.to_string())
+}
+
+/// The system's dialog for choosing a folder; `None` when it is cancelled. The page learns the
+/// path of what the user chose and nothing more: the server still decides whether it may be
+/// used. `async` keeps it off the main thread, which the dialog needs while this waits.
+#[tauri::command(async)]
+fn pick_folder(window: WebviewWindow, start: String) -> Result<Option<String>, String> {
+    from_interface(&window)?;
+    let lang = Lang::from_tag(&sys_locale::get_locale().unwrap_or_default());
+    let mut dialog = window.dialog().file().set_parent(&window).set_title(text(lang, Text::PickFolder));
+    if let Some(folder) = pick::start_folder(&start) {
+        dialog = dialog.set_directory(folder);
     }
+    let Some(chosen) = dialog.blocking_pick_folder() else { return Ok(None) };
+    let path = chosen.into_path().map_err(|e| e.to_string())?;
+    path.into_os_string().into_string().map(Some).map_err(|_| "the path is not text".into())
 }
 
 /// A `ghostdev://open?...` link among the arguments of a start. For now it brings the
@@ -277,8 +300,10 @@ fn main() {
         // Configured, never asked to check: the public key in tauri.conf.json is a
         // placeholder until owner decision P2 (who holds the signing key).
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // For `pick_folder`; no page may call the plugin itself.
+        .plugin(tauri_plugin_dialog::init())
         .manage(Shell::default())
-        .invoke_handler(tauri::generate_handler![quit_keep, quit_stop, quit_cancel, reveal])
+        .invoke_handler(tauri::generate_handler![quit_keep, quit_stop, quit_cancel, reveal, pick_folder])
         .setup(|app| {
             let handle = app.handle().clone();
             local_window(&handle, MAIN, "index.html", json!({}), (1280.0, 800.0))?;

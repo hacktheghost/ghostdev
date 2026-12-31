@@ -21,6 +21,19 @@ A workspace has **sessions**: tmux sessions named `gw-<workspace>-<n>`, each wit
 
 After a reboot the sessions of a workspace stay in their tabs as stopped, and can be resumed: [resume.md](resume.md).
 
+### Open a folder
+
+**Open folder…** (the folder button above the list of workspaces, or the command palette) looks for a folder on the whole machine and opens it. **Browse…** does the same beside every field that takes a folder: Add project, a workspace without git, Allowed folders and the plugins.
+
+- It starts in the home folder. Places on the side: the home and its known folders, the main folder, the allowed folders, and the top of the system (on Windows, each drive).
+- Folders only. Repositories, projects you already have, links and folders ghostdev may not open are marked. Hidden ones are shown on request. A path can be typed or pasted.
+- With the keyboard: type to filter, `↑` `↓` to move, `Enter` to open, `Backspace` to go up, `Ctrl`+`Enter` (`⌘`+`Enter` on a Mac) to choose.
+- A listing holds 500 folders at most and says when there are more; the filter then searches all of them.
+- Looking at a folder allows nothing. When the one you choose is outside the allowed folders, **Allow this folder?** follows, as it does for a typed path.
+- A repository becomes a project; for any other folder ghostdev asks whether to open it as it is or make it a repository.
+- In the desktop application the system's own dialog opens instead. If it cannot, ghostdev's does.
+- Over remote access from a paired phone, only the allowed folders are listed. The folders of another machine are not browsed from here: type the path, or open ghostdev there.
+
 ## Agents
 
 Built in: Claude Code, Codex, Gemini CLI, opencode, GitHub Copilot CLI, Qwen Code, Kiro CLI, Pi, Antigravity CLI and Shell. The last five were added from their vendors' documentation and have not been run by the project ([research/agent-clis.md](research/agent-clis.md)). One is offered when its command is on `PATH`. You can add your own command line (Settings, agents). Permission modes `manual`, `auto` and `yolo` map to each agent's own flags; `yolo` turns permission prompts off.
