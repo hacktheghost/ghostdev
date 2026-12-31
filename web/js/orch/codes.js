@@ -13,6 +13,9 @@ const cron = (...names) => (p, x) => {
   return { field: x.has(key) ? x.t(key) : undefined, ...pick(...names)(p) };
 };
 
+const usd = (n) => (typeof n === 'number' ? '$' + n.toFixed(2) : undefined);
+const capped = (p, x) => ({ provider: p.provider, spent: usd(p.spent), cap: usd(p.cap), at: p.resetsAt ? x.date(p.resetsAt, undefined) : undefined });
+
 // code -> what its sentence needs, ready to read.
 const RULES = {
   // why an automation run did not start
@@ -220,6 +223,9 @@ const RULES = {
   'folder.notFound': pick('path'),
   'folder.notDirectory': pick('path'),
   'folder.denied': pick('path'),
+  'browse.slow': pick('path'),
+  'browse.failed': pick('path', 'detail'),
+  'browse.limited': pick('path'),
   'root.system': pick('path'),
   'root.otherHome': pick('path'),
   'root.state': pick('path'),
@@ -269,6 +275,19 @@ const RULES = {
   'account.name': pick('max'),
   'account.max': pick('max'),
   'account.inUse': pick('count'),
+  // model providers
+  'provider.notFound': none,
+  'provider.badField': (p, x) => ({ field: x.has('or_pf_' + p.field) ? x.t('or_pf_' + p.field) : undefined }),
+  'provider.insecureUrl': none,
+  'provider.keyAgain': none,
+  'provider.tooMany': pick('max'),
+  'provider.inUse': pick('count'),
+  'provider.noKey': pick('provider'),
+  'provider.capDay': capped,
+  'provider.capMonth': capped,
+  'provider.capNear': capped,
+  'provider.capReached': capped,
+  'provider.lowBalance': (p) => ({ provider: p.provider, left: typeof p.left === 'number' ? `${p.left.toFixed(2)} ${p.currency || ''}`.trim() : undefined, threshold: p.threshold }),
   'fs.isDirectory': none,
   'fs.denied': none,
   'fs.readOnly': none,
@@ -375,7 +394,7 @@ export function noticeText(n, x) {
     const body = n.code === 'session.restoreFailed' ? codeText(n.code, reason ? { ...p, message: reason } : p, x) : reason || codeText(n.code, p, x);
     return body ? say(undefined, body) : null;
   }
-  if (n.code === 'workspace.interrupted' || n.code === 'check.failed') {
+  if (n.code === 'workspace.interrupted' || n.code === 'check.failed' || /^provider\./.test(n.code)) {
     const body = codeText(n.code, p, x);
     return body ? say(undefined, body) : null;
   }
@@ -397,14 +416,18 @@ const MESSAGES = {
   'crew.cancelled': 'or_mcCancelled',
   'crew.stop': 'or_mcStop',
   'crew.resume': 'or_mcResume',
+  'crew.machine': 'or_mcMachine',
+  'crew.budgetNear': 'or_mcBudgetNear',
+  'crew.budgetReached': 'or_mcBudgetReached',
 };
 export const MESSAGE_KEYS = Object.values(MESSAGES);
 
 /** What a message says: a board notice in the user's language, anyone's own words as written. */
 export function messageText(m, x) {
   const key = m?.code && Object.prototype.hasOwnProperty.call(MESSAGES, m.code) ? MESSAGES[m.code] : null;
-  if (!key || !m.params?.title) return m?.body || '';
-  const p = m.params;
+  const p = m?.params;
+  if (key && p?.provider) return x.t(key, { provider: p.provider, spent: usd(p.spent), cap: usd(p.cap) });
+  if (!key || !p?.title) return m?.body || '';
   // What somebody wrote follows the server's sentence, untranslated.
   const own = p.note || p.result || (m.code === 'crew.blocked' ? p.reason : '');
   return x.t(key, { title: p.title, name: p.name || '', from: p.from || '' }) + (own ? '\n' + own : '');

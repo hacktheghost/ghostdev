@@ -35,7 +35,12 @@ const TIDY_MS = 2 * 60 * 1000;   // the chief's workspace is archived this long 
 const MAX_BRIEF = 6000;
 const WEEK = 7 * 24 * 60 * 60 * 1000;
 
-// ctx: { app, crews, missions, messages, roles, conclude(ws, text), kickQueue() }; options (tests): now
+// ctx: { app, crews, missions, messages, roles, conclude(ws, text), kickQueue(), unused(ws, about) };
+// options (tests): now, limitsOf
+//
+// `unused` is the one place that hears that an agent of a company is no longer in use, with
+// about = { role: 'chief' | 'member', company, mission, why }. What becomes of it is decided there
+// (crew-api.js); it may be told more than once.
 function createCompanies(ctx, options = {}) {
   const { app, crews, missions, messages, roles } = ctx;
   const { HttpError } = app;
@@ -47,7 +52,9 @@ function createCompanies(ctx, options = {}) {
   const brakes = createBrakes({
     now,
     limitsOf: options.limitsOf || ((agent, name) => app.models.limits(agent, name)),
-    touch: () => app.usage.touch()
+    touch: () => app.usage.touch(),
+    budgetOf: options.budgetOf || ((agent) => (app.providers ? app.providers.budget(agent) : null)),
+    room: (agent) => app.machine.admit({ kind: 'company', agent })
   });
 
   const companies = new Map((app.store.get('companies') || []).map((c) => [c.id, c]));
@@ -407,12 +414,12 @@ function createCompanies(ctx, options = {}) {
     touch(c);
     let started;
     try {
-      started = await missions.assign({ crew: chief.crew.id, project, title: `${clip(c.name, 60)}: cycle ${cyc.n}`, body: 'Decide what each department of the company does next.', gate: 'none' },
-        { id: c.id, cycle: cyc.id, chief: true });
+      started = await app.machine.as({ kind: 'company' }, () => missions.assign({ crew: chief.crew.id, project, title: `${clip(c.name, 60)}: cycle ${cyc.n}`, body: 'Decide what each department of the company does next.', gate: 'none' },
+        { id: c.id, cycle: cyc.id, chief: true }));
     } catch (e) {
       if (cyc.status !== 'starting') return;
       const code = e.extra && e.extra.code;
-      if (code === 'crew.paused' || /^crew\.limit\./.test(code)) {
+      if (waits(code)) {
         Object.assign(cyc, { status: 'held', brakes: [{ code, message: e.message, params: e.extra.params || {} }] });
         setBrakes(cyc, cyc.brakes);
         return touch(c);
@@ -425,6 +432,9 @@ function createCompanies(ctx, options = {}) {
     else cyc.status = 'thinking';
     touch(c);
   }
+
+  // Refused at the last moment by something that passes: it is tried again, not failed.
+  const waits = (code) => code === 'crew.paused' || code === 'provider.capDay' || code === 'provider.capMonth' || /^(crew\.limit|machine)\./.test(code || '');
 
   // The chief is done with the plan: what may start by itself waits for its turn, the rest for
   // the user.
@@ -463,12 +473,12 @@ function createCompanies(ctx, options = {}) {
       persist();
       let started = null;
       try {
-        started = await missions.assign({ crew: crew.id, project: i.project, title: i.title, body: i.brief, gate: c.gate },
-          { id: c.id, cycle: cyc.id, item: i.id, objective: i.objective, department: d.id, approved: i.approved === true });
+        started = await app.machine.as({ kind: 'company' }, () => missions.assign({ crew: crew.id, project: i.project, title: i.title, body: i.brief, gate: c.gate },
+          { id: c.id, cycle: cyc.id, item: i.id, objective: i.objective, department: d.id, approved: i.approved === true }));
       } catch (e) {
         const code = e.extra && e.extra.code;
         if (i.state !== 'starting') continue; // the kill switch, meanwhile
-        if (code === 'crew.paused' || /^crew\.limit\./.test(code)) Object.assign(i, { state: 'waiting', hold: [{ code, message: e.message, params: e.extra.params || {} }] });
+        if (waits(code)) Object.assign(i, { state: 'waiting', hold: [{ code, message: e.message, params: e.extra.params || {} }] });
         else Object.assign(i, { state: 'failed', note: clip(e.message, 300) });
         continue;
       }
@@ -818,6 +828,11 @@ function createCompanies(ctx, options = {}) {
     items: () => [...companies.values()].flatMap((c) => [c.rhythm, c.digest].filter(Boolean)),
     active: (w) => { const c = companies.get(w.company); return !!c && c.state === 'running'; },
     save: persist,
+    // The chief's model provider is cheaper later today, and the user prefers that.
+    defer(w, at) {
+      const chief = w.kind === 'rhythm' && app.providers ? chiefOf(companies.get(w.company)) : null;
+      return chief ? app.providers.deferUntil(chief.lead.agent, at) : null;
+    },
     changed: (w) => { const c = companies.get(w.company); if (c) announce(c); },
     due(w, source) {
       const c = companies.get(w.company);
@@ -839,15 +854,14 @@ function createCompanies(ctx, options = {}) {
     }
   });
 
-  // The chief changed nothing in its workspace, and there is one per cycle.
+  // The chief of a cycle that is over, a while after it.
   function tidy() {
     for (const c of companies.values()) {
       for (const cyc of entries(c)) {
         if (!cyc.ws || cyc.tidied || LIVE.includes(cyc.status) || now() - cyc.closedAt < tidyMs) continue;
         cyc.tidied = true;
         persist();
-        const ws = app.workspaces.get(cyc.ws);
-        if (ws && ws.status === 'ready') app.workspaces.archive(cyc.ws).catch((e) => console.error(`[companies] archiving the chief's workspace: ${e.message}`));
+        ctx.unused(cyc.ws, { role: 'chief', company: c.id, mission: cyc.mission, why: 'cycle.closed' });
       }
     }
   }
@@ -880,6 +894,7 @@ function createCompanies(ctx, options = {}) {
   }
 
   app.events.on('mission', (m) => {
+    if (m.company && !m.company.chief && m.status === 'done') for (const a of m.members) if (a.ws) ctx.unused(a.ws, { role: 'member', company: m.company.id, mission: m.id, why: 'mission.done' });
     for (const c of companies.values()) {
       if ((m.company && m.company.id === c.id) || c.departments.some((d) => d.crew === m.crew)) { announce(c); kick(); }
     }

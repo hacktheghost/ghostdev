@@ -5,12 +5,13 @@ import * as store from '../core/store.js';
 import { get, post } from '../core/api.js';
 import { refresh } from '../core/live.js';
 import { has, lang, t } from '../i18n/index.js';
-import { askDialog, createDialog, dialogHead, dialogShowing, openDialog } from '../ui/dialog.js';
+import { askDialog, closeThen, createDialog, dialogHead, dialogShowing, openDialog } from '../ui/dialog.js';
 import { fail } from '../ui/toast.js';
 import { coarsePointer } from '../terminal/keybar.js';
 import { dayText, noAgentInstalled, setupOf } from './agent-model.js';
 import { startSetup } from './agent-setup.js';
 import { causeText } from './setup-model.js';
+import { openSettings } from './surface.js';
 import { nodeRow } from './setup-node.js';
 import { onSetup, setupState, watchSetup } from './setup-state.js';
 
@@ -109,14 +110,15 @@ export function openAgents() {
     list.replaceChildren(...store.data.agents.map((a) => h('li', { class: 'agent' },
       h('span', { class: 'repo-text' },
         h('span', { class: 'repo-name' }, agentMark(a.id), ' ' + a.name),
-        h('span', { class: 'repo-path', text: a.id === 'shell' ? t('shellHint') : [a.command, ...(a.args || [])].join(' ') }),
+        h('span', { class: 'repo-path', text: a.id === 'shell' ? t('shellHint') : a.modelProvider ? t('pv_runsIn', { model: a.modelProvider.model, cli: a.modelProvider.driverName }) : [a.command, ...(a.args || [])].join(' ') }),
         a.id === 'shell' || !a.available ? null : h('span', { class: 'field-hint agent-can', text: abilities(a) })),
       a.available ? null : h('span', { class: 'chip warn', text: t('notInstalled') }),
       supersededChip(a),
       ...setupParts(a),
       a.builtin ? h('span', { class: 'chip agent-builtin', text: t('builtIn') }) : null,
-      a.builtin ? null : iconButton('edit', t('editAgent', { name: a.name }), () => showForm(a)),
-      a.builtin ? null : iconButton('trash', t('removeAgent', { name: a.name }), () => removeAgent(a), 'danger'),
+      a.modelProvider ? h('button', { type: 'button', class: 'btn', text: t('pv_title'), onclick: () => closeThen(dialog, () => openSettings('providers')) }) : null,
+      a.builtin || a.modelProvider ? null : iconButton('edit', t('editAgent', { name: a.name }), () => showForm(a)),
+      a.builtin || a.modelProvider ? null : iconButton('trash', t('removeAgent', { name: a.name }), () => removeAgent(a), 'danger'),
       brokenNote(a), supersededNote(a))));
   }
 

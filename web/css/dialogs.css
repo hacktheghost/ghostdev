@@ -52,7 +52,7 @@
 .folder-error { display: flex; flex-direction: column; gap: 6px; }
 .folder-error p { margin: 0; }
 .folder-error p + p { color: var(--text-2); }
-.folder-actions .btn { color: var(--text); }
+.folder-actions .btn:not(.primary) { color: var(--text); }
 .folder-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
 /* Allowed folders (js/settings/roots.js). */
 .root-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); }

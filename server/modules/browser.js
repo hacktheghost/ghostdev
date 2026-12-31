@@ -245,7 +245,15 @@ exports.register = (app, options = {}) => {
     }
     const free = Math.round(os.freemem() / 1048576);
     if (['linux', 'win32'].includes(process.platform) && free < limits.freeMb) throw fail(409, 'memory', `only ${free} MB of memory are free; a browser is not started below ${limits.freeMb} MB`, { free, min: limits.freeMb });
+    app.machine.require({ kind: 'browser' }); // lib/guard
   }
+  // On a machine that cannot go on, a browser nobody looks at can be opened again later.
+  app.machine.provide({ async spare() {
+    const slot = [...slots.values()].filter((s) => s.session && !s.acting && !s.live.viewers.size).sort((a, b) => a.usedAt - b.usedAt)[0];
+    if (!slot) return null;
+    await end(slot, 'room');
+    return 'agent browser';
+  } });
 
   function begin(slot) {
     if (slot.session) return Promise.resolve();

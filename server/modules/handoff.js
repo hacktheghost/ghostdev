@@ -353,7 +353,7 @@ exports.register = (app) => {
       await app.agents.check(session.agent, { model });
     }
     // A command, not a message: typed as it is.
-    const res = await app.sessions.deliver({ s: session.name, text: how.menu ? how.command : how.command.replace('{model}', () => model), also: ['error'] });
+    const res = await app.sessions.deliver({ s: session.name, text: how.menu ? how.command : how.command.replace('{model}', () => app.agents.cliModel(session.agent, model)), also: ['error'] });
     if (!res.delivered) throw refuse(409, 'handoff.modelBusy', `${name} is not at its prompt: try again when it is idle`, { reason: res.reason }, { agent: name });
     return { ok: true, menu: !!how.menu, saved: !!how.savesDefault };
   }

@@ -10,6 +10,7 @@ import { openAgents } from './agents.js';
 import { openKeyEditor } from './keys.js';
 import { hapticsOn, hapticsSupported, tick } from '../core/haptics.js';
 import { openAccounts } from './accounts.js';
+import { initProviders } from './providers.js';
 import { initPush, syncPush } from './push.js';
 import { initRelay } from './relay.js';
 import { initRoots } from './roots.js';
@@ -98,6 +99,7 @@ export function init({ shortcutList, onFontSize }) {
   registerSection({ id: 'terminal', title: 'set_terminal', icon: 'terminal', order: 30 });
   registerSection({ id: 'notifications', title: 'set_notifications', icon: 'bell', order: 40 });
   registerSection({ id: 'agents', title: 'set_agents', icon: 'agent', order: 50, when: supported });
+  initProviders(supported);
   registerSection({ id: 'limits', title: 'set_limits', icon: 'gauge', order: 60, when: supported,
     build: (body) => body.append(h('div', { id: 'set-limits', 'data-names': 'Claude Codex Antigravity Qwen Code' })), shown: () => renderLimits($('set-limits')) });
   registerSection({ id: 'remote', title: 'set_remote', icon: 'desktop', order: 90 });

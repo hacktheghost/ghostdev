@@ -146,6 +146,7 @@ GET /agents/versions GET /agents/preflight GET /agents/setup-state
 POST /agents/save POST /agents/delete POST /agents/setup POST /agents/setup-dismiss POST /agents/runtime
 GET /projects/discover GET /projects/folders POST /projects/add POST /projects/init POST /projects/update POST /projects/remove
 GET /accounts GET /accounts/flow POST /accounts/signin POST /accounts/signout POST /accounts/add POST /accounts/use POST /accounts/remove POST /accounts/key POST /accounts/key/delete
+GET /providers GET /providers/spend GET /providers/export POST /providers/save POST /providers/key POST /providers/test POST /providers/balance POST /providers/remove
 GET /people POST /people/invite POST /people/add POST /people/reset POST /people/update POST /people/signout POST /people/remove GET /people/audit
 GET /assistant POST /assistant/open POST /assistant/restart POST /assistant/stop POST /assistant/settings POST /assistant/confirm
 GET /automations GET /automations/runs POST /automations/save POST /automations/delete POST /automations/enable POST /automations/disable POST /automations/run
@@ -167,14 +168,17 @@ GET /companies/templates GET /companies/report POST /companies/preview-rhythm
 POST /companies/create POST /companies/setup POST /companies/update POST /companies/delete
 POST /companies/pause POST /companies/resume POST /companies/kill POST /companies/cycle POST /companies/plan/decide POST /companies/message
 POST /companies/objectives/save POST /companies/objectives/remove
-GET /crews/requests POST /crews/requests/approve POST /crews/requests/deny
+GET /crews/requests POST /crews/requests/approve POST /crews/requests/deny POST /crews/delegations/start
+GET /machine GET /machine/summary GET /machine/incidents POST /machine/freeze POST /machine/thaw POST /machine/close POST /machine/settings
+GET /machine/heavy POST /machine/heavy POST /machine/heavy/done
 GET /push/key POST /push/subscribe POST /push/unsubscribe POST /push/test
 GET /relay POST /relay/pair POST /relay/pair/cancel POST /relay/revoke POST /relay/rotate
-GET /roots POST /roots/check POST /roots/add POST /roots/remove
+GET /roots GET /roots/browse POST /roots/check POST /roots/add POST /roots/remove
 POST /artifacts/remove POST /artifacts/links POST /artifacts/share POST /artifacts/unshare
 GET /sessions/restore/settings POST /sessions/restore/settings
 GET /desktop/update POST /desktop/update POST /desktop/update/check
 GET /db/files POST /db/save POST /db/test POST /db/remove
+GET /mcp-hub POST /mcp-hub/save POST /mcp-hub/remove POST /mcp-hub/check POST /mcp-hub/decide POST /mcp-hub/antigravity
 GET /plugins GET /plugins/places GET /plugins/writes GET /plugins/file GET /plugins/page POST /plugins/install POST /plugins/enable POST /plugins/disable POST /plugins/update POST /plugins/remove
 `.trim().split(/\s+(?=[A-Z]+ \/)/);
 
@@ -209,7 +213,7 @@ const EVENTS = {
   notice: about('workspaceId', 'ws'),
   git: about('ws', 'ws'), checkpoint: about('ws', 'ws'), timeline: about('ws', 'ws'), chat: about('ws', 'ws'), 'check-run': about('ws', 'ws'),
   checks: about('project', 'project'), task: about('project', 'project'), 'task-removed': about('project', 'project'), message: about('project', 'project'),
-  artifacts: about('ws', 'ws'), drops: about('ws', 'ws'),
+  artifacts: about('ws', 'ws'), drops: about('ws', 'ws'), 'mcp-hub': () => undefined, // the Owner's
   database: (data, view) => (view.project(String(data.scope).replace(/^p:/, '')) ? data : undefined),
   crew: (data, view) => (view.crew(data.id) ? crewShown(data, view) : undefined),
   'crew-removed': (data) => ({ id: data.id }),

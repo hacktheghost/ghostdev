@@ -22,6 +22,7 @@
 //                webSearch, imageGeneration }; null, or no `features`, is not known
 //   filePath     how a file is named in its prompt: 'mention' (@path; images as a plain path, which it
 //                turns into a picture), or absent for a plain path, quoted when it has to be
+//   mcpArg       the option that takes a file of MCP servers for one session (launch.js)
 //   screen       { asks, busy, limit, prompt }: how its screen reads where nothing better tells
 //   sources      where the above was read; docs/qa/agent-parity.md has the addresses
 const P = require('path');

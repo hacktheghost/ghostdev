@@ -49,6 +49,21 @@ function usageOf(c, drawn, now, { probe = false } = {}) {
   return [];
 }
 
+// A model provider is paid by the token: its meter is what was spent of the caps the user set. The
+// company's ceilings count here too, so that a day's cap is not emptied by agents. `b` is what
+// providers.budget() says.
+function moneyOf(c, b) {
+  const params = { service: b.id, name: b.name };
+  if (b.enabled === false) return [brake('provider.off', `${b.name} is switched off`, params)];
+  if (b.state === 'reached') return [brake('provider.reached', `${b.name}: its ${b.by === 'day' ? 'daily' : 'monthly'} cap is spent${at(b.resetsAt / 1000)}`, Object.assign(params, { period: b.by, resetsAt: b.resetsAt / 1000 }))];
+  const ceiling = ceilingOf(c, b.id);
+  if (b.free || ceiling === null) return [];
+  // Work nobody watches does not spend money without a limit.
+  if (b.state === 'none') return [brake('provider.noCap', `${b.name} is paid by the token and has no spending cap: set one in Settings, Model providers`, params)];
+  return [['day', ceiling.window], ['month', ceiling.weekly]].filter(([period, max]) => b[period].cap !== null && b[period].pct > max)
+    .map(([period, max]) => brake('provider.ceiling', `${b.name}: ${b[period].pct} % of its ${period === 'day' ? 'daily' : 'monthly'} cap is spent, above your ceiling of ${max} %`, Object.assign({}, params, { limit: period, period, pct: b[period].pct, max, resetsAt: b[period].resetsAt / 1000 })));
+}
+
 // The same agent and model once.
 function distinct(specs) {
   const seen = new Map();
@@ -56,13 +71,15 @@ function distinct(specs) {
   return [...seen.values()];
 }
 
-// ctx: { now(), limitsOf(agent, model), touch() }
-function createBrakes({ now, limitsOf, touch }) {
+// ctx: { now(), limitsOf(agent, model), touch(), budgetOf(agent) -> a provider's budget or null,
+//        room(agent) -> the answer of the resource guard (lib/guard) }
+function createBrakes({ now, limitsOf, touch, budgetOf = () => null, room = () => ({ ok: true }) }) {
   function usage(c, specs, options) {
     touch();
     const out = [];
     for (const { agent, model } of distinct(specs)) {
-      for (const b of usageOf(c, limitsOf(agent, model), now(), options)) {
+      const budget = budgetOf(agent);
+      for (const b of budget ? moneyOf(c, budget) : usageOf(c, limitsOf(agent, model), now(), options)) {
         if (!out.some((o) => o.code === b.code && o.params.service === b.params.service && o.params.limit === b.params.limit)) out.push(b);
       }
     }
@@ -77,13 +94,20 @@ function createBrakes({ now, limitsOf, touch }) {
     return out.concat(usage(c, specs, options));
   }
 
+  // Asked last, and for the one agent that starts now: only what else may start needs room.
+  function machine(out, spec) {
+    if (out.length || !spec) return out;
+    const answer = room(spec.agent);
+    return answer.ok ? out : [brake(answer.code, answer.message, answer.params || {})];
+  }
+
   const startsToday = (c) => c.starts.filter((t) => now() - t < DAY);
 
   return {
     startsToday,
     // A cycle: the chief is started.
-    cycle: (c, chief) => common(c, [chief], { probe: c.afterReset === 'chief' }),
-    // One more agent in a mission that is already under way.
+    cycle: (c, chief) => machine(common(c, [chief], { probe: c.afterReset === 'chief' }), chief),
+    // One more agent in a mission that is already under way (the queue asks the machine itself).
     agent: (c, spec) => common(c, [spec]),
     // A mission for a department. crew: its crew or null; open: ids of its open missions;
     // active: the company's agents at work.
@@ -95,13 +119,25 @@ function createBrakes({ now, limitsOf, touch }) {
       const today = startsToday(c);
       if (today.length >= c.limits.missionsPerDay) out.push(brake('limit.day', `${c.limits.missionsPerDay} missions were started in the last 24 hours, the limit you set`, { max: c.limits.missionsPerDay, freeAt: Math.min(...today) + DAY }));
       if (active >= c.limits.maxAgents) out.push(brake('limit.agents', `${active} agents of the company are at work, the limit you set is ${c.limits.maxAgents}`, { active, max: c.limits.maxAgents }));
-      return out;
+      return machine(out, crew.members.find((m) => m.lead));
     },
 
     // For the budget panel: every service the company would use, each window with its ceiling.
     meters(c, specs) {
       const out = new Map();
       for (const { agent, model } of distinct(specs)) {
+        const budget = budgetOf(agent);
+        if (budget) {
+          const ceiling = ceilingOf(c, budget.id);
+          out.set(budget.id, {
+            service: budget.id, name: budget.name, checkedAt: now(), ceiling, brakes: moneyOf(c, budget), money: true, free: budget.free,
+            rows: [['day', 'window'], ['month', 'weekly']].filter(([period]) => budget[period].cap !== null).map(([period, key]) => ({
+              id: period, label: period === 'day' ? 'Spent today' : 'Spent this month', bucket: `spend-${period}`, model: null, windowMins: null, weekly: period === 'month',
+              pct: budget[period].pct, reached: budget[period].pct >= 100, resetsAt: Math.round(budget[period].resetsAt / 1000), max: ceiling ? ceiling[key] : null, spent: budget[period].spent, cap: budget[period].cap
+            }))
+          });
+          continue;
+        }
         const drawn = limitsOf(agent, model);
         const held = usageOf(c, drawn, now());
         const known = out.get(drawn.service) || { service: drawn.service, name: drawn.name, checkedAt: drawn.checkedAt, ceiling: ceilingOf(c, drawn.service), rows: [], brakes: [] };
@@ -119,4 +155,4 @@ function createBrakes({ now, limitsOf, touch }) {
   };
 }
 
-module.exports = { createBrakes, usageOf, DAY, STALE_MS };
+module.exports = { createBrakes, usageOf, moneyOf, DAY, STALE_MS };

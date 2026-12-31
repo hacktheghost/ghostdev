@@ -47,6 +47,8 @@ export function pickServices(raw) {
   return list.filter((s) => s && text(s.id)).map((s) => ({
     id: s.id, name: text(s.name) || SERVICES[s.id] || s.id,
     account: s.account && text(s.account.id) ? { id: s.account.id, name: text(s.account.name) || s.account.id } : null,
+    // A model provider (settings/providers.js): its mark, and the balance it reports.
+    ...(s.kind === 'provider' ? { kind: 'provider', mark: text(s.mark), balance: s.balance && number(s.balance.total) !== null ? { total: s.balance.total, currency: text(s.balance.currency), low: !!s.balance.low, stale: !!s.balance.stale, days: number(s.balance.days), readAt: toMs(s.balance.readAt) } : null } : {}),
     active: s.active !== false, checkedAt: toMs(s.checkedAt),
     limits: (Array.isArray(s.limits) ? s.limits : []).map(pickLimit).filter(Boolean),
   })).filter((s) => s.limits.length);

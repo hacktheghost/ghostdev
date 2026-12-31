@@ -161,6 +161,18 @@ exports.register = (app, options = {}) => {
     ];
   }
 
+  // Money is running out somewhere (lib/providers): the owner hears it where they are, in the
+  // words of the notice. Without the Telegram service it stays in the inbox.
+  async function tellMoney(notice) {
+    const now = cfg.now();
+    const status = await botStatus(app.cfg.stateDir, { now, staleMs: cfg.heartbeatStaleMs, checkPid: cfg.checkPid });
+    if (!status.running || status.privateChats <= 0) return;
+    await writeRequest(app.cfg.stateDir, { id: newRequestId(), createdAt: now, workspaceId: null, workspaceName: notice.title, projectName: null, session: null, text: notice.body, files: [] }, { now });
+  }
+  app.events.on('notice', (notice) => {
+    if (cfg.enabled && notice.level === 'attention' && /^provider\./.test(notice.code || '')) tellMoney(notice).catch((e) => console.error(`[telegram-notify] ${e.message}`));
+  });
+
   app.agentRoute('POST', '/agent/notify', coded(HttpError, async (req, res, query, agent) => {
     requireEnabled();
     const body = await app.readJson(req, BODY_CAP);

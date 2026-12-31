@@ -5,15 +5,21 @@ import * as store from '../core/store.js';
 import { ago, clock, compact, span } from '../core/format.js';
 import { lang, t } from '../i18n/index.js';
 import { serviceMark } from '../ui/service-mark.js';
+import { money } from '../settings/providers-model.js';
 import { current, isStale, level, mostConstraining, runsOutAt } from './limits-model.js';
 
 const WEEK = 7 * 24 * 60;
-export const METERS = [['claude', 'usage'], ['codex', 'usage-codex'], ['antigravity', 'usage-antigravity'], ['qwen', 'usage-qwen']];
+export const METERS = [['claude', 'usage'], ['codex', 'usage-codex'], ['antigravity', 'usage-antigravity'], ['qwen', 'usage-qwen'], ['provider', 'usage-provider']];
 
-const servicesOf = (id) => (store.data.usage?.services || []).filter((s) => s.id === id);
+// Every model provider shares one meter: the one that will stop you first stands in the bar.
+const servicesOf = (id) => (store.data.usage?.services || []).filter((s) => (id === 'provider' ? s.kind === 'provider' : s.id === id && s.kind !== 'provider'));
 const NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', qwen: 'Qwen Code' };
 // The bar speaks of the account in use; the panel of every account something is known of.
 const inUse = (id) => {
+  if (id === 'provider') {
+    const top = mostConstraining(servicesOf(id).flatMap((service) => service.limits.map((l) => ({ ...l, service }))));
+    return top ? top.service : null;
+  }
   const s = servicesOf(id).find((x) => x.active);
   const limits = s ? current(s.limits) : [];
   return limits.length ? { ...s, limits } : null;
@@ -35,6 +41,8 @@ export function resetText(l) {
 export function limitName(l) {
   if (l.scope === 'model') return t('limitModel', { model: l.model || l.label });
   if (l.id === 'spend_limit') return t('limitSpend');
+  if (l.id === 'provider:day') return t('pv_spentToday');
+  if (l.id === 'provider:month') return t('pv_spentMonth');
   if (l.id === 'qwen:today') return t('limitRequestsToday');
   if (l.id === 'qwen:tokens') return t('limitTokensToday');
   if (l.id === 'qwen:hit:quota') return t('limitQuota');
@@ -43,10 +51,11 @@ export function limitName(l) {
   if (l.windowMins === WEEK) return t('usageWeekLong');
   return l.windowMins ? t('limitWindow', { time: span(l.windowMins * 60000) }) : l.label;
 }
-const shortName = (l) => (l.scope === 'model' ? l.model || l.label : l.id === 'spend_limit' ? '$' : l.id === 'qwen:today' ? t('usageToday') : l.id === 'qwen:tokens' ? t('usageTokens') : l.id === 'qwen:hit:quota' ? t('limitQuota') : l.id === 'qwen:cooldown' ? t('limitCooldown') : l.windowMins === 300 ? t('usage5h') : l.windowMins === WEEK ? t('usageWeek') : l.windowMins ? span(l.windowMins * 60000) : l.label);
+const shortName = (l) => (l.scope === 'model' ? l.model || l.label : l.id === 'spend_limit' ? '$' : l.id === 'provider:day' ? t('pv_today') : l.id === 'provider:month' ? t('pv_month') : l.id === 'qwen:today' ? t('usageToday') : l.id === 'qwen:tokens' ? t('usageTokens') : l.id === 'qwen:hit:quota' ? t('limitQuota') : l.id === 'qwen:cooldown' ? t('limitCooldown') : l.windowMins === 300 ? t('usage5h') : l.windowMins === WEEK ? t('usageWeek') : l.windowMins ? span(l.windowMins * 60000) : l.label);
 // A count taken here reads as a number; tokens are compacted, requests are not.
-const countText = (l) => (l.unit === 'tokens' ? compact(l.count) : new Intl.NumberFormat(lang()).format(l.count));
-const valueText = (l) => (l.state === 'reached' ? t('limitReached') : l.pct !== null ? l.pct + '%' : countText(l));
+const usd = (n, currency) => money(n, lang(), currency);
+const countText = (l) => (l.unit === 'usd' ? (l.quota === null ? usd(l.count) : `${usd(l.count)} / ${usd(l.quota)}`) : l.unit === 'tokens' ? compact(l.count) : new Intl.NumberFormat(lang()).format(l.count));
+const valueText = (l) => (l.unit === 'usd' ? countText(l) : l.state === 'reached' ? t('limitReached') : l.pct !== null ? l.pct + '%' : countText(l));
 const bucketName = (l) => (l.bucket === 'Gemini models' ? t('bucketGemini') : l.bucket === 'Claude and GPT models' ? t('bucketOther') : l.bucket);
 const fullName = (l) => [bucketName(l), limitName(l)].filter(Boolean).join(', ');
 
@@ -66,12 +75,19 @@ export function usageHint() {
 
 const say = (l) => [`${fullName(l)}: ${valueText(l)}`, resetText(l), isStale(l) ? t('limitUpdated', { ago: ago(l.checkedAt) }) : ''].filter(Boolean).join(', ');
 
+// Today's spending, unless the month is what stops it.
+const moneyTop = (limits) => limits.find((l) => l.id === 'provider:month' && l.state !== 'ok') || limits[0];
+const balanceText = ({ balance: b }) => (b ? [t('pv_meterLeft', { left: usd(b.total, b.currency || undefined) }), b.days !== null ? (b.days > 365 ? t('pv_meterYear') : t('pv_meterDays', { days: b.days })) : '', b.stale ? t('limitStale', { ago: ago(b.readAt) }) : ''].filter(Boolean).join(', ') : '');
+
 function fillMeter(button, service, top) {
   const reached = top.state === 'reached';
   button.classList.toggle('is-reached', reached);
-  button.replaceChildren(serviceMark(service.id, service.name, 'bar'), h('span', { class: 'usage-part ' + level(top) },
+  // Money: what is left, and today's spending against its cap.
+  const b = service.balance;
+  const left = b ? h('span', { class: 'usage-part usage-left ' + (b.low ? 'high' : 'ok') }, h('span', { class: 'usage-value', text: usd(b.total, b.currency || undefined) })) : null;
+  button.replaceChildren(serviceMark(service.mark || service.id, service.name, 'bar'), ...(left ? [left] : []), h('span', { class: 'usage-part ' + level(top) },
     h('span', { class: 'usage-label', text: shortName(top) }), ' ',
-    reached ? icon('blocked', 'usage-blocked') : h('span', { class: 'usage-value', text: valueText(top) })));
+    reached && top.unit !== 'usd' ? icon('blocked', 'usage-blocked') : h('span', { class: 'usage-value', text: valueText(top) })));
 }
 
 // One button for every service, where the bar has no room for a meter each (topbar/index.js).
@@ -90,9 +106,9 @@ function renderMeter(id, button) {
   const service = inUse(id);
   button.hidden = !service;
   if (!service) return;
-  const top = mostConstraining(service.limits);
+  const top = id === 'provider' ? moneyTop(service.limits) : mostConstraining(service.limits);
   fillMeter(button, service, top);
-  const title = t('usageTitleOf', { service: service.name });
+  const title = [t('usageTitleOf', { service: service.name }), balanceText(service)].filter(Boolean).join('. ');
   setAttr(button, 'aria-label', `${title}. ${say(top)}`);
   setAttr(button, 'title', `${title}\n${service.limits.map(say).join('\n')}`);
 }
@@ -145,7 +161,22 @@ function qwenAccount(service) {
     h('a', { href: QWEN_ACCOUNT, target: '_blank', rel: 'noopener noreferrer', text: t('qwenAccount') }));
 }
 
+function providerView(service) {
+  return h('section', { class: 'limits-service', 'data-service': service.id },
+    h('h3', { class: 'limits-name' }, serviceMark(service.mark || service.id, service.name, 'bar'), h('span', { text: service.name })),
+    service.balance ? h('p', { class: 'limit-head pv-meter-balance' }, h('span', { text: t('pv_balance') }), h('span', { class: 'limit-value' + (service.balance.low ? ' is-low' : ''), text: balanceText(service) })) : null,
+    ...service.limits.map((l) => limitRow(l, service)),
+    h('button', { type: 'button', class: 'btn pv-open', onclick: () => openBilling(service.id), text: t('pv_open') }));
+}
+// The billing opens from here without this file loading the settings.
+let openBilling = () => {};
+export const setOpenBilling = (fn) => { openBilling = fn; };
+
 function detailsOf(id) {
+  if (id === 'provider') {
+    const list = servicesOf(id);
+    return list.length ? [...list.map(providerView), h('p', { class: 'limit-source', text: t('pv_source') })] : null;
+  }
   const list = servicesOf(id).sort((a, b) => b.active - a.active);
   const views = list.flatMap((s) => serviceView(s, list.length > 1)).filter(Boolean);
   if (!views.length) return null;
@@ -161,8 +192,8 @@ export function renderUsageDetails(id) {
 export function renderLimits(body) {
   const parts = METERS.map(([id]) => [id, detailsOf(id)]).filter(([, views]) => views);
   if (!parts.length) { body.replaceChildren(h('p', { class: 'muted', text: t('limitsNone') })); return; }
-  body.replaceChildren(...parts.map(([id, views]) => h('section', { class: 'limits-service', 'data-service': id },
-    h('h3', { class: 'limits-name' }, serviceMark(id, NAMES[id], 'bar'), h('span', { text: NAMES[id] })), ...views)));
+  body.replaceChildren(...parts.map(([id, views]) => (id === 'provider' ? h('div', { class: 'limits-service' }, ...views) : h('section', { class: 'limits-service', 'data-service': id },
+    h('h3', { class: 'limits-name' }, serviceMark(id, NAMES[id], 'bar'), h('span', { text: NAMES[id] })), ...views))));
 }
 
 export function renderUsage() {

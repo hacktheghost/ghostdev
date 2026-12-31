@@ -36,7 +36,7 @@ const sameModel = (family, model) => typeof model === 'string' && model.toLowerC
 const hitKey = (h) => (h.kind === 'model' ? `model:${h.model.toLowerCase()}` : h.kind);
 
 // accounts: { activeOf(agentId), nameOf(agentId, account) } (accounts.js), for whose limits these are.
-function createUsage({ store, events, launches, onSession = () => {}, antigravity = null, codex = null, qwen = null, accounts = null, now = Date.now }) {
+function createUsage({ store, events, launches, onSession = () => {}, antigravity = null, codex = null, qwen = null, accounts = null, providers = null, now = Date.now }) {
   // `usage` is the default account's, where it has always been; other accounts have their own.
   const claude = new Map(Object.entries(store.get('usageAccounts') || {}));
   claude.set(DEFAULT, store.get('usage') || {});
@@ -45,6 +45,8 @@ function createUsage({ store, events, launches, onSession = () => {}, antigravit
 
   const activeOf = (id) => (accounts ? accounts.activeOf(id) : DEFAULT);
   const accountOf = (record) => (record && record.account) || DEFAULT;
+  // Claude Code at work for a model provider: not on Claude's account.
+  const foreign = (record) => !!(record && providers && providers.has(record.agent));
 
   // A window that already reset says nothing about the current one.
   const current = (w) => (w && w.resetsAt && w.resetsAt * 1000 < now() ? null : w || null);
@@ -74,7 +76,8 @@ function createUsage({ store, events, launches, onSession = () => {}, antigravit
     if (cdx.length) out.push(service('codex', 'Codex', cdx, { account: activeOf('codex'), checkedAt: codex.checkedAt() }));
     const qwn = qwen ? qwenLimits(qwen.get()) : [];
     if (qwn.length) out.push(service('qwen', 'Qwen Code', qwn, { account: activeOf('qwen'), checkedAt: qwen.checkedAt() }));
-    return out;
+    // Model providers: money spent against the user's own caps, and the balance (lib/providers).
+    return providers ? out.concat(providers.services()) : out;
   }
 
   // fiveHour, sevenDay and antigravity are what ghostdev 3.0 answered; `services` holds it all.
@@ -108,7 +111,7 @@ function createUsage({ store, events, launches, onSession = () => {}, antigravit
     }
     if (usage.model) metered.set(launch.session, now());
     const rates = data.rate_limits;
-    if (!rates) return;
+    if (!rates || foreign(launch)) return;
     const account = accountOf(launch);
     const kept = claude.get(account) || {};
     heard.set(account, now());
@@ -127,6 +130,7 @@ function createUsage({ store, events, launches, onSession = () => {}, antigravit
     if (name === 'SessionEnd') { metered.delete(session); return; }
     if (name !== 'StopFailure' && name !== 'Stop') return;
     const launch = launches.get(session);
+    if (foreign(launch)) return; // an error of that provider says nothing about Claude's limits
     const account = accountOf(launch);
     const kept = claude.get(account) || {};
     const hits = (kept.hits || []).filter(holds);
@@ -150,7 +154,7 @@ function createUsage({ store, events, launches, onSession = () => {}, antigravit
     get,
     expired,
     changed: () => events.emit('usage', get()),
-    watch: () => { if (antigravity) antigravity.touch(); if (codex) codex.touch(); if (qwen) qwen.touch(); },
+    watch: () => { if (antigravity) antigravity.touch(); if (codex) codex.touch(); if (qwen) qwen.touch(); if (providers) providers.touch(); },
     stop: () => { if (antigravity) antigravity.stop(); if (codex) codex.stop(); if (qwen) qwen.stop(); }
   };
 }

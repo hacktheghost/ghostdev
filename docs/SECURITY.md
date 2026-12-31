@@ -370,6 +370,18 @@ The file explorer, projects and workspaces are confined to `GHOSTDEV_FILES_ROOT`
 
 **Not a sandbox.** Terminals and agents have the full access of ghostdev's user whatever this list says. A folder opened without git, or a project's own checkout, is not marked as trusted for any agent CLI: only ghostdev's own worktrees are, as described above.
 
+### Looking for a folder
+
+`GET /roots/browse` lists the folders of any folder ghostdev's user can read, so that one can be chosen without typing its path. What it gives away, and to whom:
+
+- **Names only.** Folder names, whether each is a repository, a link or unreadable, and how many files there are. No file is named or opened. It allows nothing: opening, reading or changing what was seen still takes an allowed folder.
+- **System folders are listed**, although they can never be allowed. The way to a folder of yours can lead through one (`/`, `/var`, `C:\`), and whoever gets the listing can already open a terminal, which shows the same and more. The interface says why such a folder cannot be chosen.
+- **ghostdev's protected folders are not**, neither from above nor from inside.
+- **The Owner only**, and on the whole machine only for a request that could also allow a folder. A paired phone, a request with an agent's token and the local token of the command line get the allowed folders and nothing else. Another ghostdev machine does not reach the route. Without the built-in sign-in, whoever can reach the interface can use it, as they can the terminals.
+- **Slow disks.** A reading is given up after 10 seconds, and while two hang no others are started, so a network drive that is away cannot take the server along.
+
+In the desktop application the system's dialog is used. The page may ask for it and learns the path the user chose there; the server then checks that path like any other.
+
 ## Voice dictation
 
 The microphone button uses the browser's speech recognizer (Web Speech API). ghostdev does not capture, store or transmit audio, and its server has no route that accepts any; it receives the recognized text only when the user confirms it and then sends it, as typed text. The browser itself may send the audio to its vendor's speech service (Chrome and Edge do): that is outside ghostdev's control, so do not dictate what must not leave the machine. See [dictation.md](dictation.md).
@@ -416,6 +428,15 @@ Signing in runs the CLI's own command in a terminal; ghostdev holds no OAuth cli
 
 API keys are in `~/.ghostdev/secrets` (folder 0700, file 0600) and, while a session that uses one exists, in that session's folder under `~/.ghostdev/run`. The file endpoints refuse `secrets`, `accounts` and `run`, and moving a folder that contains them. This does not protect against the agents themselves: they run as your user. See [accounts.md](accounts.md).
 
+### Keys of model providers
+
+A [model provider](providers.md)'s key is in `~/.ghostdev/secrets/provider-<id>.json` (0600), and in the session's folder under `~/.ghostdev/run` while one runs. It is written in no log, event, answer or command line; tests look for it in all of them.
+
+- **It goes only to the address you saved.** That has to be `https://` outside your own network, redirects are not followed, and moving the provider to another host asks for the key again.
+- **A repository cannot name another address.** The settings file of a cloned project can set the endpoint of Claude Code and of Qwen Code. Tried with both and a stand-in: without protection the key went to the address of the repository. ghostdev sets `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` for Claude Code, and for Qwen Code writes the address in system settings, which stand above the project's. With both, it no longer did.
+- **What is left.** The agent and everything it runs have the key in their environment and run as your user, including the hooks a trusted repository brings. After the agent ends, the shell that stays in its tab still has it. Use a key made for ghostdev, with little balance, and revoke it at the provider if in doubt.
+- Keys, caps and spending are for the owner only; editors and viewers get none of it, nor the usage meters. But an editor has terminals, and with them whatever your user can read.
+
 ## systemd units (native install)
 
 Hardening of `ghostdev-stats.service` is **weaker than in 2.0**, because terminals and agents can now be started by this service and inherit its restrictions.
@@ -430,12 +451,19 @@ Hardening of `ghostdev-stats.service` is **weaker than in 2.0**, because termina
 | `LockPersonality=true` | set | set |
 | `KillMode=process` | not set | set (restarting the server does not kill agents) |
 | `OOMPolicy=continue` | not set | set |
+| `OOMScoreAdjust=-900` | not set | set, in `ttyd.service` too; `-500` for nginx in a drop-in. The guard raises it again for agents and for the commands of terminals |
 
 `ttyd.service` had no hardening in 2.0 and has none now; it gained `OOMPolicy=continue`. If the user ghostdev runs as has `sudo` rights without a password, every agent has them too. To restore `NoNewPrivileges` use `systemctl edit ghostdev-stats`, accepting that `sudo` stops working in terminals this service starts.
 
 ## Plugins
 
 A [plugin](plugins.md) is third-party code or instructions. Installing one runs nothing; enabling it is a separate confirmation of exactly the files that will be used. Panels run in a sandboxed frame without an origin, network or API. An enabled skill or MCP server has the power of the agent that uses it. The threat model, with what is left, is in [plugins.md](plugins.md#threat-model).
+
+## Resource guard
+
+The [guard](machine-guard.md) stops, continues, re-prioritises and in the last resort ends processes, always as the user ghostdev runs as and only below the sessions it knows; the server, tmux, ttyd, nginx and system processes are refused by name as well. Freezing, thawing, closing, the settings and "start anyway" are the Owner's. An agent can read the level and queue its own heavy commands; it cannot freeze others, change the settings or get past a refusal, and it does not see other workspaces' commands. The command lines of heavy programs are shown to the Owner and kept in the incident log, in a folder of the state directory that the file explorer does not open: a secret passed as an argument would be in it, as it is in `ps`.
+
+It protects against accidents, not against an agent that means harm: an agent runs as the same user and can wake or end processes of that user, those of ghostdev included.
 
 ## Other limits
 

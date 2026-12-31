@@ -100,5 +100,15 @@ const plugins = Promise.all([import('../plugins/index.js'), import('./host.js')]
   }))
   .catch((error) => console.warn('Plugins not loaded:', error.message));
 
+// The MCP servers every agent can use, and the calls that wait for the user.
+const mcpHub = import('../mcp-hub/index.js')
+  .then((module) => module.init())
+  .catch((error) => console.warn('MCP hub not loaded:', error.message));
+
+// The resource guard: the level in the bar, the Machine panel.
+const machine = import('../machine/index.js')
+  .then((module) => module.init())
+  .catch((error) => console.warn('Machine panel not loaded:', error.message));
+
 // Settled once the modules that add a section to the settings have added it, or failed to.
-export const settingsWhole = Promise.all([browser, assistant, plugins]);
+export const settingsWhole = Promise.all([browser, assistant, plugins, mcpHub, machine]);

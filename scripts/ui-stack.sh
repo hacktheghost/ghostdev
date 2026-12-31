@@ -13,11 +13,19 @@
 #                  /usage screen shows a plan (75% used) and Qwen usage records in the temporary home, and with --fake-clis a stand-in `codex app-server`
 #   --fake-host    a stand-in Proxmox node under this VM (GHOSTDEV_HOST_STATS_MODULE): a hot CPU
 #                  to show the trouble colours, with load, uptime, temperature and this guest
+#   --fake-load    the resource guard is on and reads what UI_STACK_LOAD says (a JSON file, see
+#                  GHOSTDEV_GUARD_FAKE in docs/machine-guard.md; written as a calm 16 GB machine), so that a
+#                  check can put it under pressure without any. Otherwise the guard is off here:
+#                  how busy this machine is must not decide what the interface shows
 #   --fake-agent   GHOSTDEV_FAKE_AGENT=1: the test suite's stand-in agent is offered
 #   --fake-clis    stand-in `claude`, `codex` and `agy` that print a version and play their
 #                  sign-in (claude and codex signed out, agy signed in; nothing real), and a
 #                  registry on loopback that knows a newer `claude`; no agent CLI of this
 #                  machine is looked for and the public registry is never asked
+#   --fake-provider  a stand-in model provider on loopback (server/test/helpers/fake-provider.js;
+#                  UI_STACK_PROVIDER, its key in UI_STACK_PROVIDER_KEY), which the catalog of
+#                  model providers points at instead of the real ones, and a stand-in `claude` and
+#                  `qwen` that ask it (provider-cli.js). Nothing paid can be reached from here
 #   --fake-npm     a machine on which `npm install -g` fails: stand-in Node 20.19.2 and npm 9.2.0
 #                  whose global folder belongs to root, and a registry and a nodejs.org on
 #                  loopback (server/test/helpers/fake-npm.js). Nothing real is installed
@@ -50,16 +58,18 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0 RELAY=0 HOST_TERMINAL=0 TTYD=0 SSO=0 FAKE_NPM=0 LABEL=ui-stack FAKE_HOST=0 FAKE_SSH=0
+FAKE_USAGE=0 FAKE_AGENT=0 DEMO=0 KEEP=0 OPEN=0 PREVIEW=0 FAKE_CLIS=0 NO_CLIS=0 AUTH=0 RELAY=0 HOST_TERMINAL=0 TTYD=0 SSO=0 FAKE_NPM=0 FAKE_PROVIDER=0 LABEL=ui-stack FAKE_HOST=0 FAKE_SSH=0 FAKE_LOAD=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --fake-usage) FAKE_USAGE=1 ;;
     --fake-host) FAKE_HOST=1 ;;
+    --fake-load) FAKE_LOAD=1 ;;
     --fake-agent) FAKE_AGENT=1 ;;
     --fake-clis) FAKE_CLIS=1 ;;
     --no-clis) NO_CLIS=1 ;;
     --fake-ssh) FAKE_SSH=1 ;;
     --fake-npm) FAKE_NPM=1 ;;
+    --fake-provider) FAKE_PROVIDER=1 ;;
     --demo) DEMO=1 ;;
     --preview) PREVIEW=1 ;;
     --open) OPEN=1 ;;
@@ -91,7 +101,7 @@ mkdir -p "$TMP_HOME" "$FILES_ROOT" "$BIN_DIR"
 mkdir -m 0700 -p "$STATE_DIR" "$TMUX_DIR"
 TMUX_SOCKET=""
 
-SERVER_PID="" REGISTRY_PID="" RELAY_PID="" HOST_PID="" TTYD_PID="" PROXY_PID="" NGINX_PID=""
+SERVER_PID="" REGISTRY_PID="" RELAY_PID="" HOST_PID="" TTYD_PID="" PROXY_PID="" NGINX_PID="" PROVIDER_PID=""
 CLEANED=0
 cleanup() {
   local rc=$?
@@ -105,6 +115,7 @@ cleanup() {
     wait "$SERVER_PID" 2>/dev/null || true
   fi
   [[ -z "$RELAY_PID" ]] || kill -TERM "$RELAY_PID" 2>/dev/null || true
+  [[ -z "$PROVIDER_PID" ]] || kill -TERM "$PROVIDER_PID" 2>/dev/null || true
   [[ -z "$HOST_PID" ]] || kill -TERM "$HOST_PID" 2>/dev/null || true
   [[ -z "$PROXY_PID" ]] || kill -TERM "$PROXY_PID" 2>/dev/null || true
   [[ -z "$NGINX_PID" ]] || kill -TERM "$NGINX_PID" 2>/dev/null || true
@@ -127,8 +138,9 @@ unset TMUX TMUX_PANE GHOSTDEV_TMUX_SOCKET GHOSTDEV_TMUX_USER GHOSTDEV_HOST_ENDPO
   GHOSTDEV_TELEGRAM_TOKEN TELEGRAM_BOT_TOKEN GHOSTDEV_PROXMOX_ENABLED GHOSTDEV_WORKTREES_DIR GHOSTDEV_EXTRA_ROOTS \
   GHOSTDEV_TERMINAL GHOSTDEV_URL GHOSTDEV_WS GHOSTDEV_TOKEN GHOSTDEV_SESSION \
   GHOSTDEV_WORKSPACE GHOSTDEV_API GHOSTDEV_CLI GHOSTDEV_SKILL GHOSTDEV_AGENT_HINT \
+  GHOSTDEV_GUARD_MEM_MB GHOSTDEV_GUARD_LOAD GHOSTDEV_GUARD_DISK_MB GHOSTDEV_GUARD_HEAVY GHOSTDEV_HEAVY \
   GHOSTDEV_HOST_STATS_MODULE GHOSTDEV_FAKE_AGENT GHOSTDEV_AGENT_REGISTRY GHOSTDEV_AGENT_UPDATES \
-  GHOSTDEV_AGENT_PATH GHOSTDEV_NODE_DIST GHOSTDEV_PLUGIN_CATALOG GHOSTDEV_SHELL GHOSTDEV_TTYD_PORT GHOSTDEV_CHECK_ORIGIN \
+  GHOSTDEV_AGENT_PATH GHOSTDEV_PROVIDERS_ORIGIN GHOSTDEV_FAKE_LOG_DIR GHOSTDEV_NODE_DIST GHOSTDEV_PLUGIN_CATALOG GHOSTDEV_SHELL GHOSTDEV_TTYD_PORT GHOSTDEV_CHECK_ORIGIN \
   GHOSTDEV_TRUSTED_PROXIES GHOSTDEV_INSTALL_BASIC_AUTH GHOSTDEV_INSTALL_TELEGRAM_TOKEN ${!GHOSTDEV_AUTH@}
 
 TMUX_SOCKET="$(node -e 'console.log(require(process.argv[1]).loadConfig({ HOME: process.argv[2], GHOSTDEV_STATE_DIR: process.argv[3] }).tmuxSocket)' \
@@ -285,6 +297,24 @@ if [[ "$FAKE_NPM" -eq 1 ]]; then
   BIN_DIR="$WORK/npm-bin:$BIN_DIR"
 fi
 
+PROVIDER_SET=()
+if [[ "$FAKE_PROVIDER" -eq 1 ]]; then
+  for name in claude qwen; do
+    rm -f "$BIN_DIR/$name"
+    printf '#!/usr/bin/env node\nprocess.argv[1] = "%s"; require("%s");\n' "$name" "$ROOT/server/test/helpers/provider-cli.js" > "$BIN_DIR/$name"
+    chmod +x "$BIN_DIR/$name"
+  done
+  export UI_STACK_PROVIDER_KEY=sk-standin-0123456789abcdef UI_STACK_PROVIDER
+  node "$ROOT/server/test/helpers/fake-provider.js" 0 "$UI_STACK_PROVIDER_KEY" > "$WORK/provider.url" &
+  PROVIDER_PID=$!
+  for _ in $(seq 50); do [[ -s "$WORK/provider.url" ]] && break; sleep 0.1; done
+  UI_STACK_PROVIDER="$(cat "$WORK/provider.url")"
+  mkdir -p "$WORK/cli-log"
+  AGENT_PATH_SET=("GHOSTDEV_AGENT_PATH=$BIN_DIR")
+  AGENT_UPDATES="${AGENT_UPDATES:-off}"
+  PROVIDER_SET=("GHOSTDEV_PROVIDERS_ORIGIN=$UI_STACK_PROVIDER" "GHOSTDEV_FAKE_LOG_DIR=$WORK/cli-log")
+fi
+
 if [[ "$DEMO" -eq 1 ]]; then
   (
     cd "$FILES_ROOT" && git init -q -b main demo && cd demo
@@ -356,6 +386,13 @@ JS
   HOST_SET=("GHOSTDEV_HOST_STATS_MODULE=$WORK/host-stats.js")
 fi
 
+GUARD_SET=(GHOSTDEV_GUARD=off)
+if [[ "$FAKE_LOAD" -eq 1 ]]; then
+  export UI_STACK_LOAD="$WORK/load.json"
+  echo '{"cores":20,"cpu":12,"load1":2.4,"psi":{"cpu":{"some":1,"full":0},"memory":{"some":0,"full":0},"io":{"some":0,"full":0}},"swapInRate":0,"pids":null,"memTotal":16384,"memAvailable":11800,"swapTotal":8192,"swapUsed":300,"disks":[{"id":"state","total":200000,"free":90000}]}' > "$UI_STACK_LOAD"
+  GUARD_SET=(GHOSTDEV_GUARD=on "GHOSTDEV_GUARD_FAKE=$UI_STACK_LOAD" GHOSTDEV_GUARD_SCOPES=off)
+fi
+
 free_port() { node -e 'const s = require("net").createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); });'; }
 # The server attaches the terminals another machine opens here: it has to know where ttyd is.
 TTYD_PORT="$(free_port)"
@@ -385,7 +422,7 @@ if [[ "$SSO" -eq 1 ]]; then
   WEB_ROOT="" HEALTH=/healthz
 fi
 
-env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" GHOSTDEV_TTYD_PORT="$TTYD_PORT" "${AGENT_PATH_SET[@]}" "${RELAY_SET[@]}" "${TERMINAL_SET[@]}" "${HOST_SET[@]}" \
+env HOME="$TMP_HOME" PATH="$BIN_DIR:$PATH" TMUX_TMPDIR="$TMUX_DIR" GHOSTDEV_TTYD_PORT="$TTYD_PORT" "${AGENT_PATH_SET[@]}" "${RELAY_SET[@]}" "${TERMINAL_SET[@]}" "${HOST_SET[@]}" "${GUARD_SET[@]}" "${PROVIDER_SET[@]}" \
   GHOSTDEV_AGENT_UPDATES="$AGENT_UPDATES" GHOSTDEV_AGENT_REGISTRY="$REGISTRY_URL" \
   GHOSTDEV_STATE_DIR="$STATE_DIR" GHOSTDEV_FILES_ROOT="$FILES_ROOT" \
   GHOSTDEV_WEB_ROOT="$WEB_ROOT" GHOSTDEV_STATS_BIND=127.0.0.1 GHOSTDEV_STATS_PORT="$PORT" \

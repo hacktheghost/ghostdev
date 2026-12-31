@@ -78,7 +78,8 @@ const METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE', 'PATCH']);
 // options.gate(req, res, path, match): asked before every route; throws to refuse (lib/auth.js).
 // options.authorize(req, method, path, query): asked before the handler of a browser route whether
 // this person may; throws to refuse, or returns what the answer goes through (lib/access.js).
-function createRouter({ gate = null, authorize = null } = {}) {
+// options.around(req, match, run): calls the handler, in a context of its own (lib/app.js).
+function createRouter({ gate = null, authorize = null, around = (req, options, run) => run() } = {}) {
   const table = new Map(); // path -> Map(method -> { handler, options })
   const open = new Map();  // prefix -> handler, see publicRoute()
 
@@ -126,7 +127,7 @@ function createRouter({ gate = null, authorize = null } = {}) {
     }
     if (match.options.agent) req.agent = match.options.agent(req); // throws unless the token is good
     const shape = authorize && !match.options.agent && !match.options.hook ? await authorize(req, reading ? 'GET' : req.method, path, query) : null;
-    let result = await match.handler(req, res, query);
+    let result = await around(req, match.options, () => match.handler(req, res, query));
     if (shape && result !== undefined) result = shape(result);
     if (result !== undefined && !res.headersSent && !res.writableEnded) sendJson(res, 200, result);
   }

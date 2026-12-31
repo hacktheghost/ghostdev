@@ -22,4 +22,6 @@ tauri-plugin-single-instance = "=2.5.5"
 tauri-plugin-deep-link = "=2.6.3"
 # native-tls: Schannel on Windows, so no C compiler is needed for a TLS library.
 tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["native-tls"] }
+# The system's dialog for choosing a folder. Its own commands are given to no page.
+tauri-plugin-dialog = "=2.9.0"
 sys-locale = "=0.3.2"

@@ -298,6 +298,23 @@ Who the agent CLIs are signed in as ([accounts.md](accounts.md)). No answer or e
 
 The `accounts` event, `{ agent, session?, state? }`, says that something changed.
 
+## Model providers
+
+[providers.md](providers.md). For the owner only, every route. No answer or event contains a key.
+
+| Endpoint | Query or body | Notes |
+|---|---|---|
+| `GET /providers` | | `{ providers, catalog, drivers }`. A provider: its settings, `key` (`{ last4, savedAt }` or `null`), `budget` (`state`: `ok`, `warn`, `reached` or `none`), `balance`, `driverInUse`, `notes` (what does not work with it), `lastTest` |
+| `GET /providers/spend` | `id` | `{ today, week, month, days, budget, balance, counted: 'ghostdev' }`. A period: `total`, `models`, `sessions`, `workspaces`, `missions`, each with `requests`, `hit`, `miss`, `out`, `usd`, `unpriced`. `days`: the last 30 |
+| `GET /providers/export` | `id`, `period` | CSV; `period`: `today`, `week` or `month` |
+| `POST /providers/save` | `{ preset, key?, name?, api?, models?, caps?, ... }` or `{ id, ... }` | Adds, or changes the fields given. 400 `provider.badField`, `provider.insecureUrl`, `provider.keyAgain` |
+| `POST /providers/key` | `{ id, key }` | Write-only |
+| `POST /providers/test` | `{ id }` | One minimal request, which the provider charges. `{ ok, model, text, ms, tokens, usd }` or `{ ok: false, code, detail }`, `code`: `badKey`, `noBalance`, `badModel`, `wrongUrl`, `rateLimit`, `denied`, `server`, `refused`, `network`, `timeout`, `unreadable` |
+| `POST /providers/balance` | `{ id }` | Reads the balance now |
+| `POST /providers/remove` | `{ id }` | With its key and its history. 409 `provider.inUse` while a session runs on it |
+
+A provider is also in `GET /agents` (`modelProvider`), and in `GET /usage` as a service of `kind: 'provider'`. Starting a session on one can answer 400 `provider.noKey`, or 409 `provider.capDay` or `provider.capMonth`. The `providers` event, `{}`, says that something changed.
+
 ## Agents, projects, workspaces
 
 Permission is `manual`, `auto` or `yolo`. Prompts are at most 64 KB.
@@ -318,6 +335,7 @@ Permission is `manual`, `auto` or `yolo`. Prompts are at most 64 KB.
 | `POST /projects/init` | `{ path, name? }` | `git init` in a folder that is in no repository, then `add`. 403 in read-only mode |
 | `GET /projects/folders` | `path` | Suggestions for what is being typed: `{ folders: [{ path, repo }] }`, only inside allowed folders |
 | `GET /roots` | | `{ main, roots: [{ id, path, source, added?, missing }], canChange, reason }`; `source` is `config` or `user`. See [SECURITY.md](SECURITY.md#allowed-folders) |
+| `GET /roots/browse` | `path?`, `hidden=1`, `find?`, `places=1` | The folders in a folder anywhere on the machine (the home folder without `path`), Owner only: `{ path, parent, allowed, refused, limited, folders: [{ name, path, repo, readable, link, hidden }], total, cut, hidden, files, places? }`. `path` is the real one; `refused` says why it can never be allowed; `hidden` and `files` count what is not listed; at most 500 folders, `cut` when there are more, `find` searches all of them. Whoever may not allow a folder (see `/roots/add`) gets the allowed ones only: `limited` says why, 403 `browse.limited` for the rest. 403 `folder.denied`, 504 `browse.slow` after 10 s. See [SECURITY.md](SECURITY.md#looking-for-a-folder) |
 | `POST /roots/check` | `{ path }` | What allowing it means: `{ path, owner, writable, covered, refused }`, `path` being the real one. `owner` is `{ name, mine }`, or null when the system did not say |
 | `POST /roots/add` | `{ path }` | The real path `check` answered; otherwise 409 `root.moved`. Refused through the relay, from other machines, with an agent token and, with the sign-in on, without a session |
 | `POST /roots/remove` | `{ id }` | 409 `root.inUse` (`params.names`) while something needs it |
@@ -588,6 +606,23 @@ See [crews.md](crews.md).
 | `GET /crews/requests` | `mission` |
 | `POST /crews/requests/approve`, `/deny` | `{ mission, id }`, `note?` when denying |
 
+## Machine
+
+See [machine-guard.md](machine-guard.md). All of it is the Owner's.
+
+| Endpoint | Query or body | Notes |
+|---|---|---|
+| `GET /machine` | | The summary and `reading`, `limits`, `defaults`, `sessions`, `outside`, `jobs`, `waiting`, `protection`, `costs`, `settings`, `locked`. Sizes in bytes; `limits` in MB and load per core |
+| `GET /machine/summary` | | `{ mode, level, reasons: [{ code, level, params }], since, frozen, heavy: { running, waiting }, paused, incident }`; the `machine` event carries the same |
+| `GET /machine/incidents` | | `{ incidents }`, newest first, each with `timeline`, `top`, `actions`; `unclean` when the server did not stop cleanly |
+| `POST /machine/freeze`, `/thaw`, `/close` | `{ session }` | 409 `machine.noFreeze`, `machine.notFreezable`, `machine.notFrozen` |
+| `POST /machine/settings` | `{ mode?, heavySlots?, limits?, session?, expendable? }` | `null` in `limits` goes back to the default. 400 `machine.badSetting`, 409 `machine.locked` |
+| `POST /machine/heavy`, `/machine/heavy/done` | `{ pid, command, cwd? }`, `{ id, code }` | A place in the queue of heavy commands, held by the process `pid` |
+| `GET /machine/heavy` | `id` | Waits up to 25 s for the turn |
+| `POST /crews/delegations/start` | `{ mission, id }` | Starts a delegation that waits for the machine |
+
+Any route that starts something can answer **409** with `code` `machine.memory`, `machine.contain` or `machine.emergency` and `machine: { level, force }`. With `force: true` the Owner may send the request again with `X-Ghostdev-Start-Anyway: 1`.
+
 ## Checks
 
 See [checks-and-history.md](checks-and-history.md#checks).
@@ -729,6 +764,21 @@ See [plugins.md](plugins.md). Every `POST` is refused for agents (403 `plugin.fr
 
 `disable`, `update` and `remove` answer `kept`: what was left because the user had changed it. The `plugins` event says that the list changed.
 
+## MCP hub
+
+See [mcp-hub.md](mcp-hub.md). The Owner only; refused for agents (403 `mcpHub.agent`). The event `mcp-hub` says that something changed.
+
+| Route | Parameters | |
+|---|---|---|
+| `GET /mcp-hub` | | `{ antigravity, servers, log, waiting }`. Of `env` and `headers` only the names. `waiting`: the calls that wait for the user |
+| `POST /mcp-hub/save` | `{ id, command, args, env }` or `{ id, url, headers }`; `changes` (`ask`, `never`, `allow`), `projects` (`"all"` or ids), `enabled`, `isNew` | What is left out stays; a value of `null` keeps the stored one. Connects, and answers the server with `error` and `tools` |
+| `POST /mcp-hub/check` | `{ id }` | connects again |
+| `POST /mcp-hub/remove` | `{ id }` | |
+| `POST /mcp-hub/decide` | `{ id, allow, reason? }` | answers a call that waits |
+| `POST /mcp-hub/antigravity` | `{ on }` | adds or removes `ghostdev mcp` in the configuration of Antigravity CLI |
+
+For agents, by the token of their session: `POST /agent/mcp`, MCP over streamable HTTP (one JSON-RPC message, answered as an event stream).
+
 ## Agent routes
 
 Used by the [`ghostdev` command](agent-cli.md). They need `X-Ghostdev-Agent: <token>`, work only from the same machine without forwarding headers, and are limited to the token's workspace and project.
@@ -744,6 +794,7 @@ Used by the [`ghostdev` command](agent-cli.md). They need `X-Ghostdev-Agent: <to
 | `/agent/crew` | `/agent/crew/delegate`, `/spawn`, `/report`, `/say` |
 | `/agent/plugins` | |
 | `/agent/checks`, `/agent/checks/run` | `/agent/checks/run` |
+| `/agent/machine`, `/agent/heavy` (`id=`) | `/agent/heavy`, `/agent/heavy/done` |
 | `/agent/db` | `/agent/db/schema` (`{ name, table? }`), `/agent/db/query` (`{ name, sql, max?, write? }`) |
 | `/agent/browser/status` | `/agent/browser/open`, `/snapshot`, `/click`, `/type`, `/press`, `/select`, `/hover`, `/scroll`, `/wait`, `/back`, `/forward`, `/reload`, `/resize`, `/tabs`, `/tab`, `/close`, `/console`, `/network`, `/screenshot`, `/eval` |
 

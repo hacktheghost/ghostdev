@@ -12,6 +12,7 @@ import { leaveSettings, registerSection } from '../settings/surface.js';
 import { themeOf, themesIn, typeOf } from './model.js';
 import { panelId, storeKey } from './panel.js';
 import { reviewPlugin } from './review.js';
+import { browseButton, browseField } from '../workspaces/folder-help.js';
 
 const SLOW = { timeout: 120000 }; // a clone
 const KINDS = { theme: 'pl_k_theme', panel: 'pl_k_panel', skill: 'pl_k_skill', mcp: 'pl_k_mcp' };
@@ -26,10 +27,11 @@ export function buildSection(state) {
   const catalog = h('fieldset', { class: 'set-group' }, h('legend', { class: 'field-label' }), offers);
   const label = h('span', { class: 'field-label' });
   const location = h('input', { type: 'text', class: 'mono', id: 'pl-location', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', 'aria-describedby': 'pl-add-hint' });
+  const browse = browseButton(location, { id: 'pl-browse' });
   const add = h('button', { type: 'submit', class: 'btn', id: 'pl-add' });
   const hint = h('p', { class: 'field-hint', id: 'pl-add-hint' });
   const alert = h('p', { class: 'form-error', role: 'alert', hidden: true });
-  const form = h('form', { class: 'root-add plugin-add', novalidate: true }, h('label', { class: 'field-block' }, label, location), add, hint, alert);
+  const form = h('form', { class: 'root-add plugin-add', novalidate: true }, browseField(h('label', { class: 'field-block' }, label, location), browse), add, hint, alert);
   let busy = false;
 
   // One change at a time: the buttons wait meanwhile.
@@ -109,6 +111,7 @@ export function buildSection(state) {
     installed.querySelector('legend').textContent = t('pl_installed');
     catalog.querySelector('legend').textContent = t('pl_catalog');
     label.textContent = t('pl_location');
+    browse.textContent = t('br_browse');
     hint.textContent = t('pl_locationHint');
     add.textContent = t(busy ? 'pl_working' : 'pl_install');
     add.disabled = busy;

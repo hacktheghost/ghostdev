@@ -16,8 +16,8 @@ const timed = (a) => a.trigger.type === 'schedule' || a.trigger.type === 'interv
 
 // ctx: { name (for the log), now(), tickMs, items() -> iterable, active(item) -> boolean,
 //        save(), changed(item): its times were set, due(item, source), missed(item, source, at),
-//        each(at): also on every tick }
-function createClock({ name, now, tickMs, items, active, save, changed, due, missed, each = () => {} }) {
+//        each(at): also on every tick, defer(item, at) -> until when a due slot waits, or null }
+function createClock({ name, now, tickMs, items, active, save, changed, due, missed, each = () => {}, defer = () => null }) {
   let timer = null, closed = false, lastTick = now();
 
   function next(a, at) {
@@ -35,14 +35,26 @@ function createClock({ name, now, tickMs, items, active, save, changed, due, mis
     for (const a of items()) {
       if (!active(a) || !timed(a)) continue;
       if (wentBack || !a.nextRun) {
+        delete a.deferred;
         a.nextRun = next(a, at);
         save();
         changed(a);
       }
       if (!a.nextRun || a.nextRun > at) continue;
+      const wait = defer(a, at);
+      if (wait) {
+        a.deferred = a.deferred || a.nextRun;
+        a.nextRun = wait;
+        save();
+        changed(a);
+        continue;
+      }
+      const deferred = a.deferred;
+      if (deferred) delete a.deferred;
       // Several slots may have passed: only the latest matters, and only for an hour.
       let latest;
-      if (a.trigger.type === 'interval') {
+      if (deferred && at - a.nextRun <= HOUR) latest = at;
+      else if (a.trigger.type === 'interval') {
         const period = a.trigger.minutes * 60000;
         latest = a.nextRun + Math.floor((at - a.nextRun) / period) * period;
         if (at - latest > HOUR) latest = null;
@@ -84,6 +96,7 @@ function createClock({ name, now, tickMs, items, active, save, changed, due, mis
     // A new trigger, or switched on or off: counted from now.
     reset(a) {
       a.lastSlot = undefined;
+      delete a.deferred;
       a.nextRun = next(a, now());
     },
     close() {

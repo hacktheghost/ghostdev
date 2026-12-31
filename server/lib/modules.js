@@ -5,6 +5,7 @@ const P = require('path');
 const { HttpError, readJson } = require('./http');
 const { run } = require('./exec');
 const { requireAssistant } = require('./agent-access');
+const { OPEN } = require('./guard');
 
 const copy = (value) => (value === null || value === undefined ? null : structuredClone(value));
 
@@ -90,8 +91,8 @@ function createGuards() {
   };
 }
 
-function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models = null, gitStats, notices, hooks, agentAuth, auth = null, access = null, upgrades = null, reveal = null, front = () => null,
-  hookSettings, terminal, inspector, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags(),
+function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, launcher = null, models = null, providers = null, gitStats, notices, hooks, agentAuth, auth = null, access = null, upgrades = null, reveal = null, front = () => null,
+  hookSettings, terminal, inspector, guard = OPEN, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags(),
   succeeded = createFlags(), needsUser = createNeeds(), conversations = createConversations(), bundles = createBundleSlot(), keepAwake = createFlags(), telegram = createTelegramSlot(), usage = null }) {
   const key = (k) => `mod:${name}:${k}`;
   return {
@@ -163,14 +164,25 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
       allowCrewCommands: (fn) => hookSettings.allowCrewCommandsWhen(fn),
       // allowCommands(fn(workspaceId) -> [`ghostdev` commands]): also run without a prompt there.
       allowCommands: (fn) => hookSettings.allowCommandsWhen(fn),
+      // provideMcp(fn(workspaceId) -> boolean): whether the sessions started there get the MCP hub.
+      provideMcp: (fn) => { if (launcher) launcher.setMcpCheck(fn); },
       list: () => agents.list(),
+      // The name the CLI itself wants for a model of this agent.
+      cliModel: (id, model) => { const def = agents.get(id); return def ? agents.cliModel(def, model) : model; },
       // A trait of the CLI an agent runs (lib/agent-traits.js), or null.
       trait: (id, name) => { const def = agents.get(id); return def ? copy(agents.traits.trait(def, name)) : null; }
     },
     // The models of an agent and how much of its account is used (lib/models.js).
-    models: models ? { list: models.list, describe: models.describe, quota: models.quota, limits: models.limits } : null,
     // The usage meters: touch() has the services that are asked (not Claude) read again soon.
     usage: { touch: () => { if (usage && usage.watch) usage.watch(); } },
+    // Model providers (lib/providers): what is left to spend on one (null for any other agent),
+    // the lines a crew lead reads about them, until when a scheduled run waits for the lower
+    // price, what a session has cost, and onBudget(fn(budget)) when a cap is near or reached.
+    providers: providers ? {
+      budget: (id) => providers.budget(id), briefing: () => providers.briefing(), deferUntil: (id, at) => providers.deferUntil(id, at), home: (id, driver) => providers.home(id, driver),
+      has: (id) => providers.has(id), sessionCost: (id, session) => providers.sessionCost(id, session), onBudget: (fn) => providers.onBudget(fn), setMissionOf: (fn) => providers.setMissionOf(fn)
+    } : null,
+    models: models ? { list: models.list, describe: models.describe, quota: models.quota, limits: models.limits } : null,
     // The newest notices of the user's inbox, oldest first.
     notices: { recent: (limit = 50) => notices.since(0, 1000).slice(-Math.max(1, Math.min(200, limit))) },
     // Put something in the user's inbox; `level` is info, attention or error.
@@ -181,6 +193,13 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     },
     exec: (cmd, args, { cwd, timeout, maxBuffer, input, env } = {}) =>
       run(cmd, args, { cwd, timeout, maxBuffer, input, env, baseEnv: cfg.env }),
+    // The resource guard (lib/guard, docs/machine-guard.md). What starts agents asks it first:
+    // admit({ kind, agent?, count? }) -> { ok } or { ok: false, code, message, params }, changing
+    // nothing; require(...) throws that refusal (409) and counts what it lets in. Workspaces and
+    // sessions ask by themselves. kind: agent, workspace, delegation, mission, automation, company,
+    // browser, preview, heavy. as({ kind }, fn) names what is started inside fn. paused():
+    // missions rest. provide({ owner, queue, spare }): see lib/guard/index.js.
+    machine: guard,
     // The terminal backend: panePids() -> Map of session name -> pids of its panes.
     // ticket(origin) -> { url, ticket } opens a terminal websocket; null where ttyd serves them.
     terminal: { panePids: () => terminal.panePids(), ticket: terminal && typeof terminal.ticket === 'function' ? (origin) => terminal.ticket(origin) : null },

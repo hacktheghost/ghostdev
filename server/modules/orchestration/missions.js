@@ -105,10 +105,15 @@ function createMissions(ctx) {
     const cap = companyCap(origin);
     return activeAgents(crew.id) < crew.limits.maxActive && activeAgents(null) < globalMax && (!cap || activeAgents(null, cap.id) < cap.max);
   };
+  // Whether the machine has room for a lead (lib/guard), before anything is written down.
+  function roomFor(agent) {
+    const room = app.machine.admit({ kind: 'mission', agent });
+    if (!room.ok) throw refuse(409, room.code, room.message, { machine: { level: app.machine.level(), force: room.force } }, room.params);
+  }
 
   // ---- what can be seen ------------------------------------------------------
 
-  const paused = (m) => { const crew = crews.peek(m.crew); return !!crew && crew.paused; };
+  const paused = (m) => { const crew = crews.peek(m.crew); return (!!crew && crew.paused) || app.machine.paused(); };
 
   function row(m, crewMember, entry, counts) {
     const ws = entry && app.workspaces.get(entry.ws);
@@ -151,7 +156,7 @@ function createMissions(ctx) {
     const crew = crews.peek(m.crew);
     return {
       id: m.id, crew: m.crew, crewName: m.crewName, project: m.project, title: m.title, body: m.body, base: m.base, gate: m.gate,
-      status: m.status, reason: m.reason, paused: paused(m), leadGone: m.leadGone, rootTask: m.rootTask, lead: m.lead,
+      status: m.status, reason: m.reason, paused: paused(m), pausedBy: app.machine.paused() ? 'machine' : null, leadGone: m.leadGone, rootTask: m.rootTask, lead: m.lead,
       members: roster(m),
       delegations: m.delegations.map(delegationView),
       requests: m.delegations.filter((d) => d.state === 'pending').map((d) => Object.assign(delegationView(d), { brief: d.brief })),
@@ -237,7 +242,21 @@ function createMissions(ctx) {
       crew: crew.name, project: project(m), base: m.base, self: described(self), resumed,
       mission: { id: m.id, title: m.title, body: m.body, rootTask: m.rootTask, gate: m.gate },
       roster: crew.members.filter((x) => x.id !== self.id).map(described), limits: crew.limits, approveSpawns: crew.approveSpawns,
-      origin: m.company && parts.company ? parts.company.origin(m) : null
+      origin: m.company && parts.company ? parts.company.origin(m) : null,
+      cheap: app.providers ? app.providers.briefing().map((p) => `${p.id}: ${p.text}`) : []
+    });
+  }
+
+  // Where the money of a model provider goes, and its caps: the leads of open missions hear of
+  // one that is near or reached, whoever spent it (lib/providers).
+  if (app.providers) {
+    app.providers.setMissionOf((ws) => { const m = [...missions.values()].reverse().find((x) => isOpen(x) && entryOf(x, ws)) || [...missions.values()].reverse().find((x) => entryOf(x, ws)); return m ? { id: m.id, title: m.title } : null; });
+    app.providers.onBudget((b) => {
+      const { spent, cap } = b[b.by];
+      const text = briefings.messages.budget({ name: b.name, state: b.state, by: b.by, spent, cap });
+      for (const m of missions.values()) {
+        if (isOpen(m) && m.lead) send(m, 'human', m.lead, text, b.state === 'reached' ? 'crew.budgetReached' : 'crew.budgetNear', { provider: b.name, period: b.by, spent, cap });
+      }
     });
   }
 
@@ -270,6 +289,7 @@ function createMissions(ctx) {
     if (gate !== 'none' && gate !== 'human') throw new HttpError(400, 'gate must be none or human', { field: 'gate', code: 'mission.gate', params: {} });
     const base = valid.text(body.base, 'base', { max: 250 }) || null;
     needSlot(crew, origin);
+    roomFor(lead.agent);
 
     const now = Date.now();
     const m = {
@@ -362,6 +382,7 @@ function createMissions(ctx) {
     const live = await parts.dispatch.liveAgents();
     const { crew, root } = state();
     if (!isOpen(m)) needSlot(crew, m.company);
+    if (!live.has(m.lead)) roomFor((crew.members.find((x) => x.lead) || {}).agent);
     const wanted = [...new Set([m.lead, ...m.delegations.filter((d) => d.state === 'open').map((d) => d.ws)])];
     const toRestart = wanted.filter((id) => !live.has(id));
     // Hold exit checks while resume brings stopped sessions back, so a concurrent presence poll

@@ -33,12 +33,14 @@ function createHibernation({ restore, sessions, launches, workspaces, agents, tm
     sessions.refresh();
     const s = (await sessions.list()).find((x) => x.name === name);
     const record = launches.get(name);
-    if (!s || !record || !idle(s, limit, now())) return;
+    if (!s || !record || !idle(s, limit, now())) return false;
     const live = (await tmux.list()).find((x) => x.name === name);
-    if (!live || live.panes.length !== 1 || live.panes[0].id !== record.paneId) return;
-    if (typingHazard(record.detect, await tmux.captureStyled(record.paneId), screenOf(record.agent))) return;
+    if (!live || live.panes.length !== 1 || live.panes[0].id !== record.paneId) return false;
+    if (typingHazard(record.detect, await tmux.captureStyled(record.paneId), screenOf(record.agent))) return false;
     await launches.refreshExits();
-    if (record.exitCode === null && idle(s, limit, now())) await restore.sleep(record);
+    if (record.exitCode !== null || !idle(s, limit, now())) return false;
+    await restore.sleep(record);
+    return true;
   }
 
   // Called with every session list.
@@ -56,7 +58,8 @@ function createHibernation({ restore, sessions, launches, workspaces, agents, tm
     finally { busy = false; }
   }
 
-  return { observe, idle };
+  // sleep(session, idleMs) -> whether it was: for a machine that needs the memory (guard/index.js).
+  return { observe, idle, sleep: sleepNow };
 }
 
 module.exports = { createHibernation };

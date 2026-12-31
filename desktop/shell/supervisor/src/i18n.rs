@@ -34,16 +34,18 @@ pub enum Text {
     TrayOpen,
     TrayQuit,
     TrayTooltip,
+    PickFolder,
 }
 
 impl Text {
-    pub const ALL: [Text; 3] = [Text::TrayOpen, Text::TrayQuit, Text::TrayTooltip];
+    pub const ALL: [Text; 4] = [Text::TrayOpen, Text::TrayQuit, Text::TrayTooltip, Text::PickFolder];
 }
 
 pub fn text(lang: Lang, key: Text) -> &'static str {
     let [en, es, pt, fr] = match key {
         Text::TrayOpen => ["Open ghostdev", "Abrir ghostdev", "Abrir o ghostdev", "Ouvrir ghostdev"],
         Text::TrayQuit => ["Quit", "Salir", "Sair", "Quitter"],
+        Text::PickFolder => ["Choose a folder", "Elige una carpeta", "Escolha uma pasta", "Choisir un dossier"],
         Text::TrayTooltip => ["ghostdev", "ghostdev", "ghostdev", "ghostdev"],
     };
     [en, es, pt, fr][lang as usize]

@@ -213,6 +213,13 @@ function createEngine(app, options = {}) {
     }
     if (active.total >= max) return skip('limit.global', { max }, `global limit of ${max} working automation workspaces reached`);
     if (closed || !items.has(a.id)) return null;
+    const room = app.machine.admit({ kind: 'automation', agent: a.agent }); // lib/guard
+    if (!room.ok) return skip(room.code, room.params, room.message);
+    const budget = app.providers ? app.providers.budget(a.agent) : null;
+    if (budget && budget.state === 'reached') {
+      const { spent, cap, resetsAt } = budget[budget.by];
+      return skip(budget.by === 'day' ? 'provider.capDay' : 'provider.capMonth', { provider: budget.name, spent, cap, resetsAt }, `${budget.name} has reached its ${budget.by === 'day' ? 'daily' : 'monthly'} cap`);
+    }
     if (!app.projects.get(a.project)) return fail('project.gone', {}, 'the project no longer exists');
 
     const prompt = withContext(a.prompt, event && event.context);
@@ -313,6 +320,8 @@ function createEngine(app, options = {}) {
     name: 'automations', now, tickMs,
     items: () => items.values(), active: (a) => a.enabled,
     save: persist, changed: emit,
+    // Its model provider is cheaper later today, and the user prefers that: the slot waits.
+    defer: (a, at) => (app.providers ? app.providers.deferUntil(a.agent, at) : null),
     due: (a, source) => { enqueue(a.id, source).catch(() => {}); },
     missed: (a, source, at) => record(a, source, 'skipped', {
       why: ['missed', { due: at, tz: a.trigger.tz || localZone(), graceMinutes: HOUR / 60000 },

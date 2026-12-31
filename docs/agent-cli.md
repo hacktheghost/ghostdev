@@ -80,6 +80,17 @@ Reports arrive as messages when you are idle: do not wait or poll.
 | `ghostdev checks [NAME]` | The project's checks and last results, or one's output |
 | `ghostdev check [NAME] [--timeout S]` | Run one (or all) and wait; default wait 540 seconds |
 
+## The machine
+
+See [machine-guard.md](machine-guard.md).
+
+| Command | |
+|---|---|
+| `ghostdev run-heavy [--max-wait S] -- CMD...` | Waits for its turn among the heavy commands of all agents, runs CMD at low priority and ends with its exit status; 9 if the turn did not come within S seconds. For builds, full test suites, headless browsers |
+| `ghostdev machine status` | The level and why, what is left, heavy commands and what is frozen |
+| `ghostdev machine incidents [ID]` | Not for agents: past incidents |
+| `ghostdev machine freeze SESSION`, `thaw SESSION` | Not for agents: stop a session where it is, and let it go on |
+
 ## The browser
 
 A browser of the workspace's own on the server, which the user sees live and can take over. See [agent-browser.md](agent-browser.md).
@@ -129,6 +140,14 @@ A refused write, a failed connection and an exceeded limit end with exit status 
 - `--project NAME` says where skills and MCP servers go; `--user` puts skills in `~/.claude`. Secrets cannot be typed here: they are read from the agent's environment, or typed in Settings.
 - With the [sign-in](configuration.md#built-in-sign-in) on, it works for whoever can read the state directory (`--state-dir`). It does not work with the Windows application, whose server asks for a key of its own.
 
+## Not for agents: model providers
+
+`ghostdev providers` lists, adds, tests and removes [model providers](providers.md), and prints their spending and balance. It is for the user, in a terminal outside ghostdev; inside a workspace it is refused. It reaches the server as `ghostdev plugins` does.
+
+- `add <preset>` reads the key from standard input or from the first line of `--file PATH`, never from an argument. `--cap-day` and `--cap-month` take USD or `none`; `other` also needs `--name`, `--model` and `--anthropic-url` or `--openai-url`.
+- `test <id>` sends one small request, which the provider charges.
+- `spend [id]` prints what ghostdev counted; `balance [id]` what the provider last said, and `--refresh` asks again.
+
 ## Options and exit status
 
 `--json` gives machine-readable output, `--help` (or `-h`) the help text.
@@ -144,7 +163,7 @@ A refused write, a failed connection and an exceeded limit end with exit status 
 | 6 | Sending too fast |
 | 7 | Server unreachable |
 | 8 | The user declined to give files |
-| 9 | No answer yet to a request for files (it stays open), or it expired |
+| 9 | No answer yet to a request for files (it stays open), or it expired; `run-heavy --max-wait` ran out |
 
 ## Permission prompts in Claude Code
 
