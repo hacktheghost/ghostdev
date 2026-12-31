@@ -142,6 +142,7 @@ One object per tmux session:
   "state": "busy",                      // busy | input | perms | shell | done | error
   "source": "hooks",                    // hooks | screen | activity | log
   "attention": null,                    // needs-you | finished | error | null
+  "notice": null,                       // { text, id }: a notice its CLI waits at, with the state perms (providers.md)
   "asked": false,                       // perms: a question rather than a permission
   "quietFinish": false,                 // a finish here is not news to the user
   "limit": null,                        // { resetsAt, pct?, exhausted? }: stopped by a usage limit
