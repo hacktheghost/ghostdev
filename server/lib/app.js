@@ -31,6 +31,7 @@ const { createAccounts } = require('./accounts');
 const { createProviders } = require('./providers');
 const { createHooks } = require('./hooks');
 const { createSessions } = require('./sessions');
+const { registerStartHere } = require('./start-here');
 const { createAgentLogs } = require('./agent-logs');
 const { createModels } = require('./models');
 const chatAdapters = require('../modules/chat/adapters');
@@ -238,6 +239,8 @@ function createApp(cfg, version, options = {}) {
   const software = createSoftware({ cfg, store, events, notices, agents, agentVersions, guard, sessions: () => sessions.list(), launches, resolvePath, options: options.software });
   software.routes(router.route);
   registerWork(router.route, { cfg, agents, agentVersions, models, projects, workspaces, gitStats, changed: () => { sessions.refresh(); poke(); } });
+  workspaces.attachStopped((id) => restore.now().pending.filter((p) => p.workspaceId === id));
+  registerStartHere(router.route, { cfg, tmux, launches, launcher, agents, workspaces, guard, hooks, tracker, restore, changed: () => { sessions.refresh(); poke(); } });
   registerAbout(router.route, { cfg, version, agentVersions, terminal: tmux });
   accounts.routes(router.route);
   providers.routes(router.route);

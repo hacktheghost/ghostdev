@@ -402,6 +402,11 @@ user: { title: "Only you, not agents", commands: `  for whoever runs the server,
                                   look for another version, show it, and use it after a yes
   plugins remove <id>             and its files (--url, --state-dir: another server than this
                                   machine's usual one. Inside a workspace only the list works)
+  agent start <id> [--mode MODE] [--model ID]
+                                  start that agent in this terminal of ghostdev, as a session the
+                                  app opens: a model provider with its address, key and caps (no key
+                                  is typed or shown). It is then listed under Sessions with its
+                                  state. ids: ghostdev agents, ghostdev providers
   agents                          the agent CLIs (and PowerShell 7 and Git on Windows): version,
                                   newest version, who installed them, whether they are kept up to
                                   date, and what is being installed
@@ -2041,6 +2046,84 @@ async function agentsCommand(argv, env) {
   }
 }
 
+// ---- an agent in this terminal -----------------------------------------------------------
+
+// This process and those above it: one of them is the shell of the terminal.
+function pidsAbove() {
+  const { execFileSync } = require('child_process');
+  const parents = new Map();
+  try {
+    if (process.platform === 'win32') {
+      const text = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }'], { encoding: 'utf8', timeout: 20000, windowsHide: true });
+      for (const l of text.split('\n')) { const [pid, parent] = l.trim().split(' ').map(Number); parents.set(pid, parent); }
+    } else {
+      for (const l of execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8', timeout: 10000 }).split('\n')) { const [pid, parent] = l.trim().split(/\s+/).map(Number); parents.set(pid, parent); }
+    }
+  } catch (e) { /* the parent at least */ }
+  const pids = [process.pid];
+  for (let pid = process.ppid; pid > 1 && !pids.includes(pid) && pids.length < 40; pid = parents.get(pid) || 0) pids.push(pid);
+  return pids;
+}
+
+const SECRET_ENV = ['GHOSTDEV_BASIC_AUTH', 'GHOSTDEV_TELEGRAM_TOKEN', 'TELEGRAM_BOT_TOKEN', 'GHOSTDEV_PROXMOX_TOKEN_SECRET', 'GHOSTDEV_HOST_TOKEN', 'GHOSTDEV_RELAY_TOKEN', 'GHOSTDEV_AUTH_PROXY_SECRET'];
+// Runs what the server wrote to the launch folder (server/lib/run-agent.sh; on Windows its host does
+// that for a session, and this does it here) and answers with its exit status.
+function runLaunch({ dir, wrapper, unset }, env) {
+  const { spawn } = require('child_process');
+  const own = Object.assign({}, env);
+  for (const key of [...SECRET_ENV, ...unset]) delete own[key];
+  const ended = (child) => new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', (code, signal) => resolve(code === null ? 128 + (require('os').constants.signals[signal] || 0) : code));
+  });
+  const ignore = () => {}; // Ctrl-C is the agent's
+  process.on('SIGINT', ignore);
+  if (process.platform !== 'win32') return ended(spawn('bash', [wrapper, dir, '--here'], { stdio: 'inherit', env: own }));
+  const read = (...name) => fs.readFileSync(P.join(dir, ...name), 'utf8');
+  for (const key of fs.readdirSync(P.join(dir, 'env'))) {
+    for (const same of Object.keys(own)) if (same.toUpperCase() === key.toUpperCase()) delete own[same];
+    own[key] = read('env', key);
+  }
+  const argv = fs.readdirSync(P.join(dir, 'argv')).sort((a, b) => a - b).map((n) => read('argv', n));
+  // The server refuses what a batch file cannot take (assertWindowsLaunch).
+  const child = /\.(cmd|bat)$/i.test(argv[0])
+    ? spawn('cmd.exe', ['/d', '/s', '/c', `"${argv.map((a) => `"${a}"`).join(' ')}"`], { stdio: 'inherit', env: own, cwd: read('cwd'), windowsVerbatimArguments: true })
+    : spawn(argv[0], argv.slice(1), { stdio: 'inherit', env: own, cwd: read('cwd') });
+  const record = (code) => { try { fs.writeFileSync(P.join(dir, 'exit'), `${code}\n`); } catch (e) { /* the session was closed */ } return code; };
+  return ended(child).then(record, (e) => { record(127); throw e; });
+}
+
+// `ghostdev agent start`: an agent in the terminal this was typed in, as in a session the app opens.
+async function agentCommand(argv, env) {
+  const flags = {}, words = [];
+  for (let i = 0; i < argv.length; i++) {
+    const m = /^--(help|mode|model|url|state-dir)(?:=([\s\S]*))?$/.exec(argv[i]);
+    if (!m) { if (/^-/.test(argv[i])) throw usage(`unknown option ${argv[i]}`); words.push(argv[i]); continue; }
+    if (m[1] === 'help') { flags.help = true; continue; }
+    flags[m[1]] = m[2] !== undefined ? m[2] : argv[++i];
+    if (!flags[m[1]]) throw usage(`--${m[1]} needs a value`);
+  }
+  if (flags.help) { process.stdout.write(HELP); return 0; }
+  const [action, wanted, ...rest] = words;
+  switch (action) {
+    case 'start': {
+      only(rest, 0);
+      const api = connectAsUser(env, flags);
+      const agents = await api.get('/agents', 60000);
+      const list = agents.filter((a) => a.id !== 'shell' && a.available !== false);
+      const names = list.map((a) => a.id).join(', ');
+      const same = (a) => [a.id, a.name].some((n) => String(n).toLowerCase() === String(wanted).toLowerCase());
+      if (!wanted) throw usage(`which agent: ${names}`);
+      const agent = agents.find(same);
+      if (!agent || agent.id === 'shell') throw new Failure(EXIT.MISSING, `there is no agent "${line(wanted)}" here: ${names}`);
+      if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Failure(EXIT.USAGE, 'run it in a terminal, not from a program or a pipe');
+      const launch = await api.post('/agents/start-here', { agent: agent.id, permission: flags.mode, model: flags.model, cwd: process.cwd(), pids: pidsAbove() }, SLOW_MS);
+      return runLaunch(launch, env);
+    }
+    default: throw usage(action ? `unknown agent command "${action}"` : 'agent start <id>');
+  }
+}
+
 // ---- companies ---------------------------------------------------------------------------
 
 function parseCompany(argv) {
@@ -2189,6 +2272,7 @@ async function main(argv) {
         return 0;
       }
     }
+    if (argv[0] === 'agent') return await agentCommand(argv.slice(1), process.env);
     if (['plugins', 'providers', 'company', 'agents'].includes(argv[0])) {
       const [data, print, status = 0] = await ({ plugins, providers, company, agents: agentsCommand })[argv[0]](argv.slice(1), process.env);
       if (json) out(JSON.stringify(data));

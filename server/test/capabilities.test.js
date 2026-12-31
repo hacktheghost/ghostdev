@@ -37,6 +37,7 @@ function commandsOf() {
   add('company', cases(body('chief')));
   // What ghostdev installed (docs/software.md): "list" is the command alone, pause and resume share a line of code.
   add('agents', [...cases(body('agentsCommand')).filter((n) => n !== 'list'), 'pause', 'resume']);
+  add('agent', cases(body('agentCommand')));
   for (const group of ['company', 'plugins', 'providers']) add(group, listed(group).filter((n) => n !== 'list')); // "list" is the command alone
   // `ghostdev auth` is the server's own code.
   const lib = (file) => fs.readFileSync(P.join(ROOT, 'server', 'lib', file), 'utf8');

@@ -93,43 +93,16 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
   // agent: { id, name, detect }; command(settingsFile, { pluginDir, trustedDir }) -> { argv, stdin, conversation }
   // options: { permission, model, account } the agent was started with, kept to start it again
   // alike; { conversation, resumed, was } when it continues an earlier session (restore.js). accountFor(agentId, account, { model, trustedDir }) -> { account, env, settings } (accounts.js; providers/index.js for the agent of a model provider).
-  async function start({ workspaceId, agent, cwd, command, setup, prompted = false, options = {} }) {
+  async function start(asked) {
     assertCanLaunch(cfg);
+    const { workspaceId, cwd } = asked;
     const taken = (await tmux.list()).map((s) => s.name);
-    const path = await resolvePath();
-    const files = await findAgentFiles(cfg.env);
-    // A worktree ghostdev made, or a folder of its own that holds only what it wrote there.
-    const trustedDir = isHome(workspaceId, cwd) ? (trust.enabled ? cwd : null) : isWorktree(workspaceId, cwd) ? await trust.resolveWorktree(cwd) : null;
+    const write = await writer(asked);
 
     for (let attempt = 0; ; attempt++) {
       const session = launches.reserve(workspaceId, taken);
-      const signedIn = await accountFor(agent.id, options.account, { model: options.model || null, trustedDir });
-      const record = {
-        session, workspaceId, agent: agent.id, detect: agent.detect, token: crypto.randomBytes(24).toString('base64url'), agentToken: crypto.randomBytes(24).toString('base64url'),
-        created: 0, argc: 0, paneId: null, exitCode: null, claudeSessionId: options.conversation || null, usage: null, prompted,
-        permission: options.permission || null, model: options.model || null, account: signedIn.account,
-        turned: !!options.resumed // whether its conversation has anything in it
-      };
-      if (options.was && options.was.length) record.was = options.was;
       try {
-        const settingsFile = agent.detect === 'claude-hooks' ? await hookSettings.write(record, cwd, signedIn.settings) : null;
-        const dir = launches.runDir(session);
-        const mcpFile = P.join(dir, MCP_FILE);
-        // A path that a batch file cannot take must not keep the agent from starting.
-        const mcpFor = hasMcp(workspaceId);
-        const wantsMcp = !!mcpFor && !(platform === 'win32' && batchUnsafe(mcpFile));
-        const url = `${baseUrl()}/agent/mcp`;
-        const { argv, stdin, conversation } = await command(settingsFile, { pluginDir: files.skillDir, trustedDir, mcpFile: wantsMcp ? mcpFile : null, mcpUrl: url, mcpAsked: mcpFor === 'asked', indexFile: files.skillDir ? P.join(files.skillDir, 'AGENTS.md') : null });
-        if (conversation) record.claudeSessionId = conversation;
-        if (signedIn.settings && !settingsFile) addSettings(argv, signedIn.settings, agent.start ? agent.start.length : 1);
-        if (platform === 'win32') assertWindowsLaunch(agent, argv, stdin);
-        const shared = { GHOSTDEV_SESSION: session, GHOSTDEV_WORKSPACE: workspaceId, GHOSTDEV_API: baseUrl() };
-        const mcp = wantsMcp ? { mcpServers: { ghostdev: Object.assign({ type: 'http', url, httpUrl: url, headers: { [HEADER]: record.agentToken } }, agent.mcpEntry) } } : null; // httpUrl: Qwen Code's name for it
-        await writeLaunchDir(dir, {
-          cwd, label: agent.name, argv, stdin, setup, mcp, guard: guard && guard.launchOptions(session, agent.id),
-          env: Object.assign({}, agent.startEnv, signedIn.env, agentEnv({ url: baseUrl(), workspaceId, token: record.agentToken, path, files, stateDir: cfg.stateDir }), shared)
-        });
-        Object.assign(record, { created: Date.now(), argc: argv.length, command: argv[0] || '' });
+        const { record, dir, shared } = await write(session);
         launches.put(record); // before the agent runs, so that its first hook is accepted
         record.paneId = tmux.launch
           ? await tmux.launch(session, { dir, cwd, env: shared })
@@ -149,7 +122,55 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
     }
   }
 
-  return { start, setWorktreeCheck: (fn) => { isWorktree = fn; }, setHomeCheck: (fn) => { isHome = fn; }, setMcpCheck: (fn) => { hasMcp = fn; } };
+  // The same for a terminal that is open already, `paneId` of `session`: whoever asked runs what is
+  // in the folder there (bin/ghostdev, "agent start"). -> { record, dir }
+  async function startIn({ session, paneId, ...asked }) {
+    assertCanLaunch(cfg);
+    const { record, dir } = await (await writer(asked))(session);
+    launches.put(Object.assign(record, { paneId }));
+    return { record, dir };
+  }
+
+  // -> write(session): the record of a session, and its launch folder with the environment (the key
+  // of a model provider is in there), the arguments and the hooks.
+  async function writer({ workspaceId, agent, cwd, command, setup, prompted = false, options = {} }) {
+    const path = await resolvePath();
+    const files = await findAgentFiles(cfg.env);
+    // A worktree ghostdev made, or a folder of its own that holds only what it wrote there.
+    const trustedDir = isHome(workspaceId, cwd) ? (trust.enabled ? cwd : null) : isWorktree(workspaceId, cwd) ? await trust.resolveWorktree(cwd) : null;
+
+    return async (session) => {
+      const signedIn = await accountFor(agent.id, options.account, { model: options.model || null, trustedDir });
+      const record = {
+        session, workspaceId, agent: agent.id, detect: agent.detect, token: crypto.randomBytes(24).toString('base64url'), agentToken: crypto.randomBytes(24).toString('base64url'),
+        created: 0, argc: 0, paneId: null, exitCode: null, claudeSessionId: options.conversation || null, usage: null, prompted,
+        permission: options.permission || null, model: options.model || null, account: signedIn.account,
+        turned: !!options.resumed // whether its conversation has anything in it
+      };
+      if (options.was && options.was.length) record.was = options.was;
+      const settingsFile = agent.detect === 'claude-hooks' ? await hookSettings.write(record, cwd, signedIn.settings) : null;
+      const dir = launches.runDir(session);
+      const mcpFile = P.join(dir, MCP_FILE);
+      // A path that a batch file cannot take must not keep the agent from starting.
+      const mcpFor = hasMcp(workspaceId);
+      const wantsMcp = !!mcpFor && !(platform === 'win32' && batchUnsafe(mcpFile));
+      const url = `${baseUrl()}/agent/mcp`;
+      const { argv, stdin, conversation } = await command(settingsFile, { pluginDir: files.skillDir, trustedDir, mcpFile: wantsMcp ? mcpFile : null, mcpUrl: url, mcpAsked: mcpFor === 'asked', indexFile: files.skillDir ? P.join(files.skillDir, 'AGENTS.md') : null });
+      if (conversation) record.claudeSessionId = conversation;
+      if (signedIn.settings && !settingsFile) addSettings(argv, signedIn.settings, agent.start ? agent.start.length : 1);
+      if (platform === 'win32') assertWindowsLaunch(agent, argv, stdin);
+      const shared = { GHOSTDEV_SESSION: session, GHOSTDEV_WORKSPACE: workspaceId, GHOSTDEV_API: baseUrl() };
+      const mcp = wantsMcp ? { mcpServers: { ghostdev: Object.assign({ type: 'http', url, httpUrl: url, headers: { [HEADER]: record.agentToken } }, agent.mcpEntry) } } : null; // httpUrl: Qwen Code's name for it
+      await writeLaunchDir(dir, {
+        cwd, label: agent.name, argv, stdin, setup, mcp, guard: guard && guard.launchOptions(session, agent.id),
+        env: Object.assign({}, agent.startEnv, signedIn.env, agentEnv({ url: baseUrl(), workspaceId, token: record.agentToken, path, files, stateDir: cfg.stateDir }), shared)
+      });
+      Object.assign(record, { created: Date.now(), argc: argv.length, command: argv[0] || '' });
+      return { record, dir, shared };
+    };
+  }
+
+  return { start, startIn, setWorktreeCheck: (fn) => { isWorktree = fn; }, setHomeCheck: (fn) => { isHome = fn; }, setMcpCheck: (fn) => { hasMcp = fn; } };
 }
 
 module.exports = { createLauncher, addSettings, assertCanLaunch, assertWindowsLaunch };

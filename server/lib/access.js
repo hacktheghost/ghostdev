@@ -158,7 +158,7 @@ GET /usage
 GET /sessions/restore POST /sessions/restore POST /sessions/restore/dismiss POST /sessions/rename POST /sessions/watching
 POST /fs/reveal POST /fs/fetch-url
 GET /agents/versions GET /agents/preflight GET /agents/setup-state
-POST /agents/save POST /agents/delete POST /agents/setup POST /agents/setup-dismiss POST /agents/runtime
+POST /agents/start-here POST /agents/save POST /agents/delete POST /agents/setup POST /agents/setup-dismiss POST /agents/runtime
 GET /projects/discover GET /projects/folders POST /projects/add POST /projects/init POST /projects/update POST /projects/remove
 GET /accounts GET /accounts/flow POST /accounts/signin POST /accounts/signout POST /accounts/add POST /accounts/use POST /accounts/remove POST /accounts/key POST /accounts/key/delete
 GET /providers GET /providers/spend GET /providers/export POST /providers/save POST /providers/key POST /providers/test POST /providers/balance POST /providers/remove

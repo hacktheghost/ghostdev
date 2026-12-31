@@ -14,6 +14,7 @@ const { assertCanLaunch } = require('./launch');
 
 const KINDS = ['worktree', 'main', 'dir'];
 const MAX_NOTE = 4000;
+const LOOSE_MS = 5000; // a loose workspace may stand without a session this long
 
 function createWorkspaces({ cfg, store, events, git, projects, agents, launcher, launches, tmux, notices, guard = OPEN }) {
   const items = new Map(Object.entries(store.get('workspaces') || {}));
@@ -151,7 +152,45 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
     return out;
   }
 
-  const activeAt = (kind, path) => [...items.values()].find((w) => w.kind === kind && w.path === path && w.status !== 'archived');
+  const activeAt = (kind, path) => [...items.values()].find((w) => w.kind === kind && w.path === path && w.status !== 'archived' && !w.loose);
+
+  // ---- agent sessions without a workspace ------------------------------------
+  // To the user a session of an agent in a folder, under Sessions; here a folder workspace marked
+  // `loose`, so that its state, its key, its conversation and the way back after a restart are those
+  // of any other. It takes no folder from anybody, and is gone with its last session.
+  let stopped = () => []; // the names of its sessions that can be started again (restore.js)
+  const bare = new Map(); // loose workspace without a session -> since when
+  const looseName = (name) => {
+    const taken = new Set([...items.values()].filter((w) => w.loose).map((w) => w.name));
+    for (let n = 1; ; n++) if (!taken.has(n > 1 ? `${name} ${n}` : name)) return n > 1 ? `${name} ${n}` : name;
+  };
+  const over = (ws) => !!ws && !!ws.loose && ws.status === 'ready' && !jobs.has(ws.id) && !launches.ofWorkspace(ws.id).length && !stopped(ws.id).length;
+  // A session of it is gone for good, or put away to be started again.
+  function changed(id) {
+    const ws = items.get(id);
+    if (over(ws)) drop(id);
+    else if (ws) emit(ws);
+  }
+  // What ended while nobody was looking; not at first sight, for one session may be giving way to another.
+  function sweep(now) {
+    for (const id of bare.keys()) if (!over(items.get(id))) bare.delete(id);
+    for (const ws of [...items.values()].filter(over)) {
+      if (!bare.has(ws.id)) bare.set(ws.id, now);
+      else if (now - bare.get(ws.id) > LOOSE_MS) { bare.delete(ws.id); drop(ws.id); }
+    }
+  }
+  // For a terminal that is open already and takes an agent (start-here.js).
+  async function loose({ path, agent, name }) {
+    const id = newId();
+    const ws = {
+      id, projectId: null, name: looseName(cleanName(name)), kind: 'dir', path: await confineFolder(cfg, path), branch: null, base: null, parentId: null, groupId: null,
+      agent, status: 'ready', step: null, error: null, created: Date.now(), lastActive: Date.now(), unread: false, note: '', loose: true
+    };
+    items.set(id, ws);
+    persist();
+    emit(ws);
+    return view(ws);
+  }
 
   // `internal` is for modules and not part of the request body: groupId (fan-out), origin (who
   // made it, when that is not the user; see setOrigin).
@@ -160,8 +199,10 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
     const kind = body.kind || (body.projectId ? 'worktree' : 'dir');
     if (!KINDS.includes(kind)) throw new HttpError(400, 'kind must be worktree, main or dir', { code: 'workspace.kind', params: { values: KINDS } });
     const project = kind === 'dir' ? null : projects.require(body.projectId);
+    const isLoose = body.loose === true;
+    if (isLoose && (kind !== 'dir' || !body.agent || body.agent === 'shell')) throw new HttpError(400, 'a session without a workspace needs an agent, and no project', { code: 'workspace.badLoose', params: {} });
     const launch = { prompt: body.prompt, permission: body.permission, model: body.model };
-    await agents.prepare(body.agent || 'shell', launch); // fail now, not in the background
+    const { agent } = await agents.prepare(body.agent || 'shell', launch); // fail now, not in the background
     guard.require({ kind: 'workspace', agent: body.agent || 'shell' }); // whether the machine has room (lib/guard)
     if (body.parentId && !has(body.parentId)) throw new HttpError(400, 'no such parent workspace', { code: 'workspace.noParent', params: {} });
 
@@ -171,6 +212,7 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
       parentId: body.parentId || null, groupId: internal.groupId || null, agent: body.agent || null, status: 'creating', step: 'queued',
       error: null, created: Date.now(), lastActive: Date.now(), unread: false, note: '', launch
     };
+    if (isLoose) ws.loose = true;
     if (internal.origin) ws.origin = structuredClone(internal.origin);
     const save = () => { items.set(id, ws); persist(); };
 
@@ -189,12 +231,12 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
         save();
       });
     } else {
-      ws.path = kind === 'main' ? project.path : await confineFolder(cfg, body.path);
-      ws.name = cleanName(body.name, kind === 'main' ? project.name : P.basename(ws.path));
+      ws.path = kind === 'main' ? project.path : await confineFolder(cfg, isLoose && !body.path ? cfg.filesRoot : body.path);
+      ws.name = isLoose ? looseName(cleanName(body.name, agent.name)) : cleanName(body.name, kind === 'main' ? project.name : P.basename(ws.path));
       // A folder inside some other repository has no branch of its own.
       ws.branch = await exists(P.join(ws.path, '.git')) ? await git.currentBranch(ws.path).catch(() => null) : null;
       ws.base = kind === 'main' ? project.defaultBase : null;
-      const other = activeAt(kind, ws.path);
+      const other = !isLoose && activeAt(kind, ws.path);
       if (other) throw new HttpError(409, kind === 'main' ? 'this project checkout already has a workspace' : 'this folder already has a workspace', { id: other.id, code: 'workspace.inUse', params: { kind } });
       save();
     }
@@ -312,7 +354,7 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
     if (ws.status !== 'archived') throw new HttpError(409, 'the workspace is not archived', { code: 'workspace.notArchived', params: {} });
     if (ws.kind === 'worktree') await worktrees.restore(projects.require(ws.projectId), ws);
     else if (!await isDirectory(ws.path)) throw new HttpError(409, 'the workspace folder is missing', { missing: true, code: 'workspace.folderMissing', params: {} });
-    const other = ws.kind !== 'worktree' && activeAt(ws.kind, ws.path);
+    const other = ws.kind !== 'worktree' && !ws.loose && activeAt(ws.kind, ws.path);
     if (other) throw new HttpError(409, 'another workspace already uses this folder', { id: other.id, code: 'workspace.folderInUse', params: {} });
     patch(id, { status: 'ready' });
     return view(ws);
@@ -368,7 +410,8 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
   }
 
   const api = {
-    create, retry, update, setGroup, setOrigin, terminal, archive, restore, remove, recover, forgetProject, has, home,
+    create, retry, update, setGroup, setOrigin, terminal, archive, restore, remove, recover, forgetProject, has, home, loose, changed,
+    attachStopped: (fn) => { stopped = fn; },
     attachStats: (s) => { stats = s; },
     // What the user's workspaces are; `all` adds ghostdev's own (those with a role).
     list: ({ all = false } = {}) => [...items.values()].filter((w) => all || !w.role).sort((a, b) => b.created - a.created).map(view),
@@ -393,10 +436,6 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
       if (branch && branch !== ws.branch) patch(id, { branch });
       else if (changed) emit(ws);
     },
-    changed(id) {
-      const ws = items.get(id);
-      if (ws) emit(ws);
-    },
     // Absolute folder of a workspace.
     path(id) {
       const ws = find(id);
@@ -412,6 +451,7 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
     // Remember when an agent last worked, at most once a minute.
     observe(sessions) {
       const now = Date.now();
+      sweep(now);
       for (const s of sessions) {
         const ws = s.workspaceId && items.get(s.workspaceId);
         if (ws && s.state === 'busy' && now - ws.lastActive > 60000) patch(ws.id, { lastActive: now });

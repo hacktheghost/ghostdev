@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # Runs one agent inside its tmux pane, records the exit status for ghostdev and leaves the user
-# in a shell. Everything comes from files, never from the command line, so no user text is ever
-# parsed by tmux or a shell.  Usage: bash -l run-agent.sh RUNDIR
+# in a shell; with --here it is run in a shell already ("ghostdev agent start") and goes back to
+# it. Everything comes from files, never from the command line, so no user text is ever
+# parsed by tmux or a shell.  Usage: bash -l run-agent.sh RUNDIR | bash run-agent.sh RUNDIR --here
 #
 # The commands that matter stay at the top level on purpose: when Ctrl+C kills a foreground
 # job, bash skips the rest of the enclosing "if" or loop.
-dir=$1
+dir=$1 here=${2:-}
 
 # This script already runs as a login shell and the environment came from it. A second login
 # shell would rebuild PATH (/etc/profile does) and drop a ghostdev command that lives outside
 # the system directories, so only then is the shell left behind a plain interactive one.
 shell() {
+  [ -z "$here" ] || exit "${code:-1}"
   case "${GHOSTDEV_CLI:-}" in
     '' | /usr/local/bin/* | /usr/bin/*) exec "${SHELL:-/bin/bash}" -l ;;
   esac

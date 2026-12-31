@@ -1081,6 +1081,13 @@
     },
     {
      "names": [
+      "agent start"
+     ],
+     "use": "agent start <id> [--mode MODE] [--model ID]",
+     "text": "start that agent in this terminal of ghostdev, as a session the app opens: a model provider with its address, key and caps (no key is typed or shown). It is then listed under Sessions with its state. ids: ghostdev agents, ghostdev providers"
+    },
+    {
+     "names": [
       "agents"
      ],
      "use": "agents",
