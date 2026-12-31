@@ -145,7 +145,16 @@ function createCrewSystem({ app, board, messages, valid, tell }) {
     }
     return { files: found, at: crew.source ? crew.source.at : null };
   });
-  post('/crews/export', ({ id, project, overwrite }) => files.exportTo(crews.find(id), projectOf(project).path, { overwrite: overwrite === true }));
+  post('/crews/export', async ({ id, project, overwrite }) => {
+    const crew = crews.find(id);
+    const out = await files.exportTo(crew, projectOf(project).path, { overwrite: overwrite === true });
+    // Written over the files the crew came from: they say what the crew says, so they did not "change".
+    const left = crew.source ? (await files.compare(crew.source, rootsOf(crew.projects))).filter((f) => f.state !== 'same') : [];
+    if (left.length && left.every((f) => out.written.includes(f.path))) {
+      await crews.update({ id, source: { files: crew.source.files.map((f) => ({ path: f.path, member: (crew.members.find((m) => m.id === f.member) || {}).name })) } });
+    }
+    return out;
+  });
 
   get('/crews/missions', (query) => fresh(() => missions.list({ crew: query.get('crew'), project: query.get('project') })));
   get('/crews/missions/get', (query) => {

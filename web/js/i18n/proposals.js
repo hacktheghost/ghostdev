@@ -73,6 +73,7 @@ export default {
   af_kept: ['The files count as read once you save.', 'Los archivos cuentan como leídos cuando guardes.', 'Os arquivos contam como lidos quando você salvar.', 'Les fichiers seront considérés comme lus à l’enregistrement.'],
   af_export: ['Write as Claude Code agents', 'Escribir como agentes de Claude Code', 'Gravar como agentes do Claude Code', 'Écrire comme agents Claude Code'],
   af_exportNote: ['One file per member in .claude/agents of the project, for Claude Code outside ghostdev. A yolo mode is not written.', 'Un archivo por miembro en .claude/agents del proyecto, para usar Claude Code fuera de ghostdev. El modo yolo no se escribe.', 'Um arquivo por membro em .claude/agents do projeto, para o Claude Code fora do ghostdev. O modo yolo não é gravado.', 'Un fichier par membre dans .claude/agents du projet, pour Claude Code hors de ghostdev. Le mode yolo n’est pas écrit.'],
+  af_exportWait: ['First decide about the files that changed, and save.', 'Antes decide sobre los archivos que cambiaron, y guarda.', 'Antes decida sobre os arquivos que mudaram, e salve.', 'Décidez d’abord pour les fichiers modifiés, et enregistrez.'],
   af_exported: ['{n} files written in {dir}', '{n} archivos escritos en {dir}', '{n} arquivos gravados em {dir}', '{n} fichiers écrits dans {dir}'],
   af_overwriteTitle: ['Replace the files that are there?', '¿Reemplazar los archivos que hay?', 'Substituir os arquivos que existem?', 'Remplacer les fichiers existants ?'],
   af_overwrite: ['Replace', 'Reemplazar', 'Substituir', 'Remplacer'],

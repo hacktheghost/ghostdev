@@ -116,7 +116,11 @@ test('nothing outside of the project and the known folders is read, not through 
     assert.match(text, /^---\nname: ann-lee\ndescription: "Tester\. Leads the others\."\nmodel: "opus"\n---\n\nTest\.\n$/); // the yolo is not handed on
     assert.deepStrictEqual((await s.files.exportTo(crew, s.project)).written, []);
     assert.strictEqual((await s.files.exportTo(crew, s.project, { overwrite: true })).written.length, 1);
-    assert.deepStrictEqual((await s.files.toCrew(out.written, [s.project])).members.map((m) => m.name), ['lead', 'ann-lee']);
+    assert.deepStrictEqual((await s.files.toCrew(out.written, [s.project])).members.map((m) => [m.name, m.lead]), [['ann-lee', true]]);
+    // There and back: a role of the catalogue is that role again, and the remit is not said twice.
+    const back = await s.files.exportTo({ members: [{ name: 'boss', role: 'lead', agent: 'claude', lead: true, instructions: 'Your remit: all.\n\nLead.' }] }, s.project);
+    const again = (await s.files.toCrew(back.written, [s.project])).members[0];
+    assert.deepStrictEqual([again.role, again.instructions], ['lead', 'Your remit: all.\n\nLead.']);
   } finally { s.done(); }
 });
 

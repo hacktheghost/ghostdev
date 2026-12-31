@@ -67,7 +67,7 @@ function read(format, path, source) {
   const permission = permissionOf(text(f.permissionMode || f.approvalMode), tools, denied);
   return {
     name: clip(oneLine(name), 40), description: text(f.description).trim(), body, tools, model: !model || model === 'inherit' ? null : model,
-    permission, readOnly: !!tools && permission === 'manual' && !tools.some((t) => CHANGES.test(t)), leads: LEADS.test(name.replace(/[-_]/g, ' '))
+    permission, readOnly: !!tools && permission === 'manual' && !tools.some((t) => CHANGES.test(t)), leads: LEADS.test(name.replace(/[-_]/g, ' ')) || /Leads the others\.$/.test(text(f.description).trim())
   };
 }
 
@@ -75,7 +75,9 @@ function read(format, path, source) {
 function toMember(def, format) {
   const notes = [];
   const purpose = oneLine(def.description);
-  const parts = [purpose && `Your remit: ${purpose}`, def.body, def.readOnly && 'You only read and report: change no files.',
+  // A file ghostdev wrote (exportTo) has it already.
+  const told = !purpose || /^Your remit:/.test(def.body) || def.body.includes(purpose);
+  const parts = [!told && `Your remit: ${purpose}`, def.body, def.readOnly && 'You only read and report: change no files.',
     def.tools && def.tools.length && !def.readOnly && `This role was written for these tools: ${def.tools.join(', ')}.`].filter(Boolean);
   let instructions = parts.join('\n\n');
   if (Array.from(instructions).length > MAX_INSTRUCTIONS) { instructions = clip(instructions, MAX_INSTRUCTIONS); notes.push({ code: 'cut', params: { max: MAX_INSTRUCTIONS } }); }
@@ -176,6 +178,9 @@ function createAgentFiles({ app, roles }) {
    * `lead`: the name of who leads; else whoever is called a lead, else one is added from the
    * catalogue: agent files are written for a main session that coordinates them.
    */
+  // A role of the catalogue, when that is what the file describes.
+  const roleIn = (about) => { const r = about && roles.all().roles.find((x) => roles.summary(x.id) && oneLine(about).startsWith(oneLine(roles.summary(x.id)))); return r ? r.id : null; };
+
   async function toCrew(paths, roots, { lead = '', fallback = null } = {}) {
     const { allowed, found } = await expand(paths, roots);
     const agents = await usable();
@@ -184,7 +189,7 @@ function createAgentFiles({ app, roles }) {
     let chosen = -1;
     for (const { path, format } of found) {
       let made, source;
-      try { source = await load(path, allowed); made = toMember(read(format, path, source), format); } catch (e) {
+      try { source = await load(path, allowed); const def = read(format, path, source); made = toMember(def, format); made.member.role = roleIn(def.description) || made.member.role; } catch (e) {
         if (e instanceof app.HttpError && e.status === 403) throw e;
         skipped.push({ path, why: e.message });
         continue;
@@ -261,7 +266,7 @@ function createAgentFiles({ app, roles }) {
     if (!inside(realpathSoft(root), real)) throw refuse(403, 'import.outside', 'the folder leads out of the project', {}, {});
     const quote = (s) => JSON.stringify(s);
     const files = crew.members.map((m, i) => {
-      const about = oneLine(roles.summary(m.role) || m.role);
+      const about = oneLine(roles.summary(m.role) || m.role).replace(/\.$/, '');
       const head = [`name: ${slug(m.name) || `member-${i + 1}`}`, `description: ${quote(clip(`${about}${m.lead ? '. Leads the others.' : ''}`, 500))}`];
       if (m.agent === 'claude' && m.model) head.push(`model: ${quote(m.model)}`);
       if (m.permission === 'auto') head.push('permissionMode: acceptEdits'); // yolo is not handed on

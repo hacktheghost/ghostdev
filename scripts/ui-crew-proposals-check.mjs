@@ -36,8 +36,8 @@ const meter = join(agents, 'metering-engineer.md');
 writeFileSync(meter, '---\r\nname: metering-engineer\r\ndescription: Modbus acquisition and register profiles.\r\ntools: [Read, Grep, Glob, Edit, Write, Bash]\r\nmodel: opus\r\n---\r\n\r\nYou own collector/.\r\n');
 writeFileSync(join(agents, 'reviewer.md'), '---\nname: reviewer\ndescription: Reads every change before it is merged.\ntools: Read, Grep, Glob\n---\n\nYou change nothing.\n');
 
-async function workspace(path, name = path) {
-  const { id: ws } = await api('POST', '/workspaces/create', { kind: 'dir', path, name, agent: 'fake', permission: 'manual' });
+async function workspace(where, name) {
+  const { id: ws } = await api('POST', '/workspaces/create', { ...where, name, agent: 'fake', permission: 'manual' });
   for (const end = Date.now() + 30000; ;) {
     const found = (await api('GET', '/workspaces')).find((w) => w.id === ws && w.status === 'ready');
     if (found) {
@@ -48,7 +48,7 @@ async function workspace(path, name = path) {
     await new Promise((r) => setTimeout(r, 200));
   }
 }
-const designer = await workspace('demo', 'designer');
+let designer;
 const cli = (words, input, who = designer) => {
   const r = spawnSync(process.execPath, [join(here, '..', 'bin', 'ghostdev'), ...words], { cwd: who.path, env: who.env, encoding: 'utf8', input });
   if (r.status) throw new Error(`ghostdev ${words.join(' ')}: ${r.status} ${r.stdout}${r.stderr}`);
@@ -87,6 +87,8 @@ const pic = (name) => ['--shot', `${out}-${name}`];
 for (const width of [1440, 390]) {
   const at = (what) => `${width}: ${what}`;
   // ---- a proposal is read, changed, partly granted, and accepted with its mission ----
+  // A folder at one width, a worktree of the project at the other: a workspace proposes six times an hour.
+  designer = await workspace(width === 1440 ? { kind: 'dir', path: 'demo' } : { projectId: demo.id }, `designer ${width}`);
   const name = `Metering ${width}`, other = `Unwanted ${width}`;
   cli(['crew', 'propose', '--file', '-'], crewText(name));
   cli(['crew', 'propose', '--file', '-'], crewText(other));
@@ -124,7 +126,7 @@ for (const width of [1440, 390]) {
   const lone = join(files, `lone-${width}`);
   mkdirSync(lone);
   for (const a of [['init', '-q', '-b', 'main'], ['-c', 'user.name=ui', '-c', 'user.email=ui@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'first']]) spawnSync('git', ['-C', lone, ...a]);
-  const other2 = await workspace(`lone-${width}`);
+  const other2 = await workspace({ kind: 'dir', path: `lone-${width}` }, `lone-${width}`);
   cli(['crew', 'propose', '--file', '-'], crewText(`Lone ${width}`), other2);
   const loneId = (await api('GET', '/crews/proposals')).find((p) => p.name === `Lone ${width}`).id;
   got = shot(width, 'lone', [...say('home', `${open} return {};`), '--click', `.cr-proposals [data-proposal="${loneId}"] .primary`, '--wait', '.cr-prop-head', '--eval', set('.cr-page [data-field="name"]', `Kept ${width}`), ...pic('lone-before'), '--click', '.cr-prop-head .primary', '--sleep', '1500',
@@ -140,15 +142,18 @@ for (const width of [1440, 390]) {
     '--eval', set('.cr-page [data-field="name"]', team), '--click', '.cr-page button[type=submit]', '--sleep', '900', ...say('done', `return { open: !!document.querySelector('.cr-prop-notes') };`)]);
   expect(at('the files of the project are offered'), got.files?.names.includes('metering-engineer') && got.files.names.includes('reviewer'), got.files);
   const made = (await api('GET', '/crews')).find((c) => c.name === team);
-  expect(at('the imported crew keeps the link to its files'), made?.source?.files.length === 2 && made.members.some((m) => /collector/.test(m.instructions)), made || got);
+  expect(at('the imported crew keeps the link to its files'), made?.source?.files.length === got.files?.names.length && made.members.some((m) => /collector/.test(m.instructions)), made || got);
   expect(at('the form of an import fits the page'), got.team?.wide.length === 0 && got.team.members >= 2, got.team);
   if (made) {
     writeFileSync(meter, readFileSync(meter, 'utf8').replace(/You own .*/, `You own collector/ and its alarms at ${width}.`));
-    got = shot(width, 'source', ['--eval', `import('/js/orch/crews/editor.js').then((m) => m.openCrewEditor(${q(made.id)}))`, '--wait', '.cr-source .is-changed', '--click', '.cr-source-do .btn', '--sleep', '200', ...pic('changed'), '--click', '.cr-export .btn', '--sleep', '500',
-      ...say('export', `const d = document.querySelector('dialog[open]'); const text = d?.textContent || ''; d?.querySelector('.danger')?.click(); await new Promise((r) => setTimeout(r, 500)); return { text };`), '--click', '.cr-page button[type=submit]', '--sleep', '900']);
+    got = shot(width, 'source', ['--eval', `import('/js/orch/crews/editor.js').then((m) => m.openCrewEditor(${q(made.id)}))`, '--wait', '.cr-source .is-changed', '--click', '.cr-source-do .btn', '--sleep', '200', ...say('held', `return { export: document.querySelector('.cr-export .btn').disabled };`), ...pic('changed'), '--click', '.cr-page button[type=submit]', '--sleep', '900',
+      '--eval', `import('/js/orch/crews/editor.js').then((m) => m.openCrewEditor(${q(made.id)}))`, '--wait', '.cr-source .is-same', '--sleep', '300', '--click', '.cr-export .btn', '--sleep', '500',
+      ...say('export', `const d = document.querySelector('dialog[open]'); const text = d?.textContent || ''; d?.querySelector('.danger')?.click(); await new Promise((r) => setTimeout(r, 500)); return { text };`)]);
+    expect(at('nothing is written over files that changed until that is decided'), got.held?.export === true, got.held);
     const now = await api('GET', `/crews/get?id=${made.id}`);
     expect(at('what the files say now is used, once saved'), now.members.some((m) => m.instructions.includes(`alarms at ${width}`)), now.members);
     expect(at('writing over files that are there is asked first'), /reviewer|metering/.test(got.export?.text), got.export);
+    expect(at('and are not taken for changed since'), (await api('GET', `/crews/source?id=${made.id}`)).files.every((f) => f.state === 'same'), await api('GET', `/crews/source?id=${made.id}`));
     expect(at('and the files are written'), existsSync(meter) && /description:/.test(readFileSync(meter, 'utf8')));
   }
 
@@ -161,7 +166,7 @@ for (const width of [1440, 390]) {
     '--eval', `import('/js/settings/surface.js').then((m) => m.closeSettings())`, ...say('home', `${open} return {};`), '--click', `.cr-proposals [data-proposal="${co}"] .primary`, '--wait', '.co-form .cr-prop-head', '--sleep', '500',
     ...say('firm', `${wide} return { wide, asks: [...document.querySelectorAll('.co-form .cr-asked li')].map((a) => a.dataset.ask) };`), ...pic('company'), '--click', '.co-form button[type=submit]', '--sleep', '1500']);
   expect(at('the settings list what agents can do'), ['crews', 'tasks', 'browser'].every((id) => got.can?.rows.includes(id)), got.can);
-  expect(at('a proposed company opens in its form, with what was not granted'), q(got.firm?.asks) === q(['crews.0.members.1.permission']) && got.firm.wide.length === 0, got.firm);
+  expect(at('a proposed company opens in its form, with what was not granted'), q(got.firm?.asks) === q(['crews.1.members.1.permission']) && got.firm.wide.length === 0, got.firm);
   expect(at('and is created when accepted'), (await api('GET', '/companies')).some((c) => c.name === firm));
 }
 

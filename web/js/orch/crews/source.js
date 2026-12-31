@@ -24,6 +24,9 @@ export function sourceSection(crew, draft, { repaint, gone }) {
     from.hidden = !files.length;
     list.replaceChildren(...files.map((f) => h('li', { class: 'is-' + f.state }, h('span', { class: 'mono', text: f.path }), h('span', { class: 'chip' + (f.state === 'same' ? '' : ' warn'), text: t('af_' + f.state) }))));
     const changed = files.filter((f) => f.state === 'changed');
+    // The crew as saved would be written over what somebody changed there.
+    write.disabled = !!changed.length;
+    wait.hidden = !changed.length;
     acts.hidden = !changed.length || !!draft.relink;
     const apply = button(t('af_apply'), () => {
       for (const f of changed) {
@@ -58,7 +61,8 @@ export function sourceSection(crew, draft, { repaint, gone }) {
       toast(t('af_exported', { n: r.written.length, dir: r.dir }), 'success');
     } catch (e) { failText(e); } finally { write.disabled = false; }
   });
+  const wait = h('p', { class: 'muted', hidden: true, text: t('af_exportWait') });
   look();
   return h('section', { class: 'cr-section cr-files' }, h('h3', { text: t('af_title') }), from,
-    own.length ? h('div', { class: 'cr-export' }, own.length > 1 ? field(t('or_crProject'), project) : null, write) : null, h('p', { class: 'muted', text: t('af_exportNote') }));
+    own.length ? h('div', { class: 'cr-export' }, own.length > 1 ? field(t('or_crProject'), project) : null, write) : null, wait, h('p', { class: 'muted', text: t('af_exportNote') }));
 }
