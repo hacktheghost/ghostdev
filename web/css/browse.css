@@ -48,7 +48,6 @@
 .br-state p { max-width: 44ch; overflow-wrap: anywhere; }
 .br-state .br-state-title { color: var(--text-2); }
 .br-state .folder-actions { justify-content: center; margin-top: 6px; }
-.br-state .btn { color: var(--text); }
 .br-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; padding: 4px 12px; font-size: 12px; color: var(--text-3); }
 .br-count.is-cut { color: var(--warn); }
 .br-keys { white-space: nowrap; }
@@ -56,6 +55,7 @@
 
 /* A folder already chosen: what is left to decide is no mistake of anybody. */
 .folder-chosen .folder-error.is-choice { padding: 0; border: 0; color: var(--text); font-size: 13px; }
+#ap-folder { margin-bottom: 4px; }
 
 .br-actions { flex: none; flex-wrap: nowrap; align-items: center; }
 .br-choice { flex: 1; min-width: 0; }
