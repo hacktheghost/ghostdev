@@ -1,0 +1,370 @@
+'use strict';
+// Agents of a crew that are no longer in use: when they are released, what holds them back, what
+// stays, and how they are woken. A "minute" of the crew settings lasts 100 ms here.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const P = require('path');
+const { createCrewBox, refusal, waitFor } = require('./helpers/orch-crew');
+const { fakeClis } = require('./helpers/fake-clis');
+
+const GRACE = 1000;             // the default ten minutes
+const LONG = { after: 600 };    // a minute of real time: nothing is released by itself meanwhile
+const clis = fakeClis({ conversations: true });
+const ENV = Object.assign({ GHOSTDEV_CREW_MINUTE_MS: '100', GHOSTDEV_CREW_MAX: '100' }, clis.env);
+let t;
+const ok = (promise) => t.ok(promise);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test.before(async () => { t = await createCrewBox('gdrel-', ENV); });
+test.after(async () => { await t.cleanup(); clis.remove(); });
+
+const sessionsOf = async (id) => (await t.ws(id)).sessions;
+const released = (id, name) => waitFor(async () => { const r = await t.row(id, name); return r.released && r.state === 'released' && r; }, { what: `${name} released` });
+const stays = async (id, name, ms = GRACE * 2) => {
+  await sleep(ms);
+  const r = await t.row(id, name);
+  assert.strictEqual(r.released, null, JSON.stringify(r.released));
+  return r;
+};
+const holds = (id, name, hold) => waitFor(async () => (await t.row(id, name)).releaseHold === hold, { what: `${name} held by ${hold}` });
+const release = (who, body) => t.agent(who, 'POST', '/agent/crew/release', body);
+const argv = (session) => JSON.parse(fs.readFileSync(P.join(t.box.fakeDir, `${session}.argv`), 'utf8'));
+
+// The stand-in for Claude Code has had its first turn: there is a conversation to continue.
+const said = (session) => waitFor(async () => (await t.get('/sessions')).some((s) => s.name === session && s.state === 'input') &&
+  (t.app().server.app.parts.launches.get(session) || {}).turned, { what: 'its first turn' });
+
+// A mission with a lead and a builder that has reported.
+async function finished(settings, fields) {
+  const crew = await t.squad(settings ? { release: settings } : {}, fields);
+  const { mission, lead } = await t.assign(crew);
+  const given = await t.hand(lead, 'builder', `piece ${Math.random()}`);
+  if (fields) await said(given.who.session);
+  await ok(t.report(given.who, 'built it', { uncommitted: true }));
+  return { crew, mission, lead, builder: given.who, task: given.task };
+}
+
+test('the setting: defaults, also for crews without one; validated; kept by other changes', async () => {
+  const crew = await t.squad();
+  assert.deepStrictEqual(crew.release, { after: 10, leadAfter: 30, archiveHelpers: true, archiveMembers: false });
+  const set = await ok(t.post('/crews/update', { id: crew.id, release: { after: null, archiveMembers: true } }));
+  assert.deepStrictEqual(set.release, { after: null, leadAfter: 30, archiveHelpers: true, archiveMembers: true });
+  assert.deepStrictEqual((await ok(t.post('/crews/update', { id: crew.id, name: 'Other' }))).release, set.release);
+  for (const after of [-1, 1.5, 1441, '10']) refusal(await t.post('/crews/update', { id: crew.id, release: { after } }), 400, 'crew.range');
+  refusal(await t.post('/crews/update', { id: crew.id, release: { archiveHelpers: 1 } }), 400, 'crew.boolean');
+  refusal(await t.post('/crews/update', { id: crew.id, release: 'never' }), 400, 'crew.release');
+});
+
+test('a member that has reported is released after the grace; everything but the session stays', async () => {
+  const { crew, mission, lead, builder } = await finished();
+  fs.writeFileSync(P.join(builder.path, 'left.txt'), 'not committed\n');
+  const at = Date.now();
+  const row = await released(mission.id, 'builder');
+  assert.ok(row.released.at - at > GRACE * 0.6, 'not before the grace');
+  assert.strictEqual(row.released.rule, 'idle');
+  assert.strictEqual(row.released.uncommitted, 1);
+  assert.strictEqual(row.released.sessions, 1);
+  assert.strictEqual(row.agentRunning, false);
+  const ws = await t.ws(builder.id);
+  assert.deepStrictEqual([ws.status, ws.sessions], ['ready', []]);
+  assert.strictEqual(fs.readFileSync(P.join(builder.path, 'left.txt'), 'utf8'), 'not committed\n');
+  assert.ok((await t.get('/sessions')).some((s) => s.name === lead.session), 'the lead stays while the mission is open');
+  const [entry] = await t.activity(mission.id, 'released');
+  assert.strictEqual(entry.member.name, 'builder');
+  assert.strictEqual(entry.rule, 'idle');
+  const told = await t.message(lead, 'crew.released');
+  assert.match(told.body, /"builder" was released.*Uncommitted files stay in the workspace \(builder: 1\)/);
+  assert.strictEqual((await t.mission(mission.id)).limits.active, 1, 'only the lead counts');
+  assert.strictEqual((await t.mission(mission.id)).status, 'running');
+  assert.strictEqual(crew.release.after, 10);
+  assert.ok(!(await t.get('/sessions/restore')).pending.some((p) => p.workspaceId === builder.id), 'it is not offered as a lost session');
+});
+
+test('writing to it starts the grace again', async () => {
+  const { mission, builder } = await finished();
+  await sleep(GRACE * 0.6);
+  const at = Date.now();
+  await ok(t.post('/messages/send', { to: builder.id, body: 'well done' }));
+  const row = await released(mission.id, 'builder');
+  assert.ok(row.released.at - at >= GRACE * 0.9, `${row.released.at - at} ms after the message`);
+});
+
+test('never: nobody is released by itself, not even at the end; at once: right after the report', async () => {
+  const never = await finished({ after: null, leadAfter: null });
+  await stays(never.mission.id, 'builder', GRACE * 1.5);
+  await ok(t.report(never.lead, 'all done'));
+  await stays(never.mission.id, 'builder', 700);
+  assert.strictEqual((await sessionsOf(never.builder.id)).length, 1);
+  await waitFor(async () => (await t.mission(never.mission.id)).members.filter((r) => r.idleSince).length === 2, { what: 'both idle' });
+  const all = await ok(t.post('/crews/missions/release', { id: never.mission.id, which: 'all' }));
+  assert.deepStrictEqual([all.released.length, all.kept], [2, []]);
+  assert.strictEqual((await sessionsOf(never.builder.id)).length, 0);
+
+  const now = await finished({ after: 0 });
+  await released(now.mission.id, 'builder');
+});
+
+test('not while: open work, a turn, a question of its own, work of a colleague, a draft of the user', async () => {
+  const crew = await t.squad({ release: { after: 2 } });
+  const { mission, lead } = await t.assign(crew);
+  const builder = (await t.hand(lead, 'builder', 'a piece')).who;
+  await stays(mission.id, 'builder', 800);
+  assert.strictEqual((await t.row(mission.id, 'builder')).releaseHold, 'work');
+
+  // It waits for its helper.
+  const spawned = await ok(t.agent(builder, 'POST', '/agent/crew/spawn', { brief: 'a helper piece' }));
+  const helper = await t.who(spawned.ws);
+  await t.box.terminal.type(builder.session, 'busy:4 go on');
+  await waitFor(async () => (await t.row(mission.id, 'builder')).state === 'busy', { what: 'busy' });
+  await ok(t.report(helper, 'helped', { uncommitted: true }));
+  // It asks the user, and reports.
+  const asked = await ok(t.agent(builder, 'POST', '/agent/msg/send', { to: 'human', body: 'Red or blue?' }));
+  assert.ok(asked);
+  await ok(t.report(builder, 'done', { uncommitted: true }));
+  await released(mission.id, spawned.to.name);
+  await holds(mission.id, 'builder', 'question');
+  await stays(mission.id, 'builder', 800);
+  await ok(t.post('/messages/send', { to: builder.id, body: 'Red.' }));
+  await released(mission.id, 'builder');
+
+  // A question to the lead after its report.
+  const tester = (await t.hand(lead, 'tester', 'test it')).who;
+  await ok(t.report(tester, 'tested', { uncommitted: true }));
+  await ok(t.agent(tester, 'POST', '/agent/msg/send', { to: lead.id, body: 'Shall I also test the other one' }));
+  await holds(mission.id, 'tester', 'question');
+  await stays(mission.id, 'tester', 600);
+  await ok(t.agent(lead, 'POST', '/agent/msg/send', { to: tester.id, body: 'No.' }));
+  await released(mission.id, 'tester');
+});
+
+test('not while something is typed there and not sent', async () => {
+  const { mission, builder } = await finished({ after: 5 }, { builder: { agent: 'claude' } });
+  await waitFor(async () => (await t.get('/sessions')).find((s) => s.name === builder.session && s.state === 'input'), { what: 'the prompt' });
+  await ok(t.post('/sessions/send', { s: builder.session, text: 'half a sentence', enter: false }));
+  await holds(mission.id, 'builder', 'draft');
+  await stays(mission.id, 'builder', 1000);
+  assert.strictEqual((await sessionsOf(builder.id)).length, 1);
+});
+
+test('not while a check of its work runs', async () => {
+  await ok(t.post('/checks/save', { project: t.project.id, name: 'slow', command: 'sleep 3' }));
+  try {
+    const { mission, builder } = await finished({ after: 2 });
+    await ok(t.agent(builder, 'POST', '/agent/checks/run', { name: 'slow' }));
+    await holds(mission.id, 'builder', 'check');
+    await released(mission.id, 'builder');
+    const run = (await t.get(`/checks/status?ws=${builder.id}`)).checks.find((c) => c.name === 'slow').last;
+    assert.ok(run && run.status === 'passed', JSON.stringify(run));
+  } finally {
+    for (const c of (await t.get(`/checks?project=${t.project.id}`)).checks) await ok(t.post('/checks/delete', { project: t.project.id, id: c.id }));
+  }
+});
+
+test('delegating again wakes it in the same conversation; one released does not count against the starts', async () => {
+  const { crew, mission, lead, builder } = await finished({ after: 0 }, { builder: { agent: 'claude' } });
+  await released(mission.id, 'builder');
+  await ok(t.post('/crews/update', { id: crew.id, release: LONG }));
+  const spawns = (await t.mission(mission.id)).spawns;
+  const again = await t.hand(lead, 'builder', 'another piece', { title: 'Second' });
+  assert.strictEqual(again.ws, builder.id, 'the same workspace');
+  assert.strictEqual((await t.mission(mission.id)).spawns, spawns);
+  await waitFor(() => fs.existsSync(P.join(t.box.fakeDir, `${again.who.session}.argv`)), { what: 'its command line' });
+  const args = argv(again.who.session);
+  assert.match(args[args.indexOf('--resume') + 1], /^[0-9a-f-]{36}$/);
+  assert.match(args[args.length - 1], /session had been closed/);
+  const [woken] = await t.activity(mission.id, 'woken');
+  assert.deepStrictEqual([woken.member.name, woken.by.name, woken.how, woken.task], ['builder', 'lead', 'conversation', again.task.id]);
+  const row = await t.row(mission.id, 'builder');
+  assert.strictEqual(row.released, null);
+  assert.strictEqual(row.agentRunning, true);
+  await ok(t.report(again.who, 'second done', { uncommitted: true }));
+});
+
+test('without a conversation to continue it is told what it had done', async () => {
+  const { mission, lead, builder, task } = await finished({ after: 0 });
+  await released(mission.id, 'builder');
+  const again = await t.hand(lead, 'builder', 'another piece');
+  assert.strictEqual(again.ws, builder.id);
+  const prompt = await t.prompt(again.who);
+  assert.match(prompt, /What you did here before:/);
+  assert.ok(prompt.includes(`${task.id} "`) && prompt.includes('built it'), prompt);
+  assert.match(prompt, /another piece/);
+  assert.strictEqual((await t.activity(mission.id, 'woken'))[0].how, 'briefing');
+});
+
+test('waking takes a slot of the crew', async () => {
+  const crew = await t.squad({ limits: { maxActive: 2, maxDepth: 2 }, release: { after: 0 } });
+  const { mission, lead } = await t.assign(crew);
+  const builder = (await t.hand(lead, 'builder', 'a piece')).who;
+  refusal(await t.delegate(lead, 'tester', 'too many'), 409, 'crew.limit.active');
+  await ok(t.report(builder, 'done', { uncommitted: true }));
+  await released(mission.id, 'builder');
+  await t.hand(lead, 'tester', 'now there is room');
+  refusal(await t.delegate(lead, 'builder', 'more'), 409, 'crew.limit.active');
+  refusal(await t.post('/crews/members/wake', { id: mission.id, ws: builder.id }), 409, 'crew.limit.active');
+  assert.ok((await t.row(mission.id, 'builder')).released);
+});
+
+test('the lead releases by name, the finished ones, or all; nobody else may; work is cancelled only by force', async () => {
+  const crew = await t.squad({ release: LONG });
+  const { mission, lead } = await t.assign(crew);
+  const builder = (await t.hand(lead, 'builder', 'a piece')).who;
+  const given = await t.hand(lead, 'tester', 'test it');
+  refusal(await release(builder, { to: 'tester' }), 409, 'crew.notLead');
+  refusal(await release(lead, { to: 'nobody' }), 404, 'crew.notStarted');
+  refusal(await release(lead, { to: 'lead' }), 409, 'crew.self');
+  refusal(await release(lead, { which: 'some' }), 400, 'crew.releaseWhich');
+  refusal(await release(lead, {}), 400, 'field.required');
+  assert.strictEqual(refusal(await release(lead, { to: 'builder' }), 409, 'crew.stillNeeded').params.reason, 'work');
+
+  await ok(t.report(builder, 'done', { uncommitted: true }));
+  await waitFor(async () => (await t.row(mission.id, 'builder')).idleSince, { what: 'idle' });
+  const some = await ok(release(lead, { which: 'finished' }));
+  assert.deepStrictEqual(some.released.map((r) => r.name), ['builder']);
+  assert.deepStrictEqual(some.kept.map((r) => [r.name, r.reason]), [['tester', 'work']]);
+  assert.strictEqual((await t.activity(mission.id, 'released'))[0].by.name, 'lead');
+  assert.ok(!(await t.get('/messages?limit=500')).some((m) => m.code === 'crew.released' && m.recipients.some((r) => r.id === lead.id)), 'it did it itself');
+
+  assert.deepStrictEqual((await ok(release(lead, { which: 'all' }))).kept.map((r) => r.reason), ['work']);
+  const all = await ok(release(lead, { which: 'all', force: true }));
+  assert.deepStrictEqual(all.released.map((r) => r.name), ['tester']);
+  assert.strictEqual((await t.mission(mission.id)).delegations.find((d) => d.task.id === given.task.id || d.task === given.task.id).state, 'cancelled');
+  assert.strictEqual((await t.mission(mission.id)).status, 'running');
+  assert.strictEqual(refusal(await release(lead, { to: 'tester' }), 409, 'crew.stillNeeded').params.reason, 'released');
+
+  // Nobody reads a direct message to a closed session.
+  refusal(await t.agent(lead, 'POST', '/agent/msg/send', { to: builder.id, body: 'hello?' }), 409, 'message.released');
+  // Everyone else is still reached.
+  refusal(await t.agent(lead, 'POST', '/agent/crew/say', { body: 'anyone?' }), 409, 'crew.noRecipients');
+});
+
+test('the user releases and wakes; a message of the user wakes too', async () => {
+  const { mission, lead, builder } = await finished(LONG, { builder: { agent: 'claude' } });
+  await waitFor(async () => (await t.row(mission.id, 'builder')).idleSince, { what: 'idle' });
+  const out = await ok(t.post('/crews/members/release', { id: mission.id, ws: builder.id }));
+  assert.deepStrictEqual(out.released.map((r) => r.name), ['builder']);
+  assert.strictEqual((await sessionsOf(builder.id)).length, 0);
+  assert.match((await t.message(lead, 'crew.released')).body, /released by the user/);
+  assert.strictEqual(refusal(await t.post('/crews/members/release', { id: mission.id, ws: lead.id }), 409, 'crew.stillNeeded').params.reason, 'lead');
+
+  await ok(t.post('/crews/members/wake', { id: mission.id, ws: builder.id }));
+  let ws = await t.ws(builder.id);
+  assert.strictEqual(ws.sessions.length, 1);
+  await waitFor(() => fs.existsSync(P.join(t.box.fakeDir, `${ws.sessions[0]}.argv`)), { what: 'its command line' });
+  assert.ok(argv(ws.sessions[0]).includes('--resume'));
+  refusal(await t.post('/crews/members/wake', { id: mission.id, ws: builder.id }), 409, 'crew.awake');
+
+  await waitFor(async () => (await t.row(mission.id, 'builder')).idleSince, { what: 'idle again' });
+  await ok(t.post('/crews/members/release', { id: mission.id, ws: builder.id, force: true }));
+  await ok(t.post('/messages/send', { to: builder.id, body: 'one more thing' }));
+  ws = await waitFor(async () => { const w = await t.ws(builder.id); return w.sessions.length && w; }, { what: 'woken by the message' });
+  await waitFor(async () => (await t.get('/messages?limit=500')).find((m) => m.body === 'one more thing').recipients[0].deliveredAt, { what: 'the message typed in' });
+});
+
+test('the end of a mission releases everybody, the lead after its own grace, and archives merged helpers', async () => {
+  const crew = await t.squad({ release: { after: LONG.after, leadAfter: 20 } });
+  const { mission, lead } = await t.assign(crew);
+  const builder = (await t.hand(lead, 'builder', 'a piece')).who;
+  const merged = await t.who((await ok(t.agent(lead, 'POST', '/agent/crew/spawn', { brief: 'merged help' }))).ws);
+  const open = await t.who((await ok(t.agent(lead, 'POST', '/agent/crew/spawn', { brief: 'unmerged help' }))).ws);
+  const dirty = await t.who((await ok(t.agent(lead, 'POST', '/agent/crew/spawn', { brief: 'dirty help' }))).ws);
+  t.commit(builder, 'b.txt');
+  t.commit(merged, 'm.txt');
+  t.commit(open, 'o.txt');
+  t.commit(dirty, 'd.txt');
+  fs.writeFileSync(P.join(dirty.path, 'left.txt'), 'x');
+  for (const who of [builder, merged, open, dirty]) await ok(t.report(who, 'done', { uncommitted: true }));
+  for (const who of [builder, merged, dirty]) t.box.git(lead.path, 'merge', '-q', '--no-edit', who.branch);
+
+  await ok(t.report(lead, 'finished'));
+  const view = await waitFor(async () => { const m = await t.mission(mission.id); return m.members.filter((r) => r.released).length >= 4 && m; }, { what: 'everybody released' });
+  assert.strictEqual(view.status, 'done');
+  assert.ok((await sessionsOf(lead.id)).length === 1, 'the lead has its own grace');
+  await waitFor(async () => (await t.ws(merged.id)).status === 'archived', { what: 'the merged helper archived' });
+  assert.ok(fs.existsSync(P.join(merged.path, 'm.txt')), 'archiving keeps the folder');
+  assert.strictEqual((await t.ws(open.id)).status, 'ready', 'unmerged work stays');
+  assert.strictEqual((await t.ws(dirty.id)).status, 'ready', 'uncommitted work stays');
+  assert.strictEqual((await t.ws(builder.id)).status, 'ready', 'named members stay by default');
+  assert.strictEqual((await t.row(mission.id, 'builder')).merged, true);
+  assert.deepStrictEqual((await t.activity(mission.id, 'archived')).map((e) => e.member.ws), [merged.id]);
+
+  await released(mission.id, 'lead');
+  assert.strictEqual((await t.mission(mission.id)).sessionsClosed, 5);
+  assert.strictEqual((await sessionsOf(lead.id)).length, 0);
+
+  // What the user starts there afterwards is the user's.
+  await ok(t.post('/workspaces/terminal', { id: builder.id, agent: 'fake' }));
+  await sleep(1500);
+  assert.strictEqual((await sessionsOf(builder.id)).length, 1);
+});
+
+test('a stopped mission: who works gets to write its summary; resuming wakes who has open work', async () => {
+  const crew = await t.squad({ release: { after: LONG.after } });
+  const { mission, lead } = await t.assign(crew);
+  const builder = (await t.hand(lead, 'builder', 'a piece')).who;
+  await ok(t.post('/crews/missions/stop', { id: mission.id }));
+  await ok(t.report(builder, 'got half way'));
+  await released(mission.id, 'builder');
+  assert.strictEqual((await t.row(mission.id, 'builder')).summary, 'got half way');
+  await ok(t.post('/crews/missions/resume', { id: mission.id }));
+  const row = await t.row(mission.id, 'builder');
+  assert.strictEqual(row.released, null);
+  assert.strictEqual((await sessionsOf(builder.id)).length, 1);
+  assert.strictEqual((await t.mission(mission.id)).delegations[0].state, 'open');
+  await ok(t.post('/crews/missions/stop', { id: mission.id }));
+});
+
+test('a mission removed from the list leaves no session behind', async () => {
+  const { mission, lead, builder } = await finished({ after: LONG.after, leadAfter: 5 });
+  await ok(t.post('/crews/missions/stop', { id: mission.id }));
+  await ok(t.post('/crews/missions/remove', { id: mission.id }));
+  for (const who of [builder, lead]) {
+    await waitFor(async () => !(await sessionsOf(who.id)).length, { what: 'the session closed' });
+    assert.strictEqual((await t.ws(who.id)).status, 'ready');
+  }
+});
+
+test('a server restart during the grace and after a release', async () => {
+  const during = await finished({ after: 40 });
+  const after = await finished({ after: 0 });
+  await released(after.mission.id, 'builder');
+  await waitFor(async () => (await t.row(during.mission.id, 'builder')).idleSince, { what: 'idle' });
+  await t.restart();
+  assert.ok((await t.row(after.mission.id, 'builder')).released);
+  assert.strictEqual((await t.mission(after.mission.id)).status, 'running');
+  await released(during.mission.id, 'builder');
+  // It can still be woken.
+  await t.hand(after.lead, 'builder', 'after the restart');
+});
+
+test('after a reboot, who had finished is released and not offered to be resumed', async () => {
+  const { mission, lead, builder } = await finished(LONG);
+  await waitFor(async () => (await t.row(mission.id, 'builder')).idleSince, { what: 'idle' });
+  await t.app().close();
+  await t.box.terminal.killAll();
+  await t.restart().catch(async () => {});
+  const row = await released(mission.id, 'builder');
+  assert.strictEqual(row.released.rule, 'ended');
+  const { pending } = await t.get('/sessions/restore');
+  assert.ok(!pending.some((p) => p.workspaceId === builder.id), JSON.stringify(pending));
+  assert.ok(pending.some((p) => p.workspaceId === lead.id), 'the lead of an open mission is');
+});
+
+test('not in use: what the list shows, and closing from it', async () => {
+  const { mission, lead, builder } = await finished(LONG);
+  const plain = await t.make('plain');
+  const row = async (session, minutes = '') => (await t.get(`/sessions/unused?minutes=${minutes}`)).sessions.find((s) => s.session === session);
+  const own = await waitFor(() => row(builder.session), { what: 'the finished member listed' });
+  assert.deepStrictEqual([own.why, own.mission, own.member], ['finished', mission.id, 'builder']);
+  assert.ok(own.closesAt > Date.now());
+  assert.strictEqual(await row(lead.session), undefined, 'the lead of an open mission is in use');
+  assert.strictEqual(await row(plain.session), undefined, 'an agent that has just started is in use');
+
+  const out = await ok(t.post('/sessions/unused/close', { sessions: [builder.session, lead.session, plain.session, 'nothing'] }));
+  assert.deepStrictEqual(out.closed, [builder.session]);
+  assert.deepStrictEqual(out.skipped.map((s) => s.reason), ['inUse', 'inUse', 'inUse']);
+  assert.ok((await t.row(mission.id, 'builder')).released, 'a member is released, so that it can be woken');
+  assert.strictEqual((await sessionsOf(plain.id)).length, 1);
+  assert.strictEqual((await t.post('/sessions/unused/close', { sessions: [] })).status, 400);
+});

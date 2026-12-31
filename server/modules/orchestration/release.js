@@ -140,7 +140,7 @@ function createRelease(ctx) {
     if (lead && !over(m)) return no('mission');
     const held = sessionHold(own);
     const patient = (from, rule, extra = null) => {
-      const hold = held || extra || (messages.counts(entry.ws).queued > 0 ? 'message' : app.inUse.of(entry.ws) ? 'check' : null);
+      const hold = extra || held || (messages.counts(entry.ws).queued > 0 ? 'message' : app.inUse.of(entry.ws) ? 'check' : null);
       if (hold) return no(hold);
       const heard = talk(m, entry, Infinity).last;
       return { due: Math.max(from, entry.idleSince || now, heard, entry.wokenAt || 0) + minutes * minuteMs, hold: null, rule };
@@ -185,7 +185,7 @@ function createRelease(ctx) {
       // Notices about work it no longer has are not read out to it when it is woken.
       messages.mark((x, r) => r.id === id && (x.code === 'crew.cancelled' || x.code === 'crew.stop'), { readAt: Date.now() });
       // Nothing to tell of agents that had ended long before this mission was looked at.
-      if (ended || rule !== 'mission') log(m, 'released', { member: ref(m, id), by: ref(m, by), rule, sessions: ended, uncommitted });
+      if (missions.peek(m.id) && (ended || rule !== 'mission')) log(m, 'released', { member: ref(m, id), by: ref(m, by), rule, sessions: ended, uncommitted });
       stale.set(m.id, 0);
       if (missions.peek(m.id)) missions.touch(m);
       return entry.released;
@@ -203,6 +203,11 @@ function createRelease(ctx) {
 
   // ---- the look --------------------------------------------------------------
 
+  // Words the user has typed there and not sent.
+  async function drafted(own) {
+    for (const s of own) if (await app.sessions.draft(s.name)) return true;
+    return false;
+  }
   const pendingRelease = (m) => m.agents.filter((a) => a.ws && !releasing.has(a.ws) && !waking.has(a.ws));
 
   async function look() {
@@ -233,7 +238,8 @@ function createRelease(ctx) {
         const own = sessionsOf(m, entry, list);
         if (noteIdle(entry, own, now)) dirty = shown = true;
         if (remember(entry, own)) dirty = true;
-        const v = judge(m, entry, own, now);
+        let v = judge(m, entry, own, now);
+        if (v.due !== null && v.due <= now && !v.now && await drafted(own)) v = { due: null, hold: 'draft', rule: null };
         const before = verdicts.get(entry.ws);
         verdicts.set(entry.ws, { due: v.due, hold: v.hold });
         if (!before || before.due !== v.due || before.hold !== v.hold) shown = true;
@@ -257,10 +263,7 @@ function createRelease(ctx) {
   async function releaseDue(m, entries) {
     const done = await Promise.all(entries.map(async (entry) => {
       try {
-        // Words the user has typed there and not sent hold it back; so does anything new since.
-        for (const s of sessionsOf(m, entry, await app.sessions.list())) {
-          if (await app.sessions.draft(s.name)) { verdicts.set(entry.ws, { due: null, hold: 'draft' }); return null; }
-        }
+        // Anything new since the look.
         const own = sessionsOf(m, entry, await app.sessions.list());
         if (stopped || entry.released || releasing.has(entry.ws) || waking.has(entry.ws) || !missions.peek(m.id)) return null;
         noteIdle(entry, own, Date.now());
@@ -285,7 +288,7 @@ function createRelease(ctx) {
         const since = Math.max(x.over, ...own.map((s) => s.since || 0));
         if (sessionHold(own) || messages.counts(x.ws).queued) continue;
         if (since + x.minutes * minuteMs > now) { wait(since + x.minutes * minuteMs); continue; }
-        if ((await Promise.all(own.map((s) => app.sessions.draft(s.name)))).some(Boolean)) continue;
+        if (await drafted(own)) continue;
       }
       if (!gone) {
         const results = await Promise.all(own.map((s) => app.sessions.end(s.name, { onlyIdle: x.lead })

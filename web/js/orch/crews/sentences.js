@@ -29,12 +29,17 @@ export function refName(ref, x) {
 const BRIEF_KINDS = {
   'crew.task': 'or_cmTask', 'crew.report': 'or_cmReport', 'crew.blocked': 'or_cmBlocked', 'crew.memberLost': 'or_cmLost',
   'crew.approved': 'or_cmApproved', 'crew.denied': 'or_cmDenied', 'crew.cancelled': 'or_cmCancelled',
-  'crew.stop': 'or_cmStop', 'crew.resume': 'or_cmResume',
+  'crew.stop': 'or_cmStop', 'crew.resume': 'or_cmResume', 'crew.released': 'or_cmReleased',
 };
 export const BRIEF_KEYS = Object.values(BRIEF_KINDS);
 
 const STATE_KEY = (s) => 'or_cs_' + (s ? String(s).replace('-', '_') : 'unknown');
 const word = (x, key, raw) => (x.has(key) ? x.t(key) : String(raw));
+
+export const RELEASE_RULES = { idle: 'or_crwIdle', mission: 'or_crwMission', ended: 'or_crwEnded', lead: 'or_crwLead', user: 'or_crwUser' };
+/** Why an agent was released, in words. */
+export const releaseWhy = (rule, x) => (Object.prototype.hasOwnProperty.call(RELEASE_RULES, rule) ? x.t(RELEASE_RULES[rule]) : '');
+export const RELEASE_KEYS = Object.values(RELEASE_RULES);
 
 export function sentence(item, x) {
   const e = item.entry;
@@ -100,6 +105,12 @@ export function sentence(item, x) {
       const vars = { member: who(e.member), title: title(e.task) };
       return out(x.t(e.type === 'lost' ? 'or_caLost' : 'or_caCancelled', vars), reasonWords(e.reason, x), e.type === 'lost' ? 'error' : '');
     }
+    case 'released':
+      return out(x.t('or_caReleased', { member: who(e.member) }), [releaseWhy(e.rule, x), e.uncommitted ? x.t(e.uncommitted === 1 ? 'or_crDirtyOne' : 'or_crDirty', { n: e.uncommitted }) : ''].filter(Boolean).join(' · '));
+    case 'woken':
+      return out(x.t('or_caWoken', { member: who(e.member), by: who(e.by) }), x.t(e.how === 'conversation' ? 'or_crwSame' : 'or_crwBriefed'));
+    case 'archived':
+      return out(x.t('or_caArchived', { member: who(e.member) }), e.branch);
     case 'lead-gone':
       return out(x.t('or_caLeadGone', { member: who(e.member) }), '', 'error');
     default:

@@ -11,6 +11,7 @@ import { assign, openCrews } from './home.js';
 import { openCrewEditor } from './editor.js';
 import { openOffice } from './office.js';
 import { isOpenMission } from './model.js';
+import { openUnused, startUnused, unusedCount } from './unused.js';
 
 export const crewCommands = () => [
   ...[...data.missions.values()].map((m) => ({ id: 'or:mission:' + m.id, group: 'project', title: t('or_crOfficeOf', { title: m.title }), subtitle: m.crewName, icon: 'or-crew', run: () => openOffice(m.id) })),
@@ -25,6 +26,7 @@ export function initCrews() {
     { id: 'or.crews', title: () => t('or_crCmdCrews'), icon: 'or-crew', run: () => openCrews(), when: supported },
     { id: 'or.crew.new', title: () => t('or_crNew'), icon: 'or-crew', run: () => openCrewEditor(), when: supported },
     { id: 'or.crew.assign', title: () => t('or_crAssignMission'), icon: 'or-crew', run: () => assign(), when: () => supported() && !!store.projects().length },
+    { id: 'or.unused', title: () => t('or_unCmd'), icon: 'or-moon', run: openUnused, when: supported, side: () => unusedCount() > 0, badge: unusedCount },
     { id: 'or.office', title: () => t('or_crCmdOffice'), icon: 'or-crew', run: () => openOffice(open().id), when: () => !!open() },
   );
   sidebar.menuExtensions.project.push((row) => (row.id === 'folders' ? [] : [
@@ -38,4 +40,5 @@ export function initCrews() {
     return true;
   });
   data.start();
+  startUnused();
 }

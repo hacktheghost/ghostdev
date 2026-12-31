@@ -14,6 +14,7 @@ const TOOLS = [
   ['fg.issues', 'toolIssues'],
   ['or.automations', 'toolAutomations'],
   ['harness.open', 'toolAgentSetup'],
+  ['or.unused', 'toolUnused'],
 ];
 
 let closeDrawer = () => {};
@@ -25,9 +26,11 @@ function renderNow() {
   const buttons = [];
   for (const [id, label] of TOOLS) {
     const command = COMMANDS.find((c) => c.id === id);
-    if (!command || !applies(command)) continue;
+    // `side`: worth a place here only at times; `badge`: a number beside it.
+    if (!command || !applies(command) || (command.side && !command.side())) continue;
+    const n = command.badge ? command.badge() : 0;
     buttons.push(h('button', { type: 'button', class: 'side-tool', title: command.title(), onclick: () => { closeDrawer(); command.run(); } },
-      icon(command.icon), h('span', { text: t(label) })));
+      icon(command.icon), h('span', { text: t(label) }), n ? h('span', { class: 'side-tool-n', text: n > 99 ? '99+' : String(n) }) : null));
   }
   root.replaceChildren(...buttons);
   root.hidden = !buttons.length;

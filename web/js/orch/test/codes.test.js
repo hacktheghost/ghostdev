@@ -55,6 +55,8 @@ const CONTRACT = {
   'crew.cannotSpawn': {}, 'crew.limit.active': { max: 3 }, 'crew.limit.global': { max: 3 }, 'crew.limit.depth': { max: 3 }, 'crew.limit.spawns': { max: 3 },
   'crew.limit.tasks': { max: 3 }, 'crew.duplicate': {}, 'crew.self': {}, 'crew.loop': { name: 'x' }, 'crew.noTask': {},
   'crew.uncommitted': { count: 2 }, 'crew.openDelegations': {}, 'crew.noRecipients': {}, 'crew.memberGone': {}, 'crew.noMember': { to: 'x' },
+  'crew.release': {}, 'crew.releaseRate': { retryAfter: 5 }, 'crew.releaseWhich': {}, 'crew.notLead': {}, 'crew.notStarted': {}, 'crew.awake': { name: 'x' },
+  'crew.stillNeeded': { name: 'x', reason: 'work' }, 'message.released': { name: 'x' }, 'session.badList': { max: 3 },
   'crew.rate': { retryAfter: 5 }, 'message.toHuman': {}, 'message.idsRequired': {}, 'files.disabled': {}, 'files.readOnly': {},
   'files.fetchDisabled': {}, 'server.internal': {}, 'request.aborted': {}, 'request.crossSite': {}, 'request.header': {},
   'request.notFound': {}, 'request.method': {}, 'request.tooManyStreams': {}, 'session.badName': {}, 'session.tmuxUnavailable': {}, 'session.backendUnavailable': {},

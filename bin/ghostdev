@@ -43,6 +43,11 @@ const HELP = `usage: ghostdev <command> [options]
   in a crew mission:
   crew                            the mission, your crew (state, branch, task) and the limits
   crew say <TEXT>                 one message to everyone on the mission
+  crew release <NAME>|--finished|--all [--force]
+                                  (lead) close the session of who you no longer need. Workspace,
+                                  branch and report stay; delegating to it again wakes it.
+                                  --all leaves out who is at work; --force does not, and cancels
+                                  their open work
   delegate <member|role> <BRIEF> [--title T] [--depends ID,ID] [--from-base]
                                   give a subtask to a crew member, in its own workspace; its
                                   branch starts from your last commit (--from-base: from the
@@ -170,7 +175,7 @@ exit status: 0 ok, 1 server error, 2 usage, 3 not authorised or not in a workspa
 
 const EXIT = { SERVER: 1, USAGE: 2, AUTH: 3, MISSING: 4, CONFLICT: 5, RATE: 6, UNREACHABLE: 7, DECLINED: 8, WAITING: 9 };
 const BOOLEANS = new Set(['json', 'help', 'unread', 'peek', 'mine', 'gate', 'from-base', 'uncommitted', 'force',
-  'new', 'interactive', 'all', 'double', 'right', 'accept', 'append', 'submit', 'full', 'optional', 'wait', 'no-wait', 'write']);
+  'new', 'interactive', 'all', 'double', 'right', 'accept', 'append', 'submit', 'full', 'optional', 'wait', 'no-wait', 'write', 'finished']);
 const VALUES = new Set(['body', 'depends', 'status', 'title', 'agent', 'model', 'task', 'timeout', 'name', 'lines', 'reason', 'ref', 'size', 'max', 'id']);
 const MULTI = new Set(['file']);
 const COMMANDS = ['status', 'peers', 'task', 'msg', 'inbox', 'notify', 'crew', 'delegate', 'spawn', 'report', 'check', 'checks', 'browser', 'assistant', 'files', 'db', 'artifact'];
@@ -330,6 +335,28 @@ function printInbox(messages, unread) {
   }
 }
 
+const ago = (at) => {
+  const minutes = Math.max(0, Math.round((Date.now() - at) / 60000));
+  return minutes < 1 ? 'less than a minute' : minutes < 60 ? `${minutes} min` : minutes < 2880 ? `${Math.round(minutes / 60)} h` : `${Math.round(minutes / 1440)} days`;
+};
+const leftFiles = (n) => `${n} uncommitted file${n === 1 ? '' : 's'}`;
+// Since when a member is idle, or released.
+function inUse(m) {
+  if (m.released) return ` ${ago(m.released.at)} ago (delegate to it to wake it)${m.released.uncommitted ? `, ${leftFiles(m.released.uncommitted)} in its workspace` : ''}`;
+  if (!m.idleSince) return '';
+  return `, idle for ${ago(m.idleSince)}${m.releaseAt ? `, released in ${Math.max(1, Math.ceil((m.releaseAt - Date.now()) / 60000))} min` : ''}`;
+}
+
+const KEPT = {
+  work: 'has unfinished work', waiting: 'waits for work it delegated', busy: 'is in the middle of a turn', question: 'waits for an answer',
+  message: 'has a message on its way', check: 'has a check or a review running', released: 'was released already', starting: 'is being started', failed: 'could not be closed'
+};
+function printReleased(r) {
+  if (!r.released.length) out('nobody was released');
+  for (const m of r.released) out(`released ${line(m.name)}${m.branch ? ` (branch ${line(m.branch)} stays)` : ''}${m.uncommitted ? `: ${leftFiles(m.uncommitted)} stay in its workspace` : ''}`);
+  for (const m of r.kept) out(`kept ${line(m.name)}: it ${KEPT[m.reason] || 'is still needed'}`);
+}
+
 function printCrew(c) {
   const { mission, you, limits } = c;
   out(`mission ${mission.id}  ${line(mission.title)}  (${mission.status}${mission.paused ? ', crew paused' : ''})`);
@@ -338,7 +365,7 @@ function printCrew(c) {
     out(`limits: ${limits.active}/${limits.maxActive} agents at work, ${limits.spawns}/${limits.maxSpawns} started, you are at depth ${limits.depth}/${limits.maxDepth}`);
   }
   for (const m of c.members) {
-    out(`  ${line(m.name)} (${line(m.role)})  ${m.state ? m.state.replace('-', ' ') : 'unknown'}${m.branch ? `  branch ${line(m.branch)}` : ''}` +
+    out(`  ${line(m.name)} (${line(m.role)})  ${m.state ? m.state.replace('-', ' ') : 'unknown'}${inUse(m)}${m.branch ? `  branch ${line(m.branch)}` : ''}` +
       `${m.task ? `  task ${m.task.id} ${m.task.status}: ${line(m.task.title)}` : ''}`);
   }
   if (c.waiting.length) out(`you are waiting for:\n${c.waiting.map((w) => `  task ${w.task} from ${line(w.name)} (${w.state}): ${line(w.title)}`).join('\n')}`);
@@ -932,6 +959,12 @@ async function run(api, [command, ...words], flags) {
         const body = need((rest.length ? await textFrom(rest) : await readStdin()).trim(), 'the text');
         const sent = await api.post('/agent/crew/say', { body });
         return [sent, () => out(`sent to ${sent.recipients.length} crew member(s)`)];
+      }
+      if (words[0] === 'release') {
+        const to = words.slice(1).join(' ').trim() || undefined;
+        if ([to, flags.finished, flags.all].filter(Boolean).length !== 1) throw usage('say who: a name, --finished or --all');
+        const done = await api.post('/agent/crew/release', { to, which: flags.all ? 'all' : flags.finished ? 'finished' : undefined, force: !!flags.force }, SLOW_MS);
+        return [done, () => printReleased(done)];
       }
       only(words, 0);
       const crew = await api.get('/agent/crew');

@@ -16,6 +16,7 @@ import { openBoard, approveTask, rejectTask } from '../board.js';
 import * as data from './data.js';
 import { buildFeed, isOpenMission, mergeEntries } from './model.js';
 import { reasonWords, refName } from './sentences.js';
+import { keptKey } from '../codes.js';
 import { missionStatus, portrait, projectName, roleName } from './ui.js';
 import { closeView, openCrewView, retitle } from './views.js';
 import { createTeam } from './cards.js';
@@ -71,6 +72,13 @@ function officeView(root, id, key) {
     },
     diff: (row) => { if (there(row)) { wb.select(row.ws); panels.open('changes'); } },
     task: (taskId) => openBoard(data.missions.get(id)?.project, { task: taskId }),
+    mission: () => data.missions.get(id),
+    release: (row, el) => releaseOne(row, el),
+    wake: async (row, el) => {
+      el.disabled = true;
+      try { await data.wakeAgent(id, row.ws); toast(t('or_crWoke', { name: row.name })); } catch (e) { fail(e); }
+      el.disabled = false;
+    },
   });
   // The workspace of a member can be deleted while its card stays.
   const there = (row) => {
@@ -112,6 +120,35 @@ function officeView(root, id, key) {
     button_.disabled = false;
   }
 
+  // Close the session of one agent. One at work is asked about first: its task is cancelled.
+  async function releaseOne(row, el) {
+    fail(null);
+    el.disabled = true;
+    try {
+      await data.releaseAgents(id, { ws: row.ws });
+      toast(t('or_crReleased', { name: row.name }));
+    } catch (e) {
+      const forced = ['work', 'waiting', 'busy'].includes(e.params?.reason) && await askDialog({
+        title: t('or_crForceTitle', { name: row.name }), body: t(keptKey(e.params.reason)) + ' ' + t('or_crForceBody'), okLabel: t('or_crRelease'), danger: true,
+      });
+      if (forced) await data.releaseAgents(id, { ws: row.ws }, true).then(() => toast(t('or_crReleased', { name: row.name })), fail);
+      else if (!['work', 'waiting', 'busy'].includes(e.params?.reason)) fail(e);
+    }
+    el.disabled = false;
+  }
+  async function releaseMany(which, el) {
+    if (which === 'all' && !(await askDialog({ title: t('or_crReleaseAllTitle'), body: t('or_crReleaseAllBody'), okLabel: t('or_crReleaseAll') }))) return;
+    fail(null);
+    el.disabled = true;
+    try {
+      const { released, kept } = await data.releaseAgents(id, { which });
+      const said = released.length ? t(released.length === 1 ? 'or_crReleasedOne' : 'or_crReleasedN', { n: released.length }) : t('or_crReleasedNone');
+      const left = kept.map((k) => t('or_crKept', { name: k.name, why: t(keptKey(k.reason)) }));
+      toast([said, ...left].join(' '));
+    } catch (e) { fail(e); }
+    el.disabled = false;
+  }
+
   function paintActions(m) {
     const make = (label, name, kind, confirm) => {
       const el = button(label, () => act(name, el, confirm), { kind, needs: 'owner' });
@@ -120,10 +157,19 @@ function officeView(root, id, key) {
     };
     const list = [];
     if (m.rootTask) list.push(button(t('or_crOpenTask'), () => openBoard(m.project, { task: m.rootTask }), { icon: 'or-board' }));
+    const there = m.members.filter((r) => r.session && !r.released && !(r.lead && isOpenMission(m)));
+    const spare = there.filter((r) => r.releaseAt || r.releaseHold === 'never').length;
+    const many = (which, label) => {
+      const el = button(label, () => releaseMany(which, el), { needs: 'owner', title: t('or_crReleaseNote') });
+      el.dataset.act = 'release-' + which;
+      return el;
+    };
+    if (spare) list.push(many('finished', t('or_crReleaseFinished', { n: spare })));
+    if (there.length > spare) list.push(many('all', t('or_crReleaseAll')));
     if (isOpenMission(m)) list.push(make(t('or_crStop'), 'stop', 'danger', { title: t('or_crStopTitle', { title: m.title }), body: t('or_crStopBody'), okLabel: t('or_crStop'), danger: true }));
     if ((!isOpenMission(m) && m.status !== 'done') || (m.leadGone && isOpenMission(m))) list.push(make(t('or_crResume'), 'resume', 'primary'));
     if (!isOpenMission(m)) list.push(make(t('or_crRemove'), 'remove', 'danger', { title: t('or_crRemoveTitle', { title: m.title }), body: t('or_crRemoveBody'), okLabel: t('or_crRemove'), danger: true }));
-    const sig = JSON.stringify([m.status, m.leadGone, m.rootTask, t('or_crStop')]);
+    const sig = JSON.stringify([m.status, m.leadGone, m.rootTask, spare, there.length, t('or_crStop')]);
     if (actions.dataset.sig === sig) return;
     actions.dataset.sig = sig;
     actions.replaceChildren(...list);
@@ -131,7 +177,7 @@ function officeView(root, id, key) {
 
   function paintBanners(m) {
     const root_ = tasks.get(m.rootTask);
-    const sig = JSON.stringify([m.status, m.reason, m.paused, m.leadGone, m.summary, !!root_, t('or_crStop')]);
+    const sig = JSON.stringify([m.status, m.reason, m.paused, m.leadGone, m.summary, m.sessionsClosed, !!root_, t('or_crStop')]);
     if (banners.dataset.sig === sig) return;
     banners.dataset.sig = sig;
     const out = [];
@@ -148,7 +194,8 @@ function officeView(root, id, key) {
           button(t('or_approve'), () => approveTask(tasks.get(m.rootTask)), { kind: 'primary', icon: 'check', needs: 'editor' }),
           button(t('or_sendBack'), () => rejectTask(tasks.get(m.rootTask)), { icon: 'restore', needs: 'editor' }))));
     } else if (m.summary) {
-      out.push(h('section', { class: 'cr-result' }, h('h3', { text: t(m.status === 'done' ? 'or_crFinalReport' : 'or_crLastSummary') }), h('p', { class: 'cr-result-text', text: m.summary })));
+      out.push(h('section', { class: 'cr-result' }, h('h3', { text: t(m.status === 'done' ? 'or_crFinalReport' : 'or_crLastSummary') }), h('p', { class: 'cr-result-text', text: m.summary }),
+        m.sessionsClosed && !isOpenMission(m) ? h('p', { class: 'muted cr-closed', text: t(m.sessionsClosed === 1 ? 'or_crClosedOne' : 'or_crClosed', { n: m.sessionsClosed }) }) : null));
     }
     banners.replaceChildren(...out);
   }

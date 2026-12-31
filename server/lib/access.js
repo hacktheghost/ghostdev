@@ -93,7 +93,7 @@ const EDITOR = {
   // Who may end or start a session of a workspace may do it for the agent of a mission there too;
   // releasing a whole mission is the Owner's, like stopping it.
   'POST /crews/members/release': { b: { id: 'mission', ws: 'ws' } }, 'POST /crews/members/wake': { b: { id: 'mission', ws: 'ws' } },
-  'GET /sessions/unused': { open: true, ...{ only: (answer, view) => ({ ...answer, sessions: answer.sessions.filter((s) => view.ws(s.workspaceId)) }) } },
+  'GET /sessions/unused': { open: true, only: (answer, view) => ({ ...answer, sessions: answer.sessions.filter((s) => view.ws(s.workspaceId)) }) },
   'POST /sessions/unused/close': { open: true, b: {}, check(body, one) { for (const s of Array.isArray(body.sessions) ? body.sessions : [null]) one('session', s); } },
   'POST /workspaces/update': { b: { id: 'ws', parentId: 'ws?' } },
   'POST /workspaces/terminal': byId, 'POST /workspaces/retry': byId, 'POST /workspaces/archive': byId, 'POST /workspaces/restore': byId, 'POST /workspaces/delete': byId,

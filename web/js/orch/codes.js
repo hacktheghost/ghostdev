@@ -5,6 +5,11 @@
 
 const each = (values, x, prefix) => (Array.isArray(values) ? x.list(values.map((v) => (x.has(prefix + v) ? x.t(prefix + v) : String(v)))) : undefined);
 const none = () => ({});
+const KEPT = { work: 'or_ckpWork', waiting: 'or_ckpWaiting', busy: 'or_ckpBusy', question: 'or_ckpQuestion', message: 'or_ckpMessage', check: 'or_ckpCheck', starting: 'or_ckpStarting', lead: 'or_ckpLead', released: 'or_ckpReleased' };
+export const KEPT_KEYS = [...Object.values(KEPT), 'or_ckpOther'];
+/** Why an agent was not released, by the reason the server gives. */
+export const keptKey = (reason) => (Object.prototype.hasOwnProperty.call(KEPT, reason) ? KEPT[reason] : 'or_ckpOther');
+
 const pick = (...names) => (p) => Object.fromEntries(names.map((n) => [n, p[n]]));
 
 // A cron refusal names the part of the expression: minute, hour, day-of-month...
@@ -115,7 +120,9 @@ const RULES = {
   'crew.limit.depth': pick('max'), 'crew.limit.spawns': pick('max'), 'crew.limit.tasks': pick('max'), 'crew.duplicate': none,
   'crew.self': none, 'crew.loop': pick('name'), 'crew.noTask': none, 'crew.uncommitted': pick('count'),
   'crew.openDelegations': none, 'crew.noRecipients': none, 'crew.memberGone': none, 'crew.noMember': pick('to'),
-  'crew.rate': pick('retryAfter'),
+  'crew.rate': pick('retryAfter'), 'crew.release': none, 'crew.releaseRate': pick('retryAfter'), 'crew.releaseWhich': none, 'crew.notLead': none,
+  'crew.notStarted': none, 'crew.awake': pick('name'), 'message.released': pick('name'), 'session.badList': pick('max'),
+  'crew.stillNeeded': (p, x) => ({ name: p.name, why: x.t(keptKey(p.reason)) }),
   // the core: files, sessions, agents, workspaces, projects, git, downloads, checks, checkpoints
   'message.toHuman': none,
   'message.idsRequired': none,
@@ -398,10 +405,13 @@ const MESSAGES = {
   'crew.stop': 'or_mcStop',
   'crew.resume': 'or_mcResume',
 };
-export const MESSAGE_KEYS = Object.values(MESSAGES);
+export const MESSAGE_KEYS = [...Object.values(MESSAGES), 'or_mcReleased', 'or_mcReleasedDirty'];
 
 /** What a message says: a board notice in the user's language, anyone's own words as written. */
 export function messageText(m, x) {
+  if (m?.code === 'crew.released' && m.params?.names) {
+    return x.t('or_mcReleased', { names: m.params.names }) + (m.params.uncommitted ? '\n' + x.t('or_mcReleasedDirty', { list: m.params.uncommitted }) : '');
+  }
   const key = m?.code && Object.prototype.hasOwnProperty.call(MESSAGES, m.code) ? MESSAGES[m.code] : null;
   if (!key || !m.params?.title) return m?.body || '';
   const p = m.params;
