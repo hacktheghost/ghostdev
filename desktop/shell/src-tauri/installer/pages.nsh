@@ -243,6 +243,11 @@ Function GdRefuseDowngrade
   ClearErrors
 FunctionEnd
 
+; Never shown. NSIS takes no Back on its first page, and the welcome may have one (GdWelcomeMore).
+Function GdFirst
+  Abort
+FunctionEnd
+
 ; An older version is installed: one button brings it up to date, as it was set up.
 Function GdWelcomeUpdate
   StrCpy $GdOneClick 1

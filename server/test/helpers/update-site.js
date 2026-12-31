@@ -6,10 +6,11 @@ const http = require('http');
 
 const line = (...parts) => Buffer.concat(parts).toString('base64');
 
-function makeKey() {
-  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
-  const id = crypto.randomBytes(8);
-  const raw = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
+// pem: a key this made before, to go on signing with it in another process.
+function makeKey(pem = null) {
+  const privateKey = pem ? crypto.createPrivateKey(pem) : crypto.generateKeyPairSync('ed25519').privateKey;
+  const raw = crypto.createPublicKey(privateKey).export({ format: 'der', type: 'spki' }).subarray(-32);
+  const id = crypto.createHash('sha256').update(raw).digest().subarray(0, 8);
   const pub = Buffer.from(`untrusted comment: minisign public key: STAND-IN\n${line(Buffer.from('Ed'), id, raw)}\n`).toString('base64');
   function sign(content, version, file = 'package') {
     const signature = crypto.sign(null, crypto.createHash('blake2b512').update(content).digest(), privateKey);
@@ -17,7 +18,7 @@ function makeKey() {
     const global = crypto.sign(null, Buffer.concat([signature, Buffer.from(comment)]), privateKey);
     return Buffer.from(`untrusted comment: signature from a stand-in\n${line(Buffer.from('ED'), id, signature)}\ntrusted comment: ${comment}\n${line(global)}\n`).toString('base64');
   }
-  return { pub, sign };
+  return { pub, sign, pem: privateKey.export({ format: 'pem', type: 'pkcs8' }) };
 }
 
 const TARGETS = { 'windows-x86_64-nsis': 'exe', 'linux-x86_64-appimage': 'AppImage', 'linux-x86_64-deb': 'deb', 'linux-x86_64-rpm': 'rpm' };

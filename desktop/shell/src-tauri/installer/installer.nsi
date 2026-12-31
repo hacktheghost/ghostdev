@@ -210,6 +210,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 Var DeleteAppDataCheckboxState
 
 ; Installer pages, in their order
+Page custom GdFirst "" " "
 Page custom GdWelcome "" " "
 
 !if "${LICENSE}" != ""
