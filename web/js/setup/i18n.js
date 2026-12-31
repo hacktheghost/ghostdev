@@ -45,7 +45,7 @@ export default {
   su_byWhom: ['Installed with {by}.', 'Instalada con {by}.', 'Instalado com {by}.', 'Installé avec {by}.'],
   su_kept: ['Kept up to date.', 'Se mantiene actualizada.', 'Mantido atualizado.', 'Gardé à jour.'],
   su_gitWhy: ['ghostdev can install it for you, without an administrator.', 'ghostdev puede instalarlo por ti, sin administrador.', 'O ghostdev pode instalá-lo para você, sem administrador.', 'ghostdev peut l’installer pour vous, sans administrateur.'],
-  su_byHand: ['By hand:', 'A mano:', 'À mão:', 'À la main :'],
+  su_byHand: ['By hand', 'A mano', 'À mão', 'À la main'],
   su_agent: ['Agent', 'Agente', 'Agente', 'Agent'],
   su_agentHint: ['Each one is made by its own company and needs an account or a key with it.', 'Cada uno es de su propia empresa y necesita una cuenta o una clave con ella.', 'Cada um é da sua própria empresa e precisa de uma conta ou chave com ela.', 'Chacun vient de sa propre entreprise et demande un compte ou une clé chez elle.'],
   su_ready: ['Signed in', 'Sesión iniciada', 'Conectado', 'Connecté'],
