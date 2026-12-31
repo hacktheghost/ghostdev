@@ -9,7 +9,12 @@ const { createStore, createEventLog } = require('../lib/store');
 
 const tmp = fs.mkdtempSync(P.join(os.tmpdir(), 'gdstore-'));
 // A store may still be finishing a write: Windows then refuses the folder for a moment.
-test.after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+test.after(() => {
+  try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch (e) {
+    // Seen on Windows only, now and then, with every test passed: the folder is then left to the system's cleaning.
+    if (process.platform !== 'win32') throw e;
+  }
+});
 let n = 0;
 const dir = () => P.join(tmp, `s${n++}`);
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));

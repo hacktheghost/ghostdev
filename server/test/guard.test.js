@@ -234,7 +234,8 @@ function machine(rows, { freezable = true } = {}) {
 }
 const AGENT_ROWS = [stat(1, 'init', 0), stat(50, 'tmux: server', 1, { sid: 50 }), stat(100, 'bash', 50, { sid: 100 }), stat(101, 'claude', 100, { sid: 100 }), stat(102, 'cargo', 101), stat(103, 'rustc', 102), stat(5000, 'node', 1, { sid: 5000 })];
 
-test('freeze: parents first, never the pane itself; thaw: children first, the agent by its wrapper', async () => {
+// Stopping by signal is Linux's (control.js); its stand-in files have Linux paths.
+test('freeze: parents first, never the pane itself; thaw: children first, the agent by its wrapper', { skip: process.platform === 'win32' && 'freezing by signal is for Linux' }, async () => {
   const m = machine(AGENT_ROWS);
   const c = m.control();
   let seen = await m.table.scan();
