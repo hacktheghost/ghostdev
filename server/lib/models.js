@@ -131,18 +131,36 @@ function createModels({ cfg, agents, resolvePath, usage = null, agentLogs = null
   // How much of the limit that `model` draws on is used: a reached one, else the fullest. One
   // that stops every model goes before the model's own.
   const weight = (l) => (l.state === 'reached' ? 1000 + (l.scope === 'model' ? 0 : 1) : l.pct);
+  function drawnOn(id, base, model, account) {
+    const chosen = /^(best|default)$/i.test(model || '') ? null : model;
+    return limitsOf(base, account).filter((l) => (l.state === 'reached' || typeof l.pct === 'number')
+      && !(l.resetsAt && (l.resetsAt + (l.resetsDay ? 86400 : 0)) * 1000 < now()) && counts(l, id, base, chosen));
+  }
   function quota(id, model, { account = null } = {}) {
     const def = agents.get(id);
     const base = def ? familyId(def) : null;
     if (!base) return null;
-    const chosen = /^(best|default)$/i.test(model || '') ? null : model;
-    const live = limitsOf(base, account).filter((l) => (l.state === 'reached' || typeof l.pct === 'number')
-      && !(l.resetsAt && (l.resetsAt + (l.resetsDay ? 86400 : 0)) * 1000 < now()) && counts(l, id, base, chosen));
+    const live = drawnOn(id, base, model, account);
     if (!live.length) return null;
     const top = live.reduce((a, b) => (weight(b) > weight(a) ? b : a));
     const exhausted = top.state === 'reached';
     return Object.assign({ pct: exhausted ? 100 : Math.round(top.pct), resetsAt: top.resetsAt || null, exhausted },
       top.scope === 'model' ? { model: top.model } : {}, top.resetsDay ? { resetsDay: true } : {});
+  }
+
+  // Every limit that `model` draws on, with the service it belongs to: { service, name, limits,
+  // checkedAt, expired: windows that reset since they were read }. For whoever holds each one
+  // against a ceiling of its own (modules/orchestration/company/brakes.js).
+  function limits(id, model) {
+    const def = agents.get(id);
+    const base = def ? familyId(def) : null;
+    if (!base) return { service: id, name: def ? def.name : id, limits: [], checkedAt: null, expired: [] };
+    const known = ((usage && usage.get().services) || []).find((s) => s.id === quotaService(base) && s.active);
+    const builtin = agents.get(base);
+    return {
+      service: base, name: known ? known.name : builtin ? builtin.name : def.name, limits: drawnOn(id, base, model, null),
+      checkedAt: known ? known.checkedAt : null, expired: usage && usage.expired ? usage.expired(base) : []
+    };
   }
 
   // For a picker: each model with what is left of the limit it draws on.
@@ -151,7 +169,7 @@ function createModels({ cfg, agents, resolvePath, usage = null, agentLogs = null
     return Object.assign(out, { quota: quota(id), models: out.models.map((m) => Object.assign({}, m, { quota: quota(id, m.id) })) });
   }
 
-  return { list, describe, quota, offer };
+  return { list, describe, quota, limits, offer };
 }
 
 module.exports = { createModels, parseCodex, parseLines, TABLES };

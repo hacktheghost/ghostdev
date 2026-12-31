@@ -69,6 +69,19 @@ function createNeeds(changed = () => {}) {
   };
 }
 
+// Messages from the server itself to the user's Telegram: the telegram-notify module sends them,
+// others ask. provide(fn({ text, label, key }) -> { queued, reason? }); send() never throws.
+function createTelegramSlot() {
+  let source = null;
+  return {
+    provide: (fn) => { source = fn; },
+    async send(message) {
+      if (!source) return { queued: false, reason: 'not_available' };
+      try { return await source(message); } catch (e) { return { queued: false, reason: (e.extra && e.extra.code) || e.message }; }
+    }
+  };
+}
+
 function createGuards() {
   const guards = new Set();
   return {
@@ -79,7 +92,7 @@ function createGuards() {
 
 function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models = null, gitStats, notices, hooks, agentAuth, auth = null, access = null, upgrades = null, reveal = null, front = () => null,
   hookSettings, terminal, inspector, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags(),
-  succeeded = createFlags(), needsUser = createNeeds(), conversations = createConversations(), bundles = createBundleSlot(), keepAwake = createFlags() }) {
+  succeeded = createFlags(), needsUser = createNeeds(), conversations = createConversations(), bundles = createBundleSlot(), keepAwake = createFlags(), telegram = createTelegramSlot(), usage = null }) {
   const key = (k) => `mod:${name}:${k}`;
   return {
     route: (method, path, handler) => router.route(method, path, handler),
@@ -155,7 +168,9 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
       trait: (id, name) => { const def = agents.get(id); return def ? copy(agents.traits.trait(def, name)) : null; }
     },
     // The models of an agent and how much of its account is used (lib/models.js).
-    models: models ? { list: models.list, describe: models.describe, quota: models.quota } : null,
+    models: models ? { list: models.list, describe: models.describe, quota: models.quota, limits: models.limits } : null,
+    // The usage meters: touch() has the services that are asked (not Claude) read again soon.
+    usage: { touch: () => { if (usage && usage.watch) usage.watch(); } },
     // The newest notices of the user's inbox, oldest first.
     notices: { recent: (limit = 50) => notices.since(0, 1000).slice(-Math.max(1, Math.min(200, limit))) },
     // Put something in the user's inbox; `level` is info, attention or error.
@@ -224,7 +239,8 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     // add(fn(session) -> { kind, detail } | null). They show as needing the user meanwhile.
     needsUser,
     conversations,
-    bundles
+    bundles,
+    telegram
   };
 }
 
@@ -235,7 +251,7 @@ function loadModules(dir, deps) {
   catch (e) { if (e.code !== 'ENOENT') console.error(`[modules] ${e.message}`); return []; }
 
   const shared = Object.assign({ beforeComplete: createGuards(), humanWaits: createHumanWaits(), quietFinish: createFlags(), keepStopped: createFlags(),
-    succeeded: createFlags(), keepAwake: createFlags(), needsUser: createNeeds(), conversations: createConversations(), bundles: createBundleSlot() }, deps);
+    succeeded: createFlags(), keepAwake: createFlags(), needsUser: createNeeds(), conversations: createConversations(), bundles: createBundleSlot(), telegram: createTelegramSlot() }, deps);
   const loaded = [];
   for (const file of files) {
     const name = file.slice(0, -3);

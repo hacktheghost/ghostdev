@@ -247,6 +247,25 @@ exports.register = (app, options = {}) => {
     };
   }));
 
+  // What the server itself has to say (the report of a company): the same outbox, bot and limits.
+  // `key` stands for the session in the hourly limit.
+  app.telegram.provide(async ({ text, label = 'ghostdev', key = 'server' }) => {
+    if (!cfg.enabled) return { queued: false, reason: 'notify.disabled' };
+    const now = cfg.now();
+    const status = await botStatus(app.cfg.stateDir, { now, staleMs: cfg.heartbeatStaleMs, checkPid: cfg.checkPid });
+    if (!status.running) return { queued: false, reason: 'notify.botDown' };
+    if (status.privateChats <= 0) return { queued: false, reason: 'notify.noPrivateChats' };
+    checkRateLimits(key, now);
+    recordHit(key, now);
+    const id = newRequestId();
+    const plain = String(text).replace(/\r\n?/g, '\n').replace(HIDDEN, '').trim();
+    await writeRequest(app.cfg.stateDir, {
+      id, createdAt: now, workspaceId: null, workspaceName: label, projectName: null, session: key,
+      text: Array.from(plain).slice(0, MAX_TEXT).join(''), files: []
+    }, { now });
+    return { queued: true, id };
+  });
+
   app.agentRoute('GET', '/agent/notify', coded(HttpError, async (req, res, query, agent) => {
     requireEnabled();
     const ws = me(agent);

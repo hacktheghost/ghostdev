@@ -84,6 +84,15 @@ function createUsage({ store, events, launches, onSession = () => {}, antigravit
     return { fiveHour, sevenDay, antigravity: antigravity ? antigravity.get() : null, qwen: q && (q.plan || q.windows.length || q.counted || q.hits.length) ? q : null, services: services() };
   };
 
+  // Windows of the account in use that have reset since they were last read: what is used of the
+  // new one, nobody has said. Only Claude's: the others are asked again by themselves.
+  function expired(id) {
+    if (id !== 'claude') return [];
+    const kept = claude.get(activeOf('claude')) || {};
+    return [['fiveHour', 'five_hour', 'window'], ['sevenDay', 'seven_day', 'weekly']]
+      .filter(([key]) => kept[key] && !current(kept[key])).map(([key, limitId, scope]) => ({ id: limitId, scope, pct: kept[key].pct, resetsAt: kept[key].resetsAt }));
+  }
+
   function keep(account, next) {
     claude.set(account, next);
     if (account === DEFAULT) store.set('usage', next);
@@ -139,6 +148,7 @@ function createUsage({ store, events, launches, onSession = () => {}, antigravit
     record,
     observe,
     get,
+    expired,
     changed: () => events.emit('usage', get()),
     watch: () => { if (antigravity) antigravity.touch(); if (codex) codex.touch(); if (qwen) qwen.touch(); },
     stop: () => { if (antigravity) antigravity.stop(); if (codex) codex.stop(); if (qwen) qwen.stop(); }

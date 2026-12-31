@@ -199,7 +199,8 @@ function createDispatch(ctx) {
         log(m, 'started', { member: ref(m, ws.id), ws: ws.id, depth: d.depth, restarted: false, task: d.task });
         board.assign(d.task, ws.id, 'doing', d.from);
         // The mission was stopped while the workspace was being made.
-        if (m.status === 'stopped') send(m, 'human', ws.id, briefings.messages.stop(m.title), 'crew.stop', { title: m.title });
+        if (m.killed) missions.endAgents(m, [ws.id]).catch((e) => console.error(`[crews] ${e.message}`));
+        else if (m.status === 'stopped') send(m, 'human', ws.id, briefings.messages.stop(m.title), 'crew.stop', { title: m.title });
       }
       d.updatedAt = Date.now();
       missions.touch(m);
@@ -304,10 +305,12 @@ function createDispatch(ctx) {
     const depends = valid.ids(input.depends, 'depends', 20);
     const waitsFor = depends.filter((id) => { const t = taskOf(id); return t && t.status !== 'done'; });
     const memberStarting = !!target && !!target.member && m.delegations.some((d) => d.member === target.member && d.state === 'starting');
+    // A company that is paused or over its budget starts nothing new: the work waits.
+    const held = missions.brake(m, spawnSpec || crew.members.find((x) => x.id === target.member) || null);
     let state = 'starting';
     if (crew.approveSpawns) state = 'pending';
-    else if (memberStarting || waitsFor.length) state = 'queued';
-    if (state === 'starting' && (startsAgent || !missions.isWorking(m, targetNow.ws))) missions.needSlot(crew);
+    else if (memberStarting || waitsFor.length || held) state = 'queued';
+    if (state === 'starting' && (startsAgent || !missions.isWorking(m, targetNow.ws))) missions.needSlot(crew, m.company);
     rateLimit(workspaceId);
 
     const name = target ? target.name : `${entry.name}-helper${m.delegations.filter((d) => d.kind === 'spawn').length + 1}`;
@@ -338,7 +341,7 @@ function createDispatch(ctx) {
     const out = d.ws && app.workspaces.get(d.ws);
     return {
       task: { id: task.id, title }, to: { member: d.member, name, role }, state: d.state, ws: d.ws,
-      branch: out ? out.branch : null, waitsFor, uncommitted: dirty
+      branch: out ? out.branch : null, waitsFor, held: held && d.state === 'queued' ? held.message : null, uncommitted: dirty
     };
   }
 
@@ -355,9 +358,10 @@ function createDispatch(ctx) {
         const task = taskOf(d.task);
         if (d.state !== 'queued' || !task || task.blockedBy.length) continue;
         if (d.member && m.delegations.some((x) => x.member === d.member && x.state === 'starting')) continue;
+        if (missions.brake(m, d.adhoc || crew.members.find((x) => x.id === d.member) || null)) continue;
         const entry = targetEntry(m, d);
         const working = !needsAgent(entry, live) && missions.isWorking(m, entry.ws);
-        if (!working && !missions.hasSlot(crew)) continue;
+        if (!working && !missions.hasSlot(crew, m.company)) continue;
         d.state = 'starting';
         await start(m, d, live).catch((e) => {
           send(m, 'human', receiver(m, d), briefings.messages.lost(d.name, taskOf(d.task) || { id: d.task, title: d.title }, e.message),

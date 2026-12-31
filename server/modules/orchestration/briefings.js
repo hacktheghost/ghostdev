@@ -12,7 +12,8 @@ const expected = (self) => (self.deliverables && self.deliverables.length
 const RESTARTED = 'You were restarted in this workspace: check git status, git log and ghostdev inbox to see what you already did before going on.';
 
 // ctx: { crew, project, base, self: {name, role, instructions, deliverables}, mission: {id, title, body, rootTask, gate},
-//        roster: [{name, role, about}], limits, approveSpawns, resumed }  (`role` as it reads)
+//        roster: [{name, role, about}], limits, approveSpawns, resumed, origin }  (`role` as it reads;
+//        `origin`: who the mission comes from, when that is not the user)
 function lead(ctx) {
   const { self, mission, limits } = ctx;
   const roster = ctx.roster.map((m) => `- ${m.name} (${m.role}): ${clip(firstLine(m.about) || m.role, 160)}`);
@@ -28,6 +29,7 @@ function lead(ctx) {
     `Mission ${mission.id}: ${mission.title}`,
     clip(mission.body, MAX_BODY) || '(the title is the whole brief)',
     '',
+    ...(ctx.origin ? [ctx.origin, ''] : []),
     roster.length ? 'Your crew (each one you delegate to works in its own worktree and branch):' : 'You have no crew members: do the work yourself.',
     ...roster,
     '',
