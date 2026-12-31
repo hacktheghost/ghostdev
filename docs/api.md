@@ -679,6 +679,12 @@ See [checks-and-history.md](checks-and-history.md#checks).
 | `POST /desktop/update` | `{enabled?, hide?}`: the daily check on or off; the version not to show again | the same |
 | `POST /desktop/update/check` | | looks now; the same, with `error` when it failed |
 
+| `GET /setup?refresh=1` | | What the setup page shows: `{desktop, platform, done, show, folder, writable, unsigned, git: {ok, version, page, command}, shell: {choosable, fixed, shells, default, better}}`. `show`: the page should open by itself (desktop application, not done, no project or workspace). `refresh` looks for shells and Git again, also for a Git installed while ghostdev runs |
+| `POST /setup` | `{shell?, done?}`: the default shell of new terminals; the page need not open by itself again | the same |
+| `POST /setup/folder` | `{name}` | makes an empty folder for a first project: `{path}` |
+
+Refusals of `/setup`: `setup.shellFixed` (the environment sets the shell), `setup.noShell`, `setup.badValue`, `setup.badName`, `setup.folderExists`, `setup.folderDenied`, `folder.outside`, `files.readOnly`.
+
 Owner only. Refusals: 409 `desktopUpdate.notDesktop`, `desktopUpdate.fixed`, `desktopUpdate.off`; 400 `desktopUpdate.badValue`. The event `desktop-update` carries the same object. What is read, and how to publish it: [desktop-plan.md](desktop-plan.md#update-notice).
 
 ## Push notifications

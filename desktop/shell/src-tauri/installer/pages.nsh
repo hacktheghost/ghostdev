@@ -18,7 +18,7 @@ Var GdNeeds          ; megabytes, both of them, for the texts
 Var GdFree
 Var GdVersionBefore  ; for the texts
 Var GdDrive
-Var GdDataKept
+Var GdDataKept      ; 1 when the worktrees stay, 2 when something could not be removed
 
 !define GD_RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
 !define GD_PATHDIR "$INSTDIR\bin\win"
@@ -125,7 +125,7 @@ Function ${UN}GdPath
 FunctionEnd
 !macroend
 
-; /LANG=1034 and /DPI=144, for whoever wants another language than Windows' and for the pictures
+; /LANG=3082 and /DPI=144, for whoever wants another language than Windows' and for the pictures
 ; CI takes. An unknown language is English, as NSIS does with Windows' own.
 !macro GD_SWITCHES
   ${GetOptions} $InstallerArgs "/LANG=" $0
@@ -564,8 +564,10 @@ Function un.GdRemoveData
   System::Call 'kernel32::GetFileAttributesW(w r1)i.r4'
   IntOp $4 $4 & 0x400
   ${If} $4 <> 0
+    StrCpy $GdDataKept 2
     Return
   ${EndIf}
+  StrCpy $5 0 ; what would not go
   FindFirst $2 $3 "$1\*.*"
   ${DoWhile} $3 != ""
     ${If} $3 == "."
@@ -582,6 +584,7 @@ Function un.GdRemoveData
       ${Else}
         Delete "$1\$3"
       ${EndIf}
+      ${IfThen} ${FileExists} "$1\$3" ${|} StrCpy $5 1 ${|}
     ${EndIf}
     FindNext $2 $3
   ${Loop}
@@ -591,6 +594,7 @@ Function un.GdRemoveData
   ${If} ${FileExists} "$1\worktrees\*.*"
     StrCpy $GdDataKept 1
   ${EndIf}
+  ${IfThen} $5 = 1 ${|} StrCpy $GdDataKept 2 ${|}
   ClearErrors
 FunctionEnd
 
@@ -600,6 +604,8 @@ Function un.GdDone
   ${If} $DeleteAppDataCheckboxState = 1
     ${If} $GdDataKept = 1
       ${GdTitle} "$(gd_unDoneTitle)" "$(gd_unDoneWorktrees)"
+    ${ElseIf} $GdDataKept = 2
+      ${GdTitle} "$(gd_unDoneTitle)" "$(gd_unDoneSome)"
     ${Else}
       ${GdTitle} "$(gd_unDoneTitle)" "$(gd_unDoneAll)"
     ${EndIf}
