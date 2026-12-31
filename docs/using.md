@@ -8,7 +8,7 @@ The words, the first workspace, the keyboard and what a phone gets. Each feature
 |---|---|
 | Project | A git repository inside the files root that you have added |
 | Workspace | One task: a git worktree on its own branch. A workspace can also be the project's own checkout or a plain folder |
-| Session | A tmux session. A workspace has its own (`gw-<id>-<n>`), running an agent or a shell. Sessions outside workspaces work as in 2.0 |
+| Session | A tmux session. A workspace has its own (`gw-<id>-<n>`), running an agent or a shell. Outside workspaces there are plain terminals, and [agents started in a folder](workspaces.md#an-agent-without-a-workspace) |
 | Layout | How a workspace's tabs are arranged: split tiles, or floating windows |
 | Task | A card on a project's board, with dependencies and an optional human approval |
 | Crew | A named team of agents with roles, one of them the lead, that works on a mission by delegating |
