@@ -117,6 +117,13 @@ test('the newest version comes from the vendor, and a build without a checksum i
   const none = of('x64', async (url) => bare[url]);
   assert.strictEqual(await none.latest('pwsh'), null);
   assert.strictEqual(none.error('pwsh').setup.code, 'noBuild');
+  let clock = 1e6, times = 0;
+  const twice = createSources({ downloads: { json: async (url) => { times++; return answers[url]; } }, npmLatest: async () => ({}), runtime: null, now: () => clock, machine: { platform: 'win32', arch: 'x64', musl: false } });
+  await twice.latest('pwsh'); clock += 10000;
+  await twice.latest('pwsh', { fresh: true });
+  assert.strictEqual(times, 1, 'opening a dialog soon after does not ask again');
+  await twice.latest('pwsh', { fresh: true, asked: true });
+  assert.strictEqual(times, 2, '"Check now" does');
   const asked = [];
   const agy = of('x64', async (url) => { asked.push(url); return { version: '1.6.7', url: 'http://plain.example/x.exe', sha512: 'b'.repeat(128) }; });
   assert.strictEqual(await agy.latest('antigravity'), null, 'never over plain http');

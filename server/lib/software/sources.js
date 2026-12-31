@@ -16,6 +16,7 @@ const { failure } = require('./download');
 const TTL = 6 * 3600 * 1000;
 const RETRY = 15 * 60 * 1000;
 const FRESH = 60 * 1000;
+const ASKED = 3 * 1000; // "Check now" asks again, however often it is pressed, but not twice for one press
 const AGY = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests';
 const KIRO = 'https://prod.download.cli.kiro.dev/stable/latest/manifest.json';
 const GITHUB = 'https://api.github.com/repos';
@@ -83,10 +84,11 @@ function createSources({ downloads, npmLatest, runtime, machine, now = () => Dat
 
   return {
     // The newest release, or null when it cannot be told. fresh: somebody waits for the present answer.
-    async latest(id, { fresh = false } = {}) {
+    // asked: that somebody pressed "Check now".
+    async latest(id, { fresh = false, asked = false } = {}) {
       const one = seen.get(id) || { release: null, error: null, at: 0, pending: null };
       seen.set(id, one);
-      if (one.at && now() - one.at < (one.error ? (fresh ? 0 : RETRY) : fresh ? FRESH : TTL)) return one.release;
+      if (one.at && now() - one.at < (one.error ? (fresh ? 0 : RETRY) : asked ? ASKED : fresh ? FRESH : TTL)) return one.release;
       if (!one.pending) {
         one.pending = ask(id).then((release) => { one.release = release; one.error = null; }, (e) => { one.error = e; logLimited('software-latest-' + id, e); })
           .then(() => { one.at = now(); one.pending = null; });

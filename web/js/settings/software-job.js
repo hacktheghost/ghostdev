@@ -17,7 +17,7 @@ function factRows(job) {
     const more = [
       f.from && f.from !== (f.text || f.url) ? `${t('sw_f_from')}: ${f.from}` : '',
       sum ? `${sum} (${t(f.checked ? 'sw_checked' : 'sw_notChecked')})` : '',
-      f.checked && !sum ? t('sw_checked') : '',
+      f.checked && !sum ? t(f.checked === 'npm' ? 'sw_checkedNpm' : 'sw_checked') : '',
       f.path ? `${t('sw_f_path')}: ${f.path}` : '',
       f.note || '',
     ].filter(Boolean);

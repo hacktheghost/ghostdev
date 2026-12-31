@@ -64,7 +64,7 @@ function createUpdates({ enabled, env, platform, runCmd, resolvePath, guard, sav
       const { seen } = saved();
       if (mine.version && seen[id] && seen[id] !== mine.version) remember({ id, name: item.name, action: 'update', from: seen[id], to: mine.version, by: 'outside', ok: true, notes: item.entry.notes || null });
       if (mine.version && seen[id] !== mine.version) save({ seen: Object.assign({}, saved().seen, { [id]: mine.version }) });
-      const release = await sources.latest(id, { fresh: true });
+      const release = await sources.latest(id, { fresh: true, asked });
       if (!release) { silent++; continue; }
       reached++;
       if (!keeps(item, mine) || (updatesItself(item, mine) && !(saved().items[id] || {}).keep) || saved().paused) continue;

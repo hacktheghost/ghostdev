@@ -119,6 +119,7 @@ export default {
   sw_f_from: ['From', 'Origen', 'Origem', 'Origine'],
   sw_f_path: ['Kept in', 'Guardado en', 'Guardado em', 'Conservé dans'],
   sw_checked: ['matches the published checksum', 'coincide con la suma publicada', 'corresponde à soma publicada', 'conforme à la somme publiée'],
+  sw_checkedNpm: ['npm compares it with the published checksum', 'npm lo compara con la suma publicada', 'o npm o compara com a soma publicada', 'npm le compare à la somme publiée'],
   sw_notChecked: ['its vendor publishes no checksum', 'su fabricante no publica una suma', 'o fabricante não publica uma soma', 'son éditeur ne publie pas de somme'],
   sw_output: ['Output', 'Salida', 'Saída', 'Sortie'],
   sw_noOutput: ['Nothing yet.', 'Nada todavía.', 'Nada ainda.', 'Rien pour l’instant.'],

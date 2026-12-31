@@ -51,13 +51,16 @@ const windows = `(() => {
   const say = (body) => Promise.resolve(new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } }));
   const setup = { desktop: true, platform: 'win32', done: false, show: true, folder: 'C:\\\\Users\\\\ada\\\\Projects', writable: true, unsigned: true,
     git: { ok: false, version: null, page: 'https://git-scm.com/downloads/win', command: 'winget install --id Git.Git -e --source winget' },
-    shell: { choosable: true, fixed: false, default: 'powershell', shells: [{ id: 'powershell', name: 'Windows PowerShell' }, { id: 'cmd', name: 'Command Prompt' }],
+    shell: { choosable: true, fixed: false, default: 'powershell', shells: [{ id: 'powershell', name: 'Windows PowerShell', by: 'windows', version: null }, { id: 'cmd', name: 'Command Prompt', by: 'windows', version: null }],
       better: { id: 'pwsh', name: 'PowerShell 7', page: 'https://learn.microsoft.com/powershell/', command: 'winget install --id Microsoft.PowerShell --source winget' } } };
+  const tool = (id, name, latest) => ({ id, kind: 'tool', name, command: null, docs: 'https://example.com/' + id, notes: null, available: false, version: null, path: null, by: null, mine: false, problem: null, latest, update: false, skipped: false, keep: true, keepSet: false, selfUpdates: false, previous: null, node: false, running: 0, older: 0, superseded: null });
+  const software = { updates: true, keep: true, paused: false, nextAt: Date.now() + 7e7, lastAt: null, items: [tool('pwsh', 'PowerShell 7', '7.7.1'), tool('git', 'Git', '2.56.1')], jobs: [], history: [] };
   window.fetch = async (url, options) => {
     const path = new URL(String(url?.url || url), location.href).pathname;
     if (path.endsWith('/api/setup')) { const body = options?.body && JSON.parse(options.body); if (body?.shell) setup.shell.default = body.shell; return say(setup); }
     if (path.endsWith('/api/projects/discover')) return say([]);
     if (path.endsWith('/api/agents/versions')) { const v = await (await real(url, options)).json(); for (const a of v.agents) Object.assign(a, { available: false, installed: null, installCommand: a.installCommand || 'x' }); return say(v); }
+    if (path.endsWith('/api/software')) return say(software);
     if (path.endsWith('/api/accounts')) return say({ agents: [] });
     return real(url, options);
   };
@@ -111,7 +114,7 @@ for (const [i, width] of widths.entries()) {
   has('where', new RegExp(`Projects/${project}$`));
   has('made', new RegExp(`\\["${project}","main","claude","ready",true\\].* open false$`));
   has('again', /^false$/);
-  has('windows-en', /Git is not installed.*winget install --id Git\.Git.*Windows PowerShell recommended.*PowerShell 7 is newer.*Why did Windows warn me.*No agent is installed yet/);
+  has('windows-en', /Git is not installed.*Install Git.*PowerShell 7 recommended.*Install PowerShell 7.*Windows PowerShell.*Why did Windows warn me.*No agent is installed yet/);
   has('windows-es', /Preparar ghostdev.*Git no está instalado.*Empezar/);
   has('windows-pt', /Preparar o ghostdev.*Começar/);
   has('windows-fr', /Préparer ghostdev.*Commencer/);
