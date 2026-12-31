@@ -248,7 +248,7 @@ export function openNewWorkspace(preset = {}, error = null) {
 
   suggestFolders(path, () => state.machine);
 
-  const models = modelPicker(model, { agent: () => agent.value + (state.machine ? '@' + state.machine : '') });
+  const models = modelPicker(model, { agent: () => agent.value + (state.machine ? '@' + state.machine : ''), mode: () => permission.value });
 
   fillProjects();
   fillAgents();

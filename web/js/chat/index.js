@@ -78,6 +78,7 @@ function createView(tab) {
   let dismissed = false;
 
   const thread = createThread({
+    blocked: () => !!infoOf(session)?.notice,
     store: chat, agent,
     working: () => status() === 'busy' && !chat.state.pending.length,
     since: () => infoOf(session)?.since || 0,

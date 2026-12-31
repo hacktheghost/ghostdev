@@ -15,6 +15,7 @@ export default {
   optionsFor: ['Options for {name}', 'Opciones de {name}', 'Opções de {name}', 'Options de {name}'],
   aheadBehind: ['{ahead} ahead, {behind} behind', '{ahead} por delante, {behind} por detrás', '{ahead} à frente, {behind} atrás', '{ahead} en avance, {behind} en retard'],
   failed: ['Creation failed', 'Error al crear', 'Falha ao criar', 'Échec de la création'],
+  atNotice: ['Waits at a notice', 'Espera en un aviso', 'Espera em um aviso', 'Attend sur un avis'],
   needsPermission: ['Needs permission', 'Pide permiso', 'Pede permissão', 'Demande une autorisation'],
   agentIdle: ['Idle', 'Inactivo', 'Ocioso', 'Inactif'],
   stoppedError: ['Stopped on error', 'Parado por error', 'Parou com erro', 'Arrêt sur erreur'],
