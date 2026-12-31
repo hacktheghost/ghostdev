@@ -28,6 +28,7 @@ function lead(ctx) {
     `Mission ${mission.id}: ${mission.title}`,
     clip(mission.body, MAX_BODY) || '(the title is the whole brief)',
     '',
+    ...(ctx.cheap && ctx.cheap.length ? [`Paid by the token and cheap, for bulk work (many small edits, tests, summaries): ${ctx.cheap.join('; ')}. A member that runs on it, or ghostdev spawn --agent <its id>, spends the user's money: keep the briefs tight.`, ''] : []),
     roster.length ? 'Your crew (each one you delegate to works in its own worktree and branch):' : 'You have no crew members: do the work yourself.',
     ...roster,
     '',
@@ -113,6 +114,9 @@ const messages = {
   cancelled: (task, why) => `Task ${task.id} "${clip(task.title, 80)}" is cancelled (${why}). Stop working on it; do not report it.`,
   stop: (title) =>
     `The user stopped the mission "${clip(title, 80)}". Stop working now, do not delegate or spawn, and send a short summary of where you got to with: ghostdev report "<summary>"`,
+  budget: ({ name, state, by, spent, cap }) => (state === 'reached'
+    ? `${name} has reached its ${by === 'day' ? 'daily' : 'monthly'} cap ($${cap.toFixed(2)}): agents already running on it go on, no new one can start. Give new work to members on another service, or do it yourself.`
+    : `${name} has used $${spent.toFixed(2)} of its ${by === 'day' ? 'daily' : 'monthly'} cap of $${cap.toFixed(2)}. Start on it only what is worth it; at the cap no new agent starts there.`),
   resume: (title) => `The user resumed the mission "${clip(title, 80)}". Check ghostdev crew and carry on with your open task.`
 };
 

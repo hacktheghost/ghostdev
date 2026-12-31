@@ -220,6 +220,11 @@ function createEngine(app, options = {}) {
     }
     if (active.total >= max) return skip('limit.global', { max }, `global limit of ${max} working automation workspaces reached`);
     if (closed || !items.has(a.id)) return null;
+    const budget = app.providers ? app.providers.budget(a.agent) : null;
+    if (budget && budget.state === 'reached') {
+      const { spent, cap, resetsAt } = budget[budget.by];
+      return skip(budget.by === 'day' ? 'provider.capDay' : 'provider.capMonth', { provider: budget.name, spent, cap, resetsAt }, `${budget.name} has reached its ${budget.by === 'day' ? 'daily' : 'monthly'} cap`);
+    }
     if (!app.projects.get(a.project)) return fail('project.gone', {}, 'the project no longer exists');
 
     const prompt = withContext(a.prompt, event && event.context);
@@ -328,9 +333,21 @@ function createEngine(app, options = {}) {
         emit(a);
       }
       if (!a.nextRun || a.nextRun > at) continue;
+      // Its model provider is cheaper later today, and the user prefers that: the slot waits.
+      const wait = app.providers ? app.providers.deferUntil(a.agent, at) : null;
+      if (wait) {
+        a.deferred = a.deferred || a.nextRun;
+        a.nextRun = wait;
+        persist();
+        emit(a);
+        continue;
+      }
+      const deferred = a.deferred;
+      if (deferred) delete a.deferred;
       // Several slots may have passed: only the latest matters, and only for an hour.
       let latest;
-      if (a.trigger.type === 'interval') {
+      if (deferred) latest = at;
+      else if (a.trigger.type === 'interval') {
         const period = a.trigger.minutes * 60000;
         latest = a.nextRun + Math.floor((at - a.nextRun) / period) * period;
         if (at - latest > HOUR) latest = null;
@@ -399,6 +416,7 @@ function createEngine(app, options = {}) {
       Object.assign(a, fields, { updatedAt: at });
       if (retimed) {
         a.lastSlot = undefined;
+        delete a.deferred;
         a.nextRun = computeNext(a, at);
       }
       items.set(a.id, a);

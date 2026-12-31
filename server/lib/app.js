@@ -26,6 +26,7 @@ const { createCodexUsage } = require('./usage-codex');
 const { createQwenUsage } = require('./usage-qwen');
 const { createQwenScreen, probeTmux } = require('./usage-qwen-screen');
 const { createAccounts } = require('./accounts');
+const { createProviders } = require('./providers');
 const { createHooks } = require('./hooks');
 const { createSessions } = require('./sessions');
 const { createAgentLogs } = require('./agent-logs');
@@ -83,10 +84,11 @@ function createApp(cfg, version, options = {}) {
   launches.hold(); // until start() has seen which sessions a reboot took
   const launcher = createLauncher({
     cfg, tmux, launches, hookSettings, resolvePath, baseUrl: () => baseUrl,
-    accountFor: (agent, account) => accounts.forSession(agent, account),
+    accountFor: (agent, account, launch) => (providers.has(agent) ? providers.forSession(agent, launch) : accounts.forSession(agent, account)),
     started: () => { sessions.refresh(); poke(); }
   });
-  const agents = createAgents({ cfg, store, resolvePath, versionOf: (def) => agentVersions.installed(def) });
+  const agents = createAgents({ cfg, store, resolvePath, versionOf: (def) => agentVersions.installed(def), providers: () => providers });
+  const providers = createProviders({ cfg, store, events, notices, launches, agents: () => agents, workspaces: () => workspaces, fetchImpl: options.providerFetch, now: options.providerNow });
   const projects = createProjects({ cfg, store, git, events });
   const workspaces = createWorkspaces({ cfg, store, events, git, projects, agents, launcher, launches, tmux, notices });
   const gitStats = createGitStats({ git, lookup: workspaces.gitTarget, onChange: workspaces.gitRefreshed, clients: events.clientCount });
@@ -133,7 +135,8 @@ function createApp(cfg, version, options = {}) {
     cfg, store, events, agents, launches, terminal: tmux, resolvePath,
     codexAccount: codexUsage.account, changed: () => { sessions.refresh(); poke(); }
   });
-  usage = createUsage({ store, events, launches, onSession: poke, antigravity: antigravityUsage, codex: codexUsage, qwen: qwenUsage, accounts });
+  usage = createUsage({ store, events, launches, onSession: poke, antigravity: antigravityUsage, codex: codexUsage, qwen: qwenUsage, accounts, providers });
+  providers.onChange(() => usage.changed());
   // Another account is in use, or one signed in or out: its limits are other limits.
   events.on('accounts', ({ agent, state } = {}) => {
     if (state === 'running') return;
@@ -144,6 +147,7 @@ function createApp(cfg, version, options = {}) {
   const hooks = createHooks({
     launches,
     usage,
+    meterOf: providers.statusline,
     onFilesChanged: (record) => fileChanges.changed(record.workspaceId),
     // The agent keeps working, but nothing it reports can be used: say so once.
     onOrphan(session) {
@@ -161,6 +165,7 @@ function createApp(cfg, version, options = {}) {
     }
   });
   hooks.watch((session, event) => usage.observe(session, event));
+  hooks.watch((session, event) => providers.observe(session, event));
   // Whether there is a conversation to come back to: one nobody has said anything in is not kept
   // by the CLI, and resuming it would end in an error.
   hooks.watch(({ session }, event) => {
@@ -184,7 +189,7 @@ function createApp(cfg, version, options = {}) {
     found: (record, { id }) => { if (id) launches.patch(record.session, { claudeSessionId: id }); },
     onPrompt: hooks.turnStarted
   });
-  const models = createModels({ cfg, agents, resolvePath, usage, agentLogs });
+  const models = createModels({ cfg, agents, resolvePath, providers, usage, agentLogs });
   // The limit of the model a session runs now, in the account it was started with.
   const limitOf = (record) => {
     if (!record) return null;
@@ -195,11 +200,11 @@ function createApp(cfg, version, options = {}) {
   const sessions = createSessions({ observe: (list) => restore.observe(list), tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish, handedOver: succeeded.of, needsUser: needsUser.of,
     agentLogs, screenOf: (id) => trait(id, 'screen'), onPrompt: hooks.turnStarted, limitOf,
     // A Qwen session stopped on a quota sentence: its usage view marks the limit reached.
-    onLimit: (record, text) => { const def = agents.get(record.agent); const base = def && agents.traits.family(def); if (base && base.id === 'qwen') qwenUsage.hit(text, record.model); } });
+    onLimit: (record, text) => { const def = agents.get(record.agent); const base = def && agents.traits.family(def); if (base && base.id === 'qwen' && !def.modelProvider) qwenUsage.hit(text, record.model); } });
   events.on('git', ({ ws } = {}) => { if (ws) gitStats.invalidate(ws); });
 
   const restore = createRestore({ cfg, store, events, launches, tmux, workspaces, agents, notices, keepStopped: keepStopped.of,
-    accountEnv: (agent, account) => accounts.forSession(agent, account).env });
+    accountEnv: (agent, account) => (providers.has(agent) ? providers.envFor(agent) : accounts.forSession(agent, account).env) });
   const hibernation = createHibernation({ restore, sessions, launches, workspaces, agents, tmux, screenOf: (id) => trait(id, 'screen'),
     watched: watching.has, keepAwake: keepAwake.of, minuteMs: options.minuteMs });
   monitor = createMonitor({ sessions, events, observers: [workspaces.observe, hibernation.observe] });
@@ -212,11 +217,12 @@ function createApp(cfg, version, options = {}) {
     sessionsOf: (id) => launches.all().filter((r) => r.agent === id && r.exitCode === null).map((r) => r.session) });
   registerWork(router.route, { cfg, agents, agentVersions, models, projects, workspaces, gitStats, changed: () => { sessions.refresh(); poke(); } });
   accounts.routes(router.route);
+  providers.routes(router.route);
   hooks.register(router.route);
   auth.routes(router.route);
   const sharedTty = registerSharedTty(router.route, { cfg, auth, access, sessions, terminal: tmux, upgrades, now: options.authNow });
   const modules = loadModules(options.modulesDir || P.join(__dirname, '..', 'modules'),
-    { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models, gitStats, notices, hooks, hookSettings, terminal: tmux, inspector,
+    { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models, gitStats, notices, hooks, hookSettings, providers, terminal: tmux, inspector,
       quietFinish: quietTurns, succeeded, keepStopped, keepAwake, needsUser, auth, access, upgrades, reveal, front: () => front, agentAuth: createAgentAuth({ launches, workspaces }) });
 
   let stopping = null;
@@ -229,7 +235,7 @@ function createApp(cfg, version, options = {}) {
     routes: router.routes,
     modules,
     // Parts used by the tests.
-    parts: { store, events, workspaces, projects, sessions, launches, tracker, hooks, monitor, tmux, restore, keepAwake },
+    parts: { providers, store, events, workspaces, projects, sessions, launches, tracker, hooks, monitor, tmux, restore, keepAwake },
     async start(port, gateway = null) {
       front = { origin: `http://127.0.0.1:${port}`, gateway: !!gateway, cookie: gateway ? gateway.cookie() : '', wsPort: typeof tmux.wsPort === 'function' ? tmux.wsPort : () => tmux.wsPort || 0 };
       baseUrl = options.hookBase || loopbackBase(cfg.bind, port);
@@ -251,6 +257,7 @@ function createApp(cfg, version, options = {}) {
         usage.stop();
         flushing.push(agentVersions.setup.stop());
         accounts.stop();
+        providers.stop();
         sharedTty.stop();
         auth.stop();
         events.close();

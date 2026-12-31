@@ -82,7 +82,7 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
 
   // agent: { id, name, detect }; command(settingsFile, { pluginDir, trustedDir }) -> { argv, stdin, conversation }
   // options: { permission, model, account } the agent was started with, kept to start it again
-  // alike; { conversation, resumed, was } when it continues an earlier session (restore.js). accountFor(agentId, account) -> { account, env, settings } (accounts.js).
+  // alike; { conversation, resumed, was } when it continues an earlier session (restore.js). accountFor(agentId, account, { model, trustedDir }) -> { account, env, settings } (accounts.js; providers/index.js for the agent of a model provider).
   async function start({ workspaceId, agent, cwd, command, setup, prompted = false, options = {} }) {
     assertCanLaunch(cfg);
     const taken = (await tmux.list()).map((s) => s.name);
@@ -93,7 +93,7 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
 
     for (let attempt = 0; ; attempt++) {
       const session = launches.reserve(workspaceId, taken);
-      const signedIn = accountFor(agent.id, options.account);
+      const signedIn = await accountFor(agent.id, options.account, { model: options.model || null, trustedDir });
       const record = {
         session, workspaceId, agent: agent.id, detect: agent.detect, token: crypto.randomBytes(24).toString('base64url'), agentToken: crypto.randomBytes(24).toString('base64url'),
         created: 0, argc: 0, paneId: null, exitCode: null, claudeSessionId: options.conversation || null, usage: null, prompted,

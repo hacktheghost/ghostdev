@@ -1,0 +1,163 @@
+'use strict';
+// A model provider in a real server: added over the API, driving stand-in CLIs that ask a
+// stand-in provider (helpers/provider-cli.js, fake-provider.js). What reaches the session, what
+// reaches no other one, what is counted, what is refused, and where the key is never seen.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const P = require('path');
+const { createHarness, waitFor } = require('./helpers/server-harness');
+const { nodeProgram } = require('./helpers/programs');
+const { createFakeProvider } = require('./helpers/fake-provider');
+
+const KEY = 'sk-NEVER-LEAK-this-0123456789wxyz';
+const FLASH = { in: 0.3, cached: 0.006, out: 1.2 };
+const answerCost = (1000 * FLASH.in + 4000 * FLASH.cached + 200 * FLASH.out) / 1e6;
+
+function walk(dir, visit) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const path = P.join(dir, e.name);
+    if (e.isDirectory()) walk(path, visit); else if (e.isFile()) visit(path);
+  }
+}
+
+test('a provider from the key to the bill', async (t) => {
+  const h = createHarness('gdprov-');
+  const fake = createFakeProvider({ key: KEY });
+  const url = await fake.start();
+  const bin = P.join(h.tmp || P.dirname(h.env.GHOSTDEV_STATE_DIR), 'bin');
+  const source = `process.argv[1] = ${JSON.stringify('NAME')}; require(${JSON.stringify(P.join(__dirname, 'helpers', 'provider-cli.js'))});`;
+  for (const name of ['claude', 'qwen']) nodeProgram(bin, name, source.replace('NAME', name));
+  const logs = [];
+  const logged = ['log', 'warn', 'error'].map((k) => [k, console[k]]);
+  for (const [k] of logged) console[k] = (...a) => logs.push(a.map(String).join(' '));
+  const said = []; // every answer of the API
+  let app, events;
+  try {
+    app = await h.boot({ GHOSTDEV_AGENT_PATH: bin, GHOSTDEV_PROVIDERS_ORIGIN: url, ANTHROPIC_API_KEY: 'sk-of-the-server', GHOSTDEV_AGENT_UPDATES: 'off' });
+    events = app.subscribe();
+    const state = app.env.GHOSTDEV_STATE_DIR;
+    const post = async (path, body) => { const r = await app.post(path, body); said.push(r.text); return r; };
+    const get = async (path) => { const r = await app.api('GET', path); said.push(r.text); return r; };
+    const cli = (session) => waitFor(() => { try { return JSON.parse(fs.readFileSync(P.join(h.env.GHOSTDEV_FAKE_LOG_DIR, `${session}.cli.json`), 'utf8')); } catch (e) { return null; } }, { what: `the stand-in of ${session}` });
+    const spent = (n) => waitFor(async () => { const s = (await get('/providers/spend?id=deepseek')).json; return s.today.total.requests >= n && s; }, { what: `${n} answers counted`, timeout: 25000 });
+
+    const project = (h.repo('shop'), await post('/projects/add', { path: 'shop' })).json;
+    const start = async (body) => {
+      const r = await post('/workspaces/create', Object.assign({ projectId: project.id, name: `with ${body.agent}`, prompt: 'hello' }, body));
+      assert.ok(r.status < 300, r.text);
+      const ws = await app.status(r.json.id, 'ready', { timeout: 30000 });
+      return { ws, session: ws.sessions[0] };
+    };
+
+    await t.test('added from the catalog, tested, an agent like the others', async () => {
+      const view = (await get('/providers')).json;
+      assert.ok(view.catalog.find((c) => c.id === 'deepseek').api.anthropic.startsWith(url), 'the check can only reach the stand-in');
+      const saved = await post('/providers/save', { preset: 'deepseek', key: KEY, peak: null });
+      assert.strictEqual(saved.status, 200, saved.text);
+      assert.strictEqual(saved.json.key.last4 || saved.json.key.last || JSON.stringify(saved.json.key).includes('wxyz') && 'wxyz', 'wxyz');
+      const tested = (await post('/providers/test', { id: 'deepseek' })).json;
+      assert.deepStrictEqual([tested.ok, tested.text, tested.model], [true, 'OK', 'deepseek-flash']);
+      assert.ok(Math.abs(tested.usd - answerCost) < 1e-9);
+      assert.strictEqual((await get('/providers/spend?id=deepseek')).json.balance.list[0].total, 12.34);
+      const agent = (await app.get('/agents')).find((a) => a.id === 'deepseek');
+      assert.strictEqual(agent.provider, 'deepseek');
+      assert.strictEqual(agent.modelProvider.driver, 'claude');
+      const models = (await get('/agents/models?agent=deepseek')).json;
+      assert.deepStrictEqual(models.models.map((m) => [m.id, m.vision]), [['deepseek-flash', true], ['deepseek-v4-pro', false]]);
+    });
+
+    let first;
+    await t.test('its session gets the provider and its own folder; nothing of Claude\'s account', async () => {
+      first = await start({ agent: 'deepseek', permission: 'auto', prompt: 'hello sub' });
+      const { argv, env } = await cli(first.session);
+      assert.strictEqual(env.ANTHROPIC_BASE_URL, `${url}/anthropic`);
+      assert.strictEqual(env.ANTHROPIC_AUTH_TOKEN, KEY);
+      assert.strictEqual(env.ANTHROPIC_API_KEY || '', '', 'the key of the server\'s own environment is not there');
+      assert.strictEqual(env.CLAUDE_CONFIG_DIR, P.join(state, 'providers', 'deepseek', 'claude'));
+      assert.ok(argv.includes('--permission-mode') && argv[argv.indexOf('--permission-mode') + 1] === 'auto' && argv.includes('--settings'));
+      assert.ok(!argv.join(' ').includes(KEY), 'never in the process list');
+      const s = await spent(3); // the test, the answer, the subagent's
+      assert.ok(Math.abs(s.today.total.usd - 3 * answerCost) < 1e-6, String(s.today.total.usd));
+      assert.deepStrictEqual(s.today.workspaces.map((w) => [w.name, w.requests]), [[first.ws.name, 2]]);
+      assert.strictEqual(s.counted, 'ghostdev');
+    });
+
+    await t.test('another agent beside it: Claude on its own, no variable of the provider', async () => {
+      const own = await start({ agent: 'claude' });
+      const { env } = await cli(own.session);
+      for (const name of ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_MODEL', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST']) assert.ok(!env[name], name);
+      assert.ok(!JSON.stringify(env).includes(KEY));
+    });
+
+    await t.test('the status line of its session: our money, and none of Claude\'s limits', async () => {
+      const usage = (await get('/usage')).json;
+      const services = usage.services || usage;
+      const list = Array.isArray(services) ? services : Object.values(services);
+      const mine = list.find((x) => x.id === 'deepseek');
+      assert.strictEqual(mine.limits[0].id, 'provider:day');
+      assert.strictEqual(mine.balance.total, 12.34);
+      assert.ok(!JSON.stringify(list.filter((x) => x.id === 'claude')).includes('77'), 'what an endpoint of somebody else says is no limit of Claude');
+    });
+
+    await t.test('the conversation is found, with our cost', async () => {
+      const chat = await waitFor(async () => { const r = await app.api('GET', `/chat/steps?s=${encodeURIComponent(first.session)}`); return r.status === 200 && r.json.steps && r.json.steps.length ? r : null; }, { what: 'the chat' });
+      assert.ok(Math.abs(chat.json.usage.costUsd - 2 * answerCost) < 1e-6, String(chat.json.usage.costUsd));
+    });
+
+    await t.test('with Qwen Code: the other API, the same key, counted from its own records', async () => {
+      await post('/providers/save', { id: 'deepseek', driver: 'qwen' });
+      const own = await start({ agent: 'deepseek' });
+      const { name, env } = await cli(own.session);
+      assert.deepStrictEqual([name, env.OPENAI_BASE_URL, env.OPENAI_API_KEY, env.OPENAI_MODEL], ['qwen', url, KEY, 'deepseek-flash']);
+      assert.ok(!env.ANTHROPIC_AUTH_TOKEN);
+      await waitFor(() => fs.existsSync(P.join(state, 'providers', 'deepseek', 'qwen', 'usage')), { what: 'its records' });
+      await app.server.app.parts.providers.tick();
+      const s = await spent(4);
+      assert.ok(s.today.sessions.some((x) => x.id === own.session && x.requests === 1), JSON.stringify(s.today.sessions));
+      await post('/providers/save', { id: 'deepseek', driver: null });
+    });
+
+    await t.test('at the cap no new session starts, and it says why', async () => {
+      await post('/providers/save', { id: 'deepseek', caps: { day: 0.0001 } });
+      const r = await post('/workspaces/create', { projectId: project.id, name: 'one more', agent: 'deepseek', prompt: 'x' });
+      assert.deepStrictEqual([r.status, r.json.code], [409, 'provider.capDay'], r.text);
+      assert.ok((await app.get('/sessions')).some((s) => s.name === first.session), 'what runs goes on');
+      const notes = (await get('/notices')).text;
+      assert.ok(notes.includes('provider.capReached'), notes.slice(0, 300));
+    });
+
+    await t.test('the table as CSV; bad requests are refused', async () => {
+      const file = await get('/providers/export?id=deepseek&period=month');
+      assert.match(file.headers['content-type'], /text\/csv/);
+      assert.ok(file.text.split('\r\n').length > 3);
+      assert.strictEqual((await get('/providers/export?id=deepseek&period=ever')).status, 400);
+      assert.strictEqual((await get('/providers/spend?id=__proto__')).status, 404);
+      assert.strictEqual((await post('/providers/remove', { id: 'deepseek' })).json.code, 'provider.inUse');
+    });
+
+    await t.test('the key is in two places only: its file and the sessions\' own', async () => {
+      for (const text of said.concat(logs, events.raw())) assert.ok(!text.includes(KEY) && !text.includes('NEVER-LEAK'), text.slice(0, 300));
+      const where = [];
+      walk(state, (path) => { try { if (fs.readFileSync(path, 'utf8').includes(KEY)) where.push(P.relative(state, path)); } catch (e) { /* a socket */ } });
+      assert.ok(where.every((p) => p === P.join('secrets', 'provider-deepseek.json') || /[\\/]env[\\/](ANTHROPIC_AUTH_TOKEN|OPENAI_API_KEY)$/.test(p)), where.join('\n'));
+      assert.ok(where.includes(P.join('secrets', 'provider-deepseek.json')));
+    });
+
+    await t.test('removed: the key, the folder and the agent are gone', async () => {
+      for (const s of await app.get('/sessions')) await post('/sessions/kill', { s: s.name });
+      const gone = await waitFor(async () => { const r = await post('/providers/remove', { id: 'deepseek' }); return r.status === 200 && r; }, { what: 'the removal' });
+      assert.strictEqual(gone.status, 200);
+      const where = [];
+      walk(state, (path) => { try { if (fs.readFileSync(path, 'utf8').includes(KEY)) where.push(path); } catch (e) { /* a socket */ } });
+      assert.deepStrictEqual(where, []);
+      assert.ok(!(await app.get('/agents')).some((a) => a.id === 'deepseek'));
+    });
+  } finally {
+    for (const [k, fn] of logged) console[k] = fn;
+    if (events) events.close();
+    if (app) await app.close();
+    await h.cleanup();
+    await fake.stop();
+  }
+});
