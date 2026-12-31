@@ -15,7 +15,7 @@ import { allSessions, killSession, peek, renameSessionDialog } from '../sessions
 import { resumeSessions, stoppedNote } from '../sessions/stopped.js';
 import * as actions from '../workspaces/actions.js';
 import { openNewWorkspace } from '../workspaces/new-dialog.js';
-import { openAddProject, openProjectSettings } from '../workspaces/projects.js';
+import { openAddProject, openFolder, openProjectSettings } from '../workspaces/projects.js';
 import { openAgents } from '../settings/agents.js';
 import { offerSignIn, openAccounts } from '../settings/accounts.js';
 import { noAgentInstalled } from '../settings/agent-model.js';
@@ -231,6 +231,7 @@ function renderNow() {
     }
     setText($('side-empty-text'), t(projects.length ? 'noWorkspacesHint' : 'firstRunHint'));
     $('side-empty-project').hidden = projects.length > 0;
+    $('side-empty-folder').hidden = projects.length > 0;
     $('side-empty-workspace').classList.toggle('primary', projects.length > 0);
     $('side-empty-project').classList.toggle('primary', !projects.length);
     // First run on a machine without any agent CLI: offer to install one.
@@ -291,6 +292,7 @@ export function init({ onNavigate }) {
     }
   });
   $('side-new-workspace').addEventListener('click', () => openNewWorkspace());
+  for (const id of ['side-open-folder', 'side-empty-folder']) $(id).addEventListener('click', () => openFolder({ onAdded: (p) => openNewWorkspace({ projectId: p.id }) }));
   $('side-add-project').addEventListener('click', () => openAddProject({ onAdded: (p) => openNewWorkspace({ projectId: p.id }) }));
   $('side-empty-project').addEventListener('click', () => openAddProject({ onAdded: (p) => openNewWorkspace({ projectId: p.id }) }));
   $('side-empty-workspace').addEventListener('click', () => openNewWorkspace());

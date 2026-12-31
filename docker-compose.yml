@@ -28,6 +28,11 @@ services:
       # ghostdev's own state (workspaces, events), kept apart so it can be backed up or
       # reset on its own. Worktrees live here by default.
       - ghostdev-state:/home/ghost/.ghostdev
+    # The resource guard works in here (docs/machine-guard.md), but only the host can set these:
+    # a limit for everything agents run, and that the kernel ends other things before ghostdev.
+    # mem_limit: 12g
+    # pids_limit: 4096
+    # oom_score_adj: -500      # agents raise their own; needs a Docker daemon run by root
     security_opt:
       - no-new-privileges:true
     # The health check (GET /api/healthz) is defined in the Dockerfile.

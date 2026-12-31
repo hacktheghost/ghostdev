@@ -3,6 +3,8 @@
 //
 // Pure: `tools` brings { t, has, list, date(ms, zone), span(ms) }, so this runs under node.
 
+import { refusalText } from '../machine/model.js';
+
 const each = (values, x, prefix) => (Array.isArray(values) ? x.list(values.map((v) => (x.has(prefix + v) ? x.t(prefix + v) : String(v)))) : undefined);
 const none = () => ({});
 const pick = (...names) => (p) => Object.fromEntries(names.map((n) => [n, p[n]]));
@@ -12,6 +14,12 @@ const cron = (...names) => (p, x) => {
   const key = 'or_cf_' + String(p.field || '').replace(/-/g, '_');
   return { field: x.has(key) ? x.t(key) : undefined, ...pick(...names)(p) };
 };
+
+const usd = (n) => (typeof n === 'number' ? '$' + n.toFixed(2) : undefined);
+const capped = (p, x) => ({ provider: p.provider, spent: usd(p.spent), cap: usd(p.cap), at: p.resetsAt ? x.date(p.resetsAt, undefined) : undefined });
+
+// A usage window by its length, whatever the service calls it.
+const windowOf = (p, x) => (p.windowMins >= 10080 ? x.t('or_coWeekly') : p.windowMins ? x.t('or_coWindowOf', { time: x.span(p.windowMins * 60000) }) : p.limit || x.t('or_coWindow'));
 
 // code -> what its sentence needs, ready to read.
 const RULES = {
@@ -220,6 +228,9 @@ const RULES = {
   'folder.notFound': pick('path'),
   'folder.notDirectory': pick('path'),
   'folder.denied': pick('path'),
+  'browse.slow': pick('path'),
+  'browse.failed': pick('path', 'detail'),
+  'browse.limited': pick('path'),
   'root.system': pick('path'),
   'root.otherHome': pick('path'),
   'root.state': pick('path'),
@@ -269,6 +280,19 @@ const RULES = {
   'account.name': pick('max'),
   'account.max': pick('max'),
   'account.inUse': pick('count'),
+  // model providers
+  'provider.notFound': none,
+  'provider.badField': (p, x) => ({ field: x.has('or_pf_' + p.field) ? x.t('or_pf_' + p.field) : undefined }),
+  'provider.insecureUrl': none,
+  'provider.keyAgain': none,
+  'provider.tooMany': pick('max'),
+  'provider.inUse': pick('count'),
+  'provider.noKey': pick('provider'),
+  'provider.capDay': capped,
+  'provider.capMonth': capped,
+  'provider.capNear': capped,
+  'provider.capReached': capped,
+  'provider.lowBalance': (p) => ({ provider: p.provider, left: typeof p.left === 'number' ? `${p.left.toFixed(2)} ${p.currency || ''}`.trim() : undefined, threshold: p.threshold }),
   'fs.isDirectory': none,
   'fs.denied': none,
   'fs.readOnly': none,
@@ -316,6 +340,22 @@ const RULES = {
   'checkpoint.notReady': pick('status'),
   'checkpoint.notFound': none,
   'checkpoint.inProgress': pick('operation'),
+  // companies: what was wrong with a form or a request
+  'company.text': none, 'company.required': none, 'company.tooLong': pick('max'), 'company.boolean': none, 'company.choice': none,
+  'company.range': pick('min', 'max'), 'company.projects': none, 'company.project': none, 'company.crew': none, 'company.crewProjects': pick('crew'),
+  'company.departments': pick('max'), 'company.crewTwice': pick('crew'), 'company.nameTaken': pick('name'), 'company.rhythm': none,
+  'company.interval': pick('min'), 'company.quiet': none, 'company.ceiling': none, 'company.limits': none, 'company.department': none,
+  'company.notFound': none, 'company.tooMany': pick('max'), 'company.objectives': pick('max'), 'company.departmentUsed': pick('title'),
+  'company.busy': none, 'company.noObjective': none, 'company.noProject': none, 'company.paused': none, 'company.planWaits': none,
+  'company.cycleOpen': none, 'company.noPlan': none, 'company.plan': none, 'company.noItem': none, 'company.itemState': pick('title'),
+  'company.missed': (p, x) => ({ due: p.due ? x.date(p.due, undefined) : undefined }),
+  'crew.inCompany': pick('name'), 'crew.limit.company': pick('max'),
+  // companies: what holds work back, and why a chief gave no plan
+  quiet: pick('from', 'to'), 'department.busy': none, 'limit.day': pick('max'), 'limit.agents': pick('active', 'max'),
+  'usage.reached': (p, x) => ({ name: p.name, limit: windowOf(p, x) }), 'usage.ceiling': (p, x) => ({ name: p.name, pct: p.pct, max: p.max, limit: windowOf(p, x) }),
+  'usage.expired': pick('name'), 'usage.missing': pick('name'), 'usage.stale': pick('name'),
+  'provider.off': pick('name'), 'provider.reached': pick('name'), 'provider.noCap': pick('name'), 'provider.ceiling': pick('name', 'pct', 'max'),
+  'chief.noProject': none, 'chief.start': pick('message'), 'chief.stopped': none, 'chief.ended': none, 'chief.late': pick('minutes'),
 };
 export const CODES = Object.keys(RULES);
 export const keyOf = (code) => 'or_c_' + code.replace(/\./g, '_');
@@ -344,6 +384,18 @@ export const knownText = (e, x) => codeText(e?.code, e?.params, x);
 /** Why a run was skipped or failed: { reasonCode, reasonParams, reason }. */
 export const reasonText = (run, x) => codeText(run?.reasonCode, run?.reasonParams, x) || run?.reason || '';
 
+function companyNotice(n, p, x, say) {
+  if (n.code === 'company.plan') return say(x.t('or_nCoPlan', { name: p.name, n: p.n }));
+  if (n.code === 'company.failed') return say(x.t('or_nCoFailed', { name: p.name, n: p.n }), codeText(p.reason, p, x));
+  if (n.code === 'company.held') {
+    const why = (p.brakes || []).map((b) => refusalText(b, x) || codeText(b.code, b.params, x));
+    return say(x.t('or_nCoHeld', { name: p.name, n: p.n }), why.length && why.every(Boolean) ? why.join(' ') : undefined);
+  }
+  if (n.code !== 'company.report' && n.code !== 'company.digest') return null;
+  const title = n.code === 'company.report' ? x.t('or_nCoReport', { name: p.name, n: p.n }) : x.t('or_nCoDigest', { name: p.name });
+  return say(title, x.t('or_nCoCounts', { done: p.done, blocked: p.blocked, started: p.started, waiting: p.waiting, needs: p.needs }));
+}
+
 /** An inbox notice the server wrote: { title, body }, or null to show it as it came. */
 export function noticeText(n, x) {
   const p = n?.params;
@@ -365,6 +417,7 @@ export function noticeText(n, x) {
     if (n.code === 'crew.approve') return p.from && p.to ? say(x.t(crew[n.code], vars), x.t('or_nApproveBody', vars)) : null;
     return say(x.t(crew[n.code], vars), n.body);
   }
+  if (/^company\./.test(n.code || '') && p.name) return companyNotice(n, p, x, say);
   // Core notices: the title stays (a workspace or session name); `detail` is the agent's own words.
   if (/^session\.(waiting|approval|question|error|finished)$/.test(n.code)) {
     const phrase = x.t('or_n_' + n.code.replace('.', '_'));
@@ -375,7 +428,7 @@ export function noticeText(n, x) {
     const body = n.code === 'session.restoreFailed' ? codeText(n.code, reason ? { ...p, message: reason } : p, x) : reason || codeText(n.code, p, x);
     return body ? say(undefined, body) : null;
   }
-  if (n.code === 'workspace.interrupted' || n.code === 'check.failed') {
+  if (n.code === 'workspace.interrupted' || n.code === 'check.failed' || /^provider\./.test(n.code)) {
     const body = codeText(n.code, p, x);
     return body ? say(undefined, body) : null;
   }
@@ -397,14 +450,18 @@ const MESSAGES = {
   'crew.cancelled': 'or_mcCancelled',
   'crew.stop': 'or_mcStop',
   'crew.resume': 'or_mcResume',
+  'crew.machine': 'or_mcMachine',
+  'crew.budgetNear': 'or_mcBudgetNear',
+  'crew.budgetReached': 'or_mcBudgetReached',
 };
 export const MESSAGE_KEYS = Object.values(MESSAGES);
 
 /** What a message says: a board notice in the user's language, anyone's own words as written. */
 export function messageText(m, x) {
   const key = m?.code && Object.prototype.hasOwnProperty.call(MESSAGES, m.code) ? MESSAGES[m.code] : null;
-  if (!key || !m.params?.title) return m?.body || '';
-  const p = m.params;
+  const p = m?.params;
+  if (key && p?.provider) return x.t(key, { provider: p.provider, spent: usd(p.spent), cap: usd(p.cap) });
+  if (!key || !p?.title) return m?.body || '';
   // What somebody wrote follows the server's sentence, untranslated.
   const own = p.note || p.result || (m.code === 'crew.blocked' ? p.reason : '');
   return x.t(key, { title: p.title, name: p.name || '', from: p.from || '' }) + (own ? '\n' + own : '');

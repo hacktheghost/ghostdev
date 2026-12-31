@@ -120,6 +120,12 @@ Folders outside the files root: refused with help, allowed, opened as a folder w
 scripts/ui-stack.sh --open --demo --fake-clis --ttyd -- node scripts/ui-roots-check.mjs --out /tmp/ghostdev-roots
 ```
 
+Looking for a folder on the whole machine, with the pointer, the keyboard and at phone width: places, marks, no permission, hidden folders, a cut and a slow listing, then allowed and opened or added; the desktop application's dialog is a stand-in in the page:
+
+```sh
+scripts/ui-stack.sh --open --demo --fake-clis --ttyd -- node scripts/ui-browse-check.mjs --out /tmp/ghostdev-browse
+```
+
 The Database panel on a real SQLite file: connect, page, sort, structure, statements, a refused and an allowed write, CSV, "Send to agent". It needs a Node with SQLite (22.16 or later) first on the `PATH`:
 
 ```sh

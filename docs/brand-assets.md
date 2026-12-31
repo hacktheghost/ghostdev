@@ -19,6 +19,7 @@ Sources checked and files downloaded on 2026-12-29, except `openai`, `opencode` 
 | Qwen Code | `qwen.svg` | `web-shell/assets/icon.svg` of the official npm package `@qwen-code/qwen-code` 0.34.0 ([QwenLM/qwen-code](https://github.com/QwenLM/qwen-code)) | No published brand guideline was found; the package's licence covers its code, not the trademark. The blue has a contrast of about 2.4:1 on charcoal and the only light version found is a lockup with the word Qwen (chat.qwen.ai), so CSS puts a light plate behind the file |
 | Kiro (AWS) | `kiro.svg` | [kiro.dev/icon.svg](https://kiro.dev/icon.svg), the icon of its official site; there is no press or brand page | **Restricted.** AWS accepts fair use of its marks, but "Any such use should be in plain text only (no logos) and used to make true factual statements" ([trademark guidelines](https://aws.amazon.com/trademark-guidelines/)). Logos need its written permission, which has not been asked for |
 | Pi (Earendil) | `pi.svg` | `pi/logo/on-dark/pi-logo-on-dark.svg` of the [press kit](https://elanor.earendil.com/api/logos/files/press-kits/pi-press-kit.zip) linked from [pi.dev](https://pi.dev/) | **Allowed.** "You may use the names and unmodified supplied logos to accurately identify or discuss Pi" (`BRAND-GUIDELINES.md` in the kit). It asks for a quarter of the mark's width clear around it |
+| DeepSeek | `deepseek.svg` | [favicon.svg](https://api-docs.deepseek.com/img/favicon.svg) of its official API documentation, 2026-12-30 | No press kit or brand guideline was found |
 
 ## Back to letters
 
@@ -35,8 +36,9 @@ For one service: remove its line from `MARKS` in `web/js/ui/service-mark.js` and
 | Qwen Code | `qwen` |
 | Kiro (AWS) | `kiro` |
 | Pi (Earendil) | `pi` |
+| DeepSeek | `deepseek` |
 
-Letters on purpose: the plain shell, which is no service, and agents the user adds that do not run a known CLI. Models are listed by name, without marks.
+Letters on purpose: the plain shell, which is no service, and agents the user adds that do not run a known CLI. Also the other model providers (Kimi, Z.ai, OpenRouter, Ollama, LM Studio). Models are listed by name, without marks.
 
 ## SHA-256
 
@@ -51,3 +53,4 @@ Letters on purpose: the plain shell, which is no service, and agents the user ad
 | `qwen.svg` | `24156c849c9124505e13b38c6583a9d5d85a1f57d996c324d967f480a4d88696` |
 | `kiro.svg` | `774cbc1c7ecec8c935a6091595583d7a92fc8289d6f1db3f071c0f50c61c369f` |
 | `pi.svg` | `6d88e263d766447efcdb9b21ed64725310f72e79dca009b49859e2c7a0161de1` |
+| `deepseek.svg` | `0bf5e13ce954f13423a692f083f5cb0f4bcfde35c8b812f64efe89dabfdaed20` |

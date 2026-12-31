@@ -20,6 +20,10 @@ RestartSec=3
 KillMode=process
 # Terminals run in this unit's cgroup; one running out of memory must not stop ttyd.
 OOMPolicy=continue
+# When memory runs out the kernel ends something: the terminals are
+# among the last. What agents run is raised to be among the first (docs/machine-guard.md).
+# Where the system does not allow a negative value (some containers) systemd goes on without it.
+OOMScoreAdjust=-900
 # No hardening on purpose: every terminal would inherit it.
 
 [Install]

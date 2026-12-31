@@ -11,8 +11,11 @@ const UNFINISHED = ['pending', 'queued', 'starting', 'open']; // delegation stat
 const MAX_MISSIONS = 200;
 const DEFAULT_GLOBAL_MAX = 12;
 
-// ctx: { app, board, messages, crews, roles, activity, valid }; `parts.presence` and
-// `parts.dispatch` are filled in by crew-api.js.
+// ctx: { app, board, messages, crews, roles, activity, valid }; `parts.presence`, `parts.dispatch`
+// and `parts.company` (company/index.js) are filled in by crew-api.js.
+//
+// A mission that a company assigned has `company`: { id, cycle, item, objective, department, by },
+// ids only, and `chief: true` when it is the cycle itself (its lead decides, see company/).
 function createMissions(ctx) {
   const { app, board, messages, crews, roles, activity, valid } = ctx;
   const { HttpError } = app;
@@ -60,11 +63,11 @@ function createMissions(ctx) {
 
   // Agents with work: the lead of an open mission, everyone on an unfinished delegation and
   // every start under way. Who has reported no longer counts.
-  function activeAgents(crew) {
+  function activeAgents(crew, company = null) {
     const seen = new Set();
     let starting = 0;
     for (const m of missions.values()) {
-      if (!isOpen(m) || (crew && m.crew !== crew)) continue;
+      if (!isOpen(m) || (crew && m.crew !== crew) || (company && !(m.company && m.company.id === company))) continue;
       if (!m.lead) starting++;
       else if (!m.leadGone) seen.add(m.lead);
       for (const d of m.delegations) {
@@ -76,7 +79,18 @@ function createMissions(ctx) {
   }
   const isWorking = (m, ws) => ws === m.lead || m.delegations.some((d) => d.ws === ws && d.state === 'open');
 
-  function needSlot(crew) {
+  // The company's own limit on agents at work: { id, max } for its missions, else null.
+  const companyCap = (origin) => (origin && parts.company ? parts.company.cap(origin.id) : null);
+  // Why nothing new may start for this mission now (company/brakes.js), or null.
+  const brake = (m, spec) => (m.company && parts.company ? parts.company.brake(m, spec) : null);
+
+  // `origin` is the `company` of the mission the agent is for.
+  function needSlot(crew, origin = null) {
+    const cap = companyCap(origin);
+    if (cap && activeAgents(null, cap.id) >= cap.max) {
+      throw refuse(409, 'crew.limit.company', `limit reached: ${cap.max} agents of this company are at work. Do it yourself, or wait for a member to report and delegate again`,
+        { limit: 'company' }, { max: cap.max });
+    }
     const max = crew.limits.maxActive;
     if (activeAgents(crew.id) >= max) {
       throw refuse(409, 'crew.limit.active', `limit reached: ${max} agents of this crew are at work. Wait for a member to report, then delegate again`,
@@ -87,11 +101,19 @@ function createMissions(ctx) {
         { limit: 'global' }, { max: globalMax });
     }
   }
-  const hasSlot = (crew) => activeAgents(crew.id) < crew.limits.maxActive && activeAgents(null) < globalMax;
+  const hasSlot = (crew, origin = null) => {
+    const cap = companyCap(origin);
+    return activeAgents(crew.id) < crew.limits.maxActive && activeAgents(null) < globalMax && (!cap || activeAgents(null, cap.id) < cap.max);
+  };
+  // Whether the machine has room for a lead (lib/guard), before anything is written down.
+  function roomFor(agent) {
+    const room = app.machine.admit({ kind: 'mission', agent });
+    if (!room.ok) throw refuse(409, room.code, room.message, { machine: { level: app.machine.level(), force: room.force } }, room.params);
+  }
 
   // ---- what can be seen ------------------------------------------------------
 
-  const paused = (m) => { const crew = crews.peek(m.crew); return !!crew && crew.paused; };
+  const paused = (m) => { const crew = crews.peek(m.crew); return (!!crew && crew.paused) || app.machine.paused(); };
 
   function row(m, crewMember, entry, counts) {
     const ws = entry && app.workspaces.get(entry.ws);
@@ -134,13 +156,13 @@ function createMissions(ctx) {
     const crew = crews.peek(m.crew);
     return {
       id: m.id, crew: m.crew, crewName: m.crewName, project: m.project, title: m.title, body: m.body, base: m.base, gate: m.gate,
-      status: m.status, reason: m.reason, paused: paused(m), leadGone: m.leadGone, rootTask: m.rootTask, lead: m.lead,
+      status: m.status, reason: m.reason, paused: paused(m), pausedBy: app.machine.paused() ? 'machine' : null, leadGone: m.leadGone, rootTask: m.rootTask, lead: m.lead,
       members: roster(m),
       delegations: m.delegations.map(delegationView),
       requests: m.delegations.filter((d) => d.state === 'pending').map((d) => Object.assign(delegationView(d), { brief: d.brief })),
       spawns: m.spawns,
       limits: crew ? Object.assign({ active: activeAgents(m.crew) }, crew.limits) : null,
-      summary: m.summary, createdAt: m.createdAt, updatedAt: m.updatedAt
+      summary: m.summary, createdAt: m.createdAt, updatedAt: m.updatedAt, company: m.company ? Object.assign({}, m.company) : null
     };
   }
   const emit = (m) => { if (missions.has(m.id)) app.events.emit('mission', view(m)); };
@@ -213,14 +235,33 @@ function createMissions(ctx) {
   }
 
   function leadBriefing(m, crew, self, resumed) {
+    // The chief of a company is told about the company, not to run a mission.
+    const own = m.company && m.company.chief && parts.company ? parts.company.briefing(m, described(self), resumed) : null;
+    if (own) return own;
     return briefings.lead({
       crew: crew.name, project: project(m), base: m.base, self: described(self), resumed,
       mission: { id: m.id, title: m.title, body: m.body, rootTask: m.rootTask, gate: m.gate },
-      roster: crew.members.filter((x) => x.id !== self.id).map(described), limits: crew.limits, approveSpawns: crew.approveSpawns
+      roster: crew.members.filter((x) => x.id !== self.id).map(described), limits: crew.limits, approveSpawns: crew.approveSpawns,
+      origin: m.company && parts.company ? parts.company.origin(m) : null,
+      cheap: app.providers ? app.providers.briefing().map((p) => `${p.id}: ${p.text}`) : []
     });
   }
 
-  async function assign(body) {
+  // Where the money of a model provider goes, and its caps: the leads of open missions hear of
+  // one that is near or reached, whoever spent it (lib/providers).
+  if (app.providers) {
+    app.providers.setMissionOf((ws) => { const m = [...missions.values()].reverse().find((x) => isOpen(x) && entryOf(x, ws)) || [...missions.values()].reverse().find((x) => entryOf(x, ws)); return m ? { id: m.id, title: m.title } : null; });
+    app.providers.onBudget((b) => {
+      const { spent, cap } = b[b.by];
+      const text = briefings.messages.budget({ name: b.name, state: b.state, by: b.by, spent, cap });
+      for (const m of missions.values()) {
+        if (isOpen(m) && m.lead) send(m, 'human', m.lead, text, b.state === 'reached' ? 'crew.budgetReached' : 'crew.budgetNear', { provider: b.name, period: b.by, spent, cap });
+      }
+    });
+  }
+
+  // `origin`: the `company` of a mission a company starts, never taken from a request.
+  async function assign(body, origin = null) {
     const crew = crews.find(body.crew);
     if (crew.paused) throw refuse(409, 'crew.paused', 'the crew is paused', { paused: true });
     const target = app.projects.get(body.project);
@@ -247,13 +288,14 @@ function createMissions(ctx) {
     const gate = body.gate === undefined || body.gate === null ? (task ? task.gate : 'none') : body.gate;
     if (gate !== 'none' && gate !== 'human') throw new HttpError(400, 'gate must be none or human', { field: 'gate', code: 'mission.gate', params: {} });
     const base = valid.text(body.base, 'base', { max: 250 }) || null;
-    needSlot(crew);
+    needSlot(crew, origin);
+    roomFor(lead.agent);
 
     const now = Date.now();
     const m = {
       id: newId(), crew: crew.id, crewName: crew.name, project: target.id, title, body: text, base, gate,
       status: 'planning', reason: null, leadGone: false, rootTask: null, lead: null, leadSince: now,
-      agents: [], delegations: [], spawns: 0, summary: '', createdAt: now, updatedAt: now
+      agents: [], delegations: [], spawns: 0, summary: '', createdAt: now, updatedAt: now, company: origin ? Object.assign({}, origin) : null
     };
     missions.set(m.id, m);
     try {
@@ -277,7 +319,7 @@ function createMissions(ctx) {
       persist();
       throw e;
     }
-    log(m, 'assigned', { by: 'human', crew: crew.id, task: m.rootTask, title, to: ref(m, m.lead) });
+    log(m, 'assigned', { by: origin ? 'company' : 'human', crew: crew.id, task: m.rootTask, title, to: ref(m, m.lead) });
     log(m, 'started', { member: ref(m, m.lead), ws: m.lead, depth: 0, restarted: false, task: m.rootTask });
     board.assign(m.rootTask, m.lead, 'doing', 'human');
     prune();
@@ -294,6 +336,32 @@ function createMissions(ctx) {
     for (const a of m.agents) send(m, 'human', a.ws, briefings.messages.stop(m.title), 'crew.stop', { title: m.title });
     touch(m);
     return view(m);
+  }
+
+  // Stop it and end its agents' sessions, without asking them for a summary: the kill switch of a
+  // company. What they wrote stays in their workspaces, and the mission can be resumed.
+  async function kill(m) {
+    if (isOpen(m)) {
+      setStatus(m, 'stopped', 'human', 'company.killed');
+      log(m, 'stopped', { by: 'human' });
+    }
+    m.killed = true;
+    touch(m);
+    await endAgents(m, m.agents.map((a) => a.ws));
+  }
+
+  // End the agent sessions of `ids`. One whose workspace is still being made is waited for.
+  async function endAgents(m, ids, deadline = Date.now() + 120000) {
+    const agentsOf = async (id) => (await app.sessions.list()).filter((s) => s.workspaceId === id && s.agent && s.agent !== 'shell');
+    const waiting = [];
+    for (const id of ids) {
+      const making = (app.workspaces.get(id) || {}).status === 'creating';
+      for (const s of await agentsOf(id)) await app.sessions.kill(s.name).catch((e) => { if (e.status !== 404) console.error(`[crews] ending ${s.name}: ${e.message}`); });
+      if (making) waiting.push(id);
+    }
+    if (waiting.length && m.killed && Date.now() < deadline) {
+      setTimeout(() => { if (m.killed) endAgents(m, waiting, deadline).catch((e) => console.error(`[crews] ${e.message}`)); }, 500).unref();
+    }
   }
 
   async function resume(body) {
@@ -313,7 +381,8 @@ function createMissions(ctx) {
     state();
     const live = await parts.dispatch.liveAgents();
     const { crew, root } = state();
-    if (!isOpen(m)) needSlot(crew);
+    if (!isOpen(m)) needSlot(crew, m.company);
+    if (!live.has(m.lead)) roomFor((crew.members.find((x) => x.lead) || {}).agent);
     const wanted = [...new Set([m.lead, ...m.delegations.filter((d) => d.state === 'open').map((d) => d.ws)])];
     const toRestart = wanted.filter((id) => !live.has(id));
     // Hold exit checks while resume brings stopped sessions back, so a concurrent presence poll
@@ -321,6 +390,7 @@ function createMissions(ctx) {
     for (const id of toRestart) beginRestart(id);
     try {
       m.leadGone = false;
+      delete m.killed;
       setStatus(m, root.status === 'review' ? 'review' : m.delegations.length ? 'running' : 'planning', 'human');
       log(m, 'resumed', { by: 'human' });
       if (root.assignee !== m.lead) board.assign(m.rootTask, m.lead, 'doing', 'human');
@@ -351,6 +421,7 @@ function createMissions(ctx) {
     cancel(m, unfinished(m), 'the mission is finished');
     m.summary = task.result || m.summary;
     setStatus(m, 'done', by);
+    if (m.company && m.company.chief) return; // the cycle has a report of its own
     app.notify({
       level: 'info', workspaceId: m.lead, title: `Mission done: ${clip(m.title, 90)}`, body: clip(m.summary, 200),
       code: 'mission.done', params: { mission: m.id, crew: m.crew, title: m.title }
@@ -360,6 +431,7 @@ function createMissions(ctx) {
   function fail(m, reason) {
     cancel(m, unfinished(m), 'the mission failed');
     setStatus(m, 'failed', 'server', reason);
+    if (m.company && m.company.chief) return; // the company says it (company/cycles.js)
     app.notify({
       level: 'error', workspaceId: null, title: `Mission failed: ${clip(m.title, 90)}`, body: 'The lead can no longer work on it.',
       code: 'mission.failed', params: { mission: m.id, crew: m.crew, title: m.title, reason }
@@ -457,7 +529,7 @@ function createMissions(ctx) {
           m.leadGone = true;
           changed = true;
           log(m, 'lead-gone', { member: ref(m, m.lead) });
-          app.notify({
+          if (!(m.company && m.company.chief)) app.notify({
             level: 'attention', workspaceId: m.lead, title: `The lead stopped: ${clip(m.title, 90)}`, body: 'Resume the mission to start it again.',
             code: 'mission.leadGone', params: { mission: m.id, crew: m.crew, title: m.title }
           });
@@ -629,7 +701,7 @@ function createMissions(ctx) {
   return {
     parts, OPEN, UNFINISHED, humanWaits, quietFinish, settled, engaged, delegated,
     find, view, emit, touch, persist, setStatus, refuse, isOpen, unfinished, entryOf, ref, refTarget, log, taskOf, openTasks,
-    needSlot, hasSlot, isWorking, paused, send, cancel, lost, roster, leadBriefing, described, project,
+    needSlot, hasSlot, brake, activeAgents, endAgents, kill, isWorking, paused, send, cancel, lost, roster, leadBriefing, described, project,
     all: () => [...missions.values()],
     peek: (id) => missions.get(id) || null,
     list: ({ crew, project: id } = {}) => [...missions.values()]

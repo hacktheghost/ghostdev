@@ -31,6 +31,9 @@
 #   --sso-logout-url URL  where "Sign out" leads, for example /outpost.goauthentik.io/sign_out
 #   --ttyd-version VER    ttyd release to download              (default: 1.7.7, the one whose
 #                         digests are pinned in config/ttyd.sha256)
+#   --agent-limits        a memory limit and a share of the processor for every agent session:
+#                         keeps the user's systemd manager running (loginctl enable-linger),
+#                         which is what sets them, without root (docs/machine-guard.md)
 #   --telegram-token T    optional Telegram bridge: bot token   (docs/telegram-bridge.md)
 #   --telegram-token-file F  the same, with the token read from the first line of file F
 #   --telegram-chat IDS   allowlisted chat id(s), comma-separated (required with a new token)
@@ -74,7 +77,7 @@ opt_user=""; opt_port=""; opt_bind=""; opt_label=""; opt_auth=""; opt_ttyd=""; o
 opt_preview_port=""; opt_preview_origin=""; opt_public_origin=""; no_preview=0
 opt_auth_file=""; opt_token_file=""; opt_auth_mode=""
 opt_sso_owner=""; opt_sso_proxy=""; opt_sso_header=""; opt_sso_new=""; opt_sso_logout=""
-opt_token=""; opt_chat=""; no_auth=0; dry=0; uninstall=0; force=0; ROOT=""
+opt_token=""; opt_chat=""; no_auth=0; dry=0; uninstall=0; force=0; agent_limits=0; ROOT=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -109,6 +112,7 @@ while [ $# -gt 0 ]; do
     --telegram-token-file) opt_token_file="$2"; shift 2 ;;
     --telegram-chat)  opt_chat="$2"; shift 2 ;;
     --root)           ROOT="${2%/}"; shift 2 ;;
+    --agent-limits)   agent_limits=1; shift ;;
     --dry-run)        dry=1; shift ;;
     --uninstall)      uninstall=1; shift ;;
     --force)          force=1; shift ;;
@@ -321,6 +325,20 @@ tmux_sessions() {
       runuser -u "$owner" -- env -u TMUX tmux "${args[@]}" list-sessions -F '#{session_name}'
     fi 2>/dev/null || true; } | sort
 }
+# protect_tmux: a tmux server that was already running keeps the score it was started with, and
+# every session dies with it. New ones get theirs from the units. Changes nothing else.
+protect_tmux() {
+  local args=() sock="${TMUX_SOCKET:-}" owner="${TMUX_OWNER:-$GHOSTDEV_USER}" pid
+  if [ -n "$sock" ] && [ "$sock" != default ]; then
+    case "$sock" in */*) args=(-S "$sock") ;; *) args=(-L "$sock") ;; esac
+  fi
+  if [ "$(id -un)" = "$owner" ]; then pid="$(env -u TMUX tmux "${args[@]}" display-message -p '#{pid}' 2>/dev/null || true)"
+  else pid="$(runuser -u "$owner" -- env -u TMUX tmux "${args[@]}" display-message -p '#{pid}' 2>/dev/null || true)"; fi
+  # The number comes from the user: only a tmux of theirs.
+  [[ $pid =~ ^[0-9]+$ ]] && [ "$(stat -c %U "/proc/$pid" 2>/dev/null)" = "$owner" ] && [[ "$(cat "/proc/$pid/comm" 2>/dev/null)" == tmux* ]] || return 0
+  [ "$(cat "/proc/$pid/oom_score_adj")" -le -900 ] || { echo -900 > "/proc/$pid/oom_score_adj"; } 2>/dev/null \
+    || warn "the running tmux server cannot be protected from the kernel's OOM killer here"
+}
 # check_sessions BEFORE: warn loudly about sessions in BEFORE that no longer exist.
 check_sessions() {
   local before lost
@@ -373,6 +391,8 @@ if [ "$uninstall" -eq 1 ]; then
   while IFS= read -r file; do
     drop "$file"
   done < <(recorded_under "$ROOT/usr/local/bin")
+  drop "$UNIT_DIR/nginx.service.d/ghostdev.conf"
+  [ "$dry" -eq 1 ] || rmdir "$UNIT_DIR/nginx.service.d" 2>/dev/null || true
   drop "$ROOT/usr/local/bin/ghostdev-ttyd"
   drop "$ROOT/opt/ghostdev-server"
   drop "$ROOT/usr/local/share/ghostdev"
@@ -839,6 +859,9 @@ put_unit() { # template unit-name
 info "systemd units"
 put_unit ttyd.service.tmpl ttyd.service
 put_unit ghostdev-stats.service.tmpl ghostdev-stats.service
+# nginx is the system's own unit: only this one line is added to it, from its next restart on.
+printf '%s\n' '# ghostdev: without nginx nobody reaches the terminals (docs/machine-guard.md)' '[Service]' 'OOMScoreAdjust=-500' > "$STAGE/nginx-oom.conf"
+put "$STAGE/nginx-oom.conf" "$UNIT_DIR/nginx.service.d/ghostdev.conf" 0644
 
 if [ "$telegram" -eq 1 ]; then
   info "Telegram bridge"
@@ -979,6 +1002,11 @@ if live; then
   [ -n "$NGINX_LINK" ] || grep -q 'conf\.d' /etc/nginx/nginx.conf \
     || warn "/etc/nginx/nginx.conf does not include conf.d/*.conf; add that include to its http block"
   sessions_before="$(tmux_sessions)"
+  protect_tmux
+  if [ "$agent_limits" -eq 1 ]; then
+    loginctl enable-linger "$TMUX_OWNER" \
+      || warn "loginctl enable-linger $TMUX_OWNER failed: agents run without a limit of their own"
+  fi
   units=(ghostdev-stats.service ttyd.service)
   [ "$telegram" -eq 0 ] || units+=(ghostdev-telegram.service)
   systemctl daemon-reload

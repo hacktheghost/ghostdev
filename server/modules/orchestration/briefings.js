@@ -11,8 +11,12 @@ const expected = (self) => (self.deliverables && self.deliverables.length
   ? ['', 'Your role is expected to deliver (as far as the task calls for it):', ...self.deliverables.map((d) => `- ${d}`)] : []);
 const RESTARTED = 'You were restarted in this workspace: check git status, git log and ghostdev inbox to see what you already did before going on.';
 
+// Several agents that compile at once have brought whole machines down.
+const HEAVY = '- Builds, whole test suites and headless browsers go one at a time on this machine: run each as ghostdev run-heavy -- <command>. It waits for its turn, so give it a long timeout or run it in the background. While you work, run only the tests you touch.';
+
 // ctx: { crew, project, base, self: {name, role, instructions, deliverables}, mission: {id, title, body, rootTask, gate},
-//        roster: [{name, role, about}], limits, approveSpawns, resumed }  (`role` as it reads)
+//        roster: [{name, role, about}], limits, approveSpawns, resumed, origin }  (`role` as it reads;
+//        `origin`: who the mission comes from, when that is not the user)
 function lead(ctx) {
   const { self, mission, limits } = ctx;
   const roster = ctx.roster.map((m) => `- ${m.name} (${m.role}): ${clip(firstLine(m.about) || m.role, 160)}`);
@@ -28,6 +32,8 @@ function lead(ctx) {
     `Mission ${mission.id}: ${mission.title}`,
     clip(mission.body, MAX_BODY) || '(the title is the whole brief)',
     '',
+    ...(ctx.origin ? [ctx.origin, ''] : []),
+    ...(ctx.cheap && ctx.cheap.length ? [`Paid by the token and cheap, for bulk work (many small edits, tests, summaries): ${ctx.cheap.join('; ')}. A member that runs on it, or ghostdev spawn --agent <its id>, spends the user's money: keep the briefs tight.`, ''] : []),
     roster.length ? 'Your crew (each one you delegate to works in its own worktree and branch):' : 'You have no crew members: do the work yourself.',
     ...roster,
     '',
@@ -41,6 +47,7 @@ function lead(ctx) {
     '6. When the whole mission is complete and verified, finish it with:',
     '     ghostdev report "what was done, how you verified it, what is left open"',
     '',
+    HEAVY,
     'Also: ghostdev crew (who is doing what), ghostdev crew say "<text>" (tell everyone), ghostdev msg send human "<question>" (only for what the user must decide),',
     `ghostdev task block ${mission.rootTask} "<why>" (you cannot continue).`,
     `Limits set by the user: at most ${limits.maxActive} agents at work at once (you included), ${limits.maxSpawnsPerMission} started in this mission, delegation depth ${limits.maxDepth}.`,
@@ -79,6 +86,7 @@ function member(ctx) {
     `  "${from.name}" merges your branch, so uncommitted work never reaches them: committing to your own branch is expected here, pushing is not. After reporting, end your turn.`,
     ctx.canDelegate ? '- You may hand separable work to a crew member: ghostdev delegate <name or role> "<brief>" (see ghostdev crew). Commit first; the report comes to you.' : null,
     ctx.canSpawn ? '- You may start a helper for separable work: ghostdev spawn "<brief>". Commit first; its report comes to you and you merge its branch.' : null,
+    HEAVY,
     '',
     'Also: ghostdev crew (who is doing what), ghostdev crew say "<text>" (tell everyone).'
   ].filter((l) => l !== null).join('\n');
@@ -113,6 +121,9 @@ const messages = {
   cancelled: (task, why) => `Task ${task.id} "${clip(task.title, 80)}" is cancelled (${why}). Stop working on it; do not report it.`,
   stop: (title) =>
     `The user stopped the mission "${clip(title, 80)}". Stop working now, do not delegate or spawn, and send a short summary of where you got to with: ghostdev report "<summary>"`,
+  budget: ({ name, state, by, spent, cap }) => (state === 'reached'
+    ? `${name} has reached its ${by === 'day' ? 'daily' : 'monthly'} cap ($${cap.toFixed(2)}): agents already running on it go on, no new one can start. Give new work to members on another service, or do it yourself.`
+    : `${name} has used $${spent.toFixed(2)} of its ${by === 'day' ? 'daily' : 'monthly'} cap of $${cap.toFixed(2)}. Start on it only what is worth it; at the cap no new agent starts there.`),
   resume: (title) => `The user resumed the mission "${clip(title, 80)}". Check ghostdev crew and carry on with your open task.`
 };
 

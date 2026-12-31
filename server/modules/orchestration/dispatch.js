@@ -6,6 +6,7 @@
 const { newId, oneLine, clip } = require('./common');
 const { createGit } = require('../../lib/git');
 const briefings = require('./briefings');
+const { isMachine } = require('./pressure');
 
 const RATE_WINDOW_MS = 10 * 60 * 1000;
 const RATE_MAX = 10;                  // delegations and spawns one agent may make per window
@@ -155,6 +156,7 @@ function createDispatch(ctx) {
     });
   }
 
+  const agentOf = (crew, to, adhoc) => (adhoc || (to && crew.members.find((x) => x.id === to.member)) || {}).agent || null;
   const options = (spec) => ({ agent: spec.agent, model: spec.model, permission: spec.permission });
   const gone = (code, message) => refuse(409, code, message);
 
@@ -199,11 +201,14 @@ function createDispatch(ctx) {
         log(m, 'started', { member: ref(m, ws.id), ws: ws.id, depth: d.depth, restarted: false, task: d.task });
         board.assign(d.task, ws.id, 'doing', d.from);
         // The mission was stopped while the workspace was being made.
-        if (m.status === 'stopped') send(m, 'human', ws.id, briefings.messages.stop(m.title), 'crew.stop', { title: m.title });
+        if (m.killed) missions.endAgents(m, [ws.id]).catch((e) => console.error(`[crews] ${e.message}`));
+        else if (m.status === 'stopped') send(m, 'human', ws.id, briefings.messages.stop(m.title), 'crew.stop', { title: m.title });
       }
       d.updatedAt = Date.now();
       missions.touch(m);
     } catch (e) {
+      // No room on the machine after all (lib/guard): it waits, nothing has failed.
+      if (isMachine(e)) { missions.parts.pressure.refused(d, e); d.state = 'queued'; d.updatedAt = Date.now(); missions.touch(m); return; }
       d.state = 'failed';
       d.updatedAt = Date.now();
       const task = taskOf(d.task);
@@ -304,10 +309,14 @@ function createDispatch(ctx) {
     const depends = valid.ids(input.depends, 'depends', 20);
     const waitsFor = depends.filter((id) => { const t = taskOf(id); return t && t.status !== 'done'; });
     const memberStarting = !!target && !!target.member && m.delegations.some((d) => d.member === target.member && d.state === 'starting');
+    // A company that is paused or over its budget starts nothing new: the work waits.
+    const held = missions.brake(m, spawnSpec || crew.members.find((x) => x.id === target.member) || null);
     let state = 'starting';
     if (crew.approveSpawns) state = 'pending';
-    else if (memberStarting || waitsFor.length) state = 'queued';
-    if (state === 'starting' && (startsAgent || !missions.isWorking(m, targetNow.ws))) missions.needSlot(crew);
+    else if (memberStarting || waitsFor.length || held) state = 'queued';
+    if (state === 'starting' && (startsAgent || !missions.isWorking(m, targetNow.ws))) missions.needSlot(crew, m.company);
+    const id = newId();
+    if (state === 'starting' && startsAgent && !missions.parts.pressure.fits({ id }, agentOf(crew, target, spawnSpec)).ok) state = 'queued';
     rateLimit(workspaceId);
 
     const name = target ? target.name : `${entry.name}-helper${m.delegations.filter((d) => d.kind === 'spawn').length + 1}`;
@@ -315,7 +324,7 @@ function createDispatch(ctx) {
     // Throws for an unknown dependency before anything is counted.
     const task = board.create(workspaceId, m.project, { title, body: brief, dependsOn: depends }, { mission: m.id });
     const d = {
-      id: newId(), kind, from: workspaceId, member: target ? target.member : null, helper: target ? target.helper || null : null,
+      id, kind, from: workspaceId, member: target ? target.member : null, helper: target ? target.helper || null : null,
       name, role, adhoc: spawnSpec, depth, title, brief, briefKey: key, task: task.id, fromBase: input.fromBase === true,
       state, ws: null, base: null, reported: false, createdAt: now, updatedAt: now
     };
@@ -338,7 +347,8 @@ function createDispatch(ctx) {
     const out = d.ws && app.workspaces.get(d.ws);
     return {
       task: { id: task.id, title }, to: { member: d.member, name, role }, state: d.state, ws: d.ws,
-      branch: out ? out.branch : null, waitsFor, uncommitted: dirty
+      branch: out ? out.branch : null, waitsFor, held: held && d.state === 'queued' ? held.message : null, uncommitted: dirty,
+      machine: d.state === 'queued' ? missions.parts.pressure.why(d) : null
     };
   }
 
@@ -355,11 +365,13 @@ function createDispatch(ctx) {
         const task = taskOf(d.task);
         if (d.state !== 'queued' || !task || task.blockedBy.length) continue;
         if (d.member && m.delegations.some((x) => x.member === d.member && x.state === 'starting')) continue;
+        if (missions.brake(m, d.adhoc || crew.members.find((x) => x.id === d.member) || null)) continue;
         const entry = targetEntry(m, d);
         const working = !needsAgent(entry, live) && missions.isWorking(m, entry.ws);
-        if (!working && !missions.hasSlot(crew)) continue;
+        if (!working && !missions.hasSlot(crew, m.company)) continue;
+        if (needsAgent(entry, live) && !missions.parts.pressure.fits(d, agentOf(crew, d, d.adhoc)).ok) continue;
         d.state = 'starting';
-        await start(m, d, live).catch((e) => {
+        await app.machine.as({ force: !!d.anyway }, () => start(m, d, live)).catch((e) => {
           send(m, 'human', receiver(m, d), briefings.messages.lost(d.name, taskOf(d.task) || { id: d.task, title: d.title }, e.message),
             'crew.memberLost', { task: d.task, title: d.title, member: d.member, name: d.name, reason: clip(e.message, 200) });
         });
@@ -400,6 +412,18 @@ function createDispatch(ctx) {
     log(m, 'approval', { state: 'granted', request: d.id, task: d.task, by: 'human' });
     send(m, 'human', d.from, briefings.messages.approved(taskOf(d.task) || { id: d.task, title: d.title }, d.name), 'crew.approved',
       { task: d.task, title: d.title, name: d.name });
+    missions.touch(m);
+    kick();
+    return missions.view(m);
+  }
+
+  // The user does not want a queued one to wait for the machine. Limits of the crew still hold.
+  function startAnyway({ mission, id }) {
+    const m = missions.find(mission);
+    const d = m.delegations.find((x) => x.id === id && x.state === 'queued');
+    if (!d) throw refuse(409, 'crew.notQueued', 'that delegation is not waiting');
+    if (app.machine.level() === 'emergency') throw refuse(409, 'machine.emergency', 'nothing is started while the machine is in an emergency');
+    d.anyway = true;
     missions.touch(m);
     kick();
     return missions.view(m);
@@ -463,6 +487,8 @@ function createDispatch(ctx) {
       return { m, entry, crew, task, open };
     };
     let now = pick();
+    // The chief of a company ends its cycle: it changed no files, so no checks are run for it.
+    if (!now.stopped && now.m.company && now.m.company.chief && now.task.id === now.m.rootTask) return conclude(workspaceId, text);
     if (now.stopped) {
       // The summary of where the work stood; no task is finished by it.
       const { m, entry } = now;
@@ -503,6 +529,17 @@ function createDispatch(ctx) {
     };
   }
 
+  // Finish the mission of `workspaceId` with `text` as its result, as it stands.
+  function conclude(workspaceId, text) {
+    const { m, entry } = locate(workspaceId);
+    const task = board.find(m.rootTask, m.project);
+    if (task.status === 'todo') board.claim(workspaceId, { id: task.id }, m.project);
+    entry.summary = clip(text, 500);
+    const done = board.complete(workspaceId, { id: task.id, result: text }, m.project);
+    missions.touch(m);
+    return { task: { id: done.id, title: done.title, status: done.status }, to: 'the user', missionDone: m.status === 'done', remaining: [] };
+  }
+
   // One message to everyone else on the mission.
   function say(workspaceId, input) {
     const { m } = locate(workspaceId);
@@ -517,7 +554,7 @@ function createDispatch(ctx) {
   }
 
   return {
-    liveAgents, locate, resolve, specOf, canSpawn, request, restart, pump, kick, approve, deny, finished, receiver, report, say,
+    liveAgents, locate, resolve, specOf, canSpawn, request, restart, pump, kick, approve, deny, startAnyway, finished, receiver, report, conclude, say,
     stop() {
       stopped = true;
       clearTimeout(soon);

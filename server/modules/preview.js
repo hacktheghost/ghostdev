@@ -160,6 +160,7 @@ exports.register = (app, options = {}) => {
     // A browser would resolve dot segments, out of the workspace and port the ticket is for.
     if (!at || at[1].split('/').some((part) => DOTS.test(part))) throw error(400, 'path must start with / and have no spaces, dot segments or fragment', 'preview.path');
     await resolve(id, port);
+    app.machine.require({ kind: 'preview' }); // lib/guard
     if (embed && req.headers.origin) allowFramer(req.headers.origin);
     // The picker reports to one address only: the app's, as this very request names it.
     const appOrigin = pick && framers.has(req.headers.origin) ? req.headers.origin : null;

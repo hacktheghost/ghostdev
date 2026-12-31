@@ -5,7 +5,8 @@
  * creating the workspace cannot interleave with another run.
  */
 const crypto = require('crypto');
-const { nextDue, stamp, MAX_PROMPT } = require('./model');
+const { stamp, MAX_PROMPT } = require('./model');
+const { createClock } = require('../shared/clock');
 const { localZone } = require('./cron');
 
 const HOUR = 60 * 60 * 1000;
@@ -35,7 +36,6 @@ function withContext(prompt, context) {
 
 const newId = () => crypto.randomInt(36 ** 8).toString(36).padStart(8, '0');
 const short = (error) => String((error && error.message) || error).replace(/\s+/g, ' ').slice(0, 300);
-const timed = (a) => a.trigger.type === 'schedule' || a.trigger.type === 'interval';
 
 function globalMax(env) {
   const raw = env.GHOSTDEV_AUTO_MAX;
@@ -62,7 +62,7 @@ function createEngine(app, options = {}) {
   const queued = new Set();
   const noticed = new Map(); // "automation kind" -> time
   let chain = Promise.resolve();
-  let timer = null, closed = false, lastTick = now();
+  let closed = false;
   let announcing = false;
 
   const persist = () => app.store.set('automations', Object.fromEntries(items));
@@ -78,13 +78,6 @@ function createEngine(app, options = {}) {
     return structuredClone(rest);
   };
   const emit = (a) => app.events.emit('automation', view(a));
-
-  function computeNext(a, at) {
-    if (!a.enabled || !timed(a)) return null;
-    // After the clock moves back, the slot that already ran must not run again.
-    const done = a.trigger.type === 'schedule' && a.lastSlot > at && a.lastSlot - at < DAY ? a.lastSlot : at;
-    return nextDue(a.trigger, done);
-  }
 
   // ---- notices ---------------------------------------------------------------
 
@@ -220,6 +213,13 @@ function createEngine(app, options = {}) {
     }
     if (active.total >= max) return skip('limit.global', { max }, `global limit of ${max} working automation workspaces reached`);
     if (closed || !items.has(a.id)) return null;
+    const room = app.machine.admit({ kind: 'automation', agent: a.agent }); // lib/guard
+    if (!room.ok) return skip(room.code, room.params, room.message);
+    const budget = app.providers ? app.providers.budget(a.agent) : null;
+    if (budget && budget.state === 'reached') {
+      const { spent, cap, resetsAt } = budget[budget.by];
+      return skip(budget.by === 'day' ? 'provider.capDay' : 'provider.capMonth', { provider: budget.name, spent, cap, resetsAt }, `${budget.name} has reached its ${budget.by === 'day' ? 'daily' : 'monthly'} cap`);
+    }
     if (!app.projects.get(a.project)) return fail('project.gone', {}, 'the project no longer exists');
 
     const prompt = withContext(a.prompt, event && event.context);
@@ -316,58 +316,18 @@ function createEngine(app, options = {}) {
   // ---- the timer -------------------------------------------------------------
 
   // Handle every timed automation that is due: run it once, or record why not.
-  function tick() {
-    const at = now();
-    const wentBack = at < lastTick - 60000;
-    lastTick = at;
-    for (const a of items.values()) {
-      if (!a.enabled || !timed(a)) continue;
-      if (wentBack || !a.nextRun) {
-        a.nextRun = computeNext(a, at);
-        persist();
-        emit(a);
-      }
-      if (!a.nextRun || a.nextRun > at) continue;
-      // Several slots may have passed: only the latest matters, and only for an hour.
-      let latest;
-      if (a.trigger.type === 'interval') {
-        const period = a.trigger.minutes * 60000;
-        latest = a.nextRun + Math.floor((at - a.nextRun) / period) * period;
-        if (at - latest > HOUR) latest = null;
-      } else {
-        latest = nextDue(a.trigger, Math.max(a.nextRun, at - HOUR) - 1);
-        if (latest === null || latest > at) latest = null;
-      }
-      const missed = a.nextRun;
-      const source = a.trigger.type;
-      a.lastSlot = latest === null ? at : latest;
-      a.nextRun = source === 'interval' && latest !== null ? latest + a.trigger.minutes * 60000 : computeNext(a, at);
-      persist();
-      if (latest === null) {
-        record(a, source, 'skipped', {
-          why: ['missed', { due: missed, tz: a.trigger.tz || localZone(), graceMinutes: HOUR / 60000 },
-            `missed: due ${stamp(missed, a.trigger.tz)}, more than 1 hour ago (server not running or clock changed)`]
-        });
-      } else {
-        emit(a);
-        enqueue(a.id, source).catch(() => {});
-      }
-    }
-  }
-
-  function arm(delay) {
-    clearTimeout(timer);
-    if (closed) return;
-    timer = setTimeout(() => {
-      try { tick(); } catch (e) { console.error(`[automations] ${short(e)}`); }
-      arm(untilNext());
-    }, delay).unref();
-  }
-  function untilNext() {
-    let soonest = Infinity;
-    for (const a of items.values()) if (a.enabled && a.nextRun) soonest = Math.min(soonest, a.nextRun);
-    return Math.max(200, Math.min(tickMs, soonest - now()));
-  }
+  const clock = createClock({
+    name: 'automations', now, tickMs,
+    items: () => items.values(), active: (a) => a.enabled,
+    save: persist, changed: emit,
+    // Its model provider is cheaper later today, and the user prefers that: the slot waits.
+    defer: (a, at) => (app.providers ? app.providers.deferUntil(a.agent, at) : null),
+    due: (a, source) => { enqueue(a.id, source).catch(() => {}); },
+    missed: (a, source, at) => record(a, source, 'skipped', {
+      why: ['missed', { due: at, tz: a.trigger.tz || localZone(), graceMinutes: HOUR / 60000 },
+        `missed: due ${stamp(at, a.trigger.tz)}, more than 1 hour ago (server not running or clock changed)`]
+    })
+  });
 
   const unsubscribe = [
     app.events.on('workspace', onWorkspace),
@@ -375,17 +335,17 @@ function createEngine(app, options = {}) {
     app.events.on('notice', onNotice),
     app.events.on('shutdown', () => close())
   ];
-  arm(options.startDelayMs === undefined ? START_DELAY_MS : options.startDelayMs);
+  clock.arm(options.startDelayMs === undefined ? START_DELAY_MS : options.startDelayMs);
 
   function close() {
     closed = true;
-    clearTimeout(timer);
+    clock.close();
     for (const off of unsubscribe) off();
   }
 
   return {
     view,
-    tick,
+    tick: clock.tick,
     now,
     list: () => [...items.values()].sort((a, b) => a.createdAt - b.createdAt).map(view),
     get: (id) => (typeof id === 'string' ? items.get(id) : undefined),
@@ -397,14 +357,11 @@ function createEngine(app, options = {}) {
       const retimed = !old || old.enabled !== fields.enabled || JSON.stringify(old.trigger) !== JSON.stringify(fields.trigger);
       const a = old || { id: newId(), lastRun: null, nextRun: null, createdAt: at };
       Object.assign(a, fields, { updatedAt: at });
-      if (retimed) {
-        a.lastSlot = undefined;
-        a.nextRun = computeNext(a, at);
-      }
+      if (retimed) clock.reset(a);
       items.set(a.id, a);
       persist();
       emit(a);
-      arm(untilNext());
+      clock.arm();
       return view(a);
     },
 

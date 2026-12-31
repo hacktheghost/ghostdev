@@ -54,6 +54,13 @@ check "changelog installed" cmp -s "$repo/CHANGELOG.md" "$root/usr/local/share/g
 check "publisher and notices installed" cmp -s "$repo/server/data/NOTICES.txt" "$root/opt/ghostdev-server/data/NOTICES.txt"
 check "skill installed" cmp -s "$repo/agent-skill/ghostdev/SKILL.md" "$root/usr/local/share/ghostdev/skill/SKILL.md"
 check "re-run remembers --allow and changes nothing" unchanged
+units="$root/etc/systemd/system"
+spared() { for u in ghostdev-stats ttyd; do sed -n '/^\[Service\]/,/^\[Install\]/p' "$units/$u.service" | grep -qx 'OOMScoreAdjust=-900' || return 1; done; }
+check "the server and the terminals are the last the kernel ends" spared
+check "and nginx, with one line added to its own unit" grep -qx 'OOMScoreAdjust=-500' "$units/nginx.service.d/ghostdev.conf"
+check "the units are still only told to stop their own process" test "$(grep -lx 'KillMode=process' "$units"/ghostdev-stats.service "$units"/ttyd.service | wc -l)" = 2
+check "--agent-limits is an option, and stages nothing" install_ --agent-limits
+check "and is not remembered as a change" unchanged
 check "--allow survives" grep -qx 'ALLOW=192.0.2.10' "$conf"
 
 # The built-in sign-in: off, the site is byte for byte what the template gives without it; on,
@@ -373,6 +380,8 @@ tmux -f /dev/null new-session -d -s kept 'sleep 8'
 tmux new-session -d -s doomed 'sleep 2'
 before="$(tmux_sessions)"
 check "all sessions present: quiet success" check_sessions "$before"
+warn() { echo "warning: $*" >&2; }
+check "protecting a running tmux never fails the installer" protect_tmux
 sleep 3
 lost() { ! check_sessions "$before" 2> "$tmp/warn" && grep -q '  - doomed' "$tmp/warn" && absent '  - kept' "$tmp/warn"; }
 check "a session that vanished is reported, and only that one" lost

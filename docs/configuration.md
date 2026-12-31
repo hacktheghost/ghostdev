@@ -117,10 +117,25 @@ The copy that runs on a machine [added by SSH](machines.md#by-ssh) gets its sett
 | Variable | Default | Meaning |
 |---|---|---|
 | `GHOSTDEV_CREW_MAX` | `12` | Most crew agents at work at once, across all crews |
+| `GHOSTDEV_COMPANY_TICK_MS` | `10000` | How often [companies](companies.md) look at their rhythm and brakes |
+| `GHOSTDEV_COMPANY_TIDY_MS` | `120000` | How long after its cycle a chief's workspace is archived |
 | `GHOSTDEV_AUTO_MAX` | `4` | Most workspaces started by automations working at once |
 | `GHOSTDEV_DELIVERY` | on | `off` stops ghostdev from typing queued messages into agents |
 | `GHOSTDEV_DELIVERY_RETRY_MS` | `2000` | How often a queued message is retried |
 | `GHOSTDEV_DELIVERY_COOLDOWN_MS` | `6000` | Least time between two lines typed into one agent |
+
+## Resource guard
+
+See [machine-guard.md](machine-guard.md). What is set in Settings, Machine wins over these, except `GHOSTDEV_GUARD=off`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GHOSTDEV_GUARD` | `on` | `watch` measures and warns only; `off` turns it off and locks the setting |
+| `GHOSTDEV_GUARD_MEM_MB` | from the machine | Memory available at which *tight*, *under pressure* and *emergency* begin, such as `3280,1968,976` |
+| `GHOSTDEV_GUARD_LOAD` | `1.1,1.6,2.4` | The same as load per core |
+| `GHOSTDEV_GUARD_DISK_MB` | from the disk | Free disk space for *tight* and *under pressure* |
+| `GHOSTDEV_GUARD_HEAVY` | `1` | Heavy commands (`ghostdev run-heavy`) at a time |
+| `GHOSTDEV_GUARD_SCOPES` | `auto` | `off` never puts agents in systemd scopes |
 
 ## Checks and history
 
@@ -183,7 +198,7 @@ See [file-explorer.md](file-explorer.md).
 |---|---|---|
 | `GHOSTDEV_FILES_ENABLED` | `true` | `false` removes the file panel, its API and the harness manager |
 | `GHOSTDEV_FILES_ROOT` | user's home | Directory that files and projects are confined to |
-| `GHOSTDEV_EXTRA_ROOTS` | none | More folders that files and projects may use, absolute, separated by `:` (`;` on Windows). System folders, other users' homes and the state directory are left out, with a line in the log. Folders can also be allowed in **Settings > Files > Allowed folders**; see [SECURITY.md](SECURITY.md#allowed-folders) |
+| `GHOSTDEV_EXTRA_ROOTS` | none | More folders that files and projects may use, absolute, separated by `:` (`;` on Windows). System folders, other users' homes and the state directory are left out, with a line in the log. Folders can also be allowed in **Settings > Files > Allowed folders**, or when you choose one with **Open folder…** or **Browse…**, which look on the whole machine; see [workspaces.md](workspaces.md#open-a-folder) and [SECURITY.md](SECURITY.md#allowed-folders) |
 | `GHOSTDEV_FILES_READONLY` | `false` | Browse and download only; the harness manager cannot write |
 | `GHOSTDEV_MAX_UPLOAD_MB` | `2048` | Largest upload |
 | `GHOSTDEV_FETCH_URL` | `true` | "Download from URL" |
@@ -268,6 +283,7 @@ Do not configure these. Workspace sessions get `GHOSTDEV_URL`, `GHOSTDEV_WS`, `G
 | `--basic-auth U:P`, `--no-basic-auth` | Password over the whole app; remove it |
 | `--auth password`, `--auth off` | ghostdev's own sign-in (`GHOSTDEV_AUTH`); the password is set with `ghostdev auth set-password` |
 | `--auth proxy` with `--sso-owner NAME`, `--sso-proxy LIST` | [Sign-in by a reverse proxy](#sign-in-by-a-reverse-proxy). Optional: `--sso-header NAME`, `--sso-new-users refuse\|viewer`, `--sso-logout-url URL` |
+| `--agent-limits` | A memory limit and processor share for every agent session (`loginctl enable-linger`), see [machine-guard.md](machine-guard.md#protection-by-the-system). Not undone by `--uninstall` |
 | `--ttyd-version VER` | ttyd release (1.7.7) |
 | `--telegram-token T`, `--telegram-chat IDS` | Set up the bot |
 | `--dry-run` | Show what would change |

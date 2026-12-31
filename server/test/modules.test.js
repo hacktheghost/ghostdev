@@ -83,7 +83,7 @@ test('broken modules are reported and skipped, the rest load', async () => {
 test('routes get the same guards and error handling as the core', async () => {
   const echo = (await app.api('GET', '/probe/echo?q=a%20b')).json;
   assert.strictEqual(echo.q, 'a b');
-  assert.deepStrictEqual(echo.members, ['HttpError', 'access', 'agentRoute', 'agents', 'assistantRoute', 'auth', 'beforeComplete', 'bundles', 'cfg', 'conversations', 'events', 'exec', 'front', 'hookRoute', 'hooks', 'humanWaits', 'inspector', 'keepAwake', 'keepStopped', 'models', 'needsUser', 'notices', 'notify', 'projects', 'publicRoute', 'quietFinish', 'readJson', 'resolvePath', 'reveal', 'route', 'server', 'sessions', 'store', 'succeeded', 'terminal', 'workspaces']);
+  assert.deepStrictEqual(echo.members, ['HttpError', 'access', 'agentRoute', 'agents', 'assistantRoute', 'auth', 'beforeComplete', 'bundles', 'cfg', 'conversations', 'events', 'exec', 'front', 'hookRoute', 'hooks', 'humanWaits', 'inspector', 'keepAwake', 'keepStopped', 'machine', 'models', 'needsUser', 'notices', 'notify', 'projects', 'providers', 'publicRoute', 'quietFinish', 'readJson', 'resolvePath', 'reveal', 'route', 'server', 'sessions', 'store', 'succeeded', 'telegram', 'terminal', 'usage', 'workspaces']);
   assert.strictEqual((await app.api('POST', '/probe/body', { body: {}, headers: { 'X-Ghostdev': '0' } })).status, 403);
   assert.strictEqual((await app.api('GET', '/probe/echo', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
   assert.strictEqual((await app.api('POST', '/probe/echo', { body: {} })).status, 405);

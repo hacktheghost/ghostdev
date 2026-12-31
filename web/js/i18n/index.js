@@ -10,13 +10,15 @@ import relay from './relay.js';
 import accounts from './accounts.js';
 import machines from './machines.js';
 import roots from './roots.js';
+import browse from './browse.js';
 import people from './people.js';
 import update from './update.js';
+import providers from './providers.js';
 import about from './about.js';
 
 export const LANGS = ['en', 'es', 'pt', 'fr'];
 const KEY = 'ghost.dev.lang';
-export const tables = [common, shell, workspaces, files, windows, auth, fx, relay, accounts, machines, roots, people, update, about];
+export const tables = [common, shell, workspaces, files, windows, auth, fx, relay, accounts, machines, roots, browse, people, update, providers, about];
 const strings = Object.assign(Object.create(null), ...tables);
 const listeners = new Set();
 

@@ -42,18 +42,18 @@ let last = Promise.resolve();
 readline.createInterface({ input: process.stdin, terminal: false }).on('line', (line) => { last = last.then(() => turn(line)); });
 `;
 
-async function createProjectBox(prefix, env = {}) {
+async function createProjectBox(prefix, env = {}, options = {}) {
   const box = createHarness(prefix);
   const script = P.join(box.tmp, 'boxed-agent.js');
   fs.writeFileSync(script, BOXED);
   const settings = Object.assign({ GHOSTDEV_DELIVERY_RETRY_MS: '150', GHOSTDEV_DELIVERY_COOLDOWN_MS: '300' }, env);
-  let app = await box.boot(settings);
+  let app = await box.boot(settings, options);
   const ctx = { box, script, project: null };
 
   ctx.app = () => app;
   ctx.restart = async (extra = {}) => {
     await app.close();
-    app = await box.boot(Object.assign({}, settings, extra));
+    app = await box.boot(Object.assign({}, settings, extra), options);
     return app;
   };
   ctx.addProject = async (name) => {

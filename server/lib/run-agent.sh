@@ -23,6 +23,12 @@ read_file() { v=$(cat -- "$1"; printf x); v=${v%x}; }
 # Atomically write a status number for the server.
 record() { printf '%s\n' "$2" > "$dir/$1.tmp" && mv -f "$dir/$1.tmp" "$dir/$1"; }
 
+# The tmux server may have been started by a service the kernel spares (OOMScoreAdjust): its
+# terminals are not meant to be.
+adj=0
+read -r adj 2>/dev/null < /proc/self/oom_score_adj
+[ "${adj:-0}" -ge 0 ] || echo 0 2>/dev/null > /proc/self/oom_score_adj
+
 unset GHOSTDEV_BASIC_AUTH GHOSTDEV_TELEGRAM_TOKEN TELEGRAM_BOT_TOKEN GHOSTDEV_PROXMOX_TOKEN_SECRET GHOSTDEV_RELAY_TOKEN GHOSTDEV_AUTH_PROXY_SECRET
 
 for f in "$dir"/env/*; do
@@ -63,9 +69,50 @@ rc=$?
 # With job control the agent has its own process group, so Ctrl+Z (which would leave Claude
 # Code frozen, waiting for a shell that is not there) stops it and is undone right away.
 # Recursion, not a loop: bash leaves a loop when its foreground job stops.
-resume() { [ -n "$(jobs -s)" ] || return 0; fg >/dev/null; code=$?; resume; }
+#
+# The guard stops an agent on purpose while the machine is short of memory: "frozen" is there
+# meanwhile, and holds until when. A server that never comes back must not leave it stopped for
+# good, so after that moment everything is woken up from here. No child process while waiting:
+# there may be no room for one.
+held() {
+  [ -f "$dir/frozen" ] || return 0
+  local until now p clock
+  exec {clock}<> <(:)
+  while [ -f "$dir/frozen" ]; do
+    until=
+    read -r until 2>/dev/null < "$dir/frozen"
+    printf -v now '%(%s)T' -1
+    if [ -n "$until" ] && [ "$now" -ge "$until" ]; then
+      for p in $(cat "$dir/frozen.pids" 2>/dev/null); do kill -CONT "$p" 2>/dev/null; done
+      rm -f "$dir/frozen" "$dir/frozen.pids"
+    fi
+    read -rt 1 -u "$clock" 2>/dev/null
+    [ "$?" -gt 128 ] || sleep 1 # it timed out, as it should; without that descriptor: slower, never a busy loop
+  done
+  exec {clock}>&-
+}
+resume() { [ -n "$(jobs -s)$(jobs -r)" ] || return 0; held; fg >/dev/null; code=$?; resume; }
+# Under load the user's typing comes before the agents, and when memory runs out the kernel ends
+# something of an agent before the server or a terminal (server/lib/guard). None of it needs root,
+# and none of it may keep the agent from starting.
+start=()
+i=0
+while [ -f "$dir/prefix/$i" ]; do
+  read_file "$dir/prefix/$i"
+  start+=("$v")
+  i=$((i + 1))
+done
+# The cgroup may have become unavailable since the server looked.
+[ "${#start[@]}" -eq 0 ] || "${start[@]/#--unit=/--unit=try-}" true </dev/null >/dev/null 2>&1 || start=()
+nice=0 oom=0
+[ ! -f "$dir/guard" ] || read -r nice oom < "$dir/guard"
+# shellcheck disable=SC2016  # expanded by the inner bash, which becomes the agent
+[ "${nice:-0}${oom:-0}" = 00 ] || start+=(bash -c '
+  [ "$2" = 0 ] || echo "$2" 2>/dev/null > /proc/self/oom_score_adj
+  n=$1; shift 2; exec nice -n "$n" "$@"' ghostdev "$nice" "$oom")
+: > "$dir/freezable"
 set -m
-"${args[@]}"
+"${start[@]}" "${args[@]}"
 code=$?
 resume
 interrupted=$? # non-zero when Ctrl+C killed the resumed agent and cut resume() short
