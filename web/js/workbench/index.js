@@ -1061,6 +1061,7 @@ export function init({ actions: injected, terminalHooks }) {
     allSessions: () => actions.allSessions(),
     newWorkspace: () => actions.newWorkspace(),
     addProject: () => actions.addProject(),
+    setup: () => actions.setup(),
     retry: (id) => actions.retry(id),
     remove: (id) => actions.remove(id),
     restore: (id) => actions.restore(id),

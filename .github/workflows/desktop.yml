@@ -211,10 +211,38 @@ jobs:
           Stop-Process -Id $other.Id -Force
           Write-Host "ok: uninstalled over a running session host"
 
+      # The installer and the uninstaller with their windows, button by button, in English and
+      # Spanish (the other two languages and 150 % and 200 %: the first pages); then ghostdev as
+      # the last page opens it. Fails when a page does not come or something is not installed.
+      # The pictures are kept either way: artifact installer-screens.
+      - name: Every page of the installer, with pictures
+        timeout-minutes: 20
+        working-directory: ${{ github.workspace }}
+        run: |
+          $setup = (Get-ChildItem "desktop/target/$env:TARGET/release/bundle/nsis/*.exe" | Select-Object -First 1).FullName
+          ./desktop/shell/smoke/installer.ps1 -Setup $setup -Out (Join-Path $env:RUNNER_TEMP "installer-screens")
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installer-screens
+          path: ${{ runner.temp }}/installer-screens
+          if-no-files-found: warn
+          retention-days: 14
+
+      # What a careful person compares an unsigned download with (desktop/README.md)
+      - name: Checksum of the installer
+        working-directory: desktop/target/${{ env.TARGET }}/release/bundle/nsis
+        run: |
+          Get-ChildItem *.exe | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content SHA256SUMS
+          Get-Content SHA256SUMS
+
       - uses: actions/upload-artifact@v4
         with:
           name: ghostdev-windows-x64-unsigned
-          path: desktop/target/${{ env.TARGET }}/release/bundle/nsis/*.exe
+          path: |
+            desktop/target/${{ env.TARGET }}/release/bundle/nsis/*.exe
+            desktop/target/${{ env.TARGET }}/release/bundle/nsis/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
 
@@ -312,12 +340,31 @@ jobs:
             done
           done
           test -x "$RUNNER_TEMP/squashfs-root/usr/bin/ghostdev-node"
+          # What menus and software centres read, in each of the three.
+          for list in "$(dpkg-deb --contents ./*.deb)" "$(rpm -qplv ./*.rpm)" "$(cd "$RUNNER_TEMP/squashfs-root" && find . -type f)"; do
+            for file in applications/ghostdev.desktop metainfo/dev.ghostdev.desktop.metainfo.xml icons/hicolor/scalable/apps/ghostdev-desktop.svg \
+              icons/hicolor/{16x16,22x22,24x24,32x32,48x48,64x64,128x128,192x192,256x256,512x512}/apps/ghostdev-desktop.png; do
+              grep -qF "usr/share/$file" <<<"$list" || { echo "::error::usr/share/$file is missing"; exit 1; }
+            done
+          done
           sha256sum ./* | tee "$RUNNER_TEMP/logs/SHA256SUMS"
 
       - name: Install the .deb
         run: |
           sudo apt-get install -y "$RUNNER_TEMP"/packages/*.deb
           cat /usr/share/applications/*ghostdev*.desktop
+
+      # The validators of a current distribution: the ones of this runner are of 2022.
+      - name: The menu entry and the AppStream entry
+        run: |
+          node ../scripts/linux-metadata.mjs --check
+          mkdir -p "$RUNNER_TEMP/entries"
+          cp /usr/share/applications/ghostdev.desktop /usr/share/metainfo/dev.ghostdev.desktop.metainfo.xml "$RUNNER_TEMP/entries/"
+          grep -E '^(Name|GenericName|Comment|Keywords)' "$RUNNER_TEMP/entries/ghostdev.desktop"
+          docker run --rm -v "$RUNNER_TEMP/entries:/e:ro" ubuntu:24.04 sh -ec '
+            apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends desktop-file-utils appstream >/dev/null
+            desktop-file-validate /e/ghostdev.desktop
+            appstreamcli validate --no-net --explain /e/dev.ghostdev.desktop.metainfo.xml'
 
       # Supervisor, session host and Node server as the window starts them: a workspace, a shell
       # and an agent, on the files of the packages.

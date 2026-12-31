@@ -411,6 +411,8 @@ The outline:
 
 ## 8. Phase 6: packaging (outline)
 
+> **Status (2026-12-31).** Written: the installer with its own pages in four languages, PATH and start with Windows as options, the page of prerequisites (as the setup page inside the application) and the Linux packages with their metadata. The installer's new pages have not run on Windows. Not done: signing, by decision, and the updater's key (P2). See [`desktop/README.md`](../desktop/README.md#the-windows-installer).
+
 - `tauri.conf.json`: identifier `dev.ghostdev.desktop`; NSIS, `installMode: currentUser`; WebView2 `downloadBootstrapper`; `externalBin` for `ghostdev-host` and `node` (official build, version and SHA-256 pinned in the repository, renamed with the target triple); `resources` for `server/`, `web/`, `bin/` (as `lib/`), the launchers (as `bin/`), `agent-skill/`.
 - Updater: key pair generated once; public key in the configuration; private key in CI secrets and offline with the owner; `latest.json` on GitHub Releases; update installs on quit; the sidecar is stopped first; the host is left alone and replaced when it has no session.
 - Deep link `ghostdev://open?workspace=<8 of [a-z0-9]>&session=<session name>`; anything else ignored; delivered through `onOpen`.

@@ -19,11 +19,10 @@ function gitEnv(base) {
 const nativePath = (path, platform = process.platform) => (platform === 'win32' ? P.win32.normalize(path) : path);
 
 function createGit(cfg) {
-  const baseEnv = gitEnv(cfg.env);
 
   // { stdout, stderr, code }; non-zero exits are returned, not thrown.
   async function raw(cwd, args, options) {
-    try { return await run('git', ['-C', cwd, '-c', 'core.quotepath=off', ...args], Object.assign({ baseEnv }, options)); }
+    try { return await run('git', ['-C', cwd, '-c', 'core.quotepath=off', ...args], Object.assign({ baseEnv: gitEnv(cfg.env) }, options)); }
     catch (e) {
       if (e.code === 'ENOENT') throw new HttpError(503, 'git is not installed', { code: 'git.notInstalled', params: {} });
       if (e.code === 'ETIMEDOUT') throw new HttpError(504, `git ${args[0]} timed out`, { code: 'git.timeout', params: { command: args[0] } });

@@ -170,12 +170,18 @@ function commandSpawn(sh, text) {
 
 // The shells of this machine, looked up at most once a minute: { shells, default } (Shell objects).
 function createShellRegistry({ env = process.env, platform = process.platform, resolvePath = null } = {}) {
-  return cached(60 * 1000, async () => {
+  const detected = cached(60 * 1000, async () => {
     const path = resolvePath ? await resolvePath() : env.PATH || env.Path || '';
-    const shells = await detectShells({ platform, env, which: (command) => whichCommand(command, path, { platform, pathExt: env.PATHEXT }), exists: pathExists });
+    return detectShells({ platform, env, which: (command) => whichCommand(command, path, { platform, pathExt: env.PATHEXT }), exists: pathExists });
+  });
+  // The setting is read each time: it can change while the server runs (modules/setup.js).
+  const registry = async () => {
+    const shells = await detected();
     const chosen = defaultShell(shells, env.GHOSTDEV_DEFAULT_SHELL, { platform, env });
     return { shells: shells.includes(chosen) ? shells : shells.concat(chosen), default: chosen };
-  });
+  };
+  registry.invalidate = detected.invalidate;
+  return registry;
 }
 
 module.exports = {

@@ -1,0 +1,24 @@
+[Desktop Entry]
+Type=Application
+Name={{name}}
+GenericName=Coding agent workspace
+GenericName[es]=Espacio de trabajo para agentes de programación
+GenericName[pt]=Espaço de trabalho para agentes de programação
+GenericName[fr]=Espace de travail pour agents de programmation
+Comment={{comment}}
+Comment[es]=Terminales y agentes de programación en una ventana
+Comment[pt]=Terminais e agentes de programação em uma janela
+Comment[fr]=Terminaux et agents de programmation dans une fenêtre
+Keywords=agent;ai;code;terminal;git;worktree;shell;developer;
+Keywords[es]=agente;ia;código;terminal;consola;git;desarrollo;programación;
+Keywords[pt]=agente;ia;código;terminal;console;git;desenvolvimento;programação;
+Keywords[fr]=agent;ia;code;terminal;console;git;développement;programmation;
+Categories=Development;IDE;
+Exec={{exec}}{{exec_arg}}
+Icon={{icon}}
+StartupWMClass={{exec}}
+StartupNotify=true
+Terminal=false
+{{#if mime_type}}
+MimeType={{mime_type}};
+{{/if}}

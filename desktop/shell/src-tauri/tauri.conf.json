@@ -13,7 +13,8 @@
       "csp": "default-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost",
       "capabilities": [
         "local",
-        "quit"
+        "quit",
+        "startup"
       ]
     }
   },
@@ -45,8 +46,7 @@
       "nsis": {
         "installMode": "currentUser",
         "installerIcon": "../../../web/brand/app-icon.ico",
-        "headerImage": "installer/header.bmp",
-        "sidebarImage": "installer/sidebar.bmp",
+        "template": "installer/installer.nsi",
         "installerHooks": "installer/hooks.nsh",
         "languages": [
           "English",
@@ -54,6 +54,12 @@
           "PortugueseBR",
           "French"
         ],
+        "customLanguageFiles": {
+          "English": "installer/lang/English.nsh",
+          "SpanishInternational": "installer/lang/SpanishInternational.nsh",
+          "PortugueseBR": "installer/lang/PortugueseBR.nsh",
+          "French": "installer/lang/French.nsh"
+        },
         "displayLanguageSelector": false,
         "startMenuFolder": "ghostdev"
       }
