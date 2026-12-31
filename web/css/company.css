@@ -83,7 +83,8 @@
 .co-dept-head strong { font-size: 13px; overflow-wrap: anywhere; }
 .co-remit { color: var(--text-2); line-height: 1.45; }
 .co-open { display: flex; flex-direction: column; gap: 5px; }
-.co-open li { display: flex; gap: 7px; align-items: center; min-width: 0; }
+.co-open li { display: flex; gap: 7px; align-items: baseline; min-width: 0; }
+.co-open .co-mission { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .co-open .cr-status { flex: none; }
 .co-dept-foot { margin-top: auto; padding-top: 4px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; justify-content: space-between; }
 .co-crew { font-size: 11.5px; min-width: 0; }

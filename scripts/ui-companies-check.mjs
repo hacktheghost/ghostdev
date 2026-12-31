@@ -108,8 +108,8 @@ for (const width of widths) {
   // ---- an objective, then start it and ask for a cycle ----
   browser(width, ...open(c.id), '--click', '[data-id="add-objective"]', '--wait', '#co-o-title', ...fill('#co-o-title', 'New users finish the setup'), ...fill('#co-o-result', 'The setup guide was followed from a clean machine'), ...show(width, '6-objective'),
     '--click', '.co-dialog button[type=submit]', '--sleep', '600',
-    // On a phone the notice covers the head for its three seconds.
-    '--click', '.co-tools .btn.primary', '--wait', '.co-state [class*="is-idle"]', '--sleep', '3600', '--click', '.co-tools .btn:first-child', '--sleep', '1200', ...show(width, '7-thinking'));
+    // On a phone the notice covers the head: it is dismissed first.
+    '--click', '.co-tools .btn.primary', '--wait', '.co-state [class*="is-idle"]', '--click-if', '#toasts .toast > button:last-child', '--sleep', '300', '--click', '.co-tools .btn:first-child', '--sleep', '1200', ...show(width, '7-thinking'));
   c = await get();
   expect('the objective was added', c.objectives.some((o) => o.title === 'New users finish the setup'));
   c = await until('the chief at work', get, (v) => v.cycle?.status === 'thinking');

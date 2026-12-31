@@ -337,3 +337,15 @@ test('the command: the chief inside its cycle, the user outside', async () => {
   assert.match((await user('kill', 'Commanded')).text, /1 mission\(s\) stopped/);
   assert.strictEqual((await user('show', 'nobody')).code, 4);
 });
+
+test('preview: the next times of a rhythm and what the meters say, and nothing is changed', async () => {
+  const before = (await t.get('/companies')).length;
+  const v = await post('/companies/preview', { trigger: { type: 'interval', minutes: 120 }, agents: [{ agent: 'fake', model: null }] });
+  assert.ok(v.next.length && v.next[0] > Date.now());
+  assert.deepStrictEqual(v.meters.map((m) => [m.service, m.brakes.map((b) => b.code)]), [['fake', ['usage.missing']]]);
+  const open = await post('/companies/preview', { agents: [{ agent: 'fake' }], ceilings: { services: { fake: null } } });
+  assert.deepStrictEqual([open.meters[0].ceiling, open.meters[0].brakes], [null, []]);
+  refusal(await t.post('/companies/preview', { trigger: { type: 'interval', minutes: 5 } }), 400, 'company.interval');
+  refusal(await t.post('/companies/preview', { agents: 'fake' }), 400, 'company.choice');
+  assert.strictEqual((await t.get('/companies')).length, before);
+});
