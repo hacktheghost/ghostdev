@@ -11,7 +11,9 @@ import { fail, toast } from '../ui/toast.js';
 import { serviceMark } from '../ui/service-mark.js';
 import { activeAccount, listed, needsSignIn, stateOf } from './accounts-model.js';
 import { resumeFlow, startSignIn, startSignOut } from './accounts-flow.js';
-import { startSetup } from './agent-setup.js';
+import { installSoftware } from './software-install.js';
+import { loadSoftware } from './software-state.js';
+import { itemOf } from './software-model.js';
 import { openSettings } from './surface.js';
 
 const CHIP = { in: 'ok', key: 'ok', saved: 'ok', out: 'warn', unknown: '', absent: '' };
@@ -54,9 +56,9 @@ export function openAccounts() {
 
   async function install(agent) {
     try {
-      const info = (await get('agents/versions')).agents.find((a) => a.id === agent.id);
-      if (!info?.installCommand) { toast(t('acc_noInstall', { name: agent.name })); return; }
-      await leave(startSetup(agent, 'install'));
+      if (!itemOf(await loadSoftware(), agent.id)) { toast(t('acc_noInstall', { name: agent.name })); return; }
+      const how = await installSoftware(agent, 'install');
+      if (how === 'terminal' || how === 'signin') dialog.close(); else if (how) load(false);
     } catch (e) { fail(e); }
   }
 
@@ -159,7 +161,8 @@ export function openAccounts() {
   }
   list.addEventListener('focusout', () => { if (waiting) setTimeout(draw, 200); });
 
-  const off = subscribe('accounts', () => load(false));
+  const offs = [subscribe('accounts', () => load(false)), store.on('agents', () => load(false))];
+  const off = () => offs.forEach((fn) => fn());
   dialog.addEventListener('close', off);
   openDialog(dialog);
   load(false);

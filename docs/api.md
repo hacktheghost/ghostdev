@@ -362,6 +362,26 @@ Permission is `manual`, `auto` or `yolo`. Prompts are at most 64 KB.
 | `POST /workspaces/retry`, `/archive`, `/restore` | `{ id }` | |
 | `POST /workspaces/delete` | `{ id, force?, forceUnmerged?, deleteBranch? }` | 409 with `dirty`, `unmerged`, `commits` when work would be lost |
 
+## Programs
+
+What ghostdev installs and keeps up to date ([software.md](software.md)). The Owner's only; every `POST` answers 403 `software.fromPhone` to a phone that comes through the relay.
+
+| Endpoint | Query or body | Notes |
+|---|---|---|
+| `GET /software` | `refresh=1` | `{ updates, keep, paused, nextAt, lastAt, items, jobs, history }`. `updates` is `false` with `GHOSTDEV_AGENT_UPDATES=off`. An item: `{ id, kind, name, command, docs, notes, available, version, path, by, mine, problem, latest, update, skipped, keep, keepSet, selfUpdates, previous, node, running, older, superseded }`. `kind`: `agent` or `tool` (`pwsh` and `git` on Windows, `node` when ghostdev has its own). `by`: `ghostdev`, `npm`, `brew`, `winget`, `volta`, `bun`, `vendor`, `store`, `msi`, `dotnet`, `installer`, `other`. `mine`: installed by ghostdev. `previous`: the version it can go back to. `running`, `older`: open sessions, and those on an earlier version |
+| `GET /software/plan` | `id`, `action` (`install`, default, or `update`), `method`, `refresh=1` | What would be done, for the confirmation: `{ method, from, what, where, node: { major, mb } or null, blocked: [{ code, params }], warnings, admin, command, version, installed, size, mb, others, replaces, unreachable, terminal, docs }`. `method`: `managed`, `script`, `own` |
+| `POST /software/install` | `{ id, action?, method?, keep? }` | Begins, or joins what is going on: `{ job }`. With `X-Ghostdev-Start-Anyway: 1` it does not wait for the resource guard |
+| `POST /software/cancel` | `{ id }` | Stops it and answers when nothing is left. 409 `software.noJob` |
+| `POST /software/rollback` | `{ id }` | Back to `previous`; the version left is skipped. 409 `software.noPrevious` |
+| `POST /software/remove` | `{ id }` | Only what is `mine`. 409 `software.notOurs`, `software.busy`, `software.inUse` |
+| `POST /software/dismiss` | `{ id }` | Forgets how a finished job ended |
+| `POST /software/settings` | `{ keep?, paused? }`, or `{ id, keep?, skip? }` | For all, or for one. `skip`: a version, or `null`. Answers as `GET /software` |
+| `POST /software/check` | | Looks for new versions now, and puts in those of what is kept up to date |
+
+A job: `{ key, id, name, kind, action, method, by, state, wait, from, to, steps, facts, output, cause, params, also, detail, others, kept, queuedAt, startedAt, endedAt }`. `state`: `queued`, `running`, `done`, `failed`, `cancelled`. `wait`: `null`, or why it has not begun: `busy` (`sessions`, `count`: in the middle of a turn), `machine`, `other` (`name`). `steps`: `{ id, state, received, total }` of `node`, `download`, `install`, `check`. `facts`: what was downloaded and run, `{ kind, text or url, from, sha256 or sha512, path, note, checked }`. `kept`: the version that stays after a failure. The event `software` carries `{ job }` as it moves, or `{ changed: true }`. Notices: `software.updated`, `software.updateFailed`.
+
+A start that has to wait for an update is refused with 409 `machine.agentUpdating` `{ name, agent }`.
+
 ## Git
 
 All take `ws=ID` (query for `GET`, field for `POST`); `fresh=1` skips caches.

@@ -499,7 +499,7 @@ jobs:
   # reason; the summary step lists them and every failure.
   server-tests:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         shell: pwsh
@@ -544,6 +544,20 @@ jobs:
           $code = $LASTEXITCODE
           Write-Host "node --test exited with code $code"
           exit $code
+
+      # The only place where real programs are installed: PowerShell 7, Git, Pi and Antigravity CLI from
+      # their makers, into a temporary folder. It needs their servers: a failure here with the cause
+      # "network" is theirs. The log has the addresses, checksums, commands and versions.
+      - name: Real programs installed by ghostdev
+        if: always()
+        timeout-minutes: 15
+        working-directory: server
+        env:
+          GHOSTDEV_HOST_BIN: ${{ github.workspace }}\desktop\target\debug\ghostdev-host.exe
+          GHOSTDEV_REAL_SOFTWARE: "1"
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: node --test --test-reporter=spec test/software-real.test.js
 
       - name: Summary (failures and skipped tests)
         if: always()

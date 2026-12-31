@@ -40,6 +40,7 @@ public static class Win {
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint what, int x, int y, int data, IntPtr extra);
   [DllImport("user32.dll")] public static extern uint GetDpiForSystem();
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out Rect r, int n);
   public static string Text(IntPtr h) { var s = new StringBuilder(2048); SendMessageW(h, 0x0D, (IntPtr)s.Capacity, s); return s.ToString(); }
@@ -401,7 +402,15 @@ try {
     while (-not (Test-Path "$state\logs\server.log") -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
     Start-Sleep -Seconds 12
     $app = AppWindow
-    if ($app) { Picture $app 'app-first-run' } else { Problem 'the window of ghostdev went away' }
+    if ($app) {
+      Picture $app 'app-first-run'
+      # The end of the page: Git, and the shells with their versions (PowerShell 7 among them).
+      $r = [Win+Rect]::new(); [void][Win]::GetWindowRect($app, [ref]$r)
+      [void][Win]::SetCursorPos([int](($r.L + $r.R) / 2), [int](($r.T + $r.B) / 2))
+      1..30 | ForEach-Object { [Win]::mouse_event(0x0800, 0, 0, -120, [IntPtr]::Zero); Start-Sleep -Milliseconds 40 }
+      Start-Sleep -Seconds 1
+      Picture $app 'app-first-run-shell'
+    } else { Problem 'the window of ghostdev went away' }
     foreach ($f in 'host.log', 'server.log') {
       if (Test-Path "$state\logs\$f") { Write-Host "---- $f"; Get-Content "$state\logs\$f" -Tail 30 | Write-Host } else { Problem "there is no $f" }
     }

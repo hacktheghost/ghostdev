@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Looks at installing an agent CLI on a machine where the plain command fails: Node 20.19.2,
+// Looks at running an agent's install command yourself ("Other ways" of the installation, which
+// ui-software-check.mjs walks) on a machine where that plain command fails: Node 20.19.2,
 // an npm folder that belongs to root, and a vendor whose server is not reached. Run it inside a
 // throwaway stack with stand-ins for npm, node, the registry and nodejs.org (nothing real is
 // installed or downloaded):
@@ -76,7 +77,7 @@ for (const width of widths) {
   const run = spawnSync(process.execPath, [join(here, 'ui-shot.mjs'), entry, '--width', width, '--timeout', '120000', '--allow', 'tty/ticket 501', '--allow', 'chat/steps.* 404',
     '--wait', '#topbar', '--eval', openList, '--wait', button('qwen'), '--sleep', '300', '--eval', fits('#agents-dialog'), '--shot', `${out}-list`,
     // ---- before: what was found, and how it is avoided ----
-    '--click', button('qwen'), '--wait', '#agent-setup-node', '--sleep', '200',
+    '--click', button('qwen'), '--wait', '#sw-go', '--eval', `(document.querySelector('#agent-setup-dialog .sw-others').open = true, 'opened')`, '--click', '#sw-terminal', '--wait', '#agent-setup-node', '--sleep', '200',
     '--eval', `'before ' + ${text('#agent-setup-dialog')}`, '--eval', fits('#agent-setup-dialog'), '--shot', `${out}-preflight`,
     '--click', '#agent-setup-dialog .ask-actions .btn', '--eval', `(document.querySelector('#agents-dialog')?.close(), 'closed')`,
     // ---- the command that fails, and its card ----

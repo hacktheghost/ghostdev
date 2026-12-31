@@ -460,6 +460,18 @@ Hardening of `ghostdev-stats.service` is **weaker than in 2.0**, because termina
 
 A [plugin](plugins.md) is third-party code or instructions. Installing one runs nothing; enabling it is a separate confirmation of exactly the files that will be used. Panels run in a sandboxed frame without an origin, network or API. An enabled skill or MCP server has the power of the agent that uses it. The threat model, with what is left, is in [plugins.md](plugins.md#threat-model).
 
+## Programs ghostdev installs
+
+ghostdev downloads and runs programs of others when the Owner asks for one, and by itself to keep up to date what it installed ([software.md](software.md)).
+
+- **Only the Owner**, by role: an editor, a viewer, another ghostdev machine and a request with an agent's token are refused by the server. A phone paired through the relay is refused too. That keeps a tap on a borrowed phone from installing something; a paired phone still has a shell, where anything can be installed.
+- **What is installed is not up to the request.** It names a program of a fixed list and one of three ways. Addresses, package names and arguments come from ghostdev's code.
+- **Checked** against a checksum its publisher gives, over HTTPS: npm's integrity value, the SHA-256 GitHub holds for a release file, the vendor's manifest, nodejs.org's list. This finds a damaged or swapped download. It does not protect from a publisher whose account or server was taken: package and vendor signatures are not verified. Kiro CLI, and the vendor's installer when you choose it, come without a checksum: the file is kept apart, its SHA-256 shown, and that file is what runs.
+- **Updates by themselves** mean that a bad release of a vendor reaches you without a click. Turn it off per program or for all, pause it, or set `GHOSTDEV_AGENT_UPDATES=off`. A version that does not start is taken back; one that starts and misbehaves is yours to take back with **Go back**.
+- Installers run as the user of the server, with a job object on Windows and in a process group elsewhere, so that Cancel ends all of it. Never with `sudo`; the one that asks Windows for an administrator (Kiro CLI) says so before.
+- npm runs the install scripts of the packages that need them, as on the command line. Pi's are left out, as its vendor advises.
+- Addresses with a password, tokens and the like are removed from the output that is shown.
+
 ## Resource guard
 
 The [guard](machine-guard.md) stops, continues, re-prioritises and in the last resort ends processes, always as the user ghostdev runs as and only below the sessions it knows; the server, tmux, ttyd, nginx and system processes are refused by name as well. Freezing, thawing, closing, the settings and "start anyway" are the Owner's. An agent can read the level and queue its own heavy commands; it cannot freeze others, change the settings or get past a refusal, and it does not see other workspaces' commands. The command lines of heavy programs are shown to the Owner and kept in the incident log, in a folder of the state directory that the file explorer does not open: a secret passed as an argument would be in it, as it is in `ps`.

@@ -213,6 +213,9 @@ function createEngine(app, options = {}) {
     }
     if (active.total >= max) return skip('limit.global', { max }, `global limit of ${max} working automation workspaces reached`);
     if (closed || !items.has(a.id)) return null;
+    // An agent that is being updated is not a reason to lose the run: that takes a minute or two.
+    if (app.machine.whenFree) await app.machine.whenFree(a.agent, 15 * 60000);
+    if (closed || !items.has(a.id)) return null;
     const room = app.machine.admit({ kind: 'automation', agent: a.agent }); // lib/guard
     if (!room.ok) return skip(room.code, room.params, room.message);
     const budget = app.providers ? app.providers.budget(a.agent) : null;

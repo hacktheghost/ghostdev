@@ -94,7 +94,7 @@ function npmLatest(base, name, { timeout = REGISTRY_TIMEOUT } = {}) {
   });
 }
 
-function createAgentVersions({ cfg, agents, resolvePath, terminal, events = null, sessionsOf, shells = createShellRegistry({ env: cfg.env, resolvePath }), platform = process.platform }) {
+function createAgentVersions({ cfg, agents, resolvePath, terminal, events = null, sessionsOf, shells = createShellRegistry({ env: cfg.env, resolvePath, stateDir: cfg.stateDir }), platform = process.platform }) {
   const enabled = cfg.env.GHOSTDEV_AGENT_UPDATES !== 'off';
   const base = registryBase(cfg.env);
   const installed = new Map(); // agent id -> cached lookup
@@ -179,6 +179,12 @@ function createAgentVersions({ cfg, agents, resolvePath, terminal, events = null
 
   return {
     enabled,
+    known,
+    // { available, version, path, problem } of a built-in agent, and what the vendor replaced it with.
+    look: installedOf,
+    supersededOf,
+    npmLatest: (name) => npmLatest(base, name),
+    npmBase: base,
 
     // The installed version of a built-in, or null: what it takes to know which options it has.
     installed: async (def) => (def.setup ? (await installedOf(def)).version : null),

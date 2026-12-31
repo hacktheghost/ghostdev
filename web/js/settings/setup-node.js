@@ -15,7 +15,8 @@ async function remove(agents) {
   if (await askDialog({ title: t('as_nodeRemoveTitle'), body, okLabel: t('as_nodeRemove'), danger: true })) act('remove');
 }
 
-export function nodeRow(runtime) {
+/** item, onUpdate: when a newer Node of that line is out (GET /software). */
+export function nodeRow(runtime, item, onUpdate) {
   if (!runtime || (!runtime.installed && !downloading(runtime))) return null;
   const agents = runtime.agents.map((a) => a.name).join(', ');
   const busy = downloading(runtime);
@@ -23,6 +24,7 @@ export function nodeRow(runtime) {
   const text = busy ? t(p.key, p.vars) : t(agents ? 'as_nodeFor' : 'as_nodeUnused', { version: runtime.installed.version, agents });
   return h('div', { class: 'as-node-row', id: 'as-node-row' },
     h('div', { class: 'repo-text' }, h('span', { class: 'repo-name', text: t('as_nodeTitle') }), h('span', { class: 'field-hint', text })),
+    !busy && item?.update && !item.skipped ? h('button', { type: 'button', class: 'btn primary', id: 'as-node-update', text: t('sw_updateTo', { version: item.latest }), onclick: () => onUpdate(item) }) : null,
     busy ? h('button', { type: 'button', class: 'btn', text: t('as_nodeCancel'), onclick: () => act('cancel') })
       : h('button', { type: 'button', class: 'btn danger', id: 'as-node-remove', text: t('as_nodeRemove'), onclick: () => remove(agents) }));
 }
