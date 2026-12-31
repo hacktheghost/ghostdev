@@ -452,7 +452,7 @@ A [plugin](plugins.md) is third-party code or instructions. Installing one runs 
 
 ## Resource guard
 
-The [guard](machine-guard.md) stops, continues, re-prioritises and in the last resort ends processes, always as the user ghostdev runs as and only below the sessions it knows; the server, tmux, ttyd, nginx and system processes are refused by name as well. Freezing, thawing, closing, the settings and "start anyway" are the Owner's. An agent can read the level and queue its own heavy commands; it cannot freeze others, change the settings or get past a refusal, and it does not see other workspaces' commands. The command lines of heavy programs are shown to the Owner and kept in the incident log in the state directory: a secret passed as an argument would be in it, as it is in `ps`.
+The [guard](machine-guard.md) stops, continues, re-prioritises and in the last resort ends processes, always as the user ghostdev runs as and only below the sessions it knows; the server, tmux, ttyd, nginx and system processes are refused by name as well. Freezing, thawing, closing, the settings and "start anyway" are the Owner's. An agent can read the level and queue its own heavy commands; it cannot freeze others, change the settings or get past a refusal, and it does not see other workspaces' commands. The command lines of heavy programs are shown to the Owner and kept in the incident log, in a folder of the state directory that the file explorer does not open: a secret passed as an argument would be in it, as it is in `ps`.
 
 It protects against accidents, not against an agent that means harm: an agent runs as the same user and can wake or end processes of that user, those of ghostdev included.
 

@@ -8,6 +8,7 @@
  */
 const fs = require('fs');
 const P = require('path');
+const { protect } = require('../paths');
 const crypto = require('crypto');
 const { newId, renameRetry, logLimited } = require('../util');
 const { rank } = require('./levels');
@@ -30,7 +31,7 @@ function createIncidents({ stateDir, now = Date.now, uptime = () => require('os'
   const dir = P.join(stateDir, 'machine');
   const file = P.join(dir, 'incidents.json'), lastFile = P.join(dir, 'last.json');
   let list = [], current = null, tail = [], top = [], writing = null, queued = null, lastAt = -Infinity, level = 'normal', closed = false;
-  try { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); } catch (e) { log(`[guard] ${e.message}`); }
+  try { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); protect(dir); /* command lines are in it */ } catch (e) { log(`[guard] ${e.message}`); }
   const load = (path) => { try { return JSON.parse(fs.readFileSync(path, 'utf8')); } catch (e) { return null; } };
   const kept = load(file);
   if (Array.isArray(kept)) list = kept.filter((i) => i && i.id && i.startedAt).slice(-KEEP);
