@@ -171,8 +171,7 @@ export function openAgents() {
     return h('li', { class: 'agent', 'data-id': a.id },
       h('span', { class: 'repo-text' },
         h('span', { class: 'repo-name' }, agentMark(a.id), ' ' + a.name),
-        h('span', { class: 'repo-path', text: a.id === 'shell' ? t('shellHint') : a.modelProvider ? t('pv_runsIn', { model: a.modelProvider.model, cli: a.modelProvider.driverName }) : [a.command, ...(a.args || [])].join(' ') }),
-        a.id === 'shell' || !available ? null : h('span', { class: 'field-hint agent-can', text: abilities(a) })),
+        h('span', { class: 'repo-path', text: a.id === 'shell' ? t('shellHint') : a.modelProvider ? t('pv_runsIn', { model: a.modelProvider.model, cli: a.modelProvider.driverName }) : [a.command, ...(a.args || [])].join(' ') })),
       available ? null : h('span', { class: 'chip warn', text: t('notInstalled') }),
       supersededChip(item),
       ...softwareParts(target, item),
@@ -180,7 +179,7 @@ export function openAgents() {
       a.modelProvider ? h('button', { type: 'button', class: 'btn', text: t('pv_title'), onclick: () => closeThen(dialog, () => openSettings('providers')) }) : null,
       a.builtin || a.modelProvider ? null : iconButton('edit', t('editAgent', { name: a.name }), () => showForm(a)),
       a.builtin || a.modelProvider ? null : iconButton('trash', t('removeAgent', { name: a.name }), () => removeAgent(a), 'danger'),
-      moreButton(item), brokenNote(item), supersededNote(item), jobPart(target, item), more(item));
+      moreButton(item), a.id === 'shell' || !available ? null : h('span', { class: 'field-hint agent-can', text: abilities(a) }), brokenNote(item), supersededNote(item), jobPart(target, item), more(item));
   }
   function toolRow(item) {
     const target = { id: item.id, name: item.name };

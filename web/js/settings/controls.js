@@ -107,6 +107,7 @@ export function init({ shortcutList, onFontSize }) {
     actionRow({ id: 'set-accounts', title: 'acc_manage', hint: 'set_accountsHint', open: openAccounts }),
     actionRow({ id: 'set-agents', title: 'set_installed', hint: 'set_installedHint', open: openAgents }));
   // How many updates wait, on the section and on the row that leads to them.
+  // The section has room for the number only.
   const badges = [$('settings-tab-agents').querySelector('.set-tab-go'), $('set-agents')].map((before) => {
     const badge = h('span', { class: 'chip agent-newer set-updates', hidden: true });
     before.before(badge);
@@ -114,7 +115,12 @@ export function init({ shortcutList, onFontSize }) {
   });
   onSoftware((state) => {
     const { length: count } = updatesOf(state);
-    for (const badge of badges) { badge.hidden = !count; badge.textContent = count ? t(count === 1 ? 'sw_count1' : 'sw_count', { count }) : ''; }
+    const said = count ? t(count === 1 ? 'sw_count1' : 'sw_count', { count }) : '';
+    for (const badge of badges) badge.hidden = !count;
+    badges[0].textContent = count || '';
+    badges[0].title = said;
+    badges[0].setAttribute('aria-label', said);
+    badges[1].textContent = said;
   });
   initSoftware();
   initSurface({ onOpen: syncSettings, loading: settingsWhole });

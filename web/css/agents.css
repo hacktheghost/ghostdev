@@ -30,7 +30,7 @@
 .ag-model-box { display: block; min-width: 0; }
 .ag-model-box[hidden] { display: none; }
 
-.agent-can { white-space: normal; }
+.agent .agent-can { flex: 1 0 100%; order: 3; margin: 0; white-space: normal; }
 
 .ag-changed { display: flex; gap: 8px; margin: 0 0 12px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: var(--radius); font-size: 12px; line-height: 1.45; }
 .ag-changed > .icon { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--warn); }
@@ -199,7 +199,8 @@
 .sw-history li.is-failed > span { color: var(--danger); }
 .sw-history li.is-failed small:last-child { flex: 1 0 100%; }
 .sw-history a { color: var(--accent-text); }
-.set-updates { flex: none; font-weight: 400; color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.set-tab > .set-updates, .set-section .field > .set-updates { flex: none; align-self: center; padding: 0 6px; }
+.set-updates { font-weight: 400; color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .set-action .set-updates { margin-inline-start: auto; }
 .su-job { flex: 1 0 100%; min-width: 0; padding: 4px 0 2px; }
 .su-choice .su-job { padding-left: 26px; }
