@@ -195,6 +195,7 @@ const RULES = {
   'agent.notFound': none,
   'workspace.worktreesOutside': none,
   'workspace.noParent': none,
+  'workspace.looseArchive': none,
   'workspace.noCommits': none,
   'workspace.badBranch': none,
   'workspace.notFailed': none,

@@ -67,7 +67,7 @@ const CONTRACT = {
   'agent.promptTooLong': { maxKb: 64 }, 'agent.noPrompt': { agent: 'x' }, 'agent.stdinUnsupported': { agent: 'x' }, 'agent.batchArgument': { agent: 'x', command: 'x.cmd' }, 'agent.commandTooLong': { agent: 'x', max: 32767 }, 'agent.noModel': { agent: 'x' }, 'agent.noResume': { agent: 'x' }, 'agent.noPermissionMode': { agent: 'x', permission: 'x' },
   'agent.permission': { values: ['a', 'b'] }, 'agent.notInstalled': { agent: 'x', command: 'x' }, 'agent.tooMany': { max: 3 }, 'agent.notFound': {}, 'workspace.worktreesOutside': {},
   'workspace.noParent': {}, 'workspace.noCommits': {}, 'workspace.badBranch': {}, 'workspace.notFailed': {}, 'workspace.ownParent': {},
-  'workspace.restoreFirst': {}, 'workspace.creating': {}, 'workspace.folderMissing': {}, 'workspace.notArchived': {}, 'workspace.folderInUse': {},
+  'workspace.restoreFirst': {}, 'workspace.creating': {}, 'workspace.folderMissing': {}, 'workspace.notArchived': {}, 'workspace.looseArchive': {}, 'workspace.folderInUse': {},
   'workspace.notCreated': {}, 'workspace.tmuxUser': {}, 'workspace.setupClosed': {}, 'workspace.locked': {}, 'workspace.submodules': {},
   'workspace.branchExists': { branch: 'x' }, 'workspace.branchGone': { branch: 'x' }, 'workspace.branchInUse': { branch: 'x' }, 'workspace.protectedBranch': { branch: 'x' }, 'workspace.kind': { values: ['a', 'b'] },
   'workspace.noBase': { base: 'x' }, 'workspace.baseGone': { base: 'x' }, 'workspace.inUse': { kind: 'x' }, 'workspace.noteTooLong': { max: 3 }, 'workspace.setupFailed': { status: 'done' },

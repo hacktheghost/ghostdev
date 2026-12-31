@@ -342,6 +342,7 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
   // Stop everything but keep the folder and the branch.
   async function archive({ id }) {
     const ws = find(id);
+    if (ws.loose) throw new HttpError(409, 'a session is not archived: end it, its files stay', { code: 'workspace.looseArchive', params: {} });
     await cancel(id);
     await killSessions(id);
     stats.forget(id);

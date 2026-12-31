@@ -75,7 +75,7 @@ for (const width of arg('--width', '1440,390').split(',')) {
   await call('POST', '/providers/test', { id: 'deepseek' });
   await call('POST', '/providers/save', { id: 'deepseek', caps: { day: 0.0000001 } });
   seen = browse(width, '--sleep', '1500', es, drawer(width), read('side', side), plus, read('menu', menu), shot('6-menu-es'), pick('DeepSeek'), set('ns-permission', 'auto'), set('ns-prompt', 'hola', 'input'), start, read('refused', dialog), shot('7-cap-es'));
-  expect('in Spanish: no key without its text', !/\bns_|scp_|or_[a-z]/.test(JSON.stringify([seen.menu, seen.refused, seen.side])) && /Nueva sesión de agente/.test(seen.refused?.text) && seen.menu?.includes('Un agente') !== undefined, [seen.menu, seen.refused?.text]);
+  expect('in Spanish: no key without its text', !/\bns_|scp_|or_[a-z]/.test(JSON.stringify([seen.menu, seen.refused, seen.side])) && /Nueva sesión de agente/.test(seen.refused?.text) && seen.menu?.some((x) => /^DeepSeek/.test(x)), [seen.menu, seen.refused?.text]);
   expect('a spent cap: said in the dialog, with what was typed still there', /DeepSeek/.test(seen.refused?.error) && seen.refused.prompt === 'hola' && (await started()).length === 1, seen.refused);
 
   await call('POST', '/providers/save', { id: 'deepseek', caps: { day: 100 } });

@@ -66,7 +66,7 @@ function workspaceView(ws, ctx) {
   const newTerminal = h('button', { 'data-needs': 'editor', type: 'button', class: 'btn', 'aria-haspopup': 'menu', onclick: () => terminalMenu(ws.id, newTerminal) }, icon('plus'), h('span', { text: t('newTerminal') }));
   const archiveButton = h('button', { 'data-needs': 'editor', type: 'button', class: 'btn', onclick: () => archive(ws.id) }, icon('archive'), h('span', { text: t('archiveWorkspace') }));
   const restoreButton = h('button', { 'data-needs': 'editor', type: 'button', class: 'btn', onclick: () => restore(ws.id) }, icon('restore'), h('span', { text: t('restore') }));
-  const deleteButton = h('button', { 'data-needs': 'editor', type: 'button', class: 'btn danger', onclick: () => remove(ws.id) }, icon('trash'), h('span', { text: t(ws.kind && ws.kind !== 'worktree' ? 'forgetWorkspace' : 'deleteWorkspace') }));
+  const deleteButton = h('button', { 'data-needs': 'editor', type: 'button', class: 'btn danger', onclick: () => remove(ws.id) }, icon('trash'), h('span', { text: t(ws.loose ? 'killSession' : ws.kind && ws.kind !== 'worktree' ? 'forgetWorkspace' : 'deleteWorkspace') }));
 
   const el = h('div', { class: 'info' },
     h('div', { class: 'info-head' }, nameEl, renameButton),
@@ -134,7 +134,7 @@ function workspaceView(ws, ctx) {
     if (!dirty && document.activeElement !== note && note.value !== (w.note || '')) note.value = w.note || '';
     reconcile(list, sessions, (s) => s.name, createTerm, updateTerm);
     newTerminal.disabled = w.status !== 'ready';
-    archiveButton.hidden = w.status !== 'ready';
+    archiveButton.hidden = !!ws.loose || w.status !== 'ready';
     restoreButton.hidden = w.status !== 'archived';
   }
 

@@ -65,8 +65,8 @@ export const COMMANDS = [
   { id: 'ws.unread', title: () => t('markUnread'), icon: 'unread', run: () => actions.setUnread(wb.currentKey(), true), when: () => !!wb.currentWorkspace() },
   { id: 'ws.copyPath', title: () => t('copyWorkspacePath'), icon: 'copy', run: () => copyWithToast(wb.currentWorkspace().path), when: () => !!wb.currentWorkspace()?.path },
   { id: 'ws.child', title: () => t('newChildWorkspace'), icon: 'branch', run: () => { const ws = wb.currentWorkspace(); openNewWorkspace({ projectId: ws.projectId, parentId: ws.id, base: ws.branch || '' }); }, when: () => wb.currentWorkspace()?.status === 'ready' && !!wb.currentWorkspace()?.projectId },
-  { id: 'ws.archive', title: () => t('archiveWorkspaceNamed', { name: wb.currentWorkspace().name }), icon: 'archive', run: () => actions.archive(wb.currentKey()), when: () => wb.currentWorkspace()?.status === 'ready' },
-  { id: 'ws.delete', title: () => t('deleteWorkspaceNamed', { name: wb.currentWorkspace().name }), icon: 'trash', run: () => actions.remove(wb.currentKey()), when: () => !!wb.currentWorkspace() },
+  { id: 'ws.archive', title: () => t('archiveWorkspaceNamed', { name: wb.currentWorkspace().name }), icon: 'archive', run: () => actions.archive(wb.currentKey()), when: () => wb.currentWorkspace()?.status === 'ready' && !wb.currentWorkspace().loose },
+  { id: 'ws.delete', title: () => (wb.currentWorkspace().loose ? t('killSession') : t('deleteWorkspaceNamed', { name: wb.currentWorkspace().name })), icon: 'trash', run: () => actions.remove(wb.currentKey()), when: () => !!wb.currentWorkspace() },
   ...windowCommands,
 ];
 

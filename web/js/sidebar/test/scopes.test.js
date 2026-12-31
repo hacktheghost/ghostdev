@@ -131,7 +131,7 @@ test('a session of an agent without a workspace: under Sessions, with its state,
   assert.deepEqual(side().sessions.map((r) => [r.key, r.type, r.level, r.state]), [['w:ds', 'workspace', 1, 'perms'], ['s:g-dev-1', 'session', 1, undefined]]);
   assert.deepEqual([side({ filter: 'notes' }), side({ filter: 'deepseek' }), side({ view: 'needs' })].map((x) => x.sessions.map((r) => r.key)), [['w:ds'], ['w:ds'], ['w:ds']]);
   assert.deepEqual(keys(build(list).missions.rows).filter((k) => /ds/.test(k)), []);
-  const there = list.map((w) => ({ ...w, id: w.id + '@far', projectId: w.projectId && w.projectId + '@far' }));
-  const rows = machineRows({ machines: [{ id: 'far', name: 'Far', state: 'online' }], projects: [], workspaces: there, loose: [], sessionsOf: () => [], stoppedOf: () => [], roleText: () => '', open: { ...open, folds: new Map() } });
-  assert.equal(rows.filter((r) => r.key === 'w:ds@far').length, 1, 'once, inside its machine');
+  const there = list.map((w) => ({ ...w, id: w.id + '@mk3v9x2pq', projectId: w.projectId && w.projectId + '@mk3v9x2pq' }));
+  const rows = machineRows({ machines: [{ id: 'mk3v9x2pq', name: 'Far', state: 'online' }], projects: [], workspaces: there, loose: [], sessionsOf: () => [], stoppedOf: () => [], roleText: () => '', open: { ...open, folds: new Map() } });
+  assert.equal(rows.filter((r) => r.key === 'w:ds@mk3v9x2pq').length, 1, 'once, inside its machine');
 });

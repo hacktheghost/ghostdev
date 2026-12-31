@@ -46,6 +46,11 @@ test('an agent without a workspace', async (t) => {
     }
   });
 
+  await t.test('is not archived: there would be no place to find it', async () => {
+    const r = await app.post('/workspaces/archive', { id: one.id });
+    assert.deepStrictEqual([r.status, r.json.code], [409, 'workspace.looseArchive']);
+  });
+
   await t.test('is gone with its last session', async () => {
     await app.post('/sessions/kill', { s: one.sessions[0] });
     assert.strictEqual(await app.workspace(one.id), undefined);

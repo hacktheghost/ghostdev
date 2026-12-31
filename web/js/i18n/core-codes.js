@@ -79,6 +79,7 @@ export default {
   or_c_workspace_restoreFirst: ['Restore the workspace first.', 'Restaura antes el espacio.', 'Restaure o espaço primeiro.', 'Restaurez d’abord l’espace.'],
   or_c_workspace_creating: ['The workspace is still being created.', 'El espacio aún se está creando.', 'O espaço ainda está sendo criado.', 'L’espace est encore en cours de création.'],
   or_c_workspace_folderMissing: ['The workspace folder is missing.', 'Falta la carpeta del espacio.', 'A pasta do espaço sumiu.', 'Le dossier de l’espace est introuvable.'],
+  or_c_workspace_looseArchive: ['A session is not archived: end it, its files stay.', 'Una sesión no se archiva: termínala, sus archivos se quedan.', 'Uma sessão não é arquivada: encerre-a, os arquivos ficam.', 'Une session ne s’archive pas : terminez-la, ses fichiers restent.'],
   or_c_workspace_notArchived: ['The workspace is not archived.', 'El espacio no está archivado.', 'O espaço não está arquivado.', 'L’espace n’est pas archivé.'],
   or_c_workspace_folderInUse: ['The folder is in use.', 'La carpeta está en uso.', 'A pasta está em uso.', 'Le dossier est utilisé.'],
   or_c_workspace_notCreated: ['The workspace was never created.', 'El espacio nunca llegó a crearse.', 'O espaço nunca foi criado.', 'L’espace n’a jamais été créé.'],
