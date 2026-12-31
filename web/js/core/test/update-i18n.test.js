@@ -38,6 +38,7 @@ test('the notice for what the server knows', () => {
 test('what runs is said before restarting', () => {
   assert.equal(question({ sessions: 'keep' }, []), null);
   assert.equal(question({ sessions: 'keep' }, ['input']).key, 'upd_askKeepOne');
-  assert.deepEqual(question({ sessions: 'keep' }, ['busy', 'input', 'busy']).params, { n: 3, busy: 2 });
+  const three = question({ sessions: 'keep' }, ['busy', 'input', 'busy']);
+  assert.deepEqual([three.key, three.params.n, three.busy], ['upd_askKeep', 3, 2]);
   assert.equal(question({ sessions: 'end' }, ['busy']).danger, true);
 });

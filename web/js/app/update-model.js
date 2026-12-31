@@ -39,6 +39,6 @@ export function notice(state) {
 export function question(update, statuses) {
   const n = statuses.length, busy = statuses.filter((s) => s === 'busy').length;
   if (!n) return null;
-  if (update.sessions === 'end') return { key: 'upd_askEnd', params: { n, busy }, danger: true };
-  return n === 1 ? { key: 'upd_askKeepOne', params: {}, danger: false } : { key: 'upd_askKeep', params: { n, busy }, danger: false };
+  const end = update.sessions === 'end';
+  return { key: end ? 'upd_askEnd' : n === 1 ? 'upd_askKeepOne' : 'upd_askKeep', params: { n }, busy, danger: end };
 }

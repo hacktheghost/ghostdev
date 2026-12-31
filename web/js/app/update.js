@@ -104,7 +104,7 @@ async function restart() {
   $('update-pop').hidePopover();
   if (unsaved()) { toast(t('upd_unsaved'), 'error'); return; }
   const asked = question(update, allSessions().map(sessionStatus));
-  if (asked && !await askDialog({ title: t('upd_ask', { version: update.version }), body: `${t('upd_askWindow')} ${t(asked.key, asked.params)}`, okLabel: t('upd_restart'), danger: asked.danger })) return;
+  if (asked && !await askDialog({ title: t('upd_ask', { version: update.version }), body: [t('upd_askWindow'), t(asked.key, asked.params), asked.busy ? t('upd_askBusy', { busy: asked.busy }) : ''].join(' ').trim(), okLabel: t('upd_restart'), danger: asked.danger })) return;
   installing = true;
   render();
   openPop();

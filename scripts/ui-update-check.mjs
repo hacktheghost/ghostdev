@@ -92,7 +92,7 @@ async function byItself() {
     if (width === widths[0]) {
       const { news } = await visit(width, steps(pageUntil(`document.getElementById('update-pop').matches(':popover-open')`), look('news')));
       expect(`${width}: after an update it says what is new, by itself`, news.title === 'ghostdev is updated' && /0\.0\.9 to 0\.1\.0/.test(news.versions) && /inside the application/.test(news.notes) && news.buttons.join() === 'Close', news);
-      const again = await visit(width, steps(['--click', '#update-chip'], ['--click', '#update-later'], ['--sleep', '400'], look('news-read')));
+      const again = await visit(width, steps(['--wait', '#update-pop:popover-open'], ['--click', '#update-later'], ['--sleep', '400'], look('news-read')));
       expect(`${width}: and once read, no more`, again['news-read'].chip === null, again['news-read']);
     }
     server.slow = 0;

@@ -77,19 +77,15 @@ export default {
   // before it restarts
   upd_ask: ['Update to ghostdev {version}?', '¿Actualizar a ghostdev {version}?', 'Atualizar para o ghostdev {version}?', 'Mettre à jour vers ghostdev {version} ?'],
   upd_askWindow: ['The window closes and opens again by itself.', 'La ventana se cierra y se vuelve a abrir sola.', 'A janela fecha e abre de novo sozinha.', 'La fenêtre se ferme et se rouvre toute seule.'],
-  upd_askKeep: [
-    'Your {n} open sessions keep running meanwhile, {busy} of them at work now.',
-    'Tus {n} sesiones abiertas siguen en marcha mientras tanto; {busy} están trabajando ahora.',
-    'Suas {n} sessões abertas continuam rodando enquanto isso; {busy} estão trabalhando agora.',
-    'Vos {n} sessions ouvertes continuent pendant ce temps ; {busy} travaillent en ce moment.',
-  ],
+  upd_askKeep: ['Your {n} open sessions keep running meanwhile.', 'Tus {n} sesiones abiertas siguen en marcha mientras tanto.', 'Suas {n} sessões abertas continuam rodando enquanto isso.', 'Vos {n} sessions ouvertes continuent pendant ce temps.'],
   upd_askKeepOne: ['Your open session keeps running meanwhile.', 'Tu sesión abierta sigue en marcha mientras tanto.', 'Sua sessão aberta continua rodando enquanto isso.', 'Votre session ouverte continue pendant ce temps.'],
   upd_askEnd: [
-    'This version cannot take over what is running: open sessions end ({n}), and {busy} of them are at work now. Afterwards ghostdev offers to resume them.',
-    'Esta versión no puede hacerse cargo de lo que está en marcha: las sesiones abiertas terminan ({n}) y {busy} están trabajando ahora. Después ghostdev ofrece reanudarlas.',
-    'Esta versão não consegue assumir o que está rodando: as sessões abertas terminam ({n}) e {busy} estão trabalhando agora. Depois o ghostdev oferece retomá-las.',
-    'Cette version ne peut pas reprendre ce qui tourne : les sessions ouvertes prennent fin ({n}), dont {busy} au travail en ce moment. ghostdev propose ensuite de les reprendre.',
+    'This version cannot take over what is running: open sessions end ({n}). Afterwards ghostdev offers to resume them.',
+    'Esta versión no puede hacerse cargo de lo que está en marcha: las sesiones abiertas terminan ({n}). Después ghostdev ofrece reanudarlas.',
+    'Esta versão não consegue assumir o que está rodando: as sessões abertas terminam ({n}). Depois o ghostdev oferece retomá-las.',
+    'Cette version ne peut pas reprendre ce qui tourne : les sessions ouvertes prennent fin ({n}). ghostdev propose ensuite de les reprendre.',
   ],
+  upd_askBusy: ['At work right now: {busy}.', 'Trabajando ahora mismo: {busy}.', 'Trabalhando agora: {busy}.', 'Au travail en ce moment : {busy}.'],
   upd_unsaved: [
     'There are unsaved changes in a file, or files on their way. Save them or wait, then update.',
     'Hay cambios sin guardar en un archivo, o archivos en camino. Guárdalos o espera, y luego actualiza.',
