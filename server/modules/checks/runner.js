@@ -126,6 +126,7 @@ function createRunner({ save, prepare, seal, done, outputBytes, parallel }) {
 
   return {
     pendingOf,
+    working: (ws) => active.has(ws) || queue.some((r) => r.ws === ws),
     // The run of `check` waiting or running in workspace `ws`, or a new one.
     start({ ws, check, trigger, session = null }) {
       const pending = pendingOf(ws, check.id);

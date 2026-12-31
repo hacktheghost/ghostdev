@@ -79,7 +79,8 @@ function createGuards() {
 
 function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models = null, gitStats, notices, hooks, agentAuth, auth = null, access = null, upgrades = null, reveal = null, front = () => null,
   hookSettings, terminal, inspector, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags(),
-  succeeded = createFlags(), needsUser = createNeeds(), conversations = createConversations(), bundles = createBundleSlot(), keepAwake = createFlags() }) {
+  succeeded = createFlags(), needsUser = createNeeds(), conversations = createConversations(), bundles = createBundleSlot(), keepAwake = createFlags(),
+  inUse = createFlags(), watching = null, restore = null }) {
   const key = (k) => `mod:${name}:${k}`;
   return {
     route: (method, path, handler) => router.route(method, path, handler),
@@ -137,6 +138,15 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     sessions: {
       list: sessions.list, send: sessions.send, peek: sessions.peek, deliver: sessions.deliver, running: sessions.running,
       kill: (s) => sessions.kill(s),
+      // end(s, { onlyIdle, waitMs }): ask the CLI to leave, then close its session.
+      // draft(s): something is typed there and not sent. onScreen(s): somebody has it open.
+      end: (s, options) => sessions.end(s, options),
+      draft: (s) => sessions.draft(s),
+      onScreen: (s) => !!watching && watching.has(s),
+      // memory(s): what it takes to continue this agent later, or null; resumes(memory) ->
+      // 'conversation' | 'latest' | 'new' | 'shell' (lib/restore.js).
+      memory: (s) => (restore ? copy(restore.memory(s)) : null),
+      resumes: (memory) => (restore ? restore.resumes(memory) : 'new'),
       onPrompt: (fn) => hooks.onPrompt(fn),
       transcript: (s) => (sessions.transcript ? sessions.transcript(s) : null)
     },
@@ -218,6 +228,9 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     keepStopped,
     // add(fn): fn(workspaceId) -> true while its idle agents must not be put to sleep (lib/hibernate.js).
     keepAwake,
+    // add(fn): fn(workspaceId) -> true while something other than its agent works there (a check,
+    // a review): the agent is not closed as no longer in use meanwhile (orchestration/release.js).
+    inUse,
     // Sessions whose work another one took over: add(fn(session) -> boolean).
     succeeded,
     // Sessions that wait for the user in a way only a module knows (files asked for):
@@ -235,7 +248,7 @@ function loadModules(dir, deps) {
   catch (e) { if (e.code !== 'ENOENT') console.error(`[modules] ${e.message}`); return []; }
 
   const shared = Object.assign({ beforeComplete: createGuards(), humanWaits: createHumanWaits(), quietFinish: createFlags(), keepStopped: createFlags(),
-    succeeded: createFlags(), keepAwake: createFlags(), needsUser: createNeeds(), conversations: createConversations(), bundles: createBundleSlot() }, deps);
+    succeeded: createFlags(), keepAwake: createFlags(), inUse: createFlags(), needsUser: createNeeds(), conversations: createConversations(), bundles: createBundleSlot() }, deps);
   const loaded = [];
   for (const file of files) {
     const name = file.slice(0, -3);

@@ -60,7 +60,7 @@ function exitState(record) {
 // `inspector` (inspector.js) finds Claude in the panes of sessions that were not started here.
 // `changed()` is called after an action that alters the list, so that clients hear soon.
 function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed, quietFinish = () => false, handedOver = () => false, needsUser = () => null,
-  observe = async () => {}, agentLogs = null, screenOf = () => null, onPrompt = () => {}, onLimit = () => {}, limitOf = () => null }) {
+  observe = async () => {}, closing = () => {}, quitOf = () => null, agentLogs = null, screenOf = () => null, onPrompt = () => {}, onLimit = () => {}, limitOf = () => null }) {
   const screens = createScreens(tmux.captureMany);
   const activity = createActivity();
   const wasWorking = new Map(); // session -> its screen said it was working
@@ -238,8 +238,57 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
     return { delivered: true };
   }
 
+  // The user has typed something there and not sent it. Only where the input line can be read.
+  async function draft(s) {
+    const record = launches.get(s);
+    if (!running(record) || !record.paneId) return false;
+    const screen = await tmux.captureStyled(record.paneId).catch(() => null);
+    return screen !== null && ['draft', 'bash-mode'].includes(typingHazard(record.detect, screen, screenOf(record.agent)));
+  }
+
+  // The session is over for ghostdev, whether or not the terminal backend still had it.
+  async function forget(s) {
+    hooks.drop(s);
+    if (launches.get(s)) {
+      await launches.remove(s);
+      sessionGone(s);
+    }
+    snapshot.invalidate();
+    changed();
+  }
+
+  // End the agent of session `s` and close the session. The CLI is asked to leave by its own
+  // command when it sits at an empty prompt, and gets `waitMs` for it; one that is at work, shows
+  // a dialog or has no such command is closed with its session. `onlyIdle`: do nothing when it is
+  // at work or asks something. -> { closed, asked, exited } (`closed: false`: left as it was)
+  async function end(s, { onlyIdle = false, waitMs = 5000 } = {}) {
+    snapshot.invalidate();
+    const seen = (await snapshot()).find((x) => x.name === s);
+    if (seen && onlyIdle && (seen.state === 'busy' || seen.state === 'perms')) return { closed: false, asked: false, exited: false };
+    const record = launches.get(s);
+    const quit = seen && seen.state === 'input' && running(record) ? quitOf(record.agent) : null;
+    let asked = false, exited = false;
+    if (quit) {
+      closing(s); // where the session ends with its program, it is not a lost one
+      const typed = await deliver({ s, text: quit }).catch(() => ({}));
+      asked = typed.delivered === true;
+      // It went to work, asks something or is being typed into since it was looked at.
+      if (onlyIdle && ['busy', 'perms', 'active', 'draft', 'bash-mode'].includes(typed.reason)) return { closed: false, asked, exited };
+      for (const until = Date.now() + waitMs; asked && !exited && Date.now() < until;) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        await launches.refreshExits();
+        exited = record.exitCode !== null || !launches.get(s);
+      }
+    }
+    try { await tmux.kill(s); } catch (e) { if (e.status !== 404) throw e; }
+    await forget(s);
+    return { closed: !!seen, asked, exited };
+  }
+
   return {
     list: snapshot,
+    draft,
+    end,
     // The same, asked of the terminal backend now: for a page that is about to reconnect.
     listNow: () => { tmux.list.invalidate(); snapshot.invalidate(); return snapshot(); },
     // The conversation record of an agent without hooks: { path, id, adapter } or null.
@@ -253,13 +302,7 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
     redraw: async (s) => (tmux.redraw ? tmux.redraw(s) : { ok: true, clients: [] }),
     async kill(s) {
       const result = await tmux.kill(s);
-      hooks.drop(s);
-      if (launches.get(s)) {
-        await launches.remove(s);
-        sessionGone(s);
-      }
-      snapshot.invalidate();
-      changed();
+      await forget(s);
       return result;
     },
     async rename(s, to) {

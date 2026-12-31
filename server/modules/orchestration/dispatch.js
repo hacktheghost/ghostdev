@@ -20,7 +20,7 @@ const briefKey = (text) => oneLine(text).toLowerCase();
 // ctx: { app, board, messages, crews, roles, valid, missions }
 function createDispatch(ctx) {
   const { app, board, messages, crews, roles, valid, missions } = ctx;
-  const { refuse, isOpen, entryOf, ref, refTarget, log, taskOf, openTasks, send, unfinished, cancel } = missions;
+  const { refuse, isOpen, entryOf, ref, refTarget, log, taskOf, openTasks, send, unfinished, cancel, parts } = missions;
   const git = createGit(app.cfg);
   const rates = new Map(); // caller workspace -> times
   let pumping = null, again = false, soon = null, stopped = false;
@@ -151,7 +151,8 @@ function createDispatch(ctx) {
       mission: { id: m.id, title: m.title }, task: { id: d.task, title: d.title },
       from: sender ? { name: sender.name, role: roles.title(sender.role) } : { name: 'lead', role: 'lead' }, builtOn: builtOn(m, d),
       canDelegate: !d.adhoc && d.depth < crew.limits.maxDepth,
-      canSpawn: !d.adhoc && !!spec.canSpawn && d.depth < crew.limits.maxDepth
+      canSpawn: !d.adhoc && !!spec.canSpawn && d.depth < crew.limits.maxDepth,
+      done: resumed && entryOf(m, d.ws) ? parts.release.doneBy(m, entryOf(m, d.ws)) : []
     });
   }
 
@@ -168,8 +169,21 @@ function createDispatch(ctx) {
       let entry = targetEntry(m, d);
       if (usable(entry)) {
         const ws = app.workspaces.get(entry.ws);
-        const restarted = ws.status === 'ready' && !live.has(entry.ws);
-        if (restarted) {
+        const asleep = ws.status === 'ready' && await parts.release.asleep(entry);
+        const restarted = ws.status === 'ready' && (asleep || !(live.has(entry.ws) || (await liveAgents()).has(entry.ws)));
+        const lines = () => [...new Set(builtOn(m, d).map((b) => b.branch).filter((b) => b && b !== ws.branch))];
+        if (asleep) {
+          d.base = ws.base;
+          d.ws = entry.ws;
+          const task = taskOf(d.task) || { id: d.task, title: d.title };
+          await parts.release.wake(m, entry, {
+            options: options(spec), by: d.from, task: d.task,
+            line: briefings.messages.wake(task, ref(m, d.from).name, lines()), briefing: () => memberBriefing(m, crew, d, spec, true)
+          });
+          Object.assign(d, { state: 'open', updatedAt: Date.now() });
+          board.assign(d.task, entry.ws, 'doing', d.from);
+          log(m, 'started', { member: ref(m, entry.ws), ws: entry.ws, depth: entry.depth, restarted: true, task: d.task });
+        } else if (restarted) {
           d.base = ws.base;
           d.ws = entry.ws;
           // Keep state as 'starting' until the session exists, so presence cannot mark it exited mid-start.
@@ -181,8 +195,7 @@ function createDispatch(ctx) {
           Object.assign(d, { ws: entry.ws, state: 'open', updatedAt: Date.now() });
           board.assign(d.task, entry.ws, 'todo', d.from);
           const from = ref(m, d.from).name;
-          const branches = [...new Set(builtOn(m, d).map((b) => b.branch).filter((b) => b && b !== ws.branch))];
-          send(m, d.from, entry.ws, briefings.messages.task(taskOf(d.task), from, branches), 'crew.task', { task: d.task, title: d.title, from });
+          send(m, d.from, entry.ws, briefings.messages.task(taskOf(d.task), from, lines()), 'crew.task', { task: d.task, title: d.title, from });
         }
       } else {
         const sender = app.workspaces.get(d.from);
@@ -224,7 +237,10 @@ function createDispatch(ctx) {
     const d = open[0];
     const prompt = ws === m.lead ? missions.leadBriefing(m, crew, spec, true) : d && memberBriefing(m, crew, d, spec, true);
     if (!prompt) return;
-    await app.workspaces.terminal(ws, Object.assign(options(spec), { prompt }));
+    if (await parts.release.asleep(entry)) {
+      const line = briefings.messages.resume(m.title) + (d ? ` Yours: ${d.task} "${clip(d.title, 80)}".` : '');
+      await parts.release.wake(m, entry, { options: options(spec), by: 'human', task: d ? d.task : null, line, briefing: () => prompt });
+    } else await app.workspaces.terminal(ws, Object.assign(options(spec), { prompt }));
     const now = Date.now();
     if (ws === m.lead) m.leadSince = now;
     for (const item of open) item.updatedAt = now;
@@ -297,7 +313,9 @@ function createDispatch(ctx) {
 
     const targetNow = target && target.entry;
     const startsAgent = kind === 'spawn' || needsAgent(targetNow, live);
-    if (startsAgent && m.spawns >= crew.limits.maxSpawnsPerMission) {
+    // One that was released was counted when it was started first; waking it takes a slot only.
+    const counted = startsAgent && !(targetNow && targetNow.released && usable(targetNow));
+    if (counted && m.spawns >= crew.limits.maxSpawnsPerMission) {
       throw refuse(409, 'crew.limit.spawns', 'limit reached: no more agents can be started in this mission. Give the work to a member who is already running (ghostdev crew), or do it yourself',
         { limit: 'spawns' }, { max: crew.limits.maxSpawnsPerMission });
     }
@@ -320,7 +338,7 @@ function createDispatch(ctx) {
       state, ws: null, base: null, reported: false, createdAt: now, updatedAt: now
     };
     m.delegations.push(d);
-    if (startsAgent) m.spawns++;
+    if (counted) m.spawns++;
     const actor = { member: entry.member, name: entry.name, ws: entry.ws };
     if (m.status === 'planning') missions.setStatus(m, 'running', workspaceId);
     if (kind === 'spawn') log(m, 'spawned', { from: actor, child: refTarget(d), depth, task: task.id, brief: clip(brief, 1000) });
@@ -423,7 +441,8 @@ function createDispatch(ctx) {
   // Who hears about a delegation: whoever made it, or the lead when that one is gone.
   function receiver(m, d) {
     const from = app.workspaces.get(d.from);
-    return from && from.status !== 'archived' ? d.from : m.lead;
+    const entry = entryOf(m, d.from);
+    return from && from.status !== 'archived' && !(entry && entry.released) ? d.from : m.lead;
   }
 
   // A delegated task is done: tell the delegator what came of it.
@@ -467,7 +486,7 @@ function createDispatch(ctx) {
       // The summary of where the work stood; no task is finished by it.
       const { m, entry } = now;
       messages.send(workspaceId, { to: 'human', project: m.project, recipients: ['human'], mission: m.id }, text);
-      entry.summary = clip(text, 500);
+      Object.assign(entry, { summary: clip(text, 500), toldAt: Date.now() });
       if (workspaceId === m.lead) m.summary = text;
       log(m, 'reported', { member: ref(m, workspaceId), to: 'human', task: null, result: clip(text, 2000), branch: await currentBranch(workspaceId), stat: null });
       missions.touch(m);
@@ -510,14 +529,14 @@ function createDispatch(ctx) {
     if (!isOpen(m)) throw refuse(409, 'mission.closed', `the mission is ${m.status}`, { closed: true }, { status: m.status });
     const recipients = [...new Set(m.agents.map((a) => a.ws))].filter((id) => {
       const ws = id !== workspaceId && app.workspaces.get(id);
-      return ws && ws.status !== 'archived';
+      return ws && ws.status !== 'archived' && !entryOf(m, id).released;
     });
     if (!recipients.length) throw refuse(409, 'crew.noRecipients', 'nobody else is on this mission yet', { noRecipients: true });
     return messages.send(workspaceId, { to: 'crew', project: m.project, recipients, mission: m.id }, input.text);
   }
 
   return {
-    liveAgents, locate, resolve, specOf, canSpawn, request, restart, pump, kick, approve, deny, finished, receiver, report, say,
+    liveAgents, inWorkspace, uncommitted, locate, resolve, specOf, canSpawn, request, restart, pump, kick, approve, deny, finished, receiver, report, say,
     stop() {
       stopped = true;
       clearTimeout(soon);

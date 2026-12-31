@@ -90,6 +90,11 @@ const EDITOR = {
   'POST /sessions/kill': { b: { s: 'session' } }, 'POST /sessions/send': { b: { s: 'session' } }, 'POST /sessions/redraw': { b: { s: 'session' } },
   // A plain folder is no project's.
   'POST /workspaces/create': { b: { projectId: 'project', parentId: 'ws?' }, check(body) { if (body.kind === 'dir') throw refuse(403, 'only the owner opens plain folders', 'auth.role', { needs: 'owner' }); } },
+  // Who may end or start a session of a workspace may do it for the agent of a mission there too;
+  // releasing a whole mission is the Owner's, like stopping it.
+  'POST /crews/members/release': { b: { id: 'mission', ws: 'ws' } }, 'POST /crews/members/wake': { b: { id: 'mission', ws: 'ws' } },
+  'GET /sessions/unused': { open: true, ...{ only: (answer, view) => ({ ...answer, sessions: answer.sessions.filter((s) => view.ws(s.workspaceId)) }) } },
+  'POST /sessions/unused/close': { open: true, b: {}, check(body, one) { for (const s of Array.isArray(body.sessions) ? body.sessions : [null]) one('session', s); } },
   'POST /workspaces/update': { b: { id: 'ws', parentId: 'ws?' } },
   'POST /workspaces/terminal': byId, 'POST /workspaces/retry': byId, 'POST /workspaces/archive': byId, 'POST /workspaces/restore': byId, 'POST /workspaces/delete': byId,
   'PUT /fs/upload': files, 'POST /fs/save': files, 'POST /fs/create': files, 'POST /fs/mkdir': files, 'POST /fs/rename': files, 'POST /fs/move': files, 'POST /fs/delete': files,
@@ -146,7 +151,7 @@ GET /machines/call POST /machines/call PUT /machines/call DELETE /machines/call 
 GET /fanout GET /fanout/get POST /fanout/create POST /fanout/pick POST /fanout/remove
 POST /messages/read POST /pastes/remove
 GET /crews/roster POST /crews/create POST /crews/update POST /crews/delete POST /crews/assign
-POST /crews/missions/stop POST /crews/missions/resume POST /crews/missions/remove
+POST /crews/missions/stop POST /crews/missions/resume POST /crews/missions/remove POST /crews/missions/release
 GET /crews/requests POST /crews/requests/approve POST /crews/requests/deny
 GET /push/key POST /push/subscribe POST /push/unsubscribe POST /push/test
 GET /relay POST /relay/pair POST /relay/pair/cancel POST /relay/revoke POST /relay/rotate

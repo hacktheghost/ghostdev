@@ -175,6 +175,7 @@ exports.register = (app, options = {}) => {
     return { runs: await runChecks(runnable(agent.workspaceId), { name }, 'agent', { session: agent.session, reuse: true }) };
   });
 
+  app.inUse.add((ws) => runner.working(ws) || auto.waiting(ws));
   app.events.on('git', (event) => { if (event && event.ws) prints.invalidate(event.ws); });
   app.events.on('workspace', (ws) => { if (ws.status === 'archived') runner.cancelWorkspace(ws.id); });
   app.events.on('workspace-removed', ({ id }) => {

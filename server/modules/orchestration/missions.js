@@ -71,6 +71,7 @@ function createMissions(ctx) {
         if (d.state === 'open') seen.add(d.ws);
         else if (d.state === 'starting') { if (d.ws) seen.add(d.ws); else starting++; }
       }
+      for (const a of m.agents) if (a.awake) seen.add(a.ws); // woken by the user (release.js)
     }
     return seen.size + starting;
   }
@@ -103,6 +104,8 @@ function createMissions(ctx) {
     const facts = id ? parts.presence.of(id) : Object.assign({}, parts.presence.of(null),
       starting ? { state: 'starting', stateSource: 'mission', agentRunning: false } : { state: 'not-started', stateSource: 'mission', agentRunning: false });
     const count = id ? counts(id) : { unread: 0, queued: 0 };
+    const use = id ? parts.release.of(m, entry) : { released: null, idleSince: null, releaseAt: null, releaseHold: null, merged: false };
+    if (use.released && ws && ws.status === 'ready') Object.assign(facts, { state: 'released', stateSource: 'mission', agentRunning: false, session: null });
     return Object.assign({
       member, name: entry ? entry.name : crewMember.name, role: entry ? entry.role : crewMember.role,
       roleTitle: roles.title(entry ? entry.role : crewMember.role), avatar: (crewMember && crewMember.avatar) || (entry && entry.adhoc ? 'helper' : ''),
@@ -110,7 +113,7 @@ function createMissions(ctx) {
       ws: id, depth: entry ? entry.depth : null, parent: entry ? entry.parent : null, branch: ws ? ws.branch : null,
       task: tasks[0] ? { id: tasks[0].id, title: tasks[0].title, status: tasks[0].status } : null,
       tasks: tasks.map((t) => t.id), unread: count.unread, queued: count.queued, summary: entry ? entry.summary : ''
-    }, facts);
+    }, use, facts);
   }
 
   // Every crew member, started or not, then helpers and members since removed from the crew.
@@ -140,7 +143,7 @@ function createMissions(ctx) {
       requests: m.delegations.filter((d) => d.state === 'pending').map((d) => Object.assign(delegationView(d), { brief: d.brief })),
       spawns: m.spawns,
       limits: crew ? Object.assign({ active: activeAgents(m.crew) }, crew.limits) : null,
-      summary: m.summary, createdAt: m.createdAt, updatedAt: m.updatedAt
+      summary: m.summary, sessionsClosed: m.sessionsClosed || 0, createdAt: m.createdAt, updatedAt: m.updatedAt
     };
   }
   const emit = (m) => { if (missions.has(m.id)) app.events.emit('mission', view(m)); };
@@ -155,6 +158,8 @@ function createMissions(ctx) {
     const from = m.status;
     m.status = status;
     m.reason = reason;
+    // Everybody on a mission that is over is released, and is the crew's again when it goes on.
+    if (isOpen(m)) parts.release.resumed(m); else if (OPEN.includes(from) || !m.over) parts.release.endedAt(m);
     if (from !== status) log(m, 'status', { from, to: status, by: ref(m, by), reason });
   }
 
@@ -194,6 +199,7 @@ function createMissions(ctx) {
   }
 
   function drop(m) {
+    parts.release.farewell(m);
     missions.delete(m.id);
     activity.remove(m.id);
     persist();
@@ -291,7 +297,7 @@ function createMissions(ctx) {
     if (!isOpen(m)) throw refuse(409, 'mission.notRunning', `the mission is already ${m.status}`, { status: m.status }, { status: m.status });
     setStatus(m, 'stopped', 'human');
     log(m, 'stopped', { by: 'human' });
-    for (const a of m.agents) send(m, 'human', a.ws, briefings.messages.stop(m.title), 'crew.stop', { title: m.title });
+    for (const a of m.agents) if (!a.released) send(m, 'human', a.ws, briefings.messages.stop(m.title), 'crew.stop', { title: m.title });
     touch(m);
     return view(m);
   }
@@ -311,6 +317,7 @@ function createMissions(ctx) {
       return { crew, root };
     };
     state();
+    await parts.release.quiet(m); // who is being closed is closed before it is started again
     const live = await parts.dispatch.liveAgents();
     const { crew, root } = state();
     if (!isOpen(m)) needSlot(crew);
@@ -386,7 +393,8 @@ function createMissions(ctx) {
         send(m, d.ws, parts.dispatch.receiver(m, d), briefings.messages.blocked(d.name, task), 'crew.blocked',
           { task: task.id, title: task.title, member: d.member, name: d.name, reason: clip(task.result, 200) });
       } else if (d && d.state === 'done' && task.status !== 'done' && task.status !== 'review' && d.ws) {
-        d.state = 'open';
+        const entry = entryOf(m, d.ws);
+        d.state = entry && entry.released && isOpen(m) ? 'queued' : 'open'; // the queue wakes it
         d.reported = false;
         d.updatedAt = Date.now();
       }
@@ -629,6 +637,7 @@ function createMissions(ctx) {
   return {
     parts, OPEN, UNFINISHED, humanWaits, quietFinish, settled, engaged, delegated,
     find, view, emit, touch, persist, setStatus, refuse, isOpen, unfinished, entryOf, ref, refTarget, log, taskOf, openTasks,
+    beginRestart, endRestart, // held while an agent is started again: its end is not a loss
     needSlot, hasSlot, isWorking, paused, send, cancel, lost, roster, leadBriefing, described, project,
     all: () => [...missions.values()],
     peek: (id) => missions.get(id) || null,
@@ -636,7 +645,9 @@ function createMissions(ctx) {
       .filter((m) => (!crew || m.crew === crew) && (!id || m.project === id))
       .sort((a, b) => b.createdAt - a.createdAt).map(view),
     busy: (crew) => [...missions.values()].filter((m) => m.crew === crew && isOpen(m)).map((m) => m.id),
-    tracked: () => new Set([...missions.values()].filter((m) => isOpen(m) || m.status === 'stopped').flatMap((m) => m.agents.map((a) => a.ws))),
+    // Those of missions that go on, and those of the others whose sessions are still there.
+    tracked: () => new Set([...missions.values()].flatMap((m) => (isOpen(m) || m.status === 'stopped' ? m.agents
+      : m.agents.filter((a) => !a.released || parts.release.reopened(a.ws))).map((a) => a.ws))),
     assign, stop, resume, remove, taskChanged, taskRemoved, beforeComplete, workspaceLost, observed, logState, logTool,
     messageSeen, logCheck, held, reconcile, dropProject
   };

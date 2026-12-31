@@ -141,6 +141,7 @@ function createAuto({ app, config, runner, history, prints, lastOf, matches, deb
   return {
     report,
     forget: cancel,
+    waiting: (ws) => timers.has(ws), // about to look at what a turn left
     stop() {
       stopped = true;
       for (const timer of timers.values()) clearTimeout(timer);

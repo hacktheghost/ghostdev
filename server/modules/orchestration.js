@@ -64,7 +64,7 @@ exports.register = (app) => {
   if (app.access) app.access.provide('task', (id, view) => { try { return view.project(board.find(id).project); } catch (e) { return false; } });
 
   const others = (project, except) => app.workspaces.list()
-    .filter((w) => w.projectId === project && w.id !== except && w.status !== 'archived').map((w) => w.id);
+    .filter((w) => w.projectId === project && w.id !== except && w.status !== 'archived' && !crews.released(w.id)).map((w) => w.id);
 
   // Who an agent in `ws` means by `to`: the user, everyone, or a peer by id, name or branch.
   function addressFromAgent(ws, to) {
@@ -92,6 +92,10 @@ exports.register = (app) => {
     }
     if (!matches.length) throw refuse(404, 'peer.notFound', 'no such workspace in this project (see: ghostdev peers)', {}, { to: String(to) });
     const target = member(matches[0].id, ws.projectId);
+    if (crews.released(target.id)) {
+      throw refuse(409, 'message.released', `"${target.name}" was released: its session is closed and nobody would read this. Its lead wakes it by delegating to it again`,
+        { released: true }, { name: target.name });
+    }
     return { to: target.id, project: ws.projectId, recipients: [target.id], mission: crews.missionOf(ws.id, target.id) };
   }
 
