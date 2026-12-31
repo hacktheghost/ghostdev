@@ -26,9 +26,11 @@ async function call(method, path, body) {
   if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text}`);
   return JSON.parse(text);
 }
+// The refusal for the cap, and a folder that is no repository, which the Changes panel says in words.
+const EXPECTED = '/api/(workspaces/create|git/(status|forge)\\?\\S+) 409';
 const started = async () => (await call('GET', '/workspaces')).filter((w) => w.loose);
 function browse(width, ...steps) {
-  const run = spawnSync(process.execPath, [join(here, 'ui-shot.mjs'), entry, '--width', width, '--timeout', '120000', '--allow', 'tty', ...steps.flat(Infinity)], { encoding: 'utf8' });
+  const run = spawnSync(process.execPath, [join(here, 'ui-shot.mjs'), entry, '--width', width, '--timeout', '120000', '--allow', 'tty', '--allow', EXPECTED, ...steps.flat(Infinity)], { encoding: 'utf8' });
   if (run.status) { process.stdout.write(run.stdout); process.stderr.write(run.stderr); failures.push(`the browser at ${width}`); }
   const seen = {};
   const walk = (n) => { if (n && typeof n === 'object') { if (n.value?.mark) seen[n.value.mark] = n.value.at; else Object.values(n).forEach(walk); } };
