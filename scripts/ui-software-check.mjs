@@ -103,8 +103,14 @@ for (const width of widths) {
   const say = (prefix, sel) => ['--eval', `'${prefix} ' + ${text(sel)}`];
   const shot = (name) => ['--sleep', '250', '--shot', `${out}-${name}`];
 
-  // As on the first day.
-  publish({});
+  // As on the first day. The server uses an answer about the newest version for a minute, and the
+  // width before ended with 0.38.0: it is asked again while Qwen Code is still there to ask for.
+  publish({ [QWEN]: { version: '0.34.0' }, [PI]: { version: '1.12.0' } });
+  if ((await item('qwen'))?.available) {
+    await new Promise((r) => setTimeout(r, 3500)); // an answer is used for 3 s even by "Check now"
+    await api('POST', '/software/check', {});
+    check((await item('qwen')).latest === '0.34.0', `${width}: the stand-in registry was not asked again`);
+  }
   for (const i of (await api('GET', '/software')).items) if (i.mine && i.available && i.id !== 'node') await api('POST', '/software/remove', { id: i.id });
   if (await item('node')) await api('POST', '/software/remove', { id: 'node' });
   for (const id of ['qwen', 'pi']) { await api('POST', '/software/dismiss', { id }); await api('POST', '/software/settings', { id, keep: true, skip: null }); }
