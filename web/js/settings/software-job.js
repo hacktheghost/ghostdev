@@ -17,6 +17,7 @@ function factRows(job) {
     const more = [
       f.from && f.from !== (f.text || f.url) ? `${t('sw_f_from')}: ${f.from}` : '',
       sum ? `${sum} (${t(f.checked ? 'sw_checked' : 'sw_notChecked')})` : '',
+      f.checked && !sum ? t('sw_checked') : '',
       f.path ? `${t('sw_f_path')}: ${f.path}` : '',
       f.note || '',
     ].filter(Boolean);
@@ -30,11 +31,12 @@ export const plainDetails = (job) => [`${job.name}: ${job.action} (${job.method}
 
 /**
  * onSignIn(): offered at the end of an agent's installation. onWay(way): another way after a
- * failure ('terminal' among them). onClose(): puts a finished one away. manual: what to show
+ * failure ('terminal' among them). onClose(): puts a finished one away. onBackground(): stops
+ * looking while it goes on. manual: what to show
  * after a failure of something that has no terminal way. title: off where the place has one.
  * Returns { el, stop() }.
  */
-export function jobView(id, { onSignIn = null, onWay = null, onClose = null, manual = null, title = true } = {}) {
+export function jobView(id, { onSignIn = null, onWay = null, onClose = null, onBackground = null, manual = null, title = true } = {}) {
   const head = h('p', { class: 'sw-job-title' });
   const list = h('ol', { class: 'sw-steps' });
   const bar = h('progress', { class: 'as-progress', max: '1' });
@@ -77,6 +79,7 @@ export function jobView(id, { onSignIn = null, onWay = null, onClose = null, man
       if (cancelling) return;
       if (job.wait?.code === 'machine' && job.action !== 'rollback') buttons.append(button('sw_anyway', () => anyway(job), { act: 'anyway' }));
       buttons.append(button('cancel', cancel, { act: 'cancel' }));
+      if (onBackground) buttons.append(button('sw_background', onBackground, { act: 'background' }));
     } else if (job.state === 'done') {
       why.append(h('p', { class: 'acc-end ok' }, icon('check'), h('span', { text: say(endText(job)) })));
       if (item?.older) why.append(h('p', { class: 'field-hint', text: t('sw_running', { count: item.older }) }));

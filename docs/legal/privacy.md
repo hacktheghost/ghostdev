@@ -19,7 +19,7 @@ Your projects, workspaces, tasks, messages, activity, checkpoints, files given t
 
 - **Your public address.** To show it, a server install (not the desktop application) asks `api.ipify.org`, which sees the address the question comes from. Off with `GHOSTDEV_SHOW_PUBLIC_IP=false`.
 - **New versions of the desktop application.** Once a day it reads a public file on GitHub. GitHub sees your address. Off in Settings, About.
-- **New versions of the agents you have installed.** ghostdev asks the public npm registry for each by name. Off with `GHOSTDEV_AGENT_UPDATES=off`.
+- **New versions of the agents you have installed**, and on Windows of PowerShell and Git. Once a day ghostdev asks the public npm registry, GitHub or the vendor for each by name, and downloads the new version of what it installed for you. Off per program or for all in Settings, Agents, or with `GHOSTDEV_AGENT_UPDATES=off`.
 - **Usage limits, models and sign-in state of your agents.** ghostdev runs the agent's own program, which asks its provider with your account. No prompt is sent. Limits are turned off with `GHOSTDEV_CODEX_USAGE=off`, `GHOSTDEV_ANTIGRAVITY_USAGE=off` and `GHOSTDEV_QWEN_USAGE=off`, models with `GHOSTDEV_AGENT_MODELS=off`. The sign-in state is asked when you look at the accounts and has no switch of its own.
 - **The balance of a model provider** whose key you saved is asked from that provider, every 15 minutes while a page is open. It stops when you remove the provider or its key.
 

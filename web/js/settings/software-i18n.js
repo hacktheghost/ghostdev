@@ -201,7 +201,7 @@ export default {
     'O que você mesmo instalou não muda, a menos que ative para esse em particular.',
     'Ce que vous avez installé vous-même ne change pas, sauf si vous l’activez pour lui.',
   ],
-  sw_next: ['Next check {when}. New versions are looked up with their makers once a day.', 'Próxima comprobación {when}. Las versiones nuevas se consultan a sus fabricantes una vez al día.', 'Próxima verificação {when}. As versões novas são consultadas com os fabricantes uma vez por dia.', 'Prochaine vérification {when}. Les nouvelles versions sont demandées à leurs éditeurs une fois par jour.'],
+  sw_next: ['New versions are looked up with their makers once a day. Next check: {when}', 'Las versiones nuevas se consultan a sus fabricantes una vez al día. Próxima comprobación: {when}', 'As versões novas são consultadas com os fabricantes uma vez por dia. Próxima verificação: {when}', 'Les nouvelles versions sont demandées à leurs éditeurs une fois par jour. Prochaine vérification : {when}'],
   sw_isPaused: ['Updates are paused. Nothing is looked up or changed by itself.', 'Las actualizaciones están en pausa. Nada se consulta ni se cambia solo.', 'As atualizações estão pausadas. Nada é consultado nem alterado sozinho.', 'Les mises à jour sont en pause. Rien n’est vérifié ni changé tout seul.'],
   sw_pause: ['Pause updates', 'Pausar actualizaciones', 'Pausar atualizações', 'Suspendre les mises à jour'],
   sw_resume: ['Resume updates', 'Reanudar actualizaciones', 'Retomar atualizações', 'Reprendre les mises à jour'],

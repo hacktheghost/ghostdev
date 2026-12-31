@@ -56,16 +56,15 @@ export function installSoftware(target, action = 'install', { method = null, inl
       view = jobView(target.id, {
         title: false,
         onClose: () => dialog.close(),
+        onBackground: () => dialog.close(),
         onSignIn: () => leave(async () => (await signInTo(target.id) ? 'signin' : 'started')),
         onWay: terminal,
         manual: () => manualWay(target.id),
       });
       body.removeAttribute('aria-live');
       body.replaceChildren(view.el);
-      actions.replaceChildren(button('sw-background', t('sw_background'), () => dialog.close()));
-      const seen = new MutationObserver(() => { actions.hidden = !['queued', 'running'].includes(view.el.dataset.state); setTitle(); });
-      seen.observe(view.el, { attributes: true, attributeFilter: ['data-state'] });
-      actions.hidden = false;
+      actions.remove();
+      new MutationObserver(setTitle).observe(view.el, { attributes: true, attributeFilter: ['data-state'] });
       view.el.querySelector('[data-act]')?.focus({ preventScroll: true });
     }
     function setTitle() {

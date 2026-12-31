@@ -2,6 +2,8 @@
 
 Read on **2026-12-29**: the vendors' documentation, their install scripts (downloaded and read, not run) and the `latest` entry of each package on `registry.npmjs.org`. Real vendor installers were not tried on any system, so "failure modes" are what the pages and scripts say, plus the one failure that was reported to us. The choices live in `server/lib/agent-setup/catalog.js`; what the user sees is in [agent-updates.md](../agent-updates.md).
 
+This page is about the command a user runs in a terminal. What ghostdev installs by itself, and why it chose those ways, is in [software.md](../software.md#what-is-run).
+
 ## The reported failure
 
 `npm install -g @qwen-code/qwen-code@latest` on Debian with the distribution's Node 20.19.2 and npm 9.2.0 fails twice over: the package asks for Node `>=22.0.0` (`EBADENGINE`, a warning), and npm's global folder, `/usr/local/lib/node_modules`, belongs to root (`EACCES`). Any CLI installed with npm can hit both. The installers that need neither npm nor root avoid both, so they are preferred.

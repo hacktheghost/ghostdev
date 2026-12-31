@@ -18,7 +18,7 @@ export function withJob(state, job) {
 }
 
 const mb = (bytes) => (bytes < 1e7 ? (bytes / 1e6).toFixed(1) : String(Math.round(bytes / 1e6)));
-export const amount = (step) => (!step.received ? null : step.total ? { key: 'sw_of', vars: { done: mb(Math.min(step.received, step.total)), total: mb(step.total) } } : { key: 'sw_got', vars: { done: mb(step.received) } });
+export const amount = (step) => (!step.received ? null : step.state === 'done' ? { key: 'sw_got', vars: { done: mb(step.total || step.received) } } : step.total ? { key: 'sw_of', vars: { done: mb(Math.min(step.received, step.total)), total: mb(step.total) } } : { key: 'sw_got', vars: { done: mb(step.received) } });
 
 /**
  * The steps to draw: { id, state, amount, value }. value: 0..1, null when it cannot be told.
