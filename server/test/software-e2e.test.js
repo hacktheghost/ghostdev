@@ -254,3 +254,32 @@ test('what starts by itself waits for an agent that is being updated', { skip },
     assert.strictEqual((await over('qwen', r.json.job.key)).to, '0.38.0');
   } finally { Date.now = real; }
 });
+
+test('the same from a terminal: ghostdev agents', { skip }, async () => {
+  const cli = (args, env = {}) => new Promise((resolve) => {
+    const child = require('child_process').spawn(process.execPath, [P.join(__dirname, '..', '..', 'bin', 'ghostdev'), 'agents', ...args], { env: { PATH: process.env.PATH, HOME: h.env.HOME, GHOSTDEV_URL: `http://127.0.0.1:${app.port}`, GHOSTDEV_STATE_DIR: h.env.GHOSTDEV_STATE_DIR, ...env } });
+    let out = '', err = '';
+    child.stdout.on('data', (c) => { out += c; });
+    child.stderr.on('data', (c) => { err += c; });
+    child.on('close', (status) => resolve({ status, out, err }));
+  });
+  publish(log, {});
+  const list = await cli([]);
+  assert.strictEqual(list.status, 0, list.err);
+  assert.match(list.out, /^qwen +0\.38\.0 +Qwen Code {2}\(by ghostdev; kept up to date\)$/m);
+  assert.match(list.out, /^pi +not installed/m);
+  const made = await cli(['install', 'pi']);
+  assert.deepStrictEqual([made.status, made.out], [0, 'Pi 1.12.0. Sign in: Settings > Agents and accounts\n'], made.err);
+  assert.match(made.err, /Pi: /);
+  const versions = await cli(['versions', 'qwen']);
+  assert.match(versions.out, /can go back to 0\.36\.0/);
+  assert.match(versions.out, /0\.37\.0 {2}failed: the new version does not start {2}\(by itself\)|0\.37\.0 {2}failed/);
+  assert.match((await cli(['rollback', 'qwen'])).out, /Qwen Code 0\.36\.0 \(was 0\.38\.0\)/);
+  assert.strictEqual((await cli(['skip', 'qwen', 'none'])).status, 0);
+  assert.strictEqual((await cli(['keep', 'qwen', 'off'])).status, 0);
+  assert.strictEqual((await item('qwen')).keep, false);
+  assert.strictEqual((await cli(['remove', 'pi'])).status, 0);
+  assert.strictEqual((await cli(['install', 'nothing'])).status, 4);
+  assert.strictEqual((await cli(['install'])).status, 2);
+  assert.strictEqual((await cli(['install', 'pi'], { GHOSTDEV_WS: 'abc12345', GHOSTDEV_TOKEN: 't', GHOSTDEV_WORKSPACE: 'abc12345' })).status, 3, 'not an agent');
+});
