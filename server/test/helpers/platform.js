@@ -60,16 +60,17 @@ const exe = (name) => (WIN ? `${name}.exe` : name);
 // A path the way git prints it: with "/" on Windows too.
 const gitPath = (path) => (WIN ? path.replace(/\\/g, '/') : path);
 
-// Removing a folder a process has just left: Windows refuses (EBUSY, EPERM, ENOTEMPTY) for as
-// long as a handle is open in it, so it is tried again there for up to 15 seconds. Always await
+// Removing a folder a process has just left, tried again for up to 15 seconds. Windows refuses
+// (EBUSY, EPERM, ENOTEMPTY) for as long as a handle is open in it. Elsewhere a program that is
+// ending may still write there (bash its history when its terminal closes): ENOTEMPTY. Always await
 // it: the handle may be one of this very process, which closes it only when its event loop runs.
 // (rmSync's own maxRetries blocks that loop, and does not retry EBUSY of a folder at all.)
 async function rmTree(dir) {
   const deadline = Date.now() + 15000;
   for (;;) {
-    try { return fs.rmSync(dir, { recursive: true, force: true, maxRetries: WIN ? 0 : 3 }); }
+    try { return fs.rmSync(dir, { recursive: true, force: true, maxRetries: 0 }); }
     catch (e) {
-      if (!WIN || !['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY'].includes(e.code) || Date.now() > deadline) throw e;
+      if (!(WIN ? ['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY'] : ['ENOTEMPTY']).includes(e.code) || Date.now() > deadline) throw e;
       await new Promise((r) => setTimeout(r, 200));
     }
   }

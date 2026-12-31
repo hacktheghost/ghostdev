@@ -28,12 +28,12 @@ const script = (file, text) => { fs.mkdirSync(P.dirname(file), { recursive: true
 const nodeText = (version) => `#!/bin/sh\n[ "$1" != --version ] || { echo v${version}; exit 0; }\nFAKE_NODE=${version} exec '${process.execPath}' "$@"\n`;
 
 // An `npm` that writes what the real one would, below the prefix it is given.
-const npmText = (log) => `#!/usr/bin/env node
+const npmText = (log, global) => `#!/usr/bin/env node
 const fs = require('fs'), P = require('path');
 const PACKAGES = ${JSON.stringify(PACKAGES)};
 const args = process.argv.slice(2), node = process.env.FAKE_NODE || '0.0.0';
 if (args[0] === '--version') { console.log('9.2.0'); process.exit(0); }
-if (args[0] === 'prefix') { console.log('/usr/local'); process.exit(0); }
+if (args[0] === 'prefix') { console.log(${JSON.stringify(global)}); process.exit(0); }
 fs.appendFileSync(${JSON.stringify(log)}, 'node ' + node + ' npm ' + args.join(' ') + '\\n');
 const i = args.indexOf('--prefix'), prefix = i < 0 ? null : args[i + 1];
 const spec = /^(@?[^@]+)(?:@(.+))?$/.exec(args[args.length - 1]), name = spec[1];
@@ -54,7 +54,7 @@ if (!pkg) { console.error("npm ERR! code E404\\nnpm ERR! 404 '" + name + "' is n
 const need = Number(/\\d+/.exec(pkg.engines.node)[0]);
 if (parseInt(node) < need) console.error('npm WARN EBADENGINE Unsupported engine {\\nnpm WARN EBADENGINE   package: \\'' + name + '@' + pkg.version + '\\',\\nnpm WARN EBADENGINE   required: { node: \\'' + pkg.engines.node + '\\' },\\nnpm WARN EBADENGINE   current: { node: \\'v' + node + '\\', npm: \\'9.2.0\\' }\\nnpm WARN EBADENGINE }');
 if (!prefix) {
-  const at = '/usr/local/lib/node_modules/' + name.split('/')[0];
+  const at = ${JSON.stringify(global)} + '/lib/node_modules/' + name.split('/')[0];
   console.error('npm ERR! code EACCES\\nnpm ERR! syscall mkdir\\nnpm ERR! path ' + at + '\\nnpm ERR! errno -13\\nnpm ERR! Error: EACCES: permission denied, mkdir \\'' + at + '\\'\\nnpm ERR! The operation was rejected by your operating system.');
   process.exit(243);
 }
@@ -69,17 +69,18 @@ fs.symlinkSync(P.relative(P.dirname(link), P.join(dir, file)), link);
 console.log('\\nadded 1 package in 1s');
 `;
 
-// Puts `node` and `npm` into `bin`. `log` gets a line for every installation.
-function writeMachine(bin, log, { node = '20.19.2' } = {}) {
+// Puts `node` and `npm` into `bin`. `log` gets a line for every installation. global: npm's own
+// folder, which this npm never writes to; whether ghostdev finds it writable is up to the machine.
+function writeMachine(bin, log, { node = '20.19.2', global = '/usr/local' } = {}) {
   script(P.join(bin, 'node'), nodeText(node));
-  script(P.join(bin, 'npm'), npmText(log));
+  script(P.join(bin, 'npm'), npmText(log, global));
 }
 
 // An archive as nodejs.org publishes them, with a `node` and an `npm` of a few lines.
-function nodeArchive(work, log, arch = process.arch) {
+function nodeArchive(work, log, { arch = process.arch, global = '/usr/local' } = {}) {
   const name = `node-v${PRIVATE_VERSION}-${process.platform === 'darwin' ? 'darwin' : 'linux'}-${arch}`;
   script(P.join(work, name, 'bin', 'node'), nodeText(PRIVATE_VERSION));
-  script(P.join(work, name, 'bin', 'npm'), npmText(log));
+  script(P.join(work, name, 'bin', 'npm'), npmText(log, global));
   // Enough of it for a download that can be cut in the middle.
   fs.writeFileSync(P.join(work, name, 'LICENSE'), crypto.randomBytes(300000));
   const file = P.join(work, name + '.tar.gz');

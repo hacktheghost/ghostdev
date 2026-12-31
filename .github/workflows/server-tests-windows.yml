@@ -3,12 +3,10 @@
 # the tmux backend and of POSIX behaviour are skipped by name, each with its reason; the summary
 # step lists them and every failure.
 #
-# Called by ci.yml. SEAM: desktop.yml still has a copy of this job under the same name; it should
-# become three lines there, so that there is one:
-#
-#   server-tests:
-#     uses: ./.github/workflows/server-tests-windows.yml
-#
+# Called by ci.yml. SEAM: desktop.yml has a copy of this job under the same name, with one step more:
+# "Real programs installed by ghostdev", which needs the servers of other makers and so has no
+# place in the check of every pull request. To have one definition, that step has to move into a
+# job of its own there, or behind an input here.
 name: server tests on Windows
 
 on:

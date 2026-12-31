@@ -11,11 +11,12 @@ const { createHarness, waitFor } = require('./helpers/server-harness');
 const { WIN } = require('./helpers/platform');
 const { writeMachine, nodeArchive, startSources, PRIVATE_VERSION } = require('./helpers/fake-npm');
 
-// npm's folder is /usr/local here: for root it is writable, and then nothing is wrong with it.
-const skip = WIN ? 'the stand-ins are POSIX scripts' : process.getuid() === 0 ? 'root may write to /usr/local' : false;
+// npm's folder is one of the test's own that nobody may write to. (/usr/local is writable for the
+// user of a GitHub runner.) Root may write anywhere, and then nothing is wrong with it.
+const skip = WIN ? 'the stand-ins are POSIX scripts' : process.getuid() === 0 ? 'root may write to any folder' : false;
 const QWEN_HOST = 'qwen-code-assets.oss-cn-hangzhou.aliyuncs.com';
 
-let h, app, sources, bin, log, guarded = false;
+let h, app, sources, bin, log, locked, guarded = false;
 const control = { hosts: { [QWEN_HOST]: 503 } };
 const byId = (view) => Object.fromEntries(view.agents.map((a) => [a.id, a]));
 const installs = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : []);
@@ -45,8 +46,10 @@ test.before(async () => {
   bin = P.join(h.tmp, 'bin');
   log = P.join(h.tmp, 'installs.log');
   fs.mkdirSync(bin);
-  writeMachine(bin, log);
-  sources = await startSources(nodeArchive(P.join(h.tmp, 'dist'), log), control);
+  locked = P.join(h.tmp, 'npm-global');
+  fs.mkdirSync(locked, { mode: 0o555 });
+  writeMachine(bin, log, { global: locked });
+  sources = await startSources(nodeArchive(P.join(h.tmp, 'dist'), log, { global: locked }), control);
   app = await h.boot({
     PATH: [bin, '/usr/bin', '/bin'].join(':'), GHOSTDEV_AGENT_PATH: bin, GHOSTDEV_AGENT_REGISTRY: sources.url, GHOSTDEV_NODE_DIST: sources.url, SHELL: '/bin/bash',
     HTTPS_PROXY: '', https_proxy: '', ALL_PROXY: '', all_proxy: ''
@@ -70,7 +73,7 @@ test('the plan for Qwen Code says what is wrong and how it is avoided', { skip }
   assert.deepStrictEqual([plan.method, plan.blocked, plan.needsRuntime], ['npm-private', false, { major: 24, mb: 60 }]);
   assert.strictEqual(plan.command, `PATH=${tools('node', 'bin')}:"$PATH" npm install -g --prefix ${tools('node-cli')} @qwen-code/qwen-code@latest`);
   assert.deepStrictEqual(plan.findings.filter((f) => f.solved).map((f) => [f.code, f.params]), [
-    ['hostUnreachable', { host: QWEN_HOST }], ['nodeTooOld', { have: '20.19.2', need: '>=22.0.0' }], ['prefixNotWritable', { dir: '/usr/local' }]
+    ['hostUnreachable', { host: QWEN_HOST }], ['nodeTooOld', { have: '20.19.2', need: '>=22.0.0' }], ['prefixNotWritable', { dir: locked }]
   ]);
   assert.deepStrictEqual([(await app.api('GET', '/agents/preflight?id=nope')).json.code, (await app.api('GET', '/agents/preflight?id=qwen&method=sudo')).json.code], ['agent.unknown', 'agentSetup.method']);
   // Without its Node the command would fail: it is not typed.
@@ -81,7 +84,7 @@ test('the plan for Qwen Code says what is wrong and how it is avoided', { skip }
 test('the command that failed for the owner is explained, with the way out', { skip }, async () => {
   const run = await setup({ id: 'qwen', action: 'install', method: 'npm' });
   assert.strictEqual(run.typed, 'npm install -g @qwen-code/qwen-code@latest');
-  assert.deepStrictEqual([run.state, run.exit, run.cause, run.params], ['failed', 243, 'permission', { path: '/usr/local/lib/node_modules/@qwen-code' }]);
+  assert.deepStrictEqual([run.state, run.exit, run.cause, run.params], ['failed', 243, 'permission', { path: P.join(locked, 'lib/node_modules/@qwen-code') }]);
   assert.deepStrictEqual(run.also, [{ cause: 'engine', params: { need: '>=22.0.0', have: '20.19.2' } }]);
   assert.strictEqual(run.others[0], 'npm-private');
   assert.match(run.detail, /npm ERR! code EACCES/);
@@ -180,6 +183,6 @@ test('a terminal closed before anything ran claims nothing', { skip }, async () 
 
 test('nothing outside the folders of the test was touched, and only loopback was asked', { skip }, () => {
   assert.ok(sources.requests.length);
-  assert.ok(!fs.existsSync('/usr/local/lib/node_modules/@qwen-code'));
+  assert.deepStrictEqual(fs.readdirSync(locked), []);
   for (const line of installs()) assert.ok(!line.includes('--prefix') || line.includes(h.tmp), line);
 });

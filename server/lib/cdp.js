@@ -11,6 +11,8 @@ const { spawn, execFile } = require('child_process');
 
 const MAX_MESSAGE = 128 * 1024 * 1024; // one protocol message; a full-page picture is far below
 
+const MAX_STDERR = 16 * 1024; // the reason of a crash stands before a stack trace of some 2 KB
+
 const NAMES = ['chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable', 'microsoft-edge', 'microsoft-edge-stable'];
 
 // Where the installers put it, for systems whose browsers are not on PATH.
@@ -128,7 +130,8 @@ const launchArgs = ({ profile, args = [], noSandbox = false, platform = process.
 
 /*
  * launchBrowser({ binary, profile, args, env, noSandbox }) ->
- *   { pid, cdp, exited: Promise, stderr(), kill() }
+ *   { pid, cdp, exited: Promise, drained: Promise, stderr(), kill() }
+ * drained: all it wrote to stderr has been read, which can be after it exited.
  * The browser runs in a process group of its own, so kill() takes its helpers with it. It also
  * ends by itself when the pipe closes, however this process ends.
  * The pipe is descriptors 3 and 4 on Windows too: Chromium takes them from the C runtime, to which
@@ -138,8 +141,9 @@ function launchBrowser({ binary, profile, args = [], env = process.env, noSandbo
   const child = spawn(binary, launchArgs({ profile, args, noSandbox, platform }),
     { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], detached: platform !== 'win32', windowsHide: true, env });
   let stderr = '';
-  child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-2000); });
+  child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-MAX_STDERR); });
   child.stderr.on('error', () => {});
+  const drained = new Promise((resolve) => { child.stderr.on('close', resolve); });
   let failure = null;
   const exited = new Promise((resolve) => {
     child.on('error', (e) => { failure = e; resolve(); });
@@ -149,6 +153,7 @@ function launchBrowser({ binary, profile, args = [], env = process.env, noSandbo
     pid: child.pid,
     cdp: connectPipe(child.stdio[3], child.stdio[4]),
     exited,
+    drained,
     failure: () => failure,
     stderr: () => stderr.trim(),
     kill() {
