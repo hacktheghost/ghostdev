@@ -76,7 +76,7 @@ function createRepo(ctx, ws, root, env) {
 
     // Reads never take index.lock, so a status refresh cannot make a commit fail.
     read: (args, options) => git(['--no-optional-locks', ...CONFIG, ...args], Object.assign({ timeout: READ_MS }, options)),
-    write: (args, options) => git([...CONFIG, ...args], Object.assign({ timeout: WRITE_MS }, options)),
+    write: (args, options) => git([...CONFIG, ...args], Object.assign({ timeout: WRITE_MS, hooks: true }, options)),
 
     // stdout of a command that has to succeed.
     async text(args, options) {

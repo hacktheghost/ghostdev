@@ -55,12 +55,47 @@ function spawnPlan(file, args = [], { platform = process.platform, comspec = pro
   return { file: comspec || 'cmd.exe', args: ['/d', '/v:off', '/s', '/c', line], options: { windowsVerbatimArguments: true } };
 }
 
+// The session host's program, which the desktop application names to its server. null: a server
+// run by Node alone, or a file that is not there.
+function hostBin(env = process.env, exists = fs.existsSync) {
+  const file = envGet(env, 'GHOSTDEV_HOST_BIN');
+  return file && isWinAbsolute(file) && exists(file) ? file : null;
+}
+
+// The same plan, so that on Windows nothing it starts can be left behind: run by `ghostdev-host
+// exec` in a Job Object (desktop/host/src/exec.rs). Without one, what a shell started and did not
+// wait for is out of reach once the shell has ended: Windows has no process groups, and taskkill
+// finds children through a parent that still runs. Input, output and exit code are the program's.
+//   keep: what still runs when the program ends by itself is left alone (helpers git means to
+//         keep, as on posix); stopping it takes everything down either way.
+//   env:  the child's environment, where a bare program name is looked up
+// The plan comes back as it was on posix, without the host's program, and for what `exec` would
+// not start as Node does (a missing program, a batch file): Node then reports the error.
+function contained(plan, { keep = false, env = process.env, platform = process.platform, host = platform === 'win32' ? hostBin() : null, isFile = isFileOrLink } = {}) {
+  if (platform !== 'win32' || !host) return plan;
+  const file = whichSync(plan.file, envGet(env, 'PATH'), { platform, pathExt: envGet(env, 'PATHEXT'), isFile });
+  if (!file || !/\.(exe|com)$/i.test(file)) return plan;
+  const options = Object.assign({}, plan.options);
+  delete options.argv0; // the program's name, which is quoted below
+  const verbatim = options.windowsVerbatimArguments;
+  // Node quotes neither the host's name nor the program's on a line it is told to leave alone.
+  if (verbatim) options.argv0 = `"${host}"`;
+  return { file: host, args: ['exec', ...(keep ? ['--keep'] : []), '--', verbatim ? `"${file}"` : file, ...plan.args], options };
+}
+const isContained = (child) => Array.isArray(child.spawnargs) && child.spawnargs[1] === 'exec' && /(^|[\\/])ghostdev-host\.exe$/i.test(child.spawnfile || '');
+
 // End a child and everything it started. posix: the child must have been spawned `detached`
 // (its own process group); SIGKILL at once, or SIGTERM first when `grace` (ms) is given.
-// win32: taskkill /T /F, which has no polite form. Returns the timer of the pending SIGKILL, if any.
+// win32, which has no polite form: a contained() child takes its job with it; any other goes
+// through taskkill /T /F, which finds what hangs from processes that still run, and nothing once
+// the child has ended. Returns the timer of the pending SIGKILL, if any.
 function killTree(child, { grace = 0, platform = process.platform, spawn: start = spawn, env = process.env } = {}) {
   if (!child || !child.pid) return null;
   if (platform === 'win32') {
+    // Its number may be another program's by now.
+    if (typeof child.exitCode === 'number' || child.signalCode) return null;
+    // At once, and not by a program that a server about to exit would take with it.
+    if (isContained(child)) { try { child.kill(); } catch (e) { /* already gone */ } return null; }
     // Full path avoids searching cwd or a stripped PATH; child.kill() still stops the direct child on failure.
     const root = envGet(env, 'SystemRoot') || envGet(env, 'windir') || 'C:\\Windows';
     const taskkill = P.win32.join(root, 'System32', 'taskkill.exe');
@@ -84,15 +119,19 @@ function killTree(child, { grace = 0, platform = process.platform, spawn: start 
 // Run `cmd args` and resolve { stdout, stderr, code }. Rejects only when the process cannot be
 // started, times out or prints more than maxBuffer; a non-zero exit resolves normally.
 // `env` is merged over the server environment. encoding 'buffer' returns Buffers.
+// `hooks`: the command runs programs of the user's (git hooks), which a timeout has to reach on
+// Windows too. Not for every command: it costs one more process there.
 function run(cmd, args = [], options = {}) {
-  const { cwd, timeout = 60000, maxBuffer = 8 << 20, input, env, baseEnv = process.env, encoding = 'utf8', platform = process.platform } = options;
+  const { cwd, timeout = 60000, maxBuffer = 8 << 20, input, env, baseEnv = process.env, encoding = 'utf8', hooks = false, platform = process.platform } = options;
   return new Promise((resolve, reject) => {
     let child;
     try {
-      const plan = spawnPlan(cmd, args, { platform });
+      const childEnv = cleanEnv(Object.assign({}, baseEnv, env));
+      let plan = spawnPlan(cmd, args, { platform });
+      if (hooks) plan = contained(plan, { keep: true, env: childEnv, platform });
       // Own process group, so a timeout also stops helpers such as ssh or git hooks. On Windows
       // `detached` would open a console window, and killTree() needs no group there.
-      child = spawn(plan.file, plan.args, Object.assign({ cwd, env: cleanEnv(Object.assign({}, baseEnv, env)), stdio: ['pipe', 'pipe', 'pipe'] },
+      child = spawn(plan.file, plan.args, Object.assign({ cwd, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'] },
         platform === 'win32' ? { windowsHide: true } : { detached: true }, plan.options));
     } catch (e) { return reject(e); }
     const out = [], err = [];
@@ -136,6 +175,11 @@ function isExecutableSync(file) {
     fs.accessSync(file, fs.constants.X_OK);
     return true;
   } catch (e) { return false; }
+}
+
+// Also a Store alias (pwsh.exe), which starts but cannot be opened to look at.
+function isFileOrLink(file) {
+  try { return !fs.lstatSync(file).isDirectory(); } catch (e) { return false; }
 }
 
 const DEFAULT_PATHEXT = '.COM;.EXE;.BAT;.CMD';
@@ -272,4 +316,4 @@ function pathResolver(cfg, { platform = process.platform, isDir = isDirectory } 
   });
 }
 
-module.exports = { run, which, whichSync, whichAll, killTree, spawnPlan, pathResolver, windowsPath, cleanEnv, envGet, SECRET_ENV };
+module.exports = { run, which, whichSync, whichAll, killTree, spawnPlan, contained, hostBin, pathResolver, windowsPath, cleanEnv, envGet, SECRET_ENV };

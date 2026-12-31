@@ -73,6 +73,7 @@ ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-t
 - Node.js 20 or newer is required.
 - Tab names starting with `gw-` are reserved for workspace sessions and only attach to existing ones.
 - Docker has a second volume for state and publishes a preview port.
+- Windows, with the desktop application: a check, a stopped git hook or an MCP server of the hub no longer leaves processes behind. They run in a Job Object through the new `ghostdev-host exec`, and end with it on completion, cancel, time limit and server stop. A server run by Node alone keeps `taskkill`, which misses what a finished program left ([desktop/README.md](desktop/README.md#commands-the-server-runs-on-windows)).
 
 ### Security
 

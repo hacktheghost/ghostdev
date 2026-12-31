@@ -21,8 +21,22 @@ node host/examples/smoke.js /tmp/gd           # hello, one session, kill, shutdo
 | `--state-dir <dir>` | Where `host.json` lives, and on Unix `host.sock`. Also `GHOSTDEV_STATE_DIR`. Created when missing (0700 on Unix) |
 | `--idle-exit <seconds>` | Exit after this long with no session, no control connection and no terminal client. `0`: never. Default 600 |
 | `--version` | `ghostdev-host <version> protocol <n>` |
+| `exec [--keep] -- <program> <arguments>` | Not a host: runs one program to its end, see [`exec`](#exec) |
 
 Exit status: 0 after `shutdown`, idle exit or SIGTERM/SIGINT (on Windows: Ctrl+C, Ctrl+Break, the console closing, logoff, system shutdown); sessions are killed, `host.sock` and `host.json` removed. 2 for bad arguments; **3 when another host already has the control channel of this state directory** (it is the single-instance lock: on Unix a socket somebody answers on, and one nobody answers on is replaced; on Windows a pipe name that exists); 1 for anything else.
+
+## `exec`
+
+`ghostdev-host exec [--keep] -- <program> <arguments>` (`src/exec.rs`) runs a program and leaves nothing of it behind. The server uses it on Windows, where a shell that started `sleep 60 &` and ended cannot be asked for it any more: there are no process groups, and a search from parent to child stops at the first process that is gone.
+
+- On Windows the process puts itself in a new Job Object with kill-on-close and then starts the program, which is born in the job with everything it starts. When the program ends, `TerminateJobObject` ends the rest and this process with it, with the program's status. When this process is ended from outside, however that is done, its handle, the only one, is closed and the system ends the job.
+- On Unix the program leads a process group of its own, killed when the program ends. SIGTERM, SIGINT and SIGHUP are passed on to the group, with SIGKILL after 3 seconds. A SIGKILL to `exec` itself leaves the program running, and a process that made a session or group of its own is not reached. The server does not use it there.
+- `--keep`: what still runs when the program ends by itself is left alone. Stopping `exec` ends everything all the same.
+- Standard input, output and error are the program's own. On Windows its command line is passed on character by character.
+- Status: the program's; 128 + the signal on Unix; 127 when there is no such program, 126 when it could not be started, 2 for wrong arguments.
+- A Windows that refuses the job (older than 8, or a sandbox that does not let jobs nest) runs the program without one and says so on standard error.
+
+Tests: `src/exec.rs` and `tests/exec.rs`, the latter on both systems.
 
 ## Files in the state directory
 

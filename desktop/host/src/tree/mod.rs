@@ -19,7 +19,7 @@ mod windows;
 #[cfg(unix)]
 pub use unix::Snapshot;
 #[cfg(windows)]
-pub use windows::Snapshot;
+pub use windows::{create_job, Snapshot};
 
 pub trait ProcessTree: Send {
     /// Takes in a command just started on the session's terminal, and its future children.

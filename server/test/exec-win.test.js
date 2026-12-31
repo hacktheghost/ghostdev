@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { EventEmitter } = require('events');
-const { which, whichSync, spawnPlan, killTree, windowsPath, pathResolver } = require('../lib/exec');
+const { which, whichSync, spawnPlan, contained, hostBin, killTree, windowsPath, pathResolver } = require('../lib/exec');
 const { posixOnly } = require('./helpers/platform');
 
 const WIN = { platform: 'win32', pathExt: '.COM;.EXE;.CMD' };
@@ -101,6 +101,42 @@ test('spawnPlan refuses what cmd.exe cannot be made to take literally', () => {
   assert.deepStrictEqual(spawnPlan('C:\\x\\claude.exe', ['100%', '!PATH!', 'say "hi"'], win).args, ['100%', '!PATH!', 'say "hi"']);
 });
 
+const HOST = 'C:\\Program Files\\ghostdev\\ghostdev-host.exe';
+
+test('contained runs a program of win32 through the session host, its command line unchanged', () => {
+  const isFile = files('C:\\Git\\cmd\\git.exe', 'C:\\Git\\bin\\bash.exe', 'C:\\Windows\\System32\\cmd.exe', 'C:\\npm\\npx.cmd', 'C:\\a b\\cmd.exe');
+  const env = { Path: 'C:\\Windows\\System32;C:\\Git\\cmd;C:\\npm' };
+  const wrap = (plan, options) => contained(plan, Object.assign({ platform: 'win32', host: HOST, env, isFile }, options));
+
+  const bash = { file: 'C:\\Git\\bin\\bash.exe', args: ['-c', 'sleep 37 & echo "a b"'], options: {} };
+  assert.deepStrictEqual(wrap(bash), { file: HOST, args: ['exec', '--', bash.file, ...bash.args], options: {} });
+  // A bare name is looked up in the PATH of the child, never in the current folder.
+  assert.deepStrictEqual(wrap({ file: 'git', args: ['commit'], options: {} }, { keep: true }),
+    { file: HOST, args: ['exec', '--keep', '--', 'C:\\Git\\cmd\\git.exe', 'commit'], options: {} });
+
+  // A line Node must not quote: both names carry their own quotes, the rest is as it was.
+  const batch = spawnPlan('C:\\npm\\npx.cmd', ['a b'], { platform: 'win32', comspec: 'C:\\Windows\\System32\\cmd.exe' });
+  assert.deepStrictEqual(wrap(batch), {
+    file: HOST, args: ['exec', '--', '"C:\\Windows\\System32\\cmd.exe"', ...batch.args], options: { windowsVerbatimArguments: true, argv0: `"${HOST}"` }
+  });
+  const named = { file: 'C:\\a b\\cmd.exe', args: ['/c', '"dir"'], options: { windowsVerbatimArguments: true, argv0: '"C:\\a b\\cmd.exe"' } };
+  assert.deepStrictEqual(wrap(named), {
+    file: HOST, args: ['exec', '--', '"C:\\a b\\cmd.exe"', '/c', '"dir"'], options: { windowsVerbatimArguments: true, argv0: `"${HOST}"` }
+  });
+
+  // Left as they were: no host, another system, a missing program (Node says ENOENT), a batch file.
+  for (const [plan, options] of [[bash, { host: null }], [bash, { platform: 'linux' }], [{ file: 'missing', args: [], options: {} }], [{ file: 'npx', args: [], options: {} }]]) {
+    assert.strictEqual(wrap(plan, options), plan);
+  }
+});
+
+test('the session host is the one the application names, when it is there', () => {
+  assert.strictEqual(hostBin({ GHOSTDEV_HOST_BIN: HOST }, () => true), HOST);
+  assert.strictEqual(hostBin({ GHOSTDEV_HOST_BIN: HOST }, () => false), null);
+  assert.strictEqual(hostBin({ GHOSTDEV_HOST_BIN: 'ghostdev-host.exe' }, () => true), null, 'never from the current folder');
+  assert.strictEqual(hostBin({}, () => true), null);
+});
+
 function fakeChild(pid) {
   const child = { pid, signals: [], kill(name) { child.signals.push(name); return true; } };
   return child;
@@ -123,6 +159,16 @@ test('killTree on win32 runs taskkill on the whole tree, with no grace period', 
   killTree(fakeChild(undefined), { platform: 'win32', spawn, env: {} }); // a child that never started
   killTree(null, { platform: 'win32', spawn, env: {} });
   assert.strictEqual(calls.length, 3);
+
+  // One that has ended: its number may be another program's.
+  killTree(Object.assign(fakeChild(5), { exitCode: 0 }), { platform: 'win32', spawn, env: {} });
+  killTree(Object.assign(fakeChild(6), { exitCode: null, signalCode: 'SIGTERM' }), { platform: 'win32', spawn, env: {} });
+  assert.strictEqual(calls.length, 3);
+
+  // One in the session host's job: ending the host's process ends the job, without taskkill.
+  const inJob = Object.assign(fakeChild(7), { exitCode: null, signalCode: null, spawnfile: HOST, spawnargs: [HOST, 'exec', '--', 'C:\\Git\\bin\\bash.exe'] });
+  killTree(inJob, { platform: 'win32', spawn, env: {} });
+  assert.deepStrictEqual([calls.length, inJob.signals.length], [3, 1]);
 
   // When taskkill cannot be started (sync throw or async error), fall back to child.kill().
   const syncChild = fakeChild(100);

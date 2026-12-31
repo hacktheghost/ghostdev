@@ -2,6 +2,7 @@
 //! server, which reconnect to it; see `README.md` next to this crate and ADR 0001, section 5.
 
 mod auth;
+mod exec;
 mod host;
 mod ipc;
 mod keys;
@@ -24,10 +25,14 @@ use ghostdev_proto::PROTOCOL;
 use crate::host::Host;
 
 const USAGE: &str = "usage: ghostdev-host --state-dir <dir> [--idle-exit <seconds>]
+       ghostdev-host exec [--keep] -- <program> [<argument>...]
 
   --state-dir <dir>      where host.json lives, and on Unix host.sock (or GHOSTDEV_STATE_DIR)
   --idle-exit <seconds>  exit after this long with no session and no client; 0 never (default 600)
-  --version              print the version and the protocol number";
+  --version              print the version and the protocol number
+
+  exec                   run a program to its end, and end whatever it leaves running
+  exec --keep            leave that alone, and end it only when this process is stopped";
 
 struct Options {
     state_dir: PathBuf,
@@ -49,6 +54,18 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
 }
 
 fn main() -> ExitCode {
+    // First, and as the system gave them: what follows `exec` is another program's.
+    let mut raw = std::env::args_os().skip(1);
+    if raw.next().is_some_and(|first| first == "exec") {
+        match exec::parse(raw) {
+            // Not through ExitCode, which holds eight bits: a status on Windows has 32.
+            Ok(request) => std::process::exit(exec::run(request)),
+            Err(e) => {
+                eprintln!("ghostdev-host: {e}\n{USAGE}");
+                return ExitCode::from(2);
+            }
+        }
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--version") {
         println!("ghostdev-host {} protocol {PROTOCOL}", env!("CARGO_PKG_VERSION"));

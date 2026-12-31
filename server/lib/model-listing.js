@@ -6,7 +6,7 @@
 //   `how` is the `modelList` trait (agents.js): { args, format, input? }
 const os = require('os');
 const { spawn } = require('child_process');
-const { spawnPlan, cleanEnv, killTree } = require('./exec');
+const { spawnPlan, contained, cleanEnv, killTree } = require('./exec');
 
 const TIMEOUT_MS = 15000;
 const MAX_OUTPUT = 8 << 20;
@@ -67,8 +67,9 @@ function parseAcp(models) {
 // ACP needs the second request sent once the first is answered: `initialize`, then `session/new`.
 function askAcp(path, args, { env, timeout = TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
-    const plan = spawnPlan(path, args);
-    const child = spawn(plan.file, plan.args, Object.assign({ cwd: os.tmpdir(), env: cleanEnv(env), stdio: ['pipe', 'pipe', 'ignore'] },
+    const childEnv = cleanEnv(env);
+    const plan = contained(spawnPlan(path, args), { env: childEnv });
+    const child = spawn(plan.file, plan.args, Object.assign({ cwd: os.tmpdir(), env: childEnv, stdio: ['pipe', 'pipe', 'ignore'] },
       process.platform === 'win32' ? { windowsHide: true } : { detached: true }, plan.options));
     let buffer = '', size = 0, over = false;
     const end = (fn, value) => {

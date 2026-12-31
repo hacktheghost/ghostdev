@@ -6,7 +6,7 @@
 // Field names: https://learn.chatgpt.com/docs/app-server ("Auth endpoints", "Rate limits").
 const os = require('os');
 const { spawn } = require('child_process');
-const { spawnPlan, cleanEnv, killTree } = require('./exec');
+const { spawnPlan, contained, cleanEnv, killTree } = require('./exec');
 
 const TIMEOUT_MS = 15000;
 const INTERVAL_MS = 5 * 60 * 1000;
@@ -20,8 +20,9 @@ const text = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 
 // for one that answered with an error. Rejects when the server cannot be used at all.
 function askAppServer(bin, methods, { env = process.env, timeout = TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
-    const plan = spawnPlan(bin, ['app-server']);
-    const child = spawn(plan.file, plan.args, Object.assign({ cwd: os.tmpdir(), env: cleanEnv(env), stdio: ['pipe', 'pipe', 'ignore'] },
+    const childEnv = cleanEnv(env);
+    const plan = contained(spawnPlan(bin, ['app-server']), { env: childEnv });
+    const child = spawn(plan.file, plan.args, Object.assign({ cwd: os.tmpdir(), env: childEnv, stdio: ['pipe', 'pipe', 'ignore'] },
       process.platform === 'win32' ? { windowsHide: true } : { detached: true }, plan.options));
     const results = methods.map(() => undefined);
     let buffer = '', size = 0, over = false;
