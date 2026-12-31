@@ -2,9 +2,10 @@
 // It shows by itself in the desktop application until it was finished or there is a project
 // (server/modules/setup.js); anywhere it opens from the palette and the home screen.
 //
-// Installing an agent and signing in to it are the same dialogs and terminals as everywhere
-// else (settings/agent-setup.js, accounts-flow.js). They need the workbench, so the page steps
-// aside meanwhile, leaves a card to come back, and comes back by itself when they end well.
+// Agents, PowerShell 7 and Git are installed by ghostdev, with their steps in their own row
+// (settings/software-install.js). Signing in, and an installation the user runs by hand, are
+// terminals: they need the workbench, so the page steps aside meanwhile, leaves a card to come
+// back, and comes back by itself when they end well.
 import { append, h, icon, iconButton } from '../core/dom.js';
 import { get, post } from '../core/api.js';
 import { subscribe, refresh } from '../core/live.js';
@@ -17,6 +18,10 @@ import { anyDialogOpen, askDialog, createDialog, dialogShowing, openDialog } fro
 import { serviceMark } from '../ui/service-mark.js';
 import { fail, failTexts, sayError, toast } from '../ui/toast.js';
 import { startSetup } from '../settings/agent-setup.js';
+import { installSoftware, signInTo } from '../settings/software-install.js';
+import { jobView } from '../settings/software-job.js';
+import { itemOf, jobOf, rowOf, working } from '../settings/software-model.js';
+import { loadSoftware, onSoftware, software } from '../settings/software-state.js';
 import { startSignIn } from '../settings/accounts-flow.js';
 import { causeText } from '../settings/setup-model.js';
 import { onSetup } from '../settings/setup-state.js';
@@ -72,6 +77,8 @@ export function openSetup() {
   dropCard();
   const seen = { setup: null, repos: null, versions: {}, accounts: {} };
   let busy = false, asked = 0;
+  const views = new Map();  // id -> the installation shown in its row
+  const begun = new Set();  // what was asked for on this page: chosen once it is there
 
   const intro = h('header', { class: 'su-head' }, h('img', { src: 'ghost-mark.png', alt: '', width: 40, height: 40 }),
     h('div', {}, h('h1', { id: 'setup-title', text: t('su_title') }), h('p', { text: t('su_intro') })));
@@ -102,6 +109,37 @@ export function openSetup() {
   const getIt = (tool, name) => h('div', { class: 'su-get' },
     h('a', { class: 'btn', href: tool.page, target: '_blank', rel: 'noopener noreferrer' }, icon('link'), h('span', { text: t('su_get', { name }) })),
     tool.command ? h('div', { class: 'su-command' }, h('span', { class: 'field-hint', text: t('su_orCommand') }), h('code', { text: tool.command }), iconButton('copy', t('su_copy'), () => copyWithToast(tool.command))) : null);
+
+  // ---- what ghostdev installs from here ----
+
+  // The steps in the row of what is being installed; null when there is nothing to show.
+  function jobOn(id, { name, manual = null } = {}) {
+    const job = jobOf(software(), id);
+    if (!job) { views.get(id)?.stop(); views.delete(id); return null; }
+    if (!views.has(id)) {
+      const agent = job.kind === 'agent';
+      views.set(id, jobView(id, {
+        manual,
+        onSignIn: agent ? async () => { if (await signInTo(id)) stepAside('signin', { id, name }); } : null,
+        onWay: agent ? async () => { if (await startSetup({ id, name }, job.action === 'install' ? 'install' : 'update')) stepAside('install', { id, name }); } : null,
+      }));
+    }
+    return h('div', { class: 'su-job' }, views.get(id).el);
+  }
+  async function install(row, action = 'install') {
+    const how = await installSoftware(row, action, { inline: true });
+    if (how === 'terminal') stepAside('install', row);
+    else if (how === 'signin') stepAside('signin', row);
+    else if (how) { begun.add(row.id); draw(); }
+  }
+  // Install, update or nothing, for a tool of this computer; not while it is being done.
+  function toolButton(item, primary) {
+    const { action, newer } = rowOf(item);
+    if (!action || working(jobOf(software(), item.id))) return null;
+    return button(action === 'install' ? t('sw_getName', { name: item.name }) : t('sw_updateTo', { version: newer || item.latest || '' }), () => install(item, action === 'install' ? 'install' : 'update'),
+      { cls: primary ? 'primary' : '', id: 'setup-get-' + item.id, label: t(action === 'install' ? 'sw_getName' : 'sw_updateName', { name: item.name, version: newer || '' }) });
+  }
+  const byHand = (tool, name) => () => h('details', { class: 'as-details' }, h('summary', { text: t('su_byHand') }), getIt(tool, name));
 
   function folderCard() {
     const { setup, repos } = seen;
@@ -136,34 +174,45 @@ export function openSetup() {
 
   function gitCard() {
     const { git } = seen.setup;
-    return git.ok ? cardOf('git', 'Git', 'ok', h('p', { class: 'field-hint', text: t('su_gitFound', { version: git.version }) }))
-      : cardOf('git', 'Git', 'warn', h('p', { text: t('su_gitMissing') }), getIt(git, 'Git'));
+    const item = itemOf(software(), 'git');
+    const job = jobOn('git', { name: 'Git', manual: git.page ? byHand(git, 'Git') : null });
+    if (!git.ok) return cardOf('git', 'Git', 'warn', h('p', { text: t('su_gitMissing') }), item ? h('p', { class: 'field-hint', text: t('su_gitWhy') }) : getIt(git, 'Git'), item && !job ? toolButton(item, true) : null, job);
+    return cardOf('git', 'Git', 'ok', h('p', { class: 'field-hint', text: [t('su_gitFound', { version: git.version }), ...ownership(item)].join('. ') }), item && toolButton(item), job);
   }
+
+  // Who put it there and whether it is kept up to date, as sentences.
+  const ownership = (item) => (!item?.available ? [] : [t('su_byWhom', { by: t('sw_b_' + (has('sw_b_' + item.by) ? item.by : 'other')) }).replace(/\.$/, ''), item.keep ? t('su_kept') : ''].filter(Boolean));
 
   function shellCard() {
     const { shell } = seen.setup;
+    const item = itemOf(software(), 'pwsh');
+    const missing = item && !item.available && !shell.shells.some((s) => s.id === 'pwsh');
+    const job = jobOn('pwsh', { name: 'PowerShell 7', manual: shell.better ? byHand(shell.better, shell.better.name) : null });
     if (!shell.choosable || (shell.shells.length < 2 && !shell.better)) return null;
     const best = recommended(shell.shells);
     const pick = (id) => async () => {
       try { seen.setup = await post('setup', { shell: id }); } catch (e) { fail(e); }
       draw();
     };
+    const chip = (text, cls = '') => h('span', { class: ('chip ' + cls).trim(), text });
+    const hint = (s) => [has('su_sh_' + s.id) ? t('su_sh_' + s.id) : '', s.by === 'windows' ? t('sw_b_windows') : s.id === 'pwsh' ? ownership(item).join('. ') : ''].filter(Boolean).join(' ');
     return cardOf('shell', t('su_shell'), 'ok', h('p', { class: 'field-hint', text: t('su_shellHint') }),
-      h('div', { class: 'su-choices', role: 'radiogroup', 'aria-label': t('su_shell') }, shellOrder(shell.shells).map((s) => choice('shell', s.id, s.id === shell.default, pick(s.id),
-        [h('span', { text: s.name }), s.id === best ? h('span', { class: 'chip', text: t('su_recommended') }) : null], has('su_sh_' + s.id) ? t('su_sh_' + s.id) : null))),
-      shell.better ? h('div', { class: 'su-better' }, h('p', { class: 'field-hint', text: t('su_betterShell') }), getIt(shell.better, shell.better.name)) : null);
+      h('div', { class: 'su-choices', role: 'radiogroup', 'aria-label': t('su_shell') },
+        missing ? h('div', { class: 'su-choice is-absent', 'data-shell': 'pwsh' }, h('div', { class: 'su-choice-text' }, h('span', { class: 'su-choice-name' }, h('span', { text: item.name }), chip(t('su_recommended'))), h('span', { class: 'su-choice-hint', text: t('su_betterShell') })), toolButton(item), job) : null,
+        shellOrder(shell.shells).map((s) => choice('shell', s.id, s.id === shell.default, pick(s.id),
+          [h('span', { text: s.name }), s.version ? chip(s.version) : null, s.id === best && !missing ? chip(t('su_recommended')) : null], hint(s) || null, s.id === 'pwsh' && item ? toolButton(item) : null, s.id === 'pwsh' ? job : null))),
+      shell.better && !item ? h('div', { class: 'su-better' }, h('p', { class: 'field-hint', text: t('su_betterShell') }), getIt(shell.better, shell.better.name)) : null);
   }
 
-  const rows = () => agentRows(store.data.agents, seen.versions, seen.accounts);
+  const rows = () => agentRows(store.data.agents, seen.versions, seen.accounts, (id) => !!itemOf(software(), id));
 
   function agentCard() {
     const all = rows();
     const now = kept.agent = pickAgent(all, kept.agent);
-    const shown = shownRows(all, kept.all);
+    const first = shownRows(all, kept.all);
+    const shown = all.filter((r) => first.includes(r) || jobOf(software(), r.id));
     const pick = (id) => () => { kept.agent = id; draw(); };
-    const install = (row, action) => button(t(action === 'update' ? 'su_repair' : 'su_install'), async () => {
-      if (await startSetup(row, action)) stepAside('install', row);
-    }, { cls: all.some(usable) ? '' : 'primary', label: t(action === 'update' ? 'as_repairName' : 'agentInstallName', { name: row.name }) });
+    const get_ = (row, action) => (working(jobOf(software(), row.id)) ? null : button(t(action === 'update' ? 'su_repair' : 'su_install'), () => install(row, action), { cls: all.some(usable) ? '' : 'primary', label: t(action === 'update' ? 'as_repairName' : 'agentInstallName', { name: row.name }) }));
     const signIn = (row) => button(t('acc_signIn'), async () => {
       if (await startSignIn(seen.accounts[row.id])) stepAside('signin', row);
     }, { label: t('acc_signInTo', { name: row.name }) });
@@ -171,10 +220,11 @@ export function openSetup() {
       const title = [serviceMark(row.id, row.name, 'bar'), h('span', { text: row.name }), row.version ? h('span', { class: 'chip', text: row.version }) : null];
       const why = row.problem ? causeText(row.problem.code, row.problem.params, has) : null;
       const hint = why ? `${t('su_broken')}. ${t(why.key, why.vars)}` : t('su_' + row.state);
-      const action = row.state === 'absent' ? install(row, 'install') : row.state === 'broken' ? install(row, 'update')
+      const action = row.state === 'absent' ? get_(row, 'install') : row.state === 'broken' ? get_(row, 'update')
         : ['out', 'unknown'].includes(row.state) && seen.accounts[row.id]?.signin ? signIn(row) : null;
-      if (usable(row)) return choice('agent', row.id, row.id === now, pick(row.id), title, hint, action);
-      return h('div', { class: 'su-choice is-absent', 'data-agent': row.id }, h('div', { class: 'su-choice-text' }, h('span', { class: 'su-choice-name' }, title), h('span', { class: 'su-choice-hint', text: hint })), action);
+      const job = jobOn(row.id, row);
+      if (usable(row)) return choice('agent', row.id, row.id === now, pick(row.id), title, hint, action, job);
+      return h('div', { class: 'su-choice is-absent', 'data-agent': row.id }, h('div', { class: 'su-choice-text' }, h('span', { class: 'su-choice-name' }, title), h('span', { class: 'su-choice-hint', text: hint })), action, job);
     };
     return cardOf('agents', t('su_agent'), all.some(usable) ? 'ok' : 'warn', h('p', { class: 'field-hint', text: t('su_agentHint') }),
       h('div', { class: 'su-choices', role: 'radiogroup', 'aria-label': t('su_agent') }, shown.map(draws),
@@ -186,7 +236,7 @@ export function openSetup() {
   function draw() {
     if (!seen.setup) return;
     const at = document.activeElement;
-    const back = cards.contains(at) ? (at.id ? '#' + at.id : at.name ? `[name="${at.name}"]:checked` : null) : null;
+    const back = cards.contains(at) ? (at.dataset.act ? `.sw-job[data-software="${at.closest('.sw-job').dataset.software}"] [data-act]` : at.id ? '#' + at.id : at.name ? `[name="${at.name}"]:checked` : null) : null;
     const typed = at?.id === 'setup-name' ? at.selectionStart : null;
     cards.setAttribute('aria-busy', String(!seen.repos));
     cards.replaceChildren();
@@ -202,7 +252,7 @@ export function openSetup() {
   // ---- data ----
 
   // Each part shows as soon as it is known; only without /setup there is nothing to show.
-  async function load(refreshed = false) {
+  async function load(refreshed = false, quiet = false) {
     const mine = ++asked;
     const fresh = refreshed ? { refresh: 1 } : undefined;
     const part = (promise, take) => promise.then((value) => { if (mine === asked && dialog.isConnected) { take(value); draw(); } });
@@ -214,10 +264,11 @@ export function openSetup() {
       part(get('agents/versions', fresh, { timeout: 30000 }), (v) => { seen.versions = Object.fromEntries(v.agents.map((a) => [a.id, a])); }).catch(() => {}),
       part(get('accounts', fresh, { timeout: 30000 }), (v) => { seen.accounts = Object.fromEntries(v.agents.map((a) => [a.id, a])); }).catch(() => {}),
       part(get('agents'), (v) => store.setAgents(v)).catch(() => {}),
+      loadSoftware({ refresh: refreshed && !quiet }).then(() => draw()),
     ]);
     if (mine !== asked) return;
     again.disabled = false;
-    if (refreshed) said.textContent = t('su_checked');
+    if (refreshed && !quiet) said.textContent = t('su_checked');
   }
 
   // ---- leaving ----
@@ -297,11 +348,30 @@ export function openSetup() {
 
   form.addEventListener('submit', (e) => { e.preventDefault(); if (!busy && seen.repos) go(); });
   // Something was installed in another window (git, a shell): looked at again on the way back.
-  const onFocus = () => { if (!busy && seen.setup && (!seen.setup.git.ok || seen.setup.shell.better)) load(true); };
+  const onFocus = () => { if (!busy && seen.setup && !software()?.jobs.some(working) && (!seen.setup.git.ok || seen.setup.shell.better)) load(true); };
   window.addEventListener('focus', onFocus);
+  // An installation moves by itself in its row; the page is drawn again when one begins or ends,
+  // and looks at the computer again for what it put there.
+  let seenJobs = '';
+  const ended = new Set((software()?.jobs || []).filter((j) => !working(j)).map((j) => j.key));
+  const offSoftware = onSoftware(async (state) => {
+    const now = JSON.stringify([state.jobs.map((j) => [j.key, working(j)]), state.items.map((i) => [i.id, i.version, i.latest, i.keep])]);
+    if (now === seenJobs) return;
+    seenJobs = now;
+    const fresh = state.jobs.filter((j) => j.state === 'done' && !ended.has(j.key));
+    for (const j of fresh) { ended.add(j.key); if (j.kind === 'agent' && begun.has(j.id)) kept.agent = j.id; }
+    draw();
+    if (!fresh.length) return;
+    await load(true, true);
+    const shell = seen.setup?.shell;
+    if (fresh.some((j) => j.id === 'pwsh' && j.action === 'install' && begun.has('pwsh')) && shell?.choosable && !shell.fixed && shell.shells.some((s) => s.id === 'pwsh')) {
+      try { seen.setup = await post('setup', { shell: 'pwsh' }); } catch (e) { fail(e); }
+      draw();
+    }
+  });
   const offLang = onLang(() => { const open = dialog.open; dialog.close(); if (open) setTimeout(openSetup, 50); });
   dialog.addEventListener('cancel', (e) => { if (busy) e.preventDefault(); });
-  dialog.addEventListener('close', () => { window.removeEventListener('focus', onFocus); offLang(); if (page === self) page = null; });
+  dialog.addEventListener('close', () => { window.removeEventListener('focus', onFocus); offLang(); offSoftware(); for (const view of views.values()) view.stop(); if (page === self) page = null; });
   const self = { close: () => dialog.close(), load };
   page = self;
   openDialog(dialog);

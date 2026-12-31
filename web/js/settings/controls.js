@@ -7,6 +7,8 @@ import { lang, setLang, t } from '../i18n/index.js';
 import { keybarVisible, updateKeybar } from '../terminal/keybar.js';
 import { audioContext, beep, notificationsSupported } from '../app/attention.js';
 import { openAgents } from './agents.js';
+import { initSoftware, onSoftware } from './software-state.js';
+import { updatesOf } from './software-model.js';
 import { openKeyEditor } from './keys.js';
 import { hapticsOn, hapticsSupported, tick } from '../core/haptics.js';
 import { openAccounts } from './accounts.js';
@@ -104,6 +106,17 @@ export function init({ shortcutList, onFontSize }) {
   addToSection('agents',
     actionRow({ id: 'set-accounts', title: 'acc_manage', hint: 'set_accountsHint', open: openAccounts }),
     actionRow({ id: 'set-agents', title: 'set_installed', hint: 'set_installedHint', open: openAgents }));
+  // How many updates wait, on the section and on the row that leads to them.
+  const badges = [$('settings-tab-agents').querySelector('.set-tab-go'), $('set-agents')].map((before) => {
+    const badge = h('span', { class: 'chip agent-newer set-updates', hidden: true });
+    before.before(badge);
+    return badge;
+  });
+  onSoftware((state) => {
+    const { length: count } = updatesOf(state);
+    for (const badge of badges) { badge.hidden = !count; badge.textContent = count ? t(count === 1 ? 'sw_count1' : 'sw_count', { count }) : ''; }
+  });
+  initSoftware();
   initSurface({ onOpen: syncSettings, loading: settingsWhole });
   store.on('usage', () => { if ($('set-limits').offsetParent) renderLimits($('set-limits')); });
   $('set-lang').addEventListener('change', (e) => setLang(e.target.value));
