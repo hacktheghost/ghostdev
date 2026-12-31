@@ -74,6 +74,7 @@ const CONTRACT = {
   'workspace.folderExists': { path: 'x' }, 'workspace.unsaved': { branch: 'x', dirty: 4, commits: 2 }, 'workspace.removeFailed': { detail: 'x' }, 'workspace.createFailed': { message: 'x' }, 'workspace.interrupted': { step: 'x' },
   'project.isWorkspace': {}, 'project.notRepo': {}, 'project.exists': { name: 'x' }, 'project.otherOwner': { path: 'x' }, 'project.bare': { path: 'x' }, 'project.initFailed': { detail: 'x' },
   'folder.outside': { path: 'x', allowed: ['a', 'b'] }, 'folder.notFound': { path: 'x' }, 'folder.notDirectory': { path: 'x' }, 'folder.denied': { path: 'x' },
+  'browse.slow': { path: 'x' }, 'browse.failed': { path: 'x', detail: 'EIO' }, 'browse.limited': { path: 'x' },
   'root.system': { path: 'x' }, 'root.otherHome': { path: 'x' }, 'root.state': { path: 'x' }, 'root.secrets': { path: 'x' }, 'root.covered': { path: 'x', root: 'y' }, 'root.tooMany': { max: 3 }, 'root.moved': { path: 'x' },
   'root.notFound': {}, 'root.fromConfig': {}, 'root.fromPhone': {}, 'root.fromAgent': {}, 'root.needsSession': {}, 'root.inUse': { names: ['a', 'b'] }, 'root.holdsWorktrees': {}, 'fs.rootGone': {},
   'project.notRoot': { root: 'x' }, 'project.noBase': { base: 'x' },

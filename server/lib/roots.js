@@ -344,6 +344,9 @@ function createRoots({ env = {}, filesRoot, stateDir, log = (line) => console.er
     list,
     version: () => version,
     describe,
+    // Why a real path can never be one, as far as that is known without asking Windows whose
+    // profiles there are: describe() does.
+    never: (path) => neverRoot(path, limits),
     // `path` is what describe() answered: a link typed here is refused, since nobody was shown
     // where it leads.
     async add(cfg, path) {

@@ -16,6 +16,7 @@ pub mod i18n;
 pub mod nav;
 mod net;
 mod paths;
+pub mod pick;
 mod quit;
 pub mod reveal;
 mod state;

@@ -1,6 +1,6 @@
 // Every link out of the app and every download goes through here. A desktop shell can offer
-// window.ghostdevShell = { openExternal(url), download(url, name), reveal(ticket) } to hand them
-// to the system; in a browser, links open a new tab and downloads save as usual.
+// window.ghostdevShell = { openExternal(url), download(url, name), reveal(ticket), pickFolder(start) }
+// to hand them to the system; in a browser, links open a new tab and downloads save as usual.
 import { post } from './api.js';
 import { isOwner } from './role.js';
 import { t } from '../i18n/index.js';
@@ -41,6 +41,12 @@ export async function reveal(endpoint, body) {
     await shell().reveal(ticket);
   } catch (e) { toast(t('revealFailed', { error: e?.message || String(e) }), 'error'); }
 }
+
+// The system's own dialog for choosing a folder, which only the desktop application has: its
+// server is on this machine, so what is chosen there is a folder here. Resolves its path, or null
+// when it was cancelled; rejects when there is no dialog after all.
+export const canPickFolder = () => isOwner() && typeof shell()?.pickFolder === 'function';
+export const pickFolder = (start) => shell().pickFolder(start);
 
 // Links anywhere in the app (panels included) that would leave it.
 export function initExternalLinks() {
