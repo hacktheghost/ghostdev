@@ -119,7 +119,8 @@ function updateWorkspace(node, row, api) {
   // A failed creation has no checkout worth naming; the room goes to Retry and Delete.
   if (ws.status !== 'error') {
     if (branch) parts.push(h('span', { class: 'item-branch', text: branch }));
-    else if (ws.path) parts.push(h('span', { class: 'item-branch', text: ws.path }));
+    // The end of a path says which folder it is; the tooltip has all of it.
+    else if (ws.path) parts.push(h('span', { class: 'item-branch', text: ws.loose ? ws.path.split(/[\\/]/).filter(Boolean).pop() || ws.path : ws.path }));
   }
   if (note.text) parts.push(h('span', { class: 'item-note ' + note.cls, text: note.text }));
   if (ws.status === 'error') {
