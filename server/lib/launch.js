@@ -87,7 +87,7 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
   const trust = createAgentTrust({ cfg });
   let isWorktree = () => true;
   let isHome = () => false;
-  let hasMcp = () => false;
+  let hasMcp = () => null;
 
   // agent: { id, name, detect }; command(settingsFile, { pluginDir, trustedDir }) -> { argv, stdin, conversation }
   // options: { permission, model, account } the agent was started with, kept to start it again
@@ -115,9 +115,10 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
         const dir = launches.runDir(session);
         const mcpFile = P.join(dir, MCP_FILE);
         // A path that a batch file cannot take must not keep the agent from starting.
-        const wantsMcp = hasMcp(workspaceId) && !(platform === 'win32' && batchUnsafe(mcpFile));
+        const mcpFor = hasMcp(workspaceId);
+        const wantsMcp = !!mcpFor && !(platform === 'win32' && batchUnsafe(mcpFile));
         const url = `${baseUrl()}/agent/mcp`;
-        const { argv, stdin, conversation } = await command(settingsFile, { pluginDir: files.skillDir, trustedDir, mcpFile: wantsMcp ? mcpFile : null, mcpUrl: url, indexFile: files.skillDir ? P.join(files.skillDir, 'AGENTS.md') : null });
+        const { argv, stdin, conversation } = await command(settingsFile, { pluginDir: files.skillDir, trustedDir, mcpFile: wantsMcp ? mcpFile : null, mcpUrl: url, mcpAsked: mcpFor === 'asked', indexFile: files.skillDir ? P.join(files.skillDir, 'AGENTS.md') : null });
         if (conversation) record.claudeSessionId = conversation;
         if (signedIn.settings) addSettings(argv, signedIn.settings);
         if (platform === 'win32') assertWindowsLaunch(agent, argv, stdin);

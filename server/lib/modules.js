@@ -174,7 +174,8 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
       allowCrewCommands: (fn) => hookSettings.allowCrewCommandsWhen(fn),
       // allowCommands(fn(workspaceId) -> [`ghostdev` commands]): also run without a prompt there.
       allowCommands: (fn) => hookSettings.allowCommandsWhen(fn),
-      // provideMcp(fn(workspaceId) -> boolean): whether the sessions started there get the MCP hub.
+      // provideMcp(fn(workspaceId) -> 'asked' | 'own' | null): whether the sessions started there get
+      // the MCP hub: for servers the user opened to them, or only for ghostdev's own tools.
       provideMcp: (fn) => { if (launcher) launcher.setMcpCheck(fn); },
       list: () => agents.list(),
       // The name the CLI itself wants for a model of this agent.

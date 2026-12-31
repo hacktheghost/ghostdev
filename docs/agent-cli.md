@@ -49,6 +49,8 @@ The index is about 500 tokens; everything else is read when it is needed. Charac
 | Pi | The index as an appended system prompt. It has no MCP | No |
 | Gemini CLI, opencode, Kiro, your own agents | Only `GHOSTDEV_AGENT_HINT`, a variable: an agent that does not look at its environment has to be told once to run `ghostdev capabilities` | No |
 
+A CLI too old for the option starts without the tools: below Codex 0.140.0, Copilot CLI 1.0.121, Qwen Code 0.25.1 or Pi 0.76.0, or when its version cannot be read. The limits are the oldest versions we found evidence for, not the exact ones that brought it.
+
 The tools call the same routes with the same token as the commands: what needs your yes there needs it here, and a tool of a mission exists only in one. `GHOSTDEV_AGENT_TOOLS=off` leaves them out. The list for people is in **Settings > What agents can do**.
 
 ## Crews and companies

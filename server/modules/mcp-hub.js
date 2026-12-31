@@ -186,7 +186,7 @@ exports.register = (app) => {
   const toolsOf = (id) => (lists.get(id) || { tools: [] }).tools;
   const said = (message) => ({ content: [{ type: 'text', text: message }], isError: true });
   const ours = createOwnTools({ enabled: cfg.env.GHOSTDEV_AGENT_TOOLS !== 'off', workspacePath: (id) => app.workspaces.path(id) });
-  app.agents.provideMcp((workspaceId) => cfg.env.GHOSTDEV_AGENT_TOOLS !== 'off' || openTo({ workspaceId }).length > 0);
+  app.agents.provideMcp((workspaceId) => (openTo({ workspaceId }).length ? 'asked' : cfg.env.GHOSTDEV_AGENT_TOOLS !== 'off' ? 'own' : null));
 
   async function listFor(agent) {
     const servers = openTo(agent);
