@@ -305,7 +305,7 @@ function renderNow() {
   };
   // A plain session is there because somebody asked for one; missions and companies once there is a
   // crew or a company. The ways in are at the foot of the sidebar, not in empty boxes.
-  $('side-workspaces').hidden = !supported;
+  $('side-workspaces').hidden = !supported || (!!query && !model.workspaces.length && !model.archived.length);
   $('side-sessions').hidden = !plain.length || (!!query && !sessions.length);
   $('side-missions').hidden = !supported || !known || !(agents.missions.any || crewData.crews.size) || (!!query && !agents.missions.rows.length);
   $('side-companies').hidden = !supported || !known || !agents.companies.any || (!!query && !agents.companies.rows.length);

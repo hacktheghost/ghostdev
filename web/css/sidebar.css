@@ -88,7 +88,7 @@ body:not(.sidebar-open) .sidebar { display: none; }
 /* Longer languages need a second line for the reason, Retry and Delete. */
 .item.failed .item-sub { flex-wrap: wrap; row-gap: 0; }
 .item-project { flex: 0 0 auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; font-family: var(--ui); color: var(--text-2); }
-.item-note { flex: none; font: 11px var(--ui); }
+.item-note { flex: none; font: 11px/16px var(--ui); }
 .item-note.perms { color: var(--warn); }
 .item-note.error { color: var(--danger); }
 .item-note.busy { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
