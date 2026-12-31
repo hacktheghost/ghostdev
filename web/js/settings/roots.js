@@ -8,6 +8,7 @@ import { onLang, t } from '../i18n/index.js';
 import { askDialog, createDialog, dialogHead, dialogShowing, openDialog } from '../ui/dialog.js';
 import { fail, sayError, toast } from '../ui/toast.js';
 import { actionRow, addToSection } from './surface.js';
+import { browseButton, browseField } from '../workspaces/folder-help.js';
 
 /** Shows what allowing `path` means and allows it if the user says so: the folder, or null. */
 export function allowFolder(path) {
@@ -69,8 +70,9 @@ export function openRoots() {
   const reason = h('p', { class: 'field-hint warn', hidden: true });
   const path = h('input', { type: 'text', id: 'root-path', class: 'mono', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off' });
   const label = h('span', { class: 'field-label' });
+  const browse = browseButton(path, { id: 'root-browse', onPick: () => form.requestSubmit() });
   const review = h('button', { type: 'submit', class: 'btn', id: 'root-review' });
-  const form = h('form', { class: 'root-add', novalidate: true, hidden: true }, h('label', { class: 'field-block' }, label, path), review);
+  const form = h('form', { class: 'root-add', novalidate: true, hidden: true }, browseField(h('label', { class: 'field-block' }, label, path), browse), review);
   const intro = h('p', { class: 'field-hint' });
   const dialog = createDialog('modal form-dialog', h('div', { class: 'form-body' }, intro, list, reason, form));
   dialog.id = 'roots-dialog';
@@ -91,6 +93,7 @@ export function openRoots() {
     intro.textContent = t('root_intro');
     label.textContent = t('root_path');
     review.textContent = t('root_review');
+    browse.textContent = t('br_browse');
     list.replaceChildren(row(view.main, t('root_main')), ...view.roots.map((r) => row(r.path,
       [r.source === 'config' ? t('root_config') : t('root_added', { when: ago(r.added) }), r.missing && t('root_missing')].filter(Boolean).join(' · '), r)));
     form.hidden = !view.canChange;

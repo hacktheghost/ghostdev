@@ -11,7 +11,7 @@ import { fail, sayError, toast } from '../ui/toast.js';
 import { baseName } from '../panels/files/paths.js';
 import * as wb from '../workbench/index.js';
 import { createWorkspace } from './actions.js';
-import { showFolderError, suggestFolders } from './folder-help.js';
+import { browseButton, browseField, chooseAllowedFolder, showFolderError, suggestFolders } from './folder-help.js';
 import { byId, machineOf } from '../machines/index.js';
 import { closeDrawer } from '../app/shell.js';
 import { coarsePointer } from '../terminal/keybar.js';
@@ -23,7 +23,9 @@ const repoList = (data) => (Array.isArray(data) ? data : data?.repos || []).map(
 
 // machine: the id of another machine to add it on. onFolder(path): what to do with a folder that
 // is to be used without git; by default it becomes a workspace with a terminal.
-export function openAddProject({ onAdded, onFolder, machine } = {}) {
+// folder: one already chosen. It is added at once, and the dialog only shows for what is left to
+// decide about it.
+export function openAddProject({ onAdded, onFolder, machine, folder } = {}) {
   if (dialogShowing('add-project')) return;
   let repos = null;
 
@@ -34,20 +36,27 @@ export function openAddProject({ onAdded, onFolder, machine } = {}) {
   const name = h('input', { type: 'text', id: 'ap-name', spellcheck: 'false', autocomplete: 'off', maxlength: '40' });
   const alert = h('div', { class: 'form-error folder-error', role: 'alert', hidden: true });
   const submit = h('button', { type: 'submit', class: 'btn primary', id: 'ap-add', text: t('addProject') });
+  const browse = browseButton(path, { id: 'ap-browse' });
+  // The folders of another machine are looked at there.
+  if (machine) browse.hidden = true;
+  path.value = folder || '';
   const form = h('form', { class: 'form', novalidate: true },
     h('div', { class: 'form-body' },
-      h('section', {}, h('h3', { text: t('reposFound') }), filter, empty, list),
-      h('section', {}, h('h3', { text: t('addByPath') }),
-        h('div', { class: 'field-row path-row' }, field(t('repoPath'), path), field(t('projectNameOptional'), name)),
+      folder ? null : h('section', {}, h('h3', { text: t('reposFound') }), filter, empty, list),
+      h('section', {}, folder ? h('p', { class: 'root-path', id: 'ap-folder', text: folder }) : h('h3', { text: t('addByPath') }),
+        h('div', { class: 'field-row path-row' }, folder ? null : browseField(field(t('repoPath'), path), browse), field(t('projectNameOptional'), name)),
         alert)),
     h('div', { class: 'form-actions' },
       h('button', { type: 'button', class: 'btn', text: t('cancel'), onclick: () => dialog.close() }),
-      submit));
-  const dialog = createDialog('modal form-dialog', form);
+      folder ? null : submit));
+  const dialog = createDialog('modal form-dialog' + (folder ? ' folder-chosen' : ''), form);
   dialog.id = 'add-project';
   dialog.dataset.sticky = '1';
-  dialog.prepend(dialogHead([t('addProject'), byId(machine)?.name].filter(Boolean).join(' · '), dialog, 'ap-title'));
+  dialog.prepend(dialogHead([t(folder ? 'br_openTitle' : 'addProject'), byId(machine)?.name].filter(Boolean).join(' · '), dialog, 'ap-title'));
   dialog.setAttribute('aria-labelledby', 'ap-title');
+
+  // It may never have been shown.
+  const leave = () => { if (dialog.open) dialog.close(); else dialog.remove(); };
 
   async function add(repoPath, repoName, button, call = 'projects/add') {
     alert.hidden = true;
@@ -56,28 +65,35 @@ export function openAddProject({ onAdded, onFolder, machine } = {}) {
       const project = await post(call, { path: repoPath, name: repoName || undefined, machine }, { timeout: 30000 });
       store.upsertProject(project);
       refresh('projects');
-      dialog.close();
+      leave();
       toast(t('projectAdded', { name: project.name }));
       onAdded?.(project);
     } catch (e) {
       button.disabled = false;
+      const known = folder && e.code === 'project.exists' && store.project(e.id);
+      if (known) { leave(); onAdded?.(known); return; }
+      if (!dialog.open) openDialog(dialog);
       showFolderError(alert, e, {
         machine,
         retry: () => add(repoPath, repoName, button),
-        useRoot: (root) => add(root, repoName, submit),
-        openFolder: (folder) => openFolder(folder, repoName),
-        makeRepo: async (folder) => {
-          if (await askDialog({ title: t('root_initTitle'), body: t('root_initBody'), command: 'git -C ' + folder + ' init --quiet', okLabel: t('root_initRun') })) add(folder, repoName, submit, 'projects/init');
+        useRoot: (root) => add(root, name.value.trim() || repoName, submit),
+        openFolder: (at) => openPlain(at, name.value.trim() || repoName),
+        makeRepo: async (at) => {
+          if (await askDialog({ title: t('root_initTitle'), body: t('root_initBody'), command: 'git -C ' + at + ' init --quiet', okLabel: t('root_initRun') })) add(at, name.value.trim() || repoName, submit, 'projects/init');
         },
       });
+      // Chosen to be opened, with git or without: not a mistake, and one answer is the plain one.
+      const choice = !!folder && e.code === 'project.notRepo';
+      alert.classList.toggle('is-choice', choice);
+      if (choice) alert.querySelector('#folder-open').classList.add('primary');
     }
   }
 
   // A folder without git: a workspace of its own, not a project.
-  async function openFolder(folder, folderName) {
-    if (onFolder) { closeThen(dialog, () => onFolder(folder)); return; }
+  async function openPlain(at, folderName) {
+    if (onFolder) { closeThen(dialog, () => onFolder(at)); return; }
     submit.disabled = true;
-    const result = await createWorkspace({ projectId: null, path: folder, name: folderName || baseName(folder), machine });
+    const result = await createWorkspace({ projectId: null, path: at, name: folderName || baseName(at), machine });
     submit.disabled = false;
     const other = result.error?.id && store.workspace(result.error.id);
     if (result.ok || other) closeThen(dialog, () => { closeDrawer(); wb.select(result.ok ? result.workspace.id : other.id); });
@@ -103,6 +119,7 @@ export function openAddProject({ onAdded, onFolder, machine } = {}) {
 
   form.addEventListener('submit', (e) => {
     e.preventDefault();
+    if (folder) return; // the buttons below say what there is to choose
     const value = path.value.trim();
     if (!value) {
       setText(alert, t('needPath'));
@@ -113,6 +130,8 @@ export function openAddProject({ onAdded, onFolder, machine } = {}) {
     add(value, name.value.trim(), submit);
   });
   filter.addEventListener('input', render);
+  if (folder) { add(folder, '', submit); return; }
+  path.addEventListener('change', () => { alert.hidden = true; });
   suggestFolders(path, () => machine);
 
   openDialog(dialog);
@@ -120,6 +139,16 @@ export function openAddProject({ onAdded, onFolder, machine } = {}) {
   get('projects/discover', machine ? { machine } : null, { timeout: 30000 })
     .then((data) => { repos = repoList(data); render(); })
     .catch((e) => { repos = []; render(); setText(empty, sayError(e)); empty.hidden = false; });
+}
+
+/** "Open folder…": look for it first, then a project or a workspace of its own, as it turns out. */
+export async function openFolder({ onAdded } = {}) {
+  const found = await chooseAllowedFolder({ title: t('br_openTitle') });
+  if (!found?.allowed) return;
+  const open = store.workspaces().find((w) => w.kind === 'dir' && w.path === found.path && w.status !== 'archived');
+  closeDrawer();
+  if (open) wb.select(open.id);
+  else openAddProject({ folder: found.path, onAdded });
 }
 
 export function openProjectSettings(id) {

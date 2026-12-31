@@ -183,7 +183,7 @@ See [file-explorer.md](file-explorer.md).
 |---|---|---|
 | `GHOSTDEV_FILES_ENABLED` | `true` | `false` removes the file panel, its API and the harness manager |
 | `GHOSTDEV_FILES_ROOT` | user's home | Directory that files and projects are confined to |
-| `GHOSTDEV_EXTRA_ROOTS` | none | More folders that files and projects may use, absolute, separated by `:` (`;` on Windows). System folders, other users' homes and the state directory are left out, with a line in the log. Folders can also be allowed in **Settings > Files > Allowed folders**; see [SECURITY.md](SECURITY.md#allowed-folders) |
+| `GHOSTDEV_EXTRA_ROOTS` | none | More folders that files and projects may use, absolute, separated by `:` (`;` on Windows). System folders, other users' homes and the state directory are left out, with a line in the log. Folders can also be allowed in **Settings > Files > Allowed folders**, or when you choose one with **Open folder…** or **Browse…**, which look on the whole machine; see [workspaces.md](workspaces.md#open-a-folder) and [SECURITY.md](SECURITY.md#allowed-folders) |
 | `GHOSTDEV_FILES_READONLY` | `false` | Browse and download only; the harness manager cannot write |
 | `GHOSTDEV_MAX_UPLOAD_MB` | `2048` | Largest upload |
 | `GHOSTDEV_FETCH_URL` | `true` | "Download from URL" |

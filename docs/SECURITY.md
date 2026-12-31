@@ -370,6 +370,18 @@ The file explorer, projects and workspaces are confined to `GHOSTDEV_FILES_ROOT`
 
 **Not a sandbox.** Terminals and agents have the full access of ghostdev's user whatever this list says. A folder opened without git, or a project's own checkout, is not marked as trusted for any agent CLI: only ghostdev's own worktrees are, as described above.
 
+### Looking for a folder
+
+`GET /roots/browse` lists the folders of any folder ghostdev's user can read, so that one can be chosen without typing its path. What it gives away, and to whom:
+
+- **Names only.** Folder names, whether each is a repository, a link or unreadable, and how many files there are. No file is named or opened. It allows nothing: opening, reading or changing what was seen still takes an allowed folder.
+- **System folders are listed**, although they can never be allowed. The way to a folder of yours can lead through one (`/`, `/var`, `C:\`), and whoever gets the listing can already open a terminal, which shows the same and more. The interface says why such a folder cannot be chosen.
+- **ghostdev's protected folders are not**, neither from above nor from inside.
+- **The Owner only**, and on the whole machine only for a request that could also allow a folder. A paired phone, a request with an agent's token and the local token of the command line get the allowed folders and nothing else. Another ghostdev machine does not reach the route. Without the built-in sign-in, whoever can reach the interface can use it, as they can the terminals.
+- **Slow disks.** A reading is given up after 10 seconds, and while two hang no others are started, so a network drive that is away cannot take the server along.
+
+In the desktop application the system's dialog is used. The page may ask for it and learns the path the user chose there; the server then checks that path like any other.
+
 ## Voice dictation
 
 The microphone button uses the browser's speech recognizer (Web Speech API). ghostdev does not capture, store or transmit audio, and its server has no route that accepts any; it receives the recognized text only when the user confirms it and then sends it, as typed text. The browser itself may send the audio to its vendor's speech service (Chrome and Edge do): that is outside ghostdev's control, so do not dictate what must not leave the machine. See [dictation.md](dictation.md).

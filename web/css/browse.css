@@ -1,0 +1,76 @@
+/* The folder browser (js/workspaces/browse.js), and the "Browse…" button next to a path field. */
+.browse-field { display: flex; align-items: flex-end; gap: 6px; min-width: 0; }
+.browse-field > .field-block { flex: 1; }
+.browse-field > .btn { flex: none; }
+.root-add > .browse-field { flex: 1 1 260px; }
+.root-add > .browse-field > .field-block { flex: 1 1 0; }
+
+.browse-dialog { width: min(820px, calc(100vw - 24px)); height: min(620px, calc(var(--app-height, 100vh) - 32px)); }
+.browse-dialog .form { flex: 1; min-height: 0; }
+.br-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 184px minmax(0, 1fr); }
+.br-places { display: flex; flex-direction: column; gap: 1px; padding: 8px; overflow-y: auto; border-right: 1px solid var(--line); }
+.br-place { flex: none; display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 8px; border-radius: var(--radius); color: var(--text-2); text-align: left; }
+.br-place span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.br-place .icon { color: var(--text-3); }
+.br-place:hover { background: var(--surface-2); color: var(--text); }
+.br-place[aria-current] { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.br-place[aria-current] .icon { color: var(--accent-text); }
+/* What the user has, then the allowed folders, then the whole machine. */
+.br-place[data-kind="main"], .br-place:not([data-kind="main"], [data-kind="allowed"]) + .br-place[data-kind="allowed"],
+.br-place:not([data-kind="drive"]) + .br-place[data-kind="drive"], .br-place[data-kind="system"] { margin-top: 9px; }
+.br-place[data-kind="main"]:first-child { margin-top: 0; }
+
+.br-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding-top: 8px; }
+.br-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 10px 8px; }
+.br-bar > input { flex: 1; }
+.br-crumbs { flex: 1; min-width: 0; display: flex; align-items: center; overflow-x: auto; white-space: nowrap; font: 12.5px var(--mono); scrollbar-width: none; }
+.br-crumbs::-webkit-scrollbar { display: none; }
+.br-crumbs .crumb { font: inherit; }
+.br-crumbs .crumb[aria-current] { font-weight: 600; }
+.br-crumbs .sep { color: var(--text-3); }
+.br-switch { flex: none; display: flex; align-items: center; gap: 6px; min-height: var(--hit); padding: 0 2px; color: var(--text-2); cursor: pointer; }
+.br-note { flex: none; margin: 0 10px 8px; }
+
+.br-view { flex: 1; min-height: 0; display: flex; flex-direction: column; border-block: 1px solid var(--line); background: var(--bg); transition: opacity .15s; }
+.is-reading .br-view { opacity: .5; }
+.br-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.br-row { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 8px; border-radius: var(--radius); cursor: pointer; }
+.br-row > .icon { color: var(--text-3); }
+.br-row:hover { background: var(--surface); }
+.br-row[aria-selected="true"] { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
+.br-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.br-row.is-hidden .br-name, .br-row.is-denied .br-name { color: var(--text-3); }
+.br-mark { flex: none; font-size: 12px; color: var(--text-3); }
+.br-row .chip { flex: none; }
+.br-row > .br-enter { width: 14px; height: 14px; opacity: .6; }
+.br-state { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 6px; padding: 20px; text-align: center; color: var(--text-3); }
+.br-state > .icon { width: 28px; height: 28px; stroke-width: 1.4; }
+.br-state p { max-width: 44ch; overflow-wrap: anywhere; }
+.br-state .br-state-title { color: var(--text-2); }
+.br-state .folder-actions { justify-content: center; margin-top: 6px; }
+.br-state .btn { color: var(--text); }
+.br-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; padding: 4px 12px; font-size: 12px; color: var(--text-3); }
+.br-count.is-cut { color: var(--warn); }
+.br-keys { white-space: nowrap; }
+.br-count.is-cut + .br-keys { display: none; }
+
+/* A folder already chosen: what is left to decide is no mistake of anybody. */
+.folder-chosen .folder-error.is-choice { padding: 0; border: 0; color: var(--text); font-size: 13px; }
+
+.br-actions { flex: none; flex-wrap: nowrap; align-items: center; }
+.br-choice { flex: 1; min-width: 0; }
+.br-target { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 799px), (pointer: coarse) and (max-width: 999px) {
+  .browse-dialog { width: 100vw; height: var(--app-height, 100%); }
+  .br-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .br-places { flex-direction: row; gap: 6px; padding: 8px 10px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+  .br-places::-webkit-scrollbar { display: none; }
+  .br-place { min-height: 40px; max-width: 200px; padding: 0 12px 0 10px; border: 1px solid var(--line-strong); }
+  .br-place, .br-place[data-kind] { margin-top: 0; }
+  .br-row { min-height: 44px; }
+  .br-keys { display: none; }
+  .br-actions { flex-wrap: wrap; }
+  .br-choice { flex: 1 0 100%; }
+  .br-actions .btn { flex: 1; }
+}
