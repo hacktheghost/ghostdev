@@ -9,7 +9,7 @@ import { lang, onLang, t } from '../i18n/index.js';
 import { render as markdown } from '../chat/markdown.js';
 import { copyWithToast } from '../ui/clipboard.js';
 import { fail } from '../ui/toast.js';
-import { diagnosticsText, headline, noticeGroups } from './about-model.js';
+import { diagnosticsText, headline, noticeGroups, plainLinks } from './about-model.js';
 import { addToSection, onShown, openSettings } from './surface.js';
 
 let about = null, components = null, asking = null;
@@ -47,14 +47,14 @@ function renderHead() {
 // ---- parts that are read when they are opened ----
 
 // A <details> whose content is loaded the first time, and again after a failure.
-function lazy(id, title, hint, load) {
+function lazy(id, title, hint, load, drawn = () => {}) {
   const body = h('div', { class: 'about-body' });
   let state = '';
   const box = h('details', { id, class: 'about-more', ontoggle: async () => {
     if (!box.open || state) return;
     state = 'loading';
     body.replaceChildren(text('about_loading', 'p', { class: 'field-hint' }));
-    try { body.replaceChildren(...await load()); state = 'done'; } catch (e) {
+    try { body.replaceChildren(...await load()); drawn(); state = 'done'; } catch (e) {
       body.replaceChildren(h('p', { class: 'form-error', role: 'alert', text: errorText(e) }));
       state = '';
     }
@@ -71,6 +71,7 @@ async function loadNews() {
   const { releases } = await get('about/news');
   return releases.map((r) => h('section', { class: 'about-release', lang: 'en' },
     h('h4', {}, r.version, h('small', {}, r.unreleased ? text('about_unreleased') : r.date || '')),
+    r.intro && h('div', { class: 'about-intro' }, markdown(plainLinks(r.intro), { openLink: openExternal })),
     r.sections.map((s) => [h('h5', { text: s.title }), h('ul', {}, s.items.map(newsItem))])));
 }
 
@@ -99,7 +100,6 @@ function renderNotices() {
 async function loadNotices() {
   ({ components } = await get('about/notices'));
   const find = h('input', { type: 'search', id: 'about-find', autocomplete: 'off', spellcheck: 'false', 'data-i18n-placeholder': 'about_find', placeholder: t('about_find'), 'aria-label': t('about_find'), oninput: renderNotices });
-  queueMicrotask(renderNotices);
   return [find, h('div', { id: 'about-components' })];
 }
 
@@ -132,15 +132,14 @@ async function shown() {
 }
 
 export function initAbout() {
-  const legend = $('settings-about').querySelector('.set-group');
-  legend.before(
+  addToSection('about',
     h('div', { id: 'about-head', class: 'about-head' },
       h('img', { src: 'brand/app-icon.svg', alt: '', width: '64', height: '64' }),
       h('div', {}, h('p', { id: 'about-name', class: 'about-name' }), h('p', { id: 'about-summary', class: 'field-hint' }),
         h('dl', { id: 'about-facts', class: 'shortcuts' }), h('p', { id: 'about-copyright', class: 'field-hint' }),
         h('p', { id: 'about-links', class: 'about-links', hidden: true }))),
     lazy('about-news', 'about_news', 'about_newsHint', loadNews),
-    lazy('about-notices', 'about_notices', 'about_noticesHint', loadNotices),
+    lazy('about-notices', 'about_notices', 'about_noticesHint', loadNotices, renderNotices),
     h('fieldset', { class: 'set-group' }, text('about_support', 'legend', { class: 'field-label' }),
       h('div', { class: 'auth-actions' },
         text('about_report', 'button', { type: 'button', class: 'btn', id: 'about-report', 'aria-expanded': 'false', 'aria-controls': 'about-report-box', onclick: showReport }),

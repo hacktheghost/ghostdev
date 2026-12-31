@@ -20,10 +20,12 @@ export function diagnosticsText(d, { agent = '', language = '', size = '', role 
   ].filter(([, value]) => value).map(([name, value]) => `${name}: ${value}`).join('\n');
 }
 
+/** Markdown whose links to documents of the repository are only their words: there is nothing here to open. */
+export const plainLinks = (text) => text.replace(/\[([^\]]+)\]\((?!https?:)[^)\s]+\)/g, '$1');
+
 /** An entry of the changelog as its headline and the rest: up to the first ":" or "." outside code and brackets. */
 export function headline(entry) {
-  // The page has no documents to go to: a link to one is its words.
-  const text = entry.replace(/\[([^\]]+)\]\((?!https?:)[^)\s]+\)/g, '$1');
+  const text = plainLinks(entry);
   let code = false, depth = 0;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
