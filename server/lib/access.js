@@ -155,6 +155,7 @@ POST /artifacts/remove POST /artifacts/links POST /artifacts/share POST /artifac
 GET /sessions/restore/settings POST /sessions/restore/settings
 GET /desktop/update POST /desktop/update POST /desktop/update/check
 GET /db/files POST /db/save POST /db/test POST /db/remove
+GET /mcp-hub POST /mcp-hub/save POST /mcp-hub/remove POST /mcp-hub/check POST /mcp-hub/decide POST /mcp-hub/antigravity
 GET /plugins GET /plugins/places GET /plugins/writes GET /plugins/file GET /plugins/page POST /plugins/install POST /plugins/enable POST /plugins/disable POST /plugins/update POST /plugins/remove
 `.trim().split(/\s+(?=[A-Z]+ \/)/);
 
@@ -189,7 +190,7 @@ const EVENTS = {
   notice: about('workspaceId', 'ws'),
   git: about('ws', 'ws'), checkpoint: about('ws', 'ws'), timeline: about('ws', 'ws'), chat: about('ws', 'ws'), 'check-run': about('ws', 'ws'),
   checks: about('project', 'project'), task: about('project', 'project'), 'task-removed': about('project', 'project'), message: about('project', 'project'),
-  artifacts: about('ws', 'ws'), drops: about('ws', 'ws'),
+  artifacts: about('ws', 'ws'), drops: about('ws', 'ws'), 'mcp-hub': () => undefined, // the Owner's
   database: (data, view) => (view.project(String(data.scope).replace(/^p:/, '')) ? data : undefined),
   crew: (data, view) => (view.crew(data.id) ? crewShown(data, view) : undefined),
   'crew-removed': (data) => ({ id: data.id }),

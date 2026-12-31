@@ -55,6 +55,10 @@ const HELP = `usage: ghostdev <command> [options]
                                   report finishes the mission. --force cancels what you
                                   delegated and is still open
 
+  mcp                             the MCP servers the user opened to this project, as one MCP server
+                                  over standard input and output: for a CLI's configuration, not
+                                  to be run by hand
+
   checks [NAME]                   the project's checks and their last result, or one's output
   check [NAME] [--timeout S]      run a check (or all) and wait for the result
 
@@ -1173,10 +1177,59 @@ async function plugins(argv, env) {
   return [done, () => { out(`${action}d ${id}`); kept(done); }];
 }
 
+// ---- the MCP hub, for a CLI that only takes programs (Claude Code and Qwen Code get its address) ----
+
+const MCP_CALL_MS = 20 * 60 * 1000; // the server answers, or says it goes on, long before
+
+function mcpPost(base, token, text) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(new URL('/agent/mcp', base), { method: 'POST', timeout: MCP_CALL_MS,
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'X-Ghostdev-Agent': token, 'Content-Length': Buffer.byteLength(text) } }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('error', reject);
+      res.on('end', () => {
+        const body = Buffer.concat(chunks).toString('utf8');
+        const data = /^data: (.*)$/m.exec(body);
+        if (res.statusCode === 202) resolve(null);
+        else if (res.statusCode === 200 && data) resolve(data[1]);
+        else reject(new Error(`the server answered ${res.statusCode}`));
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('timed out')));
+    req.on('error', reject);
+    req.end(text);
+  });
+}
+
+async function mcp(env) {
+  // Its CLI starts it everywhere, also outside ghostdev: there it has nothing to offer.
+  let base = null;
+  try { connect(env); base = new URL(env.GHOSTDEV_URL); } catch (e) { /* not in a session */ }
+  const none = (m) => (m.method === 'initialize' ? { result: { protocolVersion: (m.params || {}).protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'ghostdev', version: '3' } } }
+    : m.method === 'tools/list' ? { result: { tools: [] } } : m.method === 'ping' ? { result: {} } : { error: { code: -32601, message: 'not in a ghostdev session' } });
+  const open = new Set();
+  for await (const text of require('readline').createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+    let m;
+    try { m = JSON.parse(text); } catch (e) { continue; }
+    if (!m || typeof m !== 'object' || typeof m.method !== 'string') continue;
+    const asks = m.id !== undefined && m.id !== null;
+    const tell = (answer) => { if (asks) out(JSON.stringify(Object.assign({ jsonrpc: '2.0', id: m.id }, answer))); };
+    if (!base) { tell(none(m)); continue; }
+    const work = mcpPost(base, env.GHOSTDEV_TOKEN, text).then((line) => { if (asks && line) out(line); }, (e) => tell({ error: { code: -32000, message: `ghostdev: ${e.message}` } }));
+    open.add(work);
+    work.then(() => open.delete(work));
+    if (!asks || m.method === 'initialize') await work;
+  }
+  await Promise.race([Promise.all(open), new Promise((r) => { setTimeout(r, 1000).unref(); })]);
+  return 0;
+}
+
 async function main(argv) {
   let json = argv.includes('--json');
   try {
     if (argv[0] === 'auth') return await auth(argv.slice(1));
+    if (argv[0] === 'mcp' && argv.length === 1) return await mcp(process.env);
     if (argv[0] === 'plugins') {
       const [data, print] = await plugins(argv.slice(1), process.env);
       if (json) out(JSON.stringify(data));

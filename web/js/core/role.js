@@ -31,5 +31,5 @@ export const commandAllowed = (id) => atLeast(NEEDS.find(([, ids]) => ids.test(i
 
 const PANELS = { search: 'editor', 'agent-browser': 'owner', preview: 'editor' };
 export const panelAllowed = (id) => atLeast(PANELS[id]);
-const SECTIONS = { agents: 'owner', limits: 'owner', remote: 'owner', browser: 'owner', ghost: 'owner', people: 'owner' };
+const SECTIONS = { agents: 'owner', limits: 'owner', remote: 'owner', browser: 'owner', ghost: 'owner', people: 'owner', mcp: 'owner' };
 export const sectionAllowed = (id) => atLeast(SECTIONS[id]);

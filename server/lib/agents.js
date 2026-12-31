@@ -53,7 +53,7 @@ const BUILTINS = [
     permissionModes: { manual: ['--permission-mode', 'manual'], auto: ['--permission-mode', 'auto'], yolo: ['--dangerously-skip-permissions'] },
     // code.claude.com/docs/en/cli-reference: a denied tool is not there at all, in any mode.
     readOnly: ['--permission-mode', 'manual', '--disallowedTools', 'Edit,Write,NotebookEdit'],
-    modelArg: 'flag:--model', detect: 'claude-hooks',
+    modelArg: 'flag:--model', detect: 'claude-hooks', mcpArg: '--mcp-config',
     provider: 'anthropic', chat: 'claude', endOptions: true, usage: 'statusline',
     filePath: 'mention', // code.claude.com/docs/en/common-workflows: "Reference files and directories" with @
     features: { images: true, mcp: true, subagents: true, plan: true, sandbox: true, webSearch: true, imageGeneration: false },
@@ -164,7 +164,7 @@ const BUILTINS = [
     modelArg: 'flag:--model', detect: 'activity',
     // The plan's weekly limit comes from its /usage screen (usage-qwen-screen.js), the rest from the
     // usage records its CLI writes (~/.qwen/usage/).
-    usage: 'file',
+    usage: 'file', mcpArg: '--mcp-config',
     features: { images: true, mcp: true, subagents: true, plan: true, sandbox: true, webSearch: true, imageGeneration: true },
     // docs/configuration/model-providers.md of 0.34.0: /model also writes model.name to its settings.
     modelSwitch: { command: '/model {model}', savesDefault: true },
@@ -305,7 +305,7 @@ function resumeKind(def, conversation) {
 
 // The argv (and stdin) that starts `def`. `options` come from checkOptions().
 // newConversation: the id for a new conversation, for an agent that takes one.
-function buildCommand(def, options, settingsFile, { pluginDir, trustedDir, newConversation = null } = {}, traits = createTraits(BUILTINS)) {
+function buildCommand(def, options, settingsFile, { pluginDir, trustedDir, newConversation = null, mcpFile = null } = {}, traits = createTraits(BUILTINS)) {
   if (def.id === 'shell') return { argv: [], stdin: null };
   const { prompt, permission, model, resume, conversation } = options;
   const resumeArgs = !resume ? (newConversation ? def.conversationArgs.args.map((a) => a.replace('{id}', newConversation)) : []) : conversation ? def.resumeSessionArgs.map((a) => a.replace('{id}', conversation)) : def.resumeArgs;
@@ -314,6 +314,8 @@ function buildCommand(def, options, settingsFile, { pluginDir, trustedDir, newCo
   if (permission) argv.push(...(permission === READ_ONLY ? traits.trait(def, 'readOnly') : def.permissionModes[permission]));
   if (model) argv.push(...withFlag(flagName(def.modelArg), model));
   if (trustedDir && !settingsFile) argv.push(...trustArgs(def, trustedDir, traits.trait(def, 'trust')));
+  // The MCP hub (modules/mcp-hub.js), for a CLI that takes it for this session only.
+  if (mcpFile && traits.trait(def, 'mcpArg')) argv.push(traits.trait(def, 'mcpArg'), mcpFile);
   if (settingsFile) argv.push('--settings', settingsFile);
   // The ghostdev skill, for this session only: nothing is written to ~/.claude or the repository.
   if (settingsFile && pluginDir) argv.push('--plugin-dir', pluginDir);

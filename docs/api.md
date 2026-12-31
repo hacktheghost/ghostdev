@@ -730,6 +730,21 @@ See [plugins.md](plugins.md). Every `POST` is refused for agents (403 `plugin.fr
 
 `disable`, `update` and `remove` answer `kept`: what was left because the user had changed it. The `plugins` event says that the list changed.
 
+## MCP hub
+
+See [mcp-hub.md](mcp-hub.md). The Owner only; refused for agents (403 `mcpHub.agent`). The event `mcp-hub` says that something changed.
+
+| Route | Parameters | |
+|---|---|---|
+| `GET /mcp-hub` | | `{ antigravity, servers, log, waiting }`. Of `env` and `headers` only the names. `waiting`: the calls that wait for the user |
+| `POST /mcp-hub/save` | `{ id, command, args, env }` or `{ id, url, headers }`; `changes` (`ask`, `never`, `allow`), `projects` (`"all"` or ids), `enabled`, `isNew` | What is left out stays; a value of `null` keeps the stored one. Connects, and answers the server with `error` and `tools` |
+| `POST /mcp-hub/check` | `{ id }` | connects again |
+| `POST /mcp-hub/remove` | `{ id }` | |
+| `POST /mcp-hub/decide` | `{ id, allow, reason? }` | answers a call that waits |
+| `POST /mcp-hub/antigravity` | `{ on }` | adds or removes `ghostdev mcp` in the configuration of Antigravity CLI |
+
+For agents, by the token of their session: `POST /agent/mcp`, MCP over streamable HTTP (one JSON-RPC message, answered as an event stream).
+
 ## Agent routes
 
 Used by the [`ghostdev` command](agent-cli.md). They need `X-Ghostdev-Agent: <token>`, work only from the same machine without forwarding headers, and are limited to the token's workspace and project.

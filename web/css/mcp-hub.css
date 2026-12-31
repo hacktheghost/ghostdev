@@ -1,0 +1,14 @@
+/* The MCP hub (js/mcp-hub): its section borrows the rows of the plugins. */
+.mh-actions { display: flex; gap: 8px; margin: 10px 0; }
+.mh-tools, .mh-log { list-style: none; margin: 4px 0; padding: 0; }
+.mh-tools li { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; padding: 3px 0; }
+.mh-body { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; overflow-y: auto; min-height: 0; }
+.mh-body p, .mh-body h3 { margin: 0; overflow-wrap: anywhere; }
+.mh-body h3 { font-size: 13px; }
+.mh-body textarea, .mh-body input[type="text"], .mh-body select { width: 100%; }
+.mh-body .is-warn { color: var(--warn); }
+.mh-fields { display: flex; flex-direction: column; gap: 12px; }
+.mh-fields[hidden], .mh-projects[hidden] { display: none; }
+.mh-text { flex: none; max-height: 34vh; margin: 0; padding: 8px 10px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mh-ask .btn, .mh-edit .btn { min-height: var(--hit); }
+.mh-body .check-row { display: flex; align-items: center; gap: 8px; min-height: var(--hit); }
