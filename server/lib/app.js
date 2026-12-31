@@ -87,7 +87,7 @@ function createApp(cfg, version, options = {}) {
   const launches = createLaunches({ cfg, store, hookSettings });
   launches.hold(); // until start() has seen which sessions a reboot took
   const guard = createGuard({ cfg, store, events, notices, launches, terminal: tmux, sessions: () => sessions, watched: watching.has,
-    workspaces: { get: (id) => workspaces.get(id) }, sleep: (...asked) => hibernation.sleep(...asked) }, options.guard);
+    workspaces: { get: (id) => workspaces.get(id) }, sleep: (...asked) => hibernation.sleep(...asked), changed: () => { sessions.refresh(); poke(); } }, options.guard);
   const launcher = createLauncher({
     guard, cfg, tmux, launches, hookSettings, resolvePath, baseUrl: () => baseUrl,
     accountFor: (agent, account) => accounts.forSession(agent, account),

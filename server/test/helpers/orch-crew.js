@@ -5,8 +5,8 @@ const fs = require('fs');
 const P = require('path');
 const { createProjectBox, waitFor } = require('./orch-harness');
 
-async function createCrewBox(prefix, env = {}) {
-  const t = await createProjectBox(prefix, env);
+async function createCrewBox(prefix, env = {}, options = {}) {
+  const t = await createProjectBox(prefix, env, options);
   const ok = t.ok;
   t.get = (path) => ok(t.app().api('GET', path));
   t.post = (path, body) => t.app().api('POST', path, { body });

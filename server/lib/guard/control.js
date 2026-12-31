@@ -167,12 +167,14 @@ function createControl({ ops = {}, runDir, cgroupOf = () => null, platform = pro
     for (const p of [...frozen.pids].reverse()) { const now = alive(p); if (now && now.state === 'T' && attempt(() => o.kill(p.pid, 'SIGCONT'))) left++; }
     return left;
   }
+  // Whether it still is: the wrapper takes the marker away when it wakes everything up itself.
+  const holds = (frozen) => frozen.mode === 'cgroup' || !frozen.whole || o.exists(markers(frozen.session)[0]);
   // The wrapper wakes everything up by itself when this stops being renewed.
   function renew(frozen) {
     if (frozen.mode === 'signal' && frozen.whole) { try { writeAtomic(markers(frozen.session)[0], until()); } catch (e) { logLimited('guard', e); } }
   }
 
-  return { favourUser, shield, forget, freeze, thaw, settle, renew, freezable, renice };
+  return { favourUser, shield, forget, freeze, thaw, holds, settle, renew, freezable, renice };
 }
 
 module.exports = { createControl, AGENT_NICE, HEAVY_NICE, AGENT_OOM, HEAVY_OOM, HOLD_S, NEVER };

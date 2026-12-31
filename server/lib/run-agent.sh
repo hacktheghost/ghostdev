@@ -86,7 +86,8 @@ held() {
       for p in $(cat "$dir/frozen.pids" 2>/dev/null); do kill -CONT "$p" 2>/dev/null; done
       rm -f "$dir/frozen" "$dir/frozen.pids"
     fi
-    read -rt 1 -u "$clock"
+    read -rt 1 -u "$clock" 2>/dev/null
+    [ "$?" -gt 128 ] || sleep 1 # it timed out, as it should; without that descriptor: slower, never a busy loop
   done
   exec {clock}>&-
 }

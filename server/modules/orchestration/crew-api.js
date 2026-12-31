@@ -8,6 +8,7 @@ const { createActivity } = require('./activity');
 const { createMissions } = require('./missions');
 const { createDispatch } = require('./dispatch');
 const { createPresence } = require('./presence');
+const { createPressure } = require('./pressure');
 
 const BODY = 64 * 1024;
 const CREW_BODY = 512 * 1024; // twelve members with long instructions
@@ -31,7 +32,7 @@ function createCrewSystem({ app, board, messages, valid }) {
     logState: (ws, facts) => missions.logState(ws, facts),
     logTool: (ws, tool) => missions.logTool(ws, tool)
   });
-  Object.assign(missions.parts, { dispatch, presence });
+  Object.assign(missions.parts, { dispatch, presence, pressure: createPressure({ app, crews, missions, dispatch }) });
 
   const { HttpError } = app;
   const route = (method, path, handler) => app.route(method, path, coded(HttpError, handler));
@@ -99,6 +100,7 @@ function createCrewSystem({ app, board, messages, valid }) {
     .flatMap((m) => missions.view(m).requests.map((r) => Object.assign({ mission: m.id, crew: m.crew }, r))));
   post('/crews/requests/approve', dispatch.approve);
   post('/crews/requests/deny', dispatch.deny);
+  post('/crews/delegations/start', dispatch.startAnyway);
 
   // ---- inside a mission ------------------------------------------------------
   // The token says which workspace is calling; nothing in a request can name another mission.

@@ -11,6 +11,9 @@ const expected = (self) => (self.deliverables && self.deliverables.length
   ? ['', 'Your role is expected to deliver (as far as the task calls for it):', ...self.deliverables.map((d) => `- ${d}`)] : []);
 const RESTARTED = 'You were restarted in this workspace: check git status, git log and ghostdev inbox to see what you already did before going on.';
 
+// Several agents that compile at once have brought whole machines down.
+const HEAVY = '- Builds, whole test suites and headless browsers go one at a time on this machine: run each as ghostdev run-heavy -- <command>. It waits for its turn, so give it a long timeout or run it in the background. While you work, run only the tests you touch.';
+
 // ctx: { crew, project, base, self: {name, role, instructions, deliverables}, mission: {id, title, body, rootTask, gate},
 //        roster: [{name, role, about}], limits, approveSpawns, resumed }  (`role` as it reads)
 function lead(ctx) {
@@ -41,6 +44,7 @@ function lead(ctx) {
     '6. When the whole mission is complete and verified, finish it with:',
     '     ghostdev report "what was done, how you verified it, what is left open"',
     '',
+    HEAVY,
     'Also: ghostdev crew (who is doing what), ghostdev crew say "<text>" (tell everyone), ghostdev msg send human "<question>" (only for what the user must decide),',
     `ghostdev task block ${mission.rootTask} "<why>" (you cannot continue).`,
     `Limits set by the user: at most ${limits.maxActive} agents at work at once (you included), ${limits.maxSpawnsPerMission} started in this mission, delegation depth ${limits.maxDepth}.`,
@@ -79,6 +83,7 @@ function member(ctx) {
     `  "${from.name}" merges your branch, so uncommitted work never reaches them: committing to your own branch is expected here, pushing is not. After reporting, end your turn.`,
     ctx.canDelegate ? '- You may hand separable work to a crew member: ghostdev delegate <name or role> "<brief>" (see ghostdev crew). Commit first; the report comes to you.' : null,
     ctx.canSpawn ? '- You may start a helper for separable work: ghostdev spawn "<brief>". Commit first; its report comes to you and you merge its branch.' : null,
+    HEAVY,
     '',
     'Also: ghostdev crew (who is doing what), ghostdev crew say "<text>" (tell everyone).'
   ].filter((l) => l !== null).join('\n');

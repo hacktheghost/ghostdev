@@ -147,7 +147,9 @@ GET /fanout GET /fanout/get POST /fanout/create POST /fanout/pick POST /fanout/r
 POST /messages/read POST /pastes/remove
 GET /crews/roster POST /crews/create POST /crews/update POST /crews/delete POST /crews/assign
 POST /crews/missions/stop POST /crews/missions/resume POST /crews/missions/remove
-GET /crews/requests POST /crews/requests/approve POST /crews/requests/deny
+GET /crews/requests POST /crews/requests/approve POST /crews/requests/deny POST /crews/delegations/start
+GET /machine GET /machine/summary GET /machine/incidents POST /machine/freeze POST /machine/thaw POST /machine/close POST /machine/settings
+GET /machine/heavy POST /machine/heavy POST /machine/heavy/done
 GET /push/key POST /push/subscribe POST /push/unsubscribe POST /push/test
 GET /relay POST /relay/pair POST /relay/pair/cancel POST /relay/revoke POST /relay/rotate
 GET /roots POST /roots/check POST /roots/add POST /roots/remove

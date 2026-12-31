@@ -28,6 +28,7 @@ const { createHeavyQueue } = require('./heavy');
 
 const EVERY = { normal: 10000, warning: 4000, contain: 2000, emergency: 2000 };
 const SCAN_MS = 30000;         // the processes, while all is well
+const FRESH_MS = 2500;         // what the Machine panel shows
 const STEP_MS = 3000;          // between two sessions frozen: long enough to see what it gave
 const THAW_MS = 10000;         // between two sessions thawed
 const THAW_MAX_MS = 5 * 60000; // when what is thawed keeps bringing the emergency back
@@ -72,10 +73,10 @@ function overlay(source, file) {
 
 /*
  * deps: cfg, store, events, notices, launches, workspaces, terminal, sessions() (made later),
- * watched(session): on somebody's screen; sleep(session, idleMs): put an idle agent to sleep.
+ * watched(session): on somebody's screen; changed(): a session was frozen or thawed; sleep(session, idleMs): put an idle agent to sleep.
  * options (tests): source, ops, now, exec, uptime, timers: false (tick() by hand), levels (dwell times).
  */
-function createGuard({ cfg, store, events, notices, launches, workspaces, terminal, sessions, watched = () => false, sleep = async () => false }, options = {}) {
+function createGuard({ cfg, store, events, notices, launches, workspaces, terminal, sessions, watched = () => false, sleep = async () => false, changed = () => {} }, options = {}) {
   const env = cfg.env || {};
   const now = options.now || Date.now;
   const source = Object.assign({}, defaultSource, options.source, { now });
@@ -104,7 +105,7 @@ function createGuard({ cfg, store, events, notices, launches, workspaces, termin
   const frozen = new Map((store.get('guardFrozen') || []).map((f) => [f.session, f]));
   const settling = [];  // thawed sessions to look at once more
   const listeners = new Set(), owners = new Set(), queues = new Set(), spares = new Set(), incidentListeners = new Set();
-  const persistFrozen = () => store.set('guardFrozen', [...frozen.values()]);
+  const persistFrozen = () => { store.set('guardFrozen', [...frozen.values()]); if (started) changed(); };
 
   const limits = () => Object.assign({}, machineDefaults, defaults.limits, settings().limits);
   const levels = createLevels(Object.assign({ limits }, options.levels));
@@ -159,7 +160,7 @@ function createGuard({ cfg, store, events, notices, launches, workspaces, termin
     const names = new Set(raw.map((s) => s.name));
     for (const name of cgroups.keys()) if (!names.has(name)) cgroups.delete(name);
     let lost = false;
-    for (const name of [...frozen.keys()]) if (!names.has(name)) lost = frozen.delete(name) || lost;
+    for (const [name, kept] of [...frozen]) if (!names.has(name) || !control.holds(kept)) lost = frozen.delete(name) || lost;
     if (lost) persistFrozen();
 
     admission.learn(seen.filter((s) => s.agent && s.rss));
@@ -393,7 +394,7 @@ function createGuard({ cfg, store, events, notices, launches, workspaces, termin
     const shown = settings();
     return {
       ...summary(),
-      acting: acting(), locked: defaults.mode === 'off',
+      says: sayReasons(state.reasons), acting: acting(), locked: defaults.mode === 'off',
       reading, limits: machineDefaults ? limits() : null, defaults: machineDefaults ? Object.assign({}, machineDefaults, defaults.limits) : null,
       sessions: seen.map((s) => {
         const owner = ownerOf(s.workspaceId);
@@ -448,6 +449,8 @@ function createGuard({ cfg, store, events, notices, launches, workspaces, termin
       const sizes = reading && machineDefaults ? scopeLimits({ memTotal: reading.memTotal, limits: limits() }) : null;
       return { nice: AGENT_NICE, oom: platform === 'linux' ? AGENT_OOM : null, prefix: sizes ? protection.prefix(session, sizes) : null };
     },
+    // For whoever looks at the machine: nothing older than a few seconds.
+    refresh() { if (mode() === 'off' || now() - scannedAt < FRESH_MS) return Promise.resolve(); scannedAt = -Infinity; return tick(); },
     level: () => state.level,
     paused,
     frozen: (session) => { const f = frozen.get(session); return f ? { by: f.by, at: f.at } : null; },

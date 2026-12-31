@@ -68,6 +68,10 @@ function createFanout({ app, valid }) {
       }
     }
 
+    // Room for all of them or for none (lib/guard).
+    const room = app.machine.admit({ kind: 'workspace', agent: variants[0].agent, count: variants.length });
+    if (!room.ok) throw refuse(409, room.code, room.message, { machine: { level: app.machine.level(), force: room.force } }, room.params);
+
     const g = { id: newId(), project: project.id, name, prompt: clip(prompt, KEPT_PROMPT), base: null, createdAt: Date.now(), winner: null, pickedAt: null, members: [] };
     groups.set(g.id, g);
     building.add(g.id);
