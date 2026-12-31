@@ -105,7 +105,8 @@ test('the shell: chosen here, kept, and not over the environment', async () => {
   await assert.rejects(f.post({ shell: 'powershell' }), (e) => e.extra.code === 'setup.shellFixed');
 });
 
-test('a shell registry follows the setting without looking for shells again', async () => {
+// It looks at the real files of a Linux system, which a Windows machine does not have.
+test('a shell registry follows the setting without looking for shells again', { skip: process.platform === 'win32' && 'needs the shells of a POSIX system' }, async () => {
   const env = { PATH: process.env.PATH, SHELL: '/bin/bash' };
   const registry = createShellRegistry({ env, platform: 'linux' });
   const { shells } = await registry();
