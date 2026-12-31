@@ -46,6 +46,7 @@ const { createAuth } = require('./auth');
 const { createAccess } = require('./access');
 const { registerSharedTty } = require('./shared-tty');
 const { createUpgrades } = require('./upgrades');
+const { createShellRegistry } = require('./shells');
 
 // options: isBlockedAddress (SSRF policy), modulesDir, hookBase, events (limits): for tests.
 // options.terminal(cfg): the terminal backend (terminal.js) to use instead of tmux.
@@ -217,7 +218,7 @@ function createApp(cfg, version, options = {}) {
   monitor = createMonitor({ sessions, events, observers: [workspaces.observe, hibernation.observe] });
   const tmuxSocket = tmux.kind === 'tmux' ? (tmux.socketName || cfg.tmuxSocketName || 'default') : null;
   const stats = createStats(cfg, { version, resolvePath, tmuxSocket, touchScroll: tmux.touchScroll });
-  registerCore(router.route, { version, tmuxSocket, stats, sessions, events, notices, usage, watching, restore });
+  registerCore(router.route, { version, tmuxSocket, stats, sessions, events, notices, usage, watching, restore, shells: createShellRegistry({ env: cfg.env }) });
   const reveal = createReveal({ cfg });
   registerFiles(router.route, cfg, { isBlockedAddress: options.isBlockedAddress || isBlockedAddress, reveal });
   const agentVersions = createAgentVersions({ cfg, agents, resolvePath, terminal: tmux, events,

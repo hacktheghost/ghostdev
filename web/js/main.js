@@ -38,6 +38,7 @@ import * as auth from './app/auth.js';
 import * as people from './settings/people.js';
 import * as machines from './machines/index.js';
 import { initUpdate } from './app/update.js';
+import { initSetup, openSetup } from './setup/index.js';
 
 applyI18n();
 initTheme();
@@ -74,6 +75,7 @@ wb.init({
     allSessions: sessions.allSessions,
     newWorkspace: () => openNewWorkspace(),
     addProject: openAddProject,
+    setup: openSetup,
   },
   terminalHooks: {
     key: onShortcut,
@@ -144,6 +146,7 @@ store.on('agents', () => topbar.renderChrome());
 startLive();
 machines.init();
 initUpdate();
+initSetup();
 registerServiceWorker();
 document.documentElement.dataset.ready = 'true';
 $('boot-error')?.remove();

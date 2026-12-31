@@ -50,6 +50,7 @@ function content(model, api) {
       : button(t('addProject'), () => api.addProject(), 'primary', 'folder-plus');
     return block(t('noTabs'), line(t('noTabsHint')), [
       start,
+      store.data.supported && !store.projects().length ? button(t('su_open'), () => api.setup()) : null,
       button(t('newTab'), () => api.newTab(), start ? '' : 'primary'),
       button(t('allSessions'), () => api.allSessions()),
     ].filter(Boolean), store.data.supported && !store.projects().length ? 'no-workspaces' : 'no-sessions');

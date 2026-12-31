@@ -177,6 +177,7 @@ GET /roots GET /roots/browse POST /roots/check POST /roots/add POST /roots/remov
 POST /artifacts/remove POST /artifacts/links POST /artifacts/share POST /artifacts/unshare
 GET /sessions/restore/settings POST /sessions/restore/settings
 GET /desktop/update POST /desktop/update POST /desktop/update/check
+GET /setup POST /setup POST /setup/folder
 GET /db/files POST /db/save POST /db/test POST /db/remove
 GET /mcp-hub POST /mcp-hub/save POST /mcp-hub/remove POST /mcp-hub/check POST /mcp-hub/decide POST /mcp-hub/antigravity
 GET /plugins GET /plugins/places GET /plugins/writes GET /plugins/file GET /plugins/page POST /plugins/install POST /plugins/enable POST /plugins/disable POST /plugins/update POST /plugins/remove

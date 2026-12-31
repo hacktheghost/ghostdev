@@ -232,7 +232,9 @@ async function windowsPath(env, isDir) {
     localappdata && W.join(localappdata, 'Microsoft', 'WinGet', 'Links'),
     localappdata && W.join(localappdata, 'Volta', 'bin'),
     W.join(home, '.pi', 'agent', 'bin'),
-    envGet(env, 'ProgramFiles') && W.join(envGet(env, 'ProgramFiles'), 'Kiro-Cli')
+    envGet(env, 'ProgramFiles') && W.join(envGet(env, 'ProgramFiles'), 'Kiro-Cli'),
+    envGet(env, 'ProgramFiles') && W.join(envGet(env, 'ProgramFiles'), 'Git', 'cmd'),
+    localappdata && W.join(localappdata, 'Programs', 'Git', 'cmd')
   ];
   const dirs = String(envGet(env, 'PATH') || '').split(W.delimiter).map(unquoteWin).filter(isWinAbsolute);
   for (const dir of extra) if (dir && isWinAbsolute(dir) && await isDir(dir)) dirs.push(dir);
