@@ -72,7 +72,12 @@ function render() {
   renderSettings();
 }
 
-const openPop = () => { if (!$('update-pop').matches(':popover-open')) anchorPopover($('update-pop'), $('update-chip')); };
+function openPop() {
+  const pop = $('update-pop');
+  if ($('update-chip').hidden || pop.matches(':popover-open')) return;
+  anchorPopover(pop, $('update-chip'));
+  pop.showPopover();
+}
 
 function take(next) {
   if (!next?.desktop) return;

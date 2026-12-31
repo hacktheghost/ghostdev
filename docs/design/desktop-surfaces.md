@@ -389,7 +389,7 @@ States: notifications turned off for ghostdev in Windows Settings → the row sh
 
 ## 5. Update notice
 
-> **Built so far:** a notice, not an updater. The chip says "Update available" and its popover links to the download; nothing is downloaded or installed by the application, because updates have no signing key yet ([plan](../desktop-plan.md#update-notice)). The rest of this section describes the updater.
+> **Built:** all of it, with small differences; what it does is in [desktop-updates.md](../desktop-updates.md).
 
 The app checks at start and every 6 hours, downloads in the background, and installs only when the app restarts. It never restarts by itself.
 

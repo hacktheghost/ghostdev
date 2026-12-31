@@ -75,6 +75,9 @@ Everything in CHANGELOG.md under the current version. From the latest wave:
 
 ## Desktop builds
 
+Versions come from the tag, and the application updates itself: docs/desktop-updates.md. It waits
+for the owner's signing key and an update server; its Windows steps in CI have not run yet.
+
 Latest tag: `desktop-v0.1.0-preview.28`. Windows and Linux installers build and pass their
 install/upgrade/uninstall step. The redesigned NSIS installer was seen in CI screenshots
 (artifact `installer-screens`, 34 pictures; only four were looked at: ES welcome, options,

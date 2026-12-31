@@ -23,9 +23,10 @@ The script writes the facts into the files that need them literally and prints w
 | `securityUrl`, `securityEmail` | none | Private contact in [SECURITY.md](../SECURITY.md) |
 | `repository` | GitHub | Source code |
 | `signed` | `false` | `true` once the installers are signed. Until then About, [SUPPORT.md](SUPPORT.md) and the desktop README say *unsigned preview* |
+| `updates` | `{ "url": null, "keys": [] }` | Where the desktop application looks for newer versions, and the public keys it accepts them from, the one in use first. Without an address it does not look; without a key it installs nothing. The private keys are never here ([desktop-updates.md](desktop-updates.md#the-signing-key)) |
 | `terms`, `privacy` | not published | `{ "published": true, "url": "https://…" }` once a lawyer has completed the drafts in [legal/](legal/) and they are online. Until then no link is shown |
 
-Not covered, because changing them breaks existing installations: the name of the program and its folders (`productName` and `identifier` in `tauri.conf.json`), the `ghostdev` command, the `GHOSTDEV_` variables and `~/.ghostdev`. The address of the update file is `DEFAULT_URL` in `server/modules/desktop/manifest.js`, and the copyright line of the project's own licence is in `LICENSE`.
+Not covered, because changing them breaks existing installations: the name of the program and its folders (`productName` and `identifier` in `tauri.conf.json`), the `ghostdev` command, the `GHOSTDEV_` variables and `~/.ghostdev`. The copyright line of the project's own licence is in `LICENSE`.
 
 ## Licences of others
 

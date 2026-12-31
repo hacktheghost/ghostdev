@@ -697,9 +697,11 @@ See [checks-and-history.md](checks-and-history.md#checks).
 
 | Method and path | Body | Answer |
 |---|---|---|
-| `GET /desktop/update` | | `{desktop: false}` on a server installation. In the desktop application `{desktop, current, enabled, fixed, checking, checkedAt, error, update}`; `fixed`: the environment says off; `error`: `{code, params}` of the last check or null; `update`: null or `{version, notes: {en, …}, page, download, hidden}` when a newer version is known |
-| `POST /desktop/update` | `{enabled?, hide?}`: the daily check on or off; the version not to show again | the same |
+| `GET /desktop/update` | | `{desktop: false}` on a server installation. In the desktop application `{desktop, current, package, enabled, fixed, source, channel, channels, auto: {download, onQuit}, checking, checkedAt, error, update, news}`. `fixed`: why there is nothing to ask (`off`, `badAddress`, `notConfigured`) or null. `error`: `{code, params}` of the last check or null. `update`: null, or what is offered: `{version, notes: {en, …}, date, page, skipped, byHand, size, download, status, ready, progress: {got, total}, failure: {code, detail}, sessions}`; `status` is `available`, `downloading`, `ready` or `failed`; `byHand` says why this copy cannot install it itself (`package`, `noPackage`, `notPackaged`, `tooOld`, `noKey`, `unsigned`); `sessions` is `keep` or `end`. `news`: `{from, version, notes}` after the first start of a new version |
+| `POST /desktop/update` | `{enabled?, channel?, download?, onQuit?, skip?, news?}`: look for new versions; `stable` or `preview`; download by itself; install at Quit; the version to skip, or null; `news: false` once it was read | the same |
 | `POST /desktop/update/check` | | looks now; the same, with `error` when it failed |
+| `POST /desktop/update/download` | | fetches what is offered, or tries again after a failure; does not wait for the end |
+| `GET /updates/<channel>/latest.json`, `GET /updates/releases/<version>/<file>` | | with `GHOSTDEV_UPDATES_DIR`, on any server: the update folder, for everybody and outside `/api`. `HEAD` and `Range` work |
 
 | `GET /setup?refresh=1` | | What the setup page shows: `{desktop, platform, done, show, folder, writable, unsigned, git: {ok, version, page, command}, shell: {choosable, fixed, shells, default, better}}`. `show`: the page should open by itself (desktop application, not done, no project or workspace). `refresh` looks for shells and Git again, also for a Git installed while ghostdev runs |
 | `POST /setup` | `{shell?, done?}`: the default shell of new terminals; the page need not open by itself again | the same |
@@ -707,7 +709,7 @@ See [checks-and-history.md](checks-and-history.md#checks).
 
 Refusals of `/setup`: `setup.shellFixed` (the environment sets the shell), `setup.noShell`, `setup.badValue`, `setup.badName`, `setup.folderExists`, `setup.folderDenied`, `folder.outside`, `files.readOnly`.
 
-Owner only. Refusals: 409 `desktopUpdate.notDesktop`, `desktopUpdate.fixed`, `desktopUpdate.off`; 400 `desktopUpdate.badValue`. The event `desktop-update` carries the same object. What is read, and how to publish it: [desktop-plan.md](desktop-plan.md#update-notice).
+Owner only. Refusals: 409 `desktopUpdate.notDesktop`, `desktopUpdate.fixed`, `desktopUpdate.off`, `desktopUpdate.notConfigured`, `desktopUpdate.nothing`; 400 `desktopUpdate.badValue`. Installing is not in the API: the application does it, asked by its own window. The event `desktop-update` carries the same object. What is read, and how to publish it: [desktop-updates.md](desktop-updates.md).
 
 ## Push notifications
 

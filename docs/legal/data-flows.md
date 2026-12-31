@@ -9,7 +9,7 @@ ghostdev has no analytics, no crash reports, no account and no server of its pub
 | What | When | To whom | What they get | Switch | Code |
 |---|---|---|---|---|---|
 | Public address lookup, on a server install (the desktop application turns it off) | While a page of ghostdev is open, at most every 5 minutes | `api.ipify.org` | The IP address | `GHOSTDEV_SHOW_PUBLIC_IP=false` | `publicIp()` in `server/lib/stats.js`; `show_public_ip` in `desktop/shell/supervisor/src/supervisor.rs` |
-| Update notice of the desktop application | 20 seconds after the start, then once a day | A file of the project's GitHub release, or `GHOSTDEV_UPDATE_URL` | The IP address, and `ghostdev` as user agent. No version, system or identifier | Settings, About; `GHOSTDEV_UPDATE_URL=off` | `server/modules/desktop.js`, `server/modules/desktop/manifest.js` |
+| Updates of the desktop application | 20 to 40 seconds after the start, then about every 6 hours; not on a metered connection. When there is a newer version, its package once | The update server of the publisher (`updates.url`; none yet, so nothing is asked), or `GHOSTDEV_UPDATE_URL` | The IP address, `ghostdev` as user agent, and which file is asked for: the channel and, with a package, the kind and the version. No identifier | Settings, About; `GHOSTDEV_UPDATE_URL=off` | `server/modules/desktop.js`, `server/modules/desktop/` |
 | Newest versions of the agent CLIs | When the list of agents is looked at; each answer is kept 6 hours | `registry.npmjs.org` | The IP address and the names of the packages of the agents installed here | `GHOSTDEV_AGENT_UPDATES=off` | `npmLatest()` in `server/lib/agent-versions.js` |
 | Usage limits of Codex | Every 5 minutes while the interface is in use | OpenAI, through the `codex` CLI | What that CLI sends to read its account and limits. No prompt | `GHOSTDEV_CODEX_USAGE=off` | `server/lib/usage-codex.js` |
 | Usage limits of Antigravity | Every 5 minutes while the interface is in use | Google, through `agy usage` | The same | `GHOSTDEV_ANTIGRAVITY_USAGE=off` | `server/lib/usage-antigravity.js` |
@@ -56,7 +56,7 @@ All of these are off until then.
 
 The Windows installer downloads Microsoft's WebView2 when it is missing (`webviewInstallMode` in `desktop/shell/src-tauri/tauri.conf.json`). `install/install.sh` downloads ttyd from GitHub and packages from the distribution. The Docker image is built from the sources its `Dockerfile` names.
 
-The desktop shell contains Tauri's updater, which is registered and never called (`desktop/shell/src-tauri/src/main.rs`).
+The desktop shell contains Tauri's updater, which only runs the installer of a package that ghostdev's server has already downloaded: it asks nobody (`install()` in `desktop/shell/src-tauri/src/main.rs`).
 
 ## What stays
 

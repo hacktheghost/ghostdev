@@ -213,6 +213,10 @@ Another ghostdev that uses this one ([machines.md](machines.md)) connects to `/a
 
 These follow each product's documentation and have not been run. ghostdev's own basic auth already leaves the prefix out.
 
+## Updates of desktop applications
+
+Only with `GHOSTDEV_UPDATES_DIR`: `/updates/` is read by desktop applications, which have no account. Behind an identity proxy it needs an exception from sign-in, for that path and no other. See [desktop-updates.md](desktop-updates.md#served-by-ghostdev).
+
 ## Live updates
 
 The app receives updates from `/api/events` (server-sent events). The server asks proxies not to buffer it (`X-Accel-Buffering: no`). If the app only updates every few seconds, check that your proxy does not buffer or time out that request.
