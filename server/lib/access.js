@@ -102,6 +102,7 @@ const VIEWER = {
   'GET /artifacts': { open: true, only: artifactsShown }, 'GET /artifacts/download': { q: { id: 'artifact' } }, 'POST /artifacts/open': { b: { id: 'artifact' } },
   'GET /db': { ...ws, only: databasesShown }, 'POST /db/tables': inBody, 'POST /db/table': inBody, 'POST /db/rows': inBody, // these read
   'GET /crews': { open: true, ...list((c, view) => view.crew(c.id), crewShown) }, 'GET /crews/get': { q: { id: 'crew' }, only: crewShown },
+  'GET /capabilities': { open: true },
   'GET /crews/roles': { open: true }, 'GET /crews/templates': { open: true }, // the same on every server
   'GET /crews/missions': { open: true, ...list((m, view) => view.project(m.project)) }, 'GET /crews/missions/get': mission, 'GET /crews/missions/activity': mission,
   'GET /companies': { open: true, ...list((c, view) => view.company(c.id), companyShown) },
@@ -183,6 +184,8 @@ GET /companies/templates GET /companies/report POST /companies/preview
 POST /companies/create POST /companies/setup POST /companies/update POST /companies/delete
 POST /companies/pause POST /companies/resume POST /companies/kill POST /companies/cycle POST /companies/plan/decide POST /companies/message
 POST /companies/objectives/save POST /companies/objectives/remove
+GET /crews/proposals POST /crews/proposals/accept POST /crews/proposals/decline
+GET /crews/import POST /crews/import/read GET /crews/source POST /crews/export
 GET /crews/requests POST /crews/requests/approve POST /crews/requests/deny POST /crews/delegations/start
 GET /machine GET /machine/summary GET /machine/incidents POST /machine/freeze POST /machine/thaw POST /machine/close POST /machine/settings
 GET /machine/heavy POST /machine/heavy POST /machine/heavy/done
@@ -191,8 +194,9 @@ GET /relay POST /relay/pair POST /relay/pair/cancel POST /relay/revoke POST /rel
 GET /roots GET /roots/browse POST /roots/check POST /roots/add POST /roots/remove
 POST /artifacts/remove POST /artifacts/links POST /artifacts/share POST /artifacts/unshare
 GET /sessions/restore/settings POST /sessions/restore/settings
-GET /desktop/update POST /desktop/update POST /desktop/update/check
+GET /desktop/update POST /desktop/update POST /desktop/update/check POST /desktop/update/download
 GET /setup POST /setup POST /setup/folder
+GET /software GET /software/plan POST /software/install POST /software/cancel POST /software/dismiss POST /software/rollback POST /software/remove POST /software/settings POST /software/check
 GET /db/files POST /db/save POST /db/test POST /db/remove
 GET /mcp-hub POST /mcp-hub/save POST /mcp-hub/remove POST /mcp-hub/check POST /mcp-hub/decide POST /mcp-hub/antigravity
 GET /plugins GET /plugins/places GET /plugins/writes GET /plugins/file GET /plugins/page POST /plugins/install POST /plugins/enable POST /plugins/disable POST /plugins/update POST /plugins/remove
@@ -229,7 +233,7 @@ const EVENTS = {
   notice: about('workspaceId', 'ws'),
   git: about('ws', 'ws'), checkpoint: about('ws', 'ws'), timeline: about('ws', 'ws'), chat: about('ws', 'ws'), 'check-run': about('ws', 'ws'),
   checks: about('project', 'project'), task: about('project', 'project'), 'task-removed': about('project', 'project'), message: about('project', 'project'),
-  artifacts: about('ws', 'ws'), drops: about('ws', 'ws'), 'mcp-hub': () => undefined, // the Owner's
+  artifacts: about('ws', 'ws'), drops: about('ws', 'ws'), 'mcp-hub': () => undefined, 'crew-proposal': () => undefined, // the Owner's
   database: (data, view) => (view.project(String(data.scope).replace(/^p:/, '')) ? data : undefined),
   crew: (data, view) => (view.crew(data.id) ? crewShown(data, view) : undefined),
   'crew-removed': (data) => ({ id: data.id }),

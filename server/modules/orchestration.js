@@ -183,7 +183,7 @@ exports.register = (app) => {
 
   // A message on its way is typed into the agent: it has to be there.
   app.keepAwake.add((workspaceId) => messages.counts(workspaceId).queued > 0);
-  crews = createCrewSystem({ app, board, messages, valid });
+  crews = createCrewSystem({ app, board, messages, valid, tell });
   registerAgentApi({ app, board, messages, address: addressFromAgent, crews });
 
   // Keep references to workspaces and projects honest.

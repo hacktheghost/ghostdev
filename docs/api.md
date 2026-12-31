@@ -142,6 +142,7 @@ One object per tmux session:
   "state": "busy",                      // busy | input | perms | shell | done | error
   "source": "hooks",                    // hooks | screen | activity | log
   "attention": null,                    // needs-you | finished | error | null
+  "notice": null,                       // { text, id }: a notice its CLI waits at, with the state perms (providers.md)
   "asked": false,                       // perms: a question rather than a permission
   "quietFinish": false,                 // a finish here is not news to the user
   "limit": null,                        // { resetsAt, pct?, exhausted? }: stopped by a usage limit
@@ -361,6 +362,26 @@ Permission is `manual`, `auto` or `yolo`. Prompts are at most 64 KB.
 | `POST /workspaces/update` | `{ id, name?, note?, unread?, parentId?, adopted? }` | `adopted`: keep an agent's workspace among the user's own (only where there is an `origin`); it is then not archived with its mission |
 | `POST /workspaces/retry`, `/archive`, `/restore` | `{ id }` | |
 | `POST /workspaces/delete` | `{ id, force?, forceUnmerged?, deleteBranch? }` | 409 with `dirty`, `unmerged`, `commits` when work would be lost |
+
+## Programs
+
+What ghostdev installs and keeps up to date ([software.md](software.md)). The Owner's only; every `POST` answers 403 `software.fromPhone` to a phone that comes through the relay.
+
+| Endpoint | Query or body | Notes |
+|---|---|---|
+| `GET /software` | `refresh=1` | `{ updates, keep, paused, nextAt, lastAt, items, jobs, history }`. `updates` is `false` with `GHOSTDEV_AGENT_UPDATES=off`. An item: `{ id, kind, name, command, docs, notes, available, version, path, by, mine, problem, latest, update, skipped, keep, keepSet, selfUpdates, previous, node, running, older, superseded }`. `kind`: `agent` or `tool` (`pwsh` and `git` on Windows, `node` when ghostdev has its own). `by`: `ghostdev`, `npm`, `brew`, `winget`, `volta`, `bun`, `vendor`, `store`, `msi`, `dotnet`, `installer`, `other`. `mine`: installed by ghostdev. `previous`: the version it can go back to. `running`, `older`: open sessions, and those on an earlier version |
+| `GET /software/plan` | `id`, `action` (`install`, default, or `update`), `method`, `refresh=1` | What would be done, for the confirmation: `{ method, from, what, where, node: { major, mb } or null, blocked: [{ code, params }], warnings, admin, command, version, installed, size, mb, others, replaces, unreachable, terminal, docs }`. `method`: `managed`, `script`, `own` |
+| `POST /software/install` | `{ id, action?, method?, keep? }` | Begins, or joins what is going on: `{ job }`. With `X-Ghostdev-Start-Anyway: 1` it does not wait for the resource guard |
+| `POST /software/cancel` | `{ id }` | Stops it and answers when nothing is left. 409 `software.noJob` |
+| `POST /software/rollback` | `{ id }` | Back to `previous`; the version left is skipped. 409 `software.noPrevious` |
+| `POST /software/remove` | `{ id }` | Only what is `mine`. 409 `software.notOurs`, `software.busy`, `software.inUse` |
+| `POST /software/dismiss` | `{ id }` | Forgets how a finished job ended |
+| `POST /software/settings` | `{ keep?, paused? }`, or `{ id, keep?, skip? }` | For all, or for one. `skip`: a version, or `null`. Answers as `GET /software` |
+| `POST /software/check` | | Looks for new versions now, and puts in those of what is kept up to date |
+
+A job: `{ key, id, name, kind, action, method, by, state, wait, from, to, steps, facts, output, cause, params, also, detail, others, kept, queuedAt, startedAt, endedAt }`. `state`: `queued`, `running`, `done`, `failed`, `cancelled`. `wait`: `null`, or why it has not begun: `busy` (`sessions`, `count`: in the middle of a turn), `machine`, `other` (`name`). `steps`: `{ id, state, received, total }` of `node`, `download`, `install`, `check`. `facts`: what was downloaded and run, `{ kind, text or url, from, sha256 or sha512, path, note, checked }`. `kept`: the version that stays after a failure. The event `software` carries `{ job }` as it moves, or `{ changed: true }`. Notices: `software.updated`, `software.updateFailed`.
+
+A start that has to wait for an update is refused with 409 `machine.agentUpdating` `{ name, agent }`.
 
 ## Git
 
@@ -614,6 +635,13 @@ See [crews.md](crews.md).
 | `GET /crews`, `/crews/get`, `/crews/roster` | `id` |
 | `GET /crews/roles`, `/crews/templates` | |
 | `POST /crews/create`, `/update`, `/delete` | crew definition; `{ id }` |
+| `GET /crews/proposals` | What agents propose, newest first. Owner only, as the five below |
+| `POST /crews/proposals/accept` | `{ id, version, crew \| company, assign?, mission?: { title, body, gate?, base? } }` → `{ crew, company, mission, missionError, proposal }`. `409 proposal.changed` when `version` is not the one that waits |
+| `POST /crews/proposals/decline` | `{ id, note? }` |
+| `GET /crews/import`, `POST /crews/import/read` | `project`: agent files found; `{ project, paths, lead? }` → `{ members, source, skipped, notes, added }`, nothing is created |
+| `GET /crews/source` | `id` → `{ files: [{ path, member, format, state: same \| changed \| gone, now? }], at }`. `source: { files: [{ path, member }] }` in create and update links them |
+| `POST /crews/export` | `{ id, project, overwrite? }` → `{ written, exists, dir }` |
+| `GET /capabilities` | What agents can do here; every role |
 | `POST /crews/assign` | `{ crew, project, title, body?, base?, gate? }` or `{ crew, project, task }` |
 | `GET /crews/missions`, `/missions/get`, `/missions/activity` | `crew`, `project`; `id`; `id`, `since`, `limit` |
 | `POST /crews/missions/stop`, `/resume`, `/remove` | `{ id }` |
@@ -697,9 +725,11 @@ See [checks-and-history.md](checks-and-history.md#checks).
 
 | Method and path | Body | Answer |
 |---|---|---|
-| `GET /desktop/update` | | `{desktop: false}` on a server installation. In the desktop application `{desktop, current, enabled, fixed, checking, checkedAt, error, update}`; `fixed`: the environment says off; `error`: `{code, params}` of the last check or null; `update`: null or `{version, notes: {en, …}, page, download, hidden}` when a newer version is known |
-| `POST /desktop/update` | `{enabled?, hide?}`: the daily check on or off; the version not to show again | the same |
+| `GET /desktop/update` | | `{desktop: false}` on a server installation. In the desktop application `{desktop, rev, current, package, enabled, fixed, source, channel, channels, auto: {download, onQuit}, checking, checkedAt, error, update, news}`. `rev` grows: of two, the higher is the newer. `fixed`: why there is nothing to ask (`off`, `badAddress`, `notConfigured`) or null. `error`: `{code, params}` of the last check or null. `update`: null, or what is offered: `{version, notes: {en, …}, date, page, skipped, byHand, size, download, status, ready, progress: {got, total}, failure: {code, detail}, sessions}`; `status` is `available`, `downloading`, `ready` or `failed`; `byHand` says why this copy cannot install it itself (`package`, `noPackage`, `notPackaged`, `tooOld`, `noKey`, `unsigned`); `sessions` is `keep` or `end`. `news`: `{from, version, notes}` after the first start of a new version |
+| `POST /desktop/update` | `{enabled?, channel?, download?, onQuit?, skip?, news?}`: look for new versions; `stable` or `preview`; download by itself; install at Quit; the version to skip, or null; `news: false` once it was read | the same |
 | `POST /desktop/update/check` | | looks now; the same, with `error` when it failed |
+| `POST /desktop/update/download` | | fetches what is offered, or tries again after a failure; does not wait for the end |
+| `GET /updates/<channel>/latest.json`, `GET /updates/releases/<version>/<file>` | | with `GHOSTDEV_UPDATES_DIR`, on any server: the update folder, for everybody and outside `/api`. `HEAD` and `Range` work |
 
 | `GET /setup?refresh=1` | | What the setup page shows: `{desktop, platform, done, show, folder, writable, unsigned, git: {ok, version, page, command}, shell: {choosable, fixed, shells, default, better}}`. `show`: the page should open by itself (desktop application, not done, no project or workspace). `refresh` looks for shells and Git again, also for a Git installed while ghostdev runs |
 | `POST /setup` | `{shell?, done?}`: the default shell of new terminals; the page need not open by itself again | the same |
@@ -707,7 +737,7 @@ See [checks-and-history.md](checks-and-history.md#checks).
 
 Refusals of `/setup`: `setup.shellFixed` (the environment sets the shell), `setup.noShell`, `setup.badValue`, `setup.badName`, `setup.folderExists`, `setup.folderDenied`, `folder.outside`, `files.readOnly`.
 
-Owner only. Refusals: 409 `desktopUpdate.notDesktop`, `desktopUpdate.fixed`, `desktopUpdate.off`; 400 `desktopUpdate.badValue`. The event `desktop-update` carries the same object. What is read, and how to publish it: [desktop-plan.md](desktop-plan.md#update-notice).
+Owner only. Refusals: 409 `desktopUpdate.notDesktop`, `desktopUpdate.fixed`, `desktopUpdate.off`, `desktopUpdate.notConfigured`, `desktopUpdate.nothing`; 400 `desktopUpdate.badValue`. Installing is not in the API: the application does it, asked by its own window. The event `desktop-update` carries the same object. What is read, and how to publish it: [desktop-updates.md](desktop-updates.md).
 
 ## Push notifications
 

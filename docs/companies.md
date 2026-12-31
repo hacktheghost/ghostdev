@@ -22,6 +22,10 @@ A new company is **paused**. Nothing runs until you start it.
 
 In the sidebar everything a company makes is under **Companies**: the company, its cycle, the chief and the missions of that cycle, with earlier cycles behind one line. Nothing of it is among your workspaces. A plan that waits for you and an objective said to be reached are counted on the heading, also while it is closed.
 
+### Proposed by an agent
+
+`ghostdev company propose --file company.yaml` files a proposal: name, purpose, crews with their members, chief, departments and objectives. It appears on top of **Crews** and opens in the company form, under the rules of a proposed crew ([crews.md](crews.md#a-crew-proposed-by-an-agent)). It cannot ask for its brakes: rhythm, autonomy, budget and quiet hours are the defaults until you change them, and the company is created **paused**.
+
 ## The cycle
 
 1. **Briefing.** The server gives the chief the objectives, what each department did since the last cycle, open and failed missions, what you told it, and the budget left.

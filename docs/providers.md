@@ -77,7 +77,36 @@ A session of a provider has a folder of its own, `~/.ghostdev/providers/<id>/<cl
 
 The other side of that: your own `~/.claude` (its `CLAUDE.md`, skills, MCP servers and settings) does not apply there. A project's does, and so do the servers of the [MCP hub](mcp-hub.md).
 
-Claude Code asks once, in that folder, to accept the mode that runs without permission. ghostdev does not accept it for you.
+## Permission modes
+
+| Chosen | Claude Code on a provider | Qwen Code |
+|---|---|---|
+| Ask before editing (`manual`) | `manual` | `default` |
+| Edit without asking (`auto`) | **`acceptEdits`**, not auto mode | `auto-edit` |
+| Skip all permission checks (`yolo`) | the same, after you accept it once | `yolo` |
+
+**Auto mode needs a Claude model.** Before a command, Claude Code's auto mode asks a model whether it is safe. On another service those requests go to that service and are paid with your key, and Claude Code **stops sending them on February 16, 2027 at 18:00 UTC**. After that, what they allowed is asked for, or denied where nobody can be asked. The free check that replaces them needs a Claude model and a service that passes the `anthropic-beta` header, the `safeguards` field and its results through ([Claude Code's page](https://code.claude.com/docs/en/auto-mode-classifier-billing), read on 2026-12-31).
+
+So `auto` on a provider is accept edits: edits go ahead, and commands that change something ask you. It is what the mode is called in the interface, what it already is in Qwen Code, and it behaves the same before and after that date. ghostdev also starts those sessions with Claude Code's own setting `permissions.disableAutoMode`, so neither Shift+Tab nor an answer to a dialog leads into auto mode. The interface says so beside the mode, and in **What does not work with it**. A crew member that has to run commands with nobody there needs an agent with a Claude account, or `yolo` in a place where that is acceptable.
+
+The catalog can mark a preset as passing the check through (`serverChecks`); then, with only Claude models in its list, `auto` is auto mode again. None is marked: DeepSeek documents that it ignores the header, and the pages of the others do not say.
+
+Sessions that were already running in auto mode when ghostdev was updated stay in it until they are started again. Their safety requests are in the bill of ghostdev only once the session ends, because Claude Code writes them in its totals and not in the conversation (seen with 2.1.358 against a stand-in).
+
+**`yolo`:** Claude Code asks once, in the provider's folder, to accept the mode that runs without permission. ghostdev does not accept it for you: the first session waits, and shows that it needs you.
+
+### Notices that stop the CLI
+
+Sometimes a CLI stops at a notice until a key is pressed: new terms, a warning, a change of billing. No hook reports it. ghostdev looks at the screen of a working Claude Code session every five seconds, and of the other CLIs when they stand still. When it finds one, the session **needs you**, with the words of the notice in its details, in the chat view and in the inbox.
+
+Who answers:
+
+| | A notice that ghostdev knows | Any other notice or acceptance |
+|---|---|---|
+| A session you started | you | you |
+| A provider's agent in a crew, a company or an automation | ghostdev presses Enter and tells you in the inbox | you |
+
+A notice is known when a person read it in full and "continue" changes nothing. The list is `KNOWN` in `server/lib/blocking-notice.js`. It has one entry, the notice about auto mode, and it holds only until the date above. ghostdev presses Enter twice at most, and after that it waits for you. It compares the words that say what happens, so a notice with other consequences is not a known one. **Test the connection** starts no CLI and cannot stop at a notice.
 
 ## What DeepSeek's endpoint leaves out
 

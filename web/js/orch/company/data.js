@@ -11,7 +11,7 @@ export const companies = new Map();
 export const status = { state: 'loading', error: null };
 export const sorted = () => [...companies.values()].sort((a, b) => a.createdAt - b.createdAt);
 
-function put(company) {
+export function put(company) {
   companies.set(company.id, company);
   events.emit('companies', company.id);
   return company;

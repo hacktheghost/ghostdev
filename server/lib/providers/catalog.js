@@ -16,6 +16,8 @@
 //   limits      what its endpoint ignores or refuses of what the CLI could use: codes the interface
 //               translates; docs/providers.md explains each
 //   env         more variables its documentation asks for, per driver
+//   serverChecks  whether it passes Claude Code's server-side auto mode check through (auto-mode.js):
+//               true only where its documentation says so; null is not known, and counts as no
 //   local       a program on the user's own machine: no key needed, nothing to pay
 const { HttpError } = require('../http');
 
@@ -38,6 +40,7 @@ const PRESETS = [
     aliases: [['claude-opus', 'deepseek-v4-pro'], ['claude', 'deepseek-flash'], ['deepseek-v4-flash', 'deepseek-flash']],
     balance: { path: '/user/balance', base: 'openai', kind: 'deepseek' },
     limits: ['mcpServers', 'cacheControl', 'toolChoice', 'imagesByModel'],
+    serverChecks: false, // its Anthropic API ignores the anthropic-beta header the check travels with (read on 2026-12-31)
     test: { thinking: { type: 'disabled' } }, caps: { day: 2, month: 30 }, lowBalance: 2
   },
   {
@@ -72,7 +75,7 @@ const PRESETS = [
     api: { anthropic: 'http://localhost:1234', openai: 'http://localhost:1234/v1' }, token: 'lmstudio', env: { claude: { CLAUDE_CODE_ATTRIBUTION_HEADER: '0' } }, models: [], model: null, limits: ['localContext']
   },
   { id: 'other', name: 'Other', mark: null, checked: null, docs: null, pricing: null, keys: null, topUp: null, privacy: null, country: null, api: { anthropic: null, openai: null }, models: [], model: null, limits: ['unknownLimits'] }
-].map((p) => Object.assign({ readOn: p.checked ? READ_ON : null, roles: {}, effort: null, compactWindow: null, peak: null, aliases: [], balance: null, env: {}, test: {}, token: null, local: false, caps: { day: null, month: null }, lowBalance: null }, p));
+].map((p) => Object.assign({ readOn: p.checked ? READ_ON : null, roles: {}, effort: null, compactWindow: null, peak: null, aliases: [], balance: null, env: {}, test: {}, token: null, serverChecks: null, local: false, caps: { day: null, month: null }, lowBalance: null }, p));
 
 const presetOf = (id) => PRESETS.find((p) => p.id === id) || null;
 

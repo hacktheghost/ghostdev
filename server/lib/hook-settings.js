@@ -7,7 +7,8 @@ const { logLimited } = require('./util');
 const { HttpError } = require('./http');
 const { checkName } = require('./terminal');
 const { WIN_DEVICE } = require('./paths');
-const { READ_COMMANDS, EXACT_READ_COMMANDS, CREW_COMMANDS } = require('./agent-access');
+const { READ_COMMANDS, FREE_COMMANDS, EXACT_READ_COMMANDS, CREW_COMMANDS } = require('./agent-access');
+const { tools } = require('./capabilities');
 
 // SessionStart does not support http hooks, so it posts through bin/ghostdev-hook.
 const HTTP_EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest',
@@ -106,7 +107,8 @@ function createHookSettings({ cfg, baseUrl, platform = process.platform }) {
   const rules = (commands) => commands.flatMap((c) => [`Bash(ghostdev ${c})`, `Bash(ghostdev ${c}:*)`]);
 
   // `cwd` is where Claude will start: its project settings are chained into the status line.
-  async function write({ session, token, workspaceId }, cwd) {
+  // `more`: settings of the agent itself, such as a model provider's (providers/index.js).
+  async function write({ session, token, workspaceId }, cwd, more = null) {
     // Validate here too: `session` is interpolated unquoted into Windows hook commands.
     checkName(session);
     const win = platform === 'win32';
@@ -129,9 +131,11 @@ function createHookSettings({ cfg, baseUrl, platform = process.platform }) {
       hooks.SessionStart = [{ hooks: [{ type: 'command', command: command(hookBin, 'ghostdev-hook', f.hook), timeout: 5 }] }];
     } else logLimited('hook', 'bin/ghostdev-hook not found: the start of a session will not be reported');
     for (const event of HTTP_EVENTS) hooks[event] = [{ hooks: [{ type: 'http', url, headers, timeout: 5 }] }];
-    const allow = [...new Set(rules(READ_COMMANDS)
-      .concat(EXACT_READ_COMMANDS.map((c) => `Bash(ghostdev ${c})`), inCrew(workspaceId) ? rules(CREW_COMMANDS) : [], rules(extraFor(workspaceId))))];
-    const settings = { hooks, permissions: { allow } };
+    const free = [...READ_COMMANDS, ...FREE_COMMANDS, ...(inCrew(workspaceId) ? CREW_COMMANDS : []), ...extraFor(workspaceId)];
+    // The tool of a command that runs without asking does too (modules/mcp-hub/own-tools.js).
+    const freeTools = tools.filter((t) => t.commands.every((c) => free.includes(c) || EXACT_READ_COMMANDS.includes(c))).map((t) => `mcp__ghostdev__${t.name}`);
+    const allow = [...new Set(rules(free).concat(EXACT_READ_COMMANDS.map((c) => `Bash(ghostdev ${c})`), freeTools))];
+    const settings = Object.assign({}, more, { hooks, permissions: Object.assign({}, more && more.permissions, { allow }) });
 
     const bin = win ? (cfg.env.GHOSTDEV_STATUSLINE_BIN || 'ghostdev-statusline') : await findBin('ghostdev-statusline', cfg.env.GHOSTDEV_STATUSLINE_BIN);
     if (bin) {

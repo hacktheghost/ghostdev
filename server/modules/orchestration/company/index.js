@@ -940,6 +940,7 @@ function createCompanies(ctx, options = {}) {
 
   if (app.access) app.access.provide('company', (id, view) => { const c = companies.get(id); return !!c && c.projects.length > 0 && c.projects.every(view.project); });
   app.quietFinish.add((ws) => isChief(ws));
+  app.unattended.add((ws) => isChief(ws));
   app.agents.allowCommands((ws) => {
     const m = missions.all().find((x) => x.company && x.company.chief && missions.isOpen(x) && missions.entryOf(x, ws));
     const crew = m && crews.peek(m.crew);

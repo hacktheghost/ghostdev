@@ -6,14 +6,17 @@
  *
  * The page that uses it shows by itself only in the desktop application, and only until it was
  * finished or there is a project; anywhere else it opens from the palette and the settings.
- * Nothing is installed from here: the answer names the command and the page of the maker.
+ * Nothing is installed from here: that is lib/software (GET /software), which the page asks for the
+ * agents, PowerShell 7 and Git. What this names, the command and the page of the maker, is the
+ * last resort.
  */
 const fsp = require('fs').promises;
 const os = require('os');
 const P = require('path');
 const { envGet, which } = require('../lib/exec');
 const { allows } = require('../lib/roots');
-const { createShellRegistry } = require('../lib/shells');
+const { createShellRegistry, channelOf } = require('../lib/shells');
+const { ownTool } = require('../lib/agent-setup/own-tools');
 
 const GIT = {
   page: { win32: 'https://git-scm.com/downloads/win', darwin: 'https://git-scm.com/downloads/mac', linux: 'https://git-scm.com/downloads/linux' },
@@ -42,6 +45,17 @@ function addToPath(env, dir) {
   const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
   env[key] = env[key] ? `${env[key]};${dir}` : dir;
 }
+// ghostdev's own Git (lib/software), in front of the PATH; the folder of an earlier version goes.
+function useOwnGit(env, cfg, file) {
+  const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+  const root = P.join(cfg.stateDir || '', 'tools', 'managed', 'git').toLowerCase();
+  const dirs = String(env[key] || '').split(';').filter(Boolean);
+  const kept = dirs.filter((dir) => !cfg.stateDir || !dir.toLowerCase().startsWith(root));
+  const next = (file ? [P.dirname(file), ...kept] : kept).join(';');
+  if (next === dirs.join(';')) return false;
+  env[key] = next;
+  return true;
+}
 
 // A name for a folder that every system takes.
 function folderName(input) {
@@ -58,7 +72,7 @@ exports.register = (app, options = {}) => {
   const platform = options.platform || process.platform;
   const isFile = options.isFile || ((path) => fsp.stat(path).then((st) => st.isFile(), () => false));
   const isDir = (path) => fsp.stat(path).then((st) => st.isDirectory(), () => false);
-  const shells = options.shells || createShellRegistry({ env });
+  const shells = options.shells || createShellRegistry({ env, resolvePath: app.resolvePath, stateDir: cfg.stateDir });
   const refuse = (status, message, code, params = {}) => new app.HttpError(status, message, { code, params });
 
   const saved = () => app.store.get('setup') || {}; // { done, shell }
@@ -74,6 +88,8 @@ exports.register = (app, options = {}) => {
 
   async function git() {
     const found = { page: GIT.page[platform] || GIT.page.linux, command: GIT.command[platform] || null };
+    const own = platform === 'win32' ? ownTool(cfg, 'git', platform) : null;
+    if (platform === 'win32' && useOwnGit(env, cfg, own) && app.resolvePath.invalidate) app.resolvePath.invalidate();
     if (platform === 'win32' && !await which('git', envGet(env, 'PATH') || '', { platform, pathExt: envGet(env, 'PATHEXT') })) {
       for (const dir of gitFolders(env)) {
         if (!await isFile(P.win32.join(dir, 'git.exe'))) continue;
@@ -85,16 +101,23 @@ exports.register = (app, options = {}) => {
     try {
       const { stdout, code } = await app.exec('git', ['--version'], { timeout: 8000 });
       const version = (/(\d+\.\d+(?:\.\d+)?)/.exec(stdout) || [])[1];
-      return { ...found, ok: code === 0 && !!version, version: version || null };
+      return { ...found, ok: code === 0 && !!version, version: version || null, own: !!own };
     } catch (e) { return { ...found, ok: false, version: null }; }
   }
 
   async function shell(refresh) {
     if (refresh && shells.invalidate) shells.invalidate();
     const { shells: list, default: chosen } = await shells();
-    const missing = platform === 'win32' && !list.some((s) => s.id === 'pwsh');
+    const win = platform === 'win32';
+    const missing = win && !list.some((s) => s.id === 'pwsh');
+    const owned = shells.owned ? shells.owned() : {};
+    // by: 'windows' (comes with it and is updated by it), or how it got here (lib/shells.js, channelOf).
+    const row = async ({ id, name, file }) => (!win ? { id, name } : {
+      id, name, file, by: ['powershell', 'cmd'].includes(id) ? 'windows' : ['pwsh', 'gitbash'].includes(id) ? channelOf(id, file, env, owned[id]) : null,
+      version: id === 'pwsh' && shells.versionOf ? await shells.versionOf(file) : null, recommended: id === 'pwsh'
+    });
     return {
-      choosable: choosable && !fixed, fixed, shells: list.map(({ id, name }) => ({ id, name })), default: chosen.id,
+      choosable: choosable && !fixed, fixed, shells: await Promise.all(list.map(row)), default: chosen.id,
       better: missing ? { id: 'pwsh', name: 'PowerShell 7', ...PWSH } : null
     };
   }

@@ -36,7 +36,7 @@ Each push is one HTTPS `POST` from the ghostdev server to the endpoint URL the b
 
 | Field | Content |
 |---|---|
-| `kind` | The notice code, such as `session.approval`, `session.question`, `session.error`, `session.finished`, or `summary`, `test` |
+| `kind` | The notice code, such as `session.approval`, `session.question`, `session.notice`, `session.error`, `session.finished`, or `summary`, `test` |
 | `level` | `attention`, `error` or `info` |
 | `name` | The workspace name, or the session name of a loose session |
 | `session`, `workspaceId` | Which session to open when the notification is clicked |

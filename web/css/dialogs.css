@@ -24,7 +24,7 @@
 /* Why an agent is not offered for installation: a line of its own under the row. */
 .agent .agent-superseded-note { flex: 1 0 100%; order: 3; }
 /* Narrow: the name on its own line, what there is to know and do about it below. */
-@media (max-width: 480px) { .agent .repo-text { flex-basis: 100%; } .agent .agent-setup-btn { order: 2; margin-left: auto; } }
+@media (max-width: 480px) { .agent .repo-text { flex-basis: 100%; } .agent .agent-setup-btn { order: 2; margin-left: auto; } .agent .sw-more { order: 2; margin-left: auto; } .agent .agent-setup-btn ~ .sw-more { margin-left: 0; } }
 .agent-foot { display: flex; flex-wrap: wrap; gap: 8px; }
 .agent-setup-command { margin: 0; padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .agent-form { display: flex; flex-direction: column; gap: 12px; }

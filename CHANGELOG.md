@@ -4,20 +4,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [3.0.0] - 2026-12-28 (unreleased)
 
-ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-to-v3.md](docs/upgrading-v2-to-v3.md) before upgrading. The [README](README.md#status-of-the-features) says what of each feature was tried and what was not. Real phones, Safari and Firefox have not been tested, and the Docker image has not been built.
+ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-to-v3.md](docs/upgrading-v2-to-v3.md) before upgrading. [docs/status.md](docs/status.md) says what of each feature was tried and what was not. Real phones, Safari and Firefox have not been tested, and the Docker image has not been built.
 
 ### Added
 
+- Agents are installed by ghostdev itself: one confirmation that says what is downloaded, from whom and where it goes, then the steps with their progress, the exact commands and checksums under Details, a Cancel that leaves nothing behind, and at the end the version and the sign-in, or the cause of the failure with a way out. No terminal and no administrator. It then keeps them up to date once a day, never in the middle of an agent's turn, keeps the version before and goes back by itself when a new one does not start; with "Update now", "Skip this version", "Go back", a pause for all and a history. On Windows the same for PowerShell 7 and Git, on the setup page too. From a terminal: `ghostdev agents`. Tested with stand-ins; no real package was installed ([docs/software.md](docs/software.md)).
+- PowerShell 7 is found on Windows also when it came from winget or the Microsoft Store, and shown with its version and as the recommended shell.
+- Agents propose crews and companies: "put together a team for this project" ends in a proposal you read, change and accept, with a first mission if you like, or decline with a note. What it asks for beyond its own permissions is shown and not granted. **Design a crew for this project** starts that request ([docs/crews.md](docs/crews.md#a-crew-proposed-by-an-agent)).
+- Crews from the agent files of Claude Code, Codex, Qwen Code, Antigravity, Gemini CLI, Copilot, opencode and Kiro, which say when their files changed, and any crew written back as Claude Code agents.
+- Agents are told what ghostdev lets them do, without you explaining it: one catalogue makes the help, the skill, `ghostdev capabilities`, native MCP tools and **Settings > What agents can do**. How much each CLI gets differs, and is written down ([docs/agent-cli.md](docs/agent-cli.md#what-each-agent-knows-from-the-start)). Not yet tried with the real CLIs.
 - About ghostdev, in Settings and in the command palette: versions, publisher, what is new, the licences of everything ghostdev carries, and **Report a problem**, which prepares a text without projects, paths or settings and sends nothing. Who publishes ghostdev is one file ([docs/publisher.md](docs/publisher.md)). With a security policy, a support page, a list of [everything that leaves the machine](docs/legal/data-flows.md) and drafts of terms and privacy, which are not in force.
 - Companies of agents: crews as departments with standing objectives, and a chief that plans what each does next on the rhythm you set. It proposes and you approve, or it acts within limits. Caps on missions and agents, ceilings per AI service read from the usage meters and provider caps, quiet hours, pause, and a switch that stops everything; without a usage reading it waits. Three templates, a page with chart, objectives, plan, budget and cycles, a report per cycle and a weekly one, and `ghostdev company`. Paused until you start it. Tested with stand-in agents only ([docs/companies.md](docs/companies.md)).
 - Model providers: DeepSeek, Kimi, Z.ai, OpenRouter, Ollama, LM Studio or any address compatible with Anthropic or OpenAI, added in three steps in **Settings > Model providers** and then an agent like the others, driven by Claude Code or Qwen Code in a folder apart from your own account. With the balance the provider reports, tokens and cost counted by ghostdev, a daily and a monthly cap that stops new sessions, low-balance notices, a chart, CSV and `ghostdev providers`. Tested against a stand-in only, never against a real provider ([docs/providers.md](docs/providers.md)).
+- Agents of a model provider do not use Claude Code's auto mode, which needs a Claude model and stops working elsewhere on February 16, 2027: their "edit without asking" is accept edits, and the interface says so ([providers.md](docs/providers.md#permission-modes)).
+- A notice that stops an agent's CLI until a key is pressed shows as a session that needs you, with its words. In crews, companies and automations on a provider, ghostdev passes the ones it knows and tells you; every other one waits ([providers.md](docs/providers.md#notices-that-stop-the-cli)).
 - MCP hub: MCP servers written down once in Settings reach the sessions of the projects you choose, whatever the agent. A tool that changes something waits for your yes ([mcp-hub.md](docs/mcp-hub.md)).
 - Resource guard: ghostdev measures memory, load, swap, pressure and disk, starts nothing new that does not fit (with "Start anyway"), tells crew leads, gives way to what you type, and in an emergency pauses missions and freezes agents until there is room, without losing work. `ghostdev run-heavy` gives builds, test suites and browsers of all agents one turn at a time. A Machine panel, its level in the top bar, incidents with what was done, and the last readings after a crash. The units ask the kernel to spare the server and the terminals; `install.sh --agent-limits` adds a memory limit per agent. Tested with made-up readings, not under real pressure ([docs/machine-guard.md](docs/machine-guard.md)).
 - Desktop application for Linux: `.deb`, `.rpm` and AppImage (x86-64), built in CI, with their own Node and session host, and sessions that outlive the window. Not yet used on a real desktop ([desktop/README.md](desktop/README.md#linux)).
 - Windows installer with its own pages in English, Spanish, Portuguese and French: update in place, options for the desktop shortcut, the start with Windows and the `ghostdev` command in PATH, and an uninstaller that asks about your data and never removes worktrees. It is not signed, and says so. Not yet seen on Windows ([desktop/README.md](desktop/README.md#the-windows-installer)).
 - First run of the desktop application: one page takes a new user from a folder to a first session, finds or helps to install an agent and Git, and offers the shell, PowerShell on Windows. The start page names its steps, and a failed start says what to try. The window remembers its size and place.
 - Linux packages: menu entry in four languages, icons in every size and an AppStream entry.
-- The desktop application says when there is a newer version, with a link to it; it installs nothing. It reads one public file a day and sends nothing about you; Settings, About turns it off (`GHOSTDEV_UPDATE_URL`, [docs/desktop-plan.md](docs/desktop-plan.md#update-notice)).
+- The desktop application updates itself: it finds a new version on an update server of ours, downloads and checks it in the background, and installs it when you press **Update and restart**, or when you quit if you choose so, while agents and terminals go on. With what is new, "Later", "Skip this version", stable and preview channels, and a reason and a way out when it fails. Every package needs the signature of a key compiled into the application. The server is a folder that any web server or ghostdev itself can hand out (`GHOSTDEV_UPDATES_DIR`), with a script that fills it, gradual releases and a stop. It waits for a signing key and an address; not yet tried on a real computer ([docs/desktop-updates.md](docs/desktop-updates.md)).
+- A newer Windows installer over an older version is one click: settings, shortcuts and running sessions stay. Every desktop build now has the version of its tag; before, all previews were 0.1.0.
 - Sessions after a reboot: tabs stay in place as stopped, and each session, or all, can be resumed: agents with their own conversation where the CLI allows it, shells in their last folder. Also when tmux or the session host ends while the server runs. A setting resumes everything at startup, another puts idle Claude Code and Codex agents to sleep; both are off by default (`docs/resume.md`, `GHOSTDEV_RESTORE_SESSIONS=off|ask|auto`, `/sessions/restore`).
 - Projects and workspaces: one git worktree and branch per task, with archive, restore and delete, a setup command and `.worktreeinclude`.
 - Allowed folders: projects, workspaces and the file explorer can use folders outside `GHOSTDEV_FILES_ROOT`, set with `GHOSTDEV_EXTRA_ROOTS` or allowed in the interface after showing what that grants. Add project explains a refused path and offers to allow the folder, open it without git, or run `git init` ([docs/SECURITY.md](docs/SECURITY.md#allowed-folders)).
@@ -70,6 +78,7 @@ ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-t
 
 - Each thing in its own place in the sidebar: Workspaces is what you made, Sessions the plain terminals, Missions what crews make and Companies what companies make, each with its count, what needs you (also while closed), its own filter and its own archive. The filter box searches all of them; the command palette, all sessions, the overview and the inbox follow the same rule; a workspace says which mission or company it is part of, one click away. An agent's workspace can be kept among yours. See [docs/workspaces.md](docs/workspaces.md#whose-things-are-where).
 - With no tab open there is a start page. ghostdev no longer makes a session called `main` by itself, nor again after you closed it; `ghostdev-ttyd session` without a name is refused.
+- The README is shorter and also in Spanish. What it said moved to [docs/using.md](docs/using.md) and [docs/status.md](docs/status.md), and [docs/README.md](docs/README.md) lists every guide in the order a newcomer needs them.
 - Settings are a dialog with sections, a search field and a page per section on phones, instead of one long popover. The command palette opens a section or a single setting by name. A module adds a section with one `registerSection` call (`web/js/settings/surface.js`).
 - The side panel's tabs have icons and never scroll out of sight: when the names do not fit, the open panel keeps its name, and a menu lists all of them. The order is fixed, and a right click changes it.
 - The top bar folds what does not fit, in order: the host's meters, this machine's meters (one trouble indicator for both), the service meters (one button with the limit that will stop you first, and a panel with all), the machine's name. The search field keeps 300 px.
@@ -81,15 +90,15 @@ ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-t
 - Docker has a second volume for state and publishes a preview port.
 - Windows, with the desktop application: a check, a stopped git hook or an MCP server of the hub no longer leaves processes behind. They run in a Job Object through the new `ghostdev-host exec`, and end with it on completion, cancel, time limit and server stop. A server run by Node alone keeps `taskkill`, which misses what a finished program left ([desktop/README.md](desktop/README.md#commands-the-server-runs-on-windows)).
 
-### Security
-
-- `ghostdev-stats.service` no longer sets `NoNewPrivileges`, `RestrictSUIDSGID`, `SystemCallArchitectures` or `RestrictAddressFamilies`, so that terminals it starts behave as normal shells. Details in [docs/SECURITY.md](docs/SECURITY.md).
-- Agent routes are authenticated by per-session tokens. Browser routes still have no authentication of their own: keep the app behind an authenticating proxy.
-
 ### Fixed
 
 - A tab whose session had ended made it anew when the page was loaded or looked at again.
 - An idle agent without hooks could count as busy for four seconds, and its idle time start over, when its screen was read together with others.
+
+### Security
+
+- `ghostdev-stats.service` no longer sets `NoNewPrivileges`, `RestrictSUIDSGID`, `SystemCallArchitectures` or `RestrictAddressFamilies`, so that terminals it starts behave as normal shells. Details in [docs/SECURITY.md](docs/SECURITY.md).
+- Agent routes are authenticated by per-session tokens. Browser routes still have no authentication of their own: keep the app behind an authenticating proxy.
 
 ## [2.0.0] - 2026-12-28
 
@@ -162,6 +171,6 @@ First release.
 - Interface in English, Spanish, Portuguese and French.
 - Docker image and native installer.
 
-[3.0.0]: https://github.com/hacktheghost/ghostdev/commits/v3
+[3.0.0]: https://github.com/hacktheghost/ghostdev/compare/0bb8e89...main
 [2.0.0]: https://github.com/hacktheghost/ghostdev/commit/0bb8e89
 [1.0.0]: https://github.com/hacktheghost/ghostdev/commit/a9f5332

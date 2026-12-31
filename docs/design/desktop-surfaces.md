@@ -2,7 +2,7 @@
 
 **Status: specification, partly built.** The first run exists as the setup page (`web/js/setup`, `web/css/setup.css`) and differs from section 1 in one thing that matters: it does not ask for a general projects folder and stop there, it takes a project folder and an agent, and ends in a running session. Its answer of `GET /api/setup` is the one in [api.md](../api.md#desktop-application), not the one sketched below, and installing and signing in to an agent use the pages that already existed. The default shell is chosen there. The update notice is built too. The rest is not. This document covers what only the desktop app has: the first run, the shell picker, the tray, native notifications, the update notice, and the top bar when there is no browser around it. Everything else is the same web interface.
 
-It builds on `docs/adr/0001-desktop-app.md` and `docs/desktop-plan.md`: one host process owns the sessions, the window can close while agents keep working, the interface talks to the native side through a small bridge (`window.ghostdevShell`), and PowerShell is the default shell. Those two documents, as committed on this branch, recommend Electron; the task brief for this specification states the owner chose Tauri 2 with a terminal host in Rust. **The design does not depend on which one it is**: it needs a bridge with the calls listed in [What the bridge and the API must provide](#what-the-bridge-and-the-api-must-provide), and one behaviour differs by shell, noted in [Top bar](#top-bar-without-a-browser).
+It builds on `docs/adr/0001-desktop-app.md` and `docs/desktop-plan.md`: one host process owns the sessions, the window can close while agents keep working, the interface talks to the native side through a small bridge (`window.ghostdevShell`), and PowerShell is the default shell. Those two documents, as committed on this branch, recommend Electron; the task brief for this specification states the owner chose Tauri 2 with a terminal host in Rust. **The design does not depend on which one it is**: it needs a bridge with the calls listed in [What the bridge and the API must provide](#what-the-bridge-and-the-api-must-provide), and one behaviour differs by shell, noted in [Top bar](#6-top-bar-without-a-browser).
 
 ## Who uses it and what goes wrong without it
 
@@ -389,7 +389,7 @@ States: notifications turned off for ghostdev in Windows Settings → the row sh
 
 ## 5. Update notice
 
-> **Built so far:** a notice, not an updater. The chip says "Update available" and its popover links to the download; nothing is downloaded or installed by the application, because updates have no signing key yet ([plan](../desktop-plan.md#update-notice)). The rest of this section describes the updater.
+> **Built:** all of it, with small differences; what it does is in [desktop-updates.md](../desktop-updates.md).
 
 The app checks at start and every 6 hours, downloads in the background, and installs only when the app restarts. It never restarts by itself.
 

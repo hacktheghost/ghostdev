@@ -57,6 +57,6 @@
   <!-- <screenshots> is left out on purpose: it needs addresses of published pictures, and there
        are none yet. Software centres show the entry without them. -->
   <releases>
-    <release version="0.1.0" type="development" date="2026-12-31"/>
+    <release version="0.1.0~dev" type="development" date="2026-12-31"/>
   </releases>
 </component>

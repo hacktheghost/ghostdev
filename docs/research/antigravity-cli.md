@@ -97,7 +97,7 @@ Checked on 2026-12-29 in isolated temporary `HOME` directories without sending p
 
 ## Conversations and transcripts on disk (run and seen)
 
-Checked across 25 saved conversations on this machine and five small probe runs (`342b19cd-c70f-4485-9a43-7aa7be528392`) in a throwaway folder (`/tmp/gd-agy-throwaway`, removed afterwards).
+Checked across 25 saved conversations and five small probe runs in a throwaway folder (`/tmp/gd-agy-throwaway`, removed afterwards).
 
 ### Where conversations live
 

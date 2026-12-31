@@ -91,8 +91,8 @@ for (const width of widths) {
   const phone = Number(width) <= 480;
   const top = join(realpathSync(work), `opt-${width}`);
   const dir = (...parts) => { const path = join(top, ...parts); mkdirSync(path, { recursive: true }); return path; };
-  const plain = dir('colibri'), shop = dir('shop'), shut = dir('private');
-  dir('colibri', 'site'); dir('colibri', 'agent', 'tools'); dir('.cache'); dir('empty');
+  const plain = dir('cobalt'), shop = dir('shop'), shut = dir('private');
+  dir('cobalt', 'site'); dir('cobalt', 'agent', 'tools'); dir('.cache'); dir('empty');
   for (let i = 1; i <= 620; i++) dir('many', `job-${String(i).padStart(3, '0')}`);
   writeFileSync(join(top, 'empty', 'notes.txt'), '');
   symlinkSync(plain, join(top, 'latest'));
@@ -101,7 +101,7 @@ for (const width of widths) {
   git(shop, 'add', '-A');
   git(shop, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'first');
   chmodSync(shut, 0);
-  const listed = ['colibri', 'empty', 'latest', 'many', 'private', 'shop'];
+  const listed = ['cobalt', 'empty', 'latest', 'many', 'private', 'shop'];
 
   // ---- looking around ----
   shot(width, 'looks around: places, marks, no permission, nothing there, hidden ones', [...openFolder, ...at(home), '--wait', row('Música'), ...fits, '--sleep', '300', '--shot', `${out}-home`,
@@ -124,9 +124,9 @@ for (const width of widths) {
   const keys = (...names) => names.flatMap((name) => ['--key', name]);
   shot(width, 'keyboard: filter, arrows, Enter, Backspace, Ctrl+Enter; then allowed and opened', [...openFolder, ...at(home), ...(phone ? ['--click', '#br-filter'] : []),
     ...eventually(`document.activeElement.id === 'br-filter'`, 'the filter to have the keyboard'), ...goTo(top), '--click', '#br-filter',
-    ...keys('ArrowDown', 'ArrowDown'), ...active('empty'), ...keys('ArrowUp'), ...active('colibri'), ...keys('Enter'), ...at(plain), ...rows(['agent', 'site']),
-    ...keys('ArrowDown', 'ArrowRight'), ...at(join(plain, 'agent')), ...keys('Backspace'), ...at(plain), ...active('agent'), ...keys('Backspace'), ...at(top), ...active('colibri'),
-    '--type', 'coli', ...rows(['colibri']), ...active('colibri'), ...keys('Enter'), ...at(plain), ...keys('Ctrl+Enter'),
+    ...keys('ArrowDown', 'ArrowDown'), ...active('empty'), ...keys('ArrowUp'), ...active('cobalt'), ...keys('Enter'), ...at(plain), ...rows(['agent', 'site']),
+    ...keys('ArrowDown', 'ArrowRight'), ...at(join(plain, 'agent')), ...keys('Backspace'), ...at(plain), ...active('agent'), ...keys('Backspace'), ...at(top), ...active('cobalt'),
+    '--type', 'coba', ...rows(['cobalt']), ...active('cobalt'), ...keys('Enter'), ...at(plain), ...keys('Ctrl+Enter'),
     '--wait', '#root-allow', ...says('.root-facts', plain), '--sleep', '200', '--shot', `${out}-allow`, '--click', '#root-allow',
     '--wait', '#folder-open', '--sleep', '200', '--shot', `${out}-decide`, '--click', '#folder-open', ...noDialog, '--wait', 'iframe.content.terminal.on']);
   const ws = await until(async () => (await api('/workspaces')).find((w) => w.path === plain && w.status === 'ready'));

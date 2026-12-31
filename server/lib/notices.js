@@ -52,8 +52,9 @@ function createNotices({ log, events }) {
 }
 
 // What, if anything, a change from `from` to `to` is worth telling.
-function describe(from, to, asked) {
+function describe(from, to, asked, notice) {
   if (to === 'perms' && from !== 'perms') {
+    if (notice) return { level: 'attention', phrase: 'Shows a notice and waits for you', code: 'session.notice' };
     return asked ? { level: 'attention', phrase: 'Has a question', code: 'session.question' }
       : { level: 'attention', phrase: 'Needs your approval', code: 'session.approval' };
   }
@@ -76,7 +77,9 @@ function createTracker({ announce, onChange = () => {} }) {
     let entry = sessions.get(name);
     if (entry && created && entry.created && entry.created !== created) entry = null; // a new session, same name
     if (!entry) {
-      entry = { state, base: state, since: now, ticks: 1, created: created || 0, waited: state === 'input', lastInput: 0, said: null, finished: false };
+      // A notice on the very first look at a new session is news; one found after a restart is not.
+      const base = seen.notice && created && now - created * 1000 < 60000 ? 'busy' : state;
+      entry = { state, base, since: now, ticks: 1, created: created || 0, waited: state === 'input', lastInput: 0, said: null, finished: false };
       sessions.set(name, entry);
       return entry.since;
     }
@@ -97,7 +100,7 @@ function createTracker({ announce, onChange = () => {} }) {
     entry.base = state;
     const first = state === 'input' && !entry.waited;
     if (state === 'input') entry.waited = true;
-    const what = !quiet && !(first && quietFirst) && describe(from, state, asked);
+    const what = !quiet && !(first && quietFirst) && describe(from, state, asked, seen.notice);
     // Waiting at the prompt after work, as opposed to never started or interrupted. (A turn can
     // also end right after an answered dialog, which is no news to whoever answered it.)
     entry.finished = state === 'input' && ((!!what && what.code === 'session.finished') || (from === 'perms' && (source === 'hooks' || source === 'log') && !quiet));

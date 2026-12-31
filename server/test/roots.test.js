@@ -21,7 +21,7 @@ const code = (res, status, wanted) => {
 const ok = (res) => { assert.strictEqual(res.status, 200, res.text); return res.json; };
 const query = (path) => encodeURIComponent(path);
 
-// A server with `outside` (box.outside, as the owner's /opt/colibri: a plain folder with files).
+// A server with `outside` (box.outside, such as /opt/cobalt: a plain folder with files).
 async function start(t, env = {}, { box = createHarness('gdroots-'), files = true } = {}) {
   const booted = [], boot = box.boot;
   box.boot = async (...args) => { const app = await boot(...args); booted.push(app); return app; };
@@ -29,7 +29,7 @@ async function start(t, env = {}, { box = createHarness('gdroots-'), files = tru
   const app = await box.boot(env);
   if (files) {
     fs.mkdirSync(P.join(box.outside, 'site'));
-    fs.writeFileSync(P.join(box.outside, 'CLAUDE.md'), '# Colibri\n');
+    fs.writeFileSync(P.join(box.outside, 'CLAUDE.md'), '# Cobalt\n');
   }
   return { box, app };
 }
@@ -44,7 +44,7 @@ test('what can never be allowed, on Linux', () => {
   for (const path of ['/srv/ghost/state', '/srv/ghost/state/accounts', '/srv/ghost', '/srv']) assert.strictEqual(why(path), 'root.state', path);
   for (const path of ['/home', '/home/other', '/home/other/code', '/root', '/root/x']) assert.strictEqual(why(path), 'root.otherHome', path);
   for (const path of ['/home/dev/.ssh', '/home/dev/.gnupg/private-keys-v1.d']) assert.strictEqual(why(path), 'root.secrets', path);
-  for (const path of ['/opt', '/opt/colibri', '/srv/www', '/var/www/site', '/mnt/data', '/media/usb', '/run/media/dev/usb', '/home/dev/code', '/home/disk/code', '/usr/local/src/x', '/etcetera', '/usr/src/linux']) assert.strictEqual(why(path), null, path);
+  for (const path of ['/opt', '/opt/cobalt', '/srv/www', '/var/www/site', '/mnt/data', '/media/usb', '/run/media/dev/usb', '/home/dev/code', '/home/disk/code', '/usr/local/src/x', '/etcetera', '/usr/src/linux']) assert.strictEqual(why(path), null, path);
   // Root's own home is its own; a service may work in the home it was given, never in /etc.
   assert.strictEqual(why('/root/code', { homes: ['/root'], uid: 0 }), null);
   assert.strictEqual(why('/var/lib/ghost/code', { homes: ['/var/lib/ghost'] }), null);
@@ -156,9 +156,9 @@ test('GHOSTDEV_EXTRA_ROOTS: a list, with what may not be in it left out and said
 
 test('the owner\'s case: a folder outside, refused with help, allowed, opened as a folder', async (t) => {
   const { box, app } = await start(t);
-  const refused = code(await app.post('/projects/add', { path: `${box.outside}/`, name: 'Colibri' }), 403, 'folder.outside');
+  const refused = code(await app.post('/projects/add', { path: `${box.outside}/`, name: 'Cobalt' }), 403, 'folder.outside');
   assert.deepStrictEqual(refused.params, { path: box.outside, allowed: [box.root] });
-  code(await app.post('/workspaces/create', { projectId: null, name: 'Colibri', path: box.outside }), 403, 'folder.outside');
+  code(await app.post('/workspaces/create', { projectId: null, name: 'Cobalt', path: box.outside }), 403, 'folder.outside');
 
   const seen = ok(await app.post('/roots/check', { path: `${box.outside}/` }));
   assert.deepStrictEqual([seen.path, seen.writable, seen.refused], [box.outside, true, null]);
@@ -172,15 +172,15 @@ test('the owner\'s case: a folder outside, refused with help, allowed, opened as
   assertMode(file, 0o600);
   assertMode(P.dirname(file), 0o700);
 
-  assert.strictEqual(code(await app.post('/projects/add', { path: `${box.outside}/`, name: 'Colibri' }), 400, 'project.notRepo').params.path, box.outside);
-  const ws = await app.status(ok(await app.post('/workspaces/create', { projectId: null, name: 'Colibri', path: `${box.outside}/`, agent: 'fake' })).id, 'ready');
+  assert.strictEqual(code(await app.post('/projects/add', { path: `${box.outside}/`, name: 'Cobalt' }), 400, 'project.notRepo').params.path, box.outside);
+  const ws = await app.status(ok(await app.post('/workspaces/create', { projectId: null, name: 'Cobalt', path: `${box.outside}/`, agent: 'fake' })).id, 'ready');
   assert.deepStrictEqual([ws.kind, ws.path], ['dir', box.outside]);
   assert.strictEqual((await box.fakeReport(ws.sessions[0])).cwd, box.outside);
   const again = code(await app.post('/workspaces/create', { projectId: null, name: 'again', path: box.outside }), 409, 'workspace.inUse');
   assert.strictEqual(again.id, ws.id);
 
   // In use it stays; free, it goes, and what it gave goes with it.
-  assert.deepStrictEqual(code(await app.post('/roots/remove', { id: root.id }), 409, 'root.inUse').params.names, ['Colibri']);
+  assert.deepStrictEqual(code(await app.post('/roots/remove', { id: root.id }), 409, 'root.inUse').params.names, ['Cobalt']);
   ok(await app.post('/workspaces/delete', { id: ws.id }));
   ok(await app.post('/roots/remove', { id: root.id }));
   code(await app.api('GET', `/fs/list?path=${query(`//${root.id}`)}`), 404, 'fs.rootGone');
@@ -192,10 +192,10 @@ test('the owner\'s case: a folder outside, refused with help, allowed, opened as
 test('a plain folder becomes a repository only when asked, and what git refuses is told apart', async (t) => {
   const { box, app } = await start(t);
   await allow(app, box.outside);
-  const project = ok(await app.post('/projects/init', { path: box.outside, name: 'Colibri' }));
-  assert.deepStrictEqual([project.path, project.name, project.defaultBase], [box.outside, 'Colibri', null]);
+  const project = ok(await app.post('/projects/init', { path: box.outside, name: 'Cobalt' }));
+  assert.deepStrictEqual([project.path, project.name, project.defaultBase], [box.outside, 'Cobalt', null]);
   assert.ok(fs.existsSync(P.join(box.outside, '.git')));
-  assert.deepStrictEqual(code(await app.post('/projects/add', { path: box.outside }), 409, 'project.exists').params, { name: 'Colibri' });
+  assert.deepStrictEqual(code(await app.post('/projects/add', { path: box.outside }), 409, 'project.exists').params, { name: 'Cobalt' });
   code(await app.post('/projects/init', { path: P.join(box.outside, 'site') }), 400, 'project.notRoot');
   assert.ok(!fs.existsSync(P.join(box.outside, 'site', '.git')));
   code(await app.post('/workspaces/create', { projectId: project.id, name: 'first' }), 400, 'workspace.noCommits');
@@ -263,7 +263,7 @@ test('files in another root: every operation, links out refused, protected folde
   const top = await list(at());
   assert.deepStrictEqual([top.path, top.atRoot, top.root, top.roots], [at(), true, box.root, [{ id, path: box.outside }]]);
   assert.deepStrictEqual(top.entries.map((e) => e.name), ['site', 'CLAUDE.md']);
-  assert.strictEqual((await app.api('GET', `/fs/read?path=${query(at('CLAUDE.md'))}`)).text, '# Colibri\n');
+  assert.strictEqual((await app.api('GET', `/fs/read?path=${query(at('CLAUDE.md'))}`)).text, '# Cobalt\n');
   ok(await app.post('/fs/mkdir', { path: at(), name: 'new' }));
   ok(await app.post('/fs/create', { path: at('new'), name: 'a.txt' }));
   ok(await app.post('/fs/save', { path: at('new/a.txt'), content: 'hello' }));
@@ -282,10 +282,10 @@ test('files in another root: every operation, links out refused, protected folde
   assert.strictEqual((await list(at('../../..'))).path, at());
   fs.symlinkSync(box.home, P.join(box.outside, 'away'));
   code(await app.api('GET', `/fs/list?path=${query(at('away'))}`), 403, 'fs.outsideRoot');
-  fs.symlinkSync(box.outside, P.join(box.root, 'colibri'));
-  assert.strictEqual((await list('colibri')).entries.find((e) => e.name === 'site').type, 'dir');
+  fs.symlinkSync(box.outside, P.join(box.root, 'cobalt'));
+  assert.strictEqual((await list('cobalt')).entries.find((e) => e.name === 'site').type, 'dir');
   // The link itself goes, never what it leads to.
-  ok(await app.post('/fs/delete', { path: 'colibri' }));
+  ok(await app.post('/fs/delete', { path: 'cobalt' }));
   assert.ok(fs.existsSync(P.join(box.outside, 'CLAUDE.md')));
 });
 
@@ -322,9 +322,9 @@ test('a project outside the main root: found, worktrees in the one place for the
   assert.deepStrictEqual(await app.get('/projects/discover'), []);
   await allow(app, box.outside);
   assert.deepStrictEqual((await app.get('/projects/discover')).map((r) => r.path), [box.outside], 'the list is fresh after a change');
-  const project = ok(await app.post('/projects/add', { path: box.outside, name: 'Colibri' }));
+  const project = ok(await app.post('/projects/add', { path: box.outside, name: 'Cobalt' }));
   const ws = await app.status(ok(await app.post('/workspaces/create', { projectId: project.id, name: 'Fix it', agent: 'fake' })).id, 'ready');
-  assert.strictEqual(ws.path, P.join(app.server.config.worktreesDir, 'colibri', 'fix-it'));
+  assert.strictEqual(ws.path, P.join(app.server.config.worktreesDir, 'cobalt', 'fix-it'));
   assert.ok(ws.path.startsWith(box.root + P.sep), 'inside the main root, so the explorer shows it as ever');
   assert.strictEqual((await box.fakeReport(ws.sessions[0])).cwd, ws.path);
   const main = await app.status(ok(await app.post('/workspaces/create', { projectId: project.id, kind: 'main', agent: 'fake' })).id, 'ready');
@@ -338,7 +338,7 @@ test('a project outside the main root: found, worktrees in the one place for the
   const harness = await app.api('GET', `/harness?project=${project.id}`);
   assert.strictEqual(harness.status, 200, harness.text);
   assert.match(harness.text, /CLAUDE\.md/);
-  assert.deepStrictEqual(code(await app.post('/roots/remove', { id: (await app.get('/roots')).roots[0].id }), 409, 'root.inUse').params.names.sort(), ['Colibri', 'Colibri']);
+  assert.deepStrictEqual(code(await app.post('/roots/remove', { id: (await app.get('/roots')).roots[0].id }), 409, 'root.inUse').params.names.sort(), ['Cobalt', 'Cobalt']);
   ok(await app.post('/workspaces/delete', { id: ws.id, deleteBranch: true }));
   assert.ok(!fs.existsSync(ws.path));
 });

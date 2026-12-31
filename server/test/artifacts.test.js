@@ -261,7 +261,7 @@ test('agent tokens open none of the user\'s routes, and the browser none of the 
 test('with the sign-in on, a link needs no session and gives none', async () => {
   const { id } = (await app.get('/artifacts')).artifacts[0];
   const link = await ctx.ok(app.post('/artifacts/share', { id }));
-  await auth.setPassword(app.server.config.stateDir, { user: 'dani', password: 'correct horse battery', scrypt: { N: 1 << 14 } });
+  await auth.setPassword(app.server.config.stateDir, { user: 'nora', password: 'correct horse battery', scrypt: { N: 1 << 14 } });
   app = await ctx.restart({ GHOSTDEV_AUTH: 'password' });
   try {
     const shared = await visit(link.path);
@@ -278,7 +278,7 @@ test('with the sign-in on, a link needs no session and gives none', async () => 
     assert.strictEqual((await visit(link.path, { method: 'POST' })).status, 401);
 
     // The app's own address for its frame needs no cookie either, and ends with the session.
-    const login = await app.api('POST', '/auth/login', { body: { user: 'dani', password: 'correct horse battery' } });
+    const login = await app.api('POST', '/auth/login', { body: { user: 'nora', password: 'correct horse battery' } });
     const Cookie = String(login.headers['set-cookie'][0]).split(';')[0];
     assert.strictEqual((await app.api('POST', '/artifacts/open', { body: { id } })).status, 401);
     const { path } = (await app.api('POST', '/artifacts/open', { body: { id }, headers: { Cookie } })).json;
@@ -323,6 +323,8 @@ test('the proxies in front let exactly these pages through', () => {
     assert.match(block, /auth_basic off;[^]*access_log off;[^]*proxy_pass http:\/\/127\.0\.0\.1:\$\{\w+\}\/artifacts\/page\/;/, file);
     // Two policies would both apply, and the one of the API runs no script.
     assert.ok(conf.indexOf("~^/api/artifacts/page/ \"frame-ancestors 'self'\"") < conf.indexOf('~^/api(/|$)'), file);
-    assert.strictEqual(conf.split('auth_basic off;').length - 1, 3, `${file}: healthz, peers and pages`);
+    // The update folder leads to its own prefix of the server, which is a 404 unless it is set up.
+    assert.match(/location \^~ \/updates\/ \{([^}]*\}?[^}]*)\}/.exec(conf)[1], /auth_basic off;[^]*proxy_pass http:\/\/127\.0\.0\.1:\$\{\w+\}\/updates\/;/, file);
+    assert.strictEqual(conf.split('auth_basic off;').length - 1, 4, `${file}: healthz, peers, pages and updates`);
   }
 });

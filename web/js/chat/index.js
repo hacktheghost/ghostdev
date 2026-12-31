@@ -78,6 +78,7 @@ function createView(tab) {
   let dismissed = false;
 
   const thread = createThread({
+    blocked: () => !!infoOf(session)?.notice,
     store: chat, agent,
     working: () => status() === 'busy' && !chat.state.pending.length,
     since: () => infoOf(session)?.since || 0,
@@ -128,13 +129,16 @@ function createView(tab) {
     let text = '';
     let action = null;
     if (s.stale) { text = t('chat_loadFailed'); action = h('button', { type: 'button', class: 'btn', text: t('retry'), onclick: () => chat.retry() }); }
-    else if (!dismissed && s.status === 'ready' && unreadable(s.lines, s.steps)) {
+    else if (infoOf(session)?.notice) {
+      text = t('st_notice', { agent: agent() }) + '\n' + infoOf(session).notice.text;
+      action = h('button', { type: 'button', class: 'btn', text: t('chat_showTerminal'), onclick: toTerminal });
+    } else if (!dismissed && s.status === 'ready' && unreadable(s.lines, s.steps)) {
       text = t('chat_unreadable', { agent: agent() });
       action = h('span', {}, h('button', { type: 'button', class: 'btn', text: t('chat_showTerminal'), onclick: toTerminal }),
         h('button', { type: 'button', class: 'btn', text: t('chat_dismiss'), onclick: () => { dismissed = true; paintBanner(); } }));
     }
     banner.hidden = !text;
-    setClass(banner, 'view-banner cv-banner' + (s.stale ? ' error' : ''));
+    setClass(banner, 'view-banner cv-banner' + (s.stale ? ' error' : infoOf(session)?.notice ? ' is-notice' : ''));
     const sig = text + (s.stale ? '!' : '');
     if (banner.dataset.sig !== sig) { banner.dataset.sig = sig; banner.replaceChildren(...(text ? [h('span', { class: 'banner-text', text }), action] : [])); }
   }

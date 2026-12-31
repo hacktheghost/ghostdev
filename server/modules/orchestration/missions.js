@@ -284,6 +284,8 @@ function createMissions(ctx) {
     }
     const lead = crew.members.find((x) => x.lead);
     await app.agents.check(lead.agent, { prompt: 'x', model: lead.model, permission: lead.permission });
+    // A lead whose agent is being updated starts on the new version; past this, roomFor() says why not.
+    if (app.machine.whenFree) await app.machine.whenFree(lead.agent, 90000);
 
     // Everything from here to the workspace being asked for happens at once.
     let task = null;
@@ -391,8 +393,9 @@ function createMissions(ctx) {
       if (!root || root.status === 'done') throw refuse(409, 'mission.done', 'the root task is gone or done', { status: m.status }, { status: m.status });
       return { crew, root };
     };
-    state();
+    const { crew: crew0 } = state();
     await parts.release.quiet(m); // who is being closed is closed before it is started again
+    if (app.machine.whenFree) await app.machine.whenFree((crew0.members.find((x) => x.lead) || {}).agent, 90000);
     const live = await parts.dispatch.liveAgents();
     const { crew, root } = state();
     if (!isOpen(m)) needSlot(crew, m.company);

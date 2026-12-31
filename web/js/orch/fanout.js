@@ -108,7 +108,7 @@ export function openFanout(preset = {}, onCreated = () => {}) {
       const model = h('input', { type: 'text', class: 'mono', 'aria-label': t('or_variantModel', { n }), placeholder: t('modelDefault'), spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off' });
       model.value = v.model || '';
       const modelBox = h('span', { class: 'ag-model-box' }, model);
-      const picker = modelPicker(model, { agent: () => v.agent, label: t('or_variantModel', { n }), onPick: (value) => { v.model = value.trim(); renderPlan(); } });
+      const picker = modelPicker(model, { agent: () => v.agent, mode: () => v.permission, label: t('or_variantModel', { n }), onPick: (value) => { v.model = value.trim(); renderPlan(); } });
       const permission = h('select', { 'aria-label': t('or_variantPermission', { n }) });
       const sync = () => {
         const def = agentDef(v.agent);
@@ -123,7 +123,7 @@ export function openFanout(preset = {}, onCreated = () => {}) {
       const syncLimit = () => showLimitWarning(limit, { agent: v.agent, model: modelBox.hidden ? '' : model.value, pick: (m) => { model.value = v.model = m; syncLimit(); renderPlan(); model.focus(); } });
       agent.addEventListener('change', () => { v.agent = agent.value; sync(); syncLimit(); renderPlan(); });
       model.addEventListener('input', () => { v.model = model.value.trim(); syncLimit(); renderPlan(); });
-      permission.addEventListener('change', () => { v.permission = permission.value; renderPlan(); });
+      permission.addEventListener('change', () => { v.permission = permission.value; picker.tell(); renderPlan(); });
       const remove = iconButton('x', t('or_removeVariant', { n }), () => {
         variants.splice(i, 1);
         renderVariants();

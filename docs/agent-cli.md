@@ -4,6 +4,66 @@ What an agent in a workspace uses to see its tasks, peers and messages, work in 
 
 Never print or pass on `GHOSTDEV_TOKEN`.
 
+## What there is
+
+`ghostdev capabilities` prints the index every session starts with, `ghostdev help <topic>` the commands and the guide of one topic. Both, `--help`, the skill, the MCP tools and this table come from one file, `server/data/capabilities.json`; a test fails when a command is missing from it.
+
+<!-- capabilities: made by scripts/capabilities.mjs -->
+| Topic | What for | Who | Needs the user | MCP tools |
+|---|---|---|---|---|
+| `crews` | Design a team of agents for the project, or import the agent files it has. You read, change and accept it. | Every session | Yes: the user answers in the app | `crew_propose`, `crew_templates`, `crew_proposals` |
+| `companies` | Several crews with standing objectives and a chief. Created paused, only if you accept it. | Every session | Yes: the user answers in the app | `company_propose` |
+| `messages` | A question or a decision reaches your inbox; agents of the same project write to each other. | Every session | As the session's permission mode says | `status`, `list_agents`, `ask_user`, `send_message`, `read_messages` |
+| `notify` | A message or a file on your phone, when the Telegram bot is set up. | Every session | As the session's permission mode says | `notify_user` |
+| `files` | A card with a place to drop what only you have, and downloads of what the agent made. | Every session | Yes: the user answers in the app | `request_file`, `wait_for_file`, `list_files`, `offer_files` |
+| `pages` | A report, a mock-up or a chart, in the app, to comment on. | Every session | As the session's permission mode says | `publish_page`, `page_comments` |
+| `browser` | A browser of the workspace, which you see live and can take over. | Every session | As the session's permission mode says | `browser_open`, `browser_snapshot`, `browser_act`, `browser_wait`, `browser_screenshot`, `browser_log`, `browser_close` |
+| `databases` | Those you connected and let agents use; read only unless you allow writes. | Every session | As the session's permission mode says | `db_list`, `db_schema`, `db_query` |
+| `tasks` | Take, add and finish the tasks of the project; some need your approval to count as done. | Every session | As the session's permission mode says | `task_list`, `task_add`, `task_claim`, `task_done`, `task_block` |
+| `checks` | The tests and checks you defined, with their last result. | Every session | As the session's permission mode says | `checks_list`, `check_result`, `check_run` |
+| `machine` | Builds and full test suites run one at a time on this machine. | Every session | As the session's permission mode says | `machine_status` |
+| `mission` | In a mission: hand out work, report, write to the crew. Your limits and approvals hold. | In a crew mission | As the session's permission mode says | `crew_status`, `crew_say`, `crew_release`, `delegate`, `spawn_helper`, `report` |
+| `chief` | Only the chief of a company, during its cycle. | The chief of a company | Yes: the user answers in the app | `company_brief`, `company_assign`, `company_skip`, `company_drop`, `company_progress`, `company_submit` |
+| `ghost` | Only Ghost, the assistant: sees every project and asks you before ending anything. | Ghost | Yes: the user answers in the app | - |
+| `help` | This list, and the MCP servers you opened to the project. | Every session | No | `ghostdev_help` |
+| `user` | Schedules, model providers, MCP servers, plugins, people and other machines. Agents only know where these are. | The user only | Not for agents | - |
+<!-- /capabilities -->
+
+### What each agent knows from the start
+
+The index is about 500 tokens; everything else is read when it is needed. Characters, and tokens at four characters each, from `node scripts/capabilities.mjs --size`:
+
+| | Characters | Tokens |
+|---|---|---|
+| The index (`ghostdev capabilities`) | 2,004 | 500 |
+| The skill's description; the skill once opened | 787; 4,193 | 200; 1,050 |
+| Names of the tools; tools with their schemas (in a mission) | 912; 14,964 (17,371) | 230; 3,740 (4,340) |
+
+| Agent | How it knows | Tried with the real CLI |
+|---|---|---|
+| Claude Code, and model providers in it | MCP tools with the index as their instructions, the skill, and the hint. Claude Code loads only the names of tools and the index at the start ([its documentation](https://code.claude.com/docs/en/mcp)) | Not with this |
+| Qwen Code, and model providers in it | MCP tools with the index, and the hint. Whether it shows a server's instructions to the model is not confirmed | Not with this |
+| Codex | MCP tools with the index, by `-c mcp_servers.ghostdev...` for that session. Its documentation asks that the first 512 characters stand alone, and they do | No |
+| Copilot CLI | MCP tools with the index, by `--additional-mcp-config` | No |
+| Antigravity | MCP tools once you press *Connect Antigravity* in Settings; the hint before that | Not with this |
+| Pi | The index as an appended system prompt. It has no MCP | No |
+| Gemini CLI, opencode, Kiro, your own agents | Only `GHOSTDEV_AGENT_HINT`, a variable: an agent that does not look at its environment has to be told once to run `ghostdev capabilities` | No |
+
+A CLI too old for the option starts without the tools: below Codex 0.140.0, Copilot CLI 1.0.121, Qwen Code 0.25.1 or Pi 0.76.0, or when its version cannot be read. The limits are the oldest versions we found evidence for, not the exact ones that brought it.
+
+The tools call the same routes with the same token as the commands: what needs your yes there needs it here, and a tool of a mission exists only in one. `GHOSTDEV_AGENT_TOOLS=off` leaves them out. The list for people is in **Settings > What agents can do**.
+
+## Crews and companies
+
+| Command | Effect |
+|---|---|
+| `ghostdev crew propose [NAME] [--file FILE\|-] [--from PATH]... [--template T] [--member "NAME: ROLE"]... [--purpose T] [--why T] [--mission T]` | Propose a crew to the user; nothing is created |
+| `ghostdev crew templates` | Templates and roles to start from |
+| `ghostdev crew proposals` | Your proposals, with the user's answer |
+| `ghostdev company propose --file FILE\|-` | The same for a company |
+
+Format and rules: [crews.md](crews.md#a-crew-proposed-by-an-agent).
+
 ## Workspace, tasks and messages
 
 | Command | Effect |
@@ -162,6 +222,16 @@ A refused write, a failed connection and an exceeded limit end with exit status 
 - `test <id>` sends one small request, which the provider charges.
 - `spend [id]` prints what ghostdev counted; `balance [id]` what the provider last said, and `--refresh` asks again.
 
+## Not for agents: installing agents
+
+`ghostdev agents` lists the agent CLIs (and PowerShell 7 and Git on Windows) with their version, the newest one and who installed them. For the user, in a terminal outside ghostdev, it also installs and updates them, the same way as the interface ([software.md](software.md)). Inside a workspace only the list and `versions` work; the rest ends with status 3.
+
+- `install <id> [--method managed|script]` and `update [id...]` print each step on standard error and the result on standard output. Ctrl-C cancels, and nothing is left behind. `--no-wait` returns at once. `update` without a name puts in every new version of what ghostdev installed.
+- `versions [id]` shows the version in use, the one to go back to and the history; `rollback <id>` goes back and skips the version it leaves; `remove <id>` deletes what ghostdev installed.
+- `keep <id>|all on|off`, `skip <id> [VERSION|none]`, `pause` and `resume` are the settings of the updates.
+- A failed installation ends with status 5 and says why; a cancelled one with 8.
+- It reaches the server as `ghostdev plugins` does.
+
 ## Not for agents: companies
 
 `ghostdev company list|show|report|cycle|approve|veto|tell|pause|resume|kill` runs [companies](companies.md) from a terminal outside ghostdev. A company is named by its name or id. It reaches the server as `ghostdev plugins` does; inside a workspace these are refused.
@@ -180,7 +250,7 @@ A refused write, a failed connection and an exceeded limit end with exit status 
 | 5 | Refused by the current state (claimed, waiting, a limit), or a check did not pass |
 | 6 | Sending too fast |
 | 7 | Server unreachable |
-| 8 | The user declined to give files |
+| 8 | The user declined to give files; an installation was cancelled |
 | 9 | No answer yet to a request for files (it stays open), or it expired; `run-heavy --max-wait` ran out |
 
 ## Permission prompts in Claude Code

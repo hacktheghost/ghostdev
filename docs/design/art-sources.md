@@ -7,7 +7,7 @@ This project uses two coordinated tiers of original artwork, both created with z
 
 ## Generated Raster Art (`web/img/art/`)
 
-Tool: built-in `image-generator` subagent (Nano Banana). No API key, no paid API, no `/home/dev/.env`, no `gemini` CLI.
+Tool: built-in `image-generator` subagent (Nano Banana). No API key, no paid API, no `gemini` CLI.
 
 | Asset | 1x WebP / AVIF | 2x WebP / AVIF | Prompt Summary |
 |---|---|---|---|

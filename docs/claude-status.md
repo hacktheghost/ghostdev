@@ -46,6 +46,8 @@ For a Claude Code session without hooks:
 
 The app receives changes over server-sent events and falls back to polling.
 
+A notice that stops the CLI until a key is pressed ("enter to continue") is `perms` too, with its words in `notice: { text, id }`. No hook reports it, so the screen of a session whose hooks say `busy` is read every five seconds. Before the first turn, dialogs with "enter to confirm" or "esc to cancel" count as well. The rules are in `server/lib/blocking-notice.js`, and who answers is in [providers.md](providers.md#notices-that-stop-the-cli).
+
 ## Usage limits
 
 Claude Code's status line also carries its usage limits, which is where ghostdev reads them. Qwen Code has a status line too, but its input has no plan or limit; the weekly limit is read from its `/usage` screen instead ([research/qwen-usage.md](research/qwen-usage.md#the-weekly-limit-of-the-plan)).

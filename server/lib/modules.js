@@ -51,6 +51,12 @@ function createConversations() {
   };
 }
 
+// Workspaces whose agents nobody attends, such as a crew's: add(fn(workspaceId, session) -> boolean).
+function createUnattended() {
+  const sources = [];
+  return { add: (fn) => { sources.push(fn); }, of: (workspaceId, session) => sources.some((fn) => !!fn(workspaceId, session)) };
+}
+
 // Skills and MCP servers put into a project's configuration as one and taken out again: the
 // harness module does it, the plugins module asks. provide({ apply, place }), get() -> that or null.
 function createBundleSlot() {
@@ -93,7 +99,7 @@ function createGuards() {
 
 function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, launcher = null, models = null, providers = null, gitStats, notices, hooks, agentAuth, auth = null, access = null, upgrades = null, reveal = null, front = () => null,
   hookSettings, terminal, inspector, guard = OPEN, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags(),
-  succeeded = createFlags(), needsUser = createNeeds(), conversations = createConversations(), bundles = createBundleSlot(), keepAwake = createFlags(), telegram = createTelegramSlot(), usage = null,
+  succeeded = createFlags(), needsUser = createNeeds(), unattended = createUnattended(), conversations = createConversations(), bundles = createBundleSlot(), keepAwake = createFlags(), telegram = createTelegramSlot(), usage = null,
   inUse = createFlags(), watching = null, restore = null }) {
   const key = (k) => `mod:${name}:${k}`;
   return {
@@ -175,7 +181,8 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
       allowCrewCommands: (fn) => hookSettings.allowCrewCommandsWhen(fn),
       // allowCommands(fn(workspaceId) -> [`ghostdev` commands]): also run without a prompt there.
       allowCommands: (fn) => hookSettings.allowCommandsWhen(fn),
-      // provideMcp(fn(workspaceId) -> boolean): whether the sessions started there get the MCP hub.
+      // provideMcp(fn(workspaceId) -> 'asked' | 'own' | null): whether the sessions started there get
+      // the MCP hub: for servers the user opened to them, or only for ghostdev's own tools.
       provideMcp: (fn) => { if (launcher) launcher.setMcpCheck(fn); },
       list: () => agents.list(),
       // The name the CLI itself wants for a model of this agent.
@@ -271,6 +278,9 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
     // Sessions that wait for the user in a way only a module knows (files asked for):
     // add(fn(session) -> { kind, detail } | null). They show as needing the user meanwhile.
     needsUser,
+    // add(fn(workspaceId, session) -> boolean): nobody attends it, so that a notice which only informs
+    // is answered there (lib/blocking-notice.js).
+    unattended,
     conversations,
     bundles,
     telegram
@@ -284,7 +294,7 @@ function loadModules(dir, deps) {
   catch (e) { if (e.code !== 'ENOENT') console.error(`[modules] ${e.message}`); return []; }
 
   const shared = Object.assign({ beforeComplete: createGuards(), humanWaits: createHumanWaits(), quietFinish: createFlags(), keepStopped: createFlags(),
-    succeeded: createFlags(), keepAwake: createFlags(), inUse: createFlags(), needsUser: createNeeds(), conversations: createConversations(), bundles: createBundleSlot(), telegram: createTelegramSlot() }, deps);
+    succeeded: createFlags(), keepAwake: createFlags(), inUse: createFlags(), needsUser: createNeeds(), unattended: createUnattended(), conversations: createConversations(), bundles: createBundleSlot(), telegram: createTelegramSlot() }, deps);
   const loaded = [];
   for (const file of files) {
     const name = file.slice(0, -3);
@@ -300,4 +310,4 @@ function loadModules(dir, deps) {
   return loaded;
 }
 
-module.exports = { loadModules, moduleApi, createFlags, createNeeds };
+module.exports = { loadModules, moduleApi, createFlags, createNeeds, createUnattended };

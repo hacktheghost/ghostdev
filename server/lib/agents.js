@@ -10,7 +10,7 @@ const { cached, newId } = require('./util');
 const { compareVersions } = require('./agent-versions');
 const { trustArgs } = require('./agent-trust');
 const { createTraits } = require('./agent-traits');
-const { ownPath } = require('./agent-setup/own-tools');
+const { ownPath, managedOf } = require('./agent-setup/own-tools');
 
 const MAX_PROMPT = 64 * 1024;
 // Spaces and parentheses: Antigravity names its models by label.
@@ -85,6 +85,11 @@ const BUILTINS = [
     // request for approval: that is read from the screen. Texts from the snapshots of its
     // interface (codex-rs/tui, approval_modal_*.snap) at github.com/openai/codex.
     provider: 'openai', chat: 'codex', log: true, context: true, endOptions: true, quit: '/quit',
+    // learn.chatgpt.com/docs/extend/mcp and config-reference (2026-12-31), not run here. No quotes: cmd.exe
+    // takes none, and -c reads what is not TOML as plain text. Its own limit for a call is 60 s.
+    // Streamable HTTP is there from 0.140.0 at the latest; an older one could refuse to start.
+    mcpSince: '0.140.0',
+    mcpArgs: ['-c', 'mcp_servers.ghostdev.url={url}', '-c', 'mcp_servers.ghostdev.env_http_headers.x-ghostdev-agent=GHOSTDEV_TOKEN', '-c', 'mcp_servers.ghostdev.tool_timeout_sec=600'],
     modelSwitch: { command: '/model', menu: true },
     modelList: { args: ['debug', 'models', '--bundled'], format: 'codex' }, usage: 'log',
     screen: {
@@ -148,6 +153,9 @@ const BUILTINS = [
     conversationArgs: { args: ['--session-id', '{id}'], since: '1.0.51' }, resumeSessionArgs: ['--session-id', '{id}'],
     permissionModes: { manual: [], auto: [], yolo: ['--allow-all'] }, modelArg: 'flag:--model', detect: 'activity',
     readOnly: ['--mode', 'plan'],
+    // docs.github.com, copilot-cli-reference (2026-12-31), not run here: for this session, on top of its own.
+    mcpSince: '1.0.121', // the first version whose changelog names the option, among those read
+    mcpArgs: ['--additional-mcp-config', '@{file}'], mcpEntry: { tools: ['*'] },
     setup: {
       version: ['version'], latest: { npm: '@github/copilot' },
       install: { posix: 'curl -fsSL https://gh.io/copilot-install | bash', win32: 'winget install GitHub.Copilot' },
@@ -164,7 +172,7 @@ const BUILTINS = [
     modelArg: 'flag:--model', detect: 'activity',
     // The plan's weekly limit comes from its /usage screen (usage-qwen-screen.js), the rest from the
     // usage records its CLI writes (~/.qwen/usage/).
-    usage: 'file', quit: '/quit', mcpArg: '--mcp-config',
+    usage: 'file', quit: '/quit', mcpArg: '--mcp-config', mcpSince: '0.25.1', // seen with 0.35.1; documented before 0.25.1
     features: { images: true, mcp: true, subagents: true, plan: true, sandbox: true, webSearch: true, imageGeneration: true },
     // docs/configuration/model-providers.md of 0.34.0: /model also writes model.name to its settings.
     modelSwitch: { command: '/model {model}', savesDefault: true },
@@ -195,6 +203,8 @@ const BUILTINS = [
     conversationArgs: { args: ['--session-id', '{id}'], since: '0.76.0' }, resumeSessionArgs: ['--session-id', '{id}'],
     // docs/cli.md of its repository: an allowlist, without bash, edit and write.
     readOnly: ['--tools', 'read,grep,find,ls'],
+    // docs/cli.md of its repository (2026-12-31), not run here: a text or the path of one. It has no MCP.
+    mcpSince: '0.76.0', indexArgs: ['--append-system-prompt', '{index}'],
     modelArg: 'flag:--model', detect: 'activity',
     setup: {
       version: ['--version'], latest: { npm: '@earendil-works/pi-coding-agent' },
@@ -309,17 +319,19 @@ function resumeKind(def, conversation) {
 
 // The argv (and stdin) that starts `def`. `options` come from checkOptions().
 // newConversation: the id for a new conversation, for an agent that takes one.
-function buildCommand(def, options, settingsFile, { pluginDir, trustedDir, newConversation = null, mcpFile = null } = {}, traits = createTraits(BUILTINS)) {
+function buildCommand(def, options, settingsFile, { pluginDir, trustedDir, newConversation = null, mcpFile = null, mcpUrl = '', indexFile = null } = {}, traits = createTraits(BUILTINS)) {
   if (def.id === 'shell') return { argv: [], stdin: null };
   const { prompt, permission, model, resume, conversation } = options;
   const resumeArgs = !resume ? (newConversation ? def.conversationArgs.args.map((a) => a.replace('{id}', newConversation)) : []) : conversation ? def.resumeSessionArgs.map((a) => a.replace('{id}', conversation)) : def.resumeArgs;
   // def.args may name a script or package ("npx x"), so everything else follows them.
-  const argv = [def.path, ...def.args, ...resumeArgs];
+  const argv = [...(def.start || [def.path]), ...def.args, ...resumeArgs];
   if (permission) argv.push(...(permission === READ_ONLY ? traits.trait(def, 'readOnly') : def.permissionModes[permission]));
   if (model) argv.push(...withFlag(flagName(def.modelArg), cliModel(def, model)));
   if (trustedDir && !settingsFile) argv.push(...trustArgs(def, trustedDir, traits.trait(def, 'trust')));
   // The MCP hub (modules/mcp-hub.js), for a CLI that takes it for this session only.
   if (mcpFile && traits.trait(def, 'mcpArg')) argv.push(traits.trait(def, 'mcpArg'), mcpFile);
+  if (mcpFile && traits.trait(def, 'mcpArgs')) argv.push(...traits.trait(def, 'mcpArgs').map((a) => a.replace('{file}', () => mcpFile).replace('{url}', () => mcpUrl)));
+  if (indexFile && traits.trait(def, 'indexArgs')) argv.push(...traits.trait(def, 'indexArgs').map((a) => a.replace('{index}', () => indexFile)));
   if (settingsFile) argv.push('--settings', settingsFile);
   // The ghostdev skill, for this session only: nothing is written to ~/.claude or the repository.
   if (settingsFile && pluginDir) argv.push('--plugin-dir', pluginDir);
@@ -359,7 +371,7 @@ function createAgents({ cfg, store, resolvePath, versionOf = async () => null, p
 
   // `trust` and `screen` hold functions and patterns, which mean nothing to a client.
   async function describe(def) {
-    const { trust, screen, kept, conversationArgs, ...plain } = def;
+    const { trust, screen, kept, conversationArgs, mcpSince, ...plain } = def;
     return Object.assign(plain, {
       provider: traits.trait(def, 'provider'), capabilities: traits.capabilities(def),
       available: def.id === 'shell' || !!(await lookup(def.command))
@@ -398,15 +410,26 @@ function createAgents({ cfg, store, resolvePath, versionOf = async () => null, p
           throw new HttpError(400, `${def.name} is not installed (no "${def.command}" on PATH)`, { code: 'agent.notInstalled', params: { agent: def.name, command: def.command } });
         }
       }
-      const resolved = Object.assign({ path }, def);
+      const resolved = Object.assign({ path }, def, { mcpEntry: traits.trait(def, 'mcpEntry') || undefined });
+      // Windows: a version ghostdev keeps is started itself and not through its .cmd, so that
+      // nothing of a prompt has to survive cmd.exe.
+      const own = process.platform === 'win32' && path && ownPath(cfg)[0] && P.dirname(path).toLowerCase() === ownPath(cfg)[0].toLowerCase() ? builtins.find((d) => d.command === def.command) : null;
+      const kept = own && managedOf(cfg.stateDir, own.id);
+      if (kept && (!kept.script || fs.existsSync(kept.node))) Object.assign(resolved, { start: [...(kept.script ? [kept.node] : []), P.join(kept.path, kept.target)], startEnv: kept.env || {} });
       const names = !checked.resume && def.conversationArgs ? await versionOf(def.modelProvider ? builtins.find((d) => d.id === def.modelProvider.driver) : def).catch(() => null) : null;
+      // ghostdev's own tools go to every session, so a CLI too old for the option must start without them.
+      const mcpSince = traits.trait(def, 'mcpSince');
+      const version = mcpSince ? names || await versionOf(def.modelProvider ? builtins.find((d) => d.id === def.modelProvider.driver) : def).catch(() => null) : null;
+      const takesMcp = !mcpSince || (!!version && compareVersions(version, mcpSince) >= 0);
       const chooses = !!names && compareVersions(names, def.conversationArgs.since) >= 0;
       return {
         agent: resolved, prompted: !!checked.prompt,
         // -> { argv, stdin, conversation }: the id of the conversation this starts, when it was chosen.
         command(settingsFile, extra) {
           const newConversation = chooses ? crypto.randomUUID() : null;
-          return Object.assign(buildCommand(resolved, checked, settingsFile, Object.assign({}, extra, { newConversation }), traits), { conversation: newConversation });
+          // What the user asked for (their MCP servers) is passed on whatever the version.
+          const more = Object.assign({}, extra, { newConversation }, takesMcp ? null : { indexFile: null }, takesMcp || (extra && extra.mcpAsked) ? null : { mcpFile: null });
+          return Object.assign(buildCommand(resolved, checked, settingsFile, more, traits), { conversation: newConversation });
         }
       };
     },

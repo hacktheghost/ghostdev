@@ -147,7 +147,7 @@
       <button type="button" class="iconbtn" data-mode="tiles" data-i18n-label="win_tiles" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-tiles"/></svg></button>
       <button type="button" class="iconbtn" data-mode="windows" data-i18n-label="win_windows" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-windows"/></svg></button>
     </div>
-    <button type="button" id="update-chip" class="chip update-chip" popovertarget="update-pop" aria-haspopup="dialog" data-i18n-label="upd_chip" hidden><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span data-i18n="upd_chip"></span></button>
+    <button type="button" id="update-chip" class="chip update-chip" popovertarget="update-pop" aria-haspopup="dialog" hidden><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span id="update-chip-text"></span></button>
     <button type="button" id="inbox-button" class="iconbtn" popovertarget="inbox-pop"><svg class="icon" aria-hidden="true"><use href="#i-inbox"/></svg><span id="inbox-badge" class="badge" hidden></span></button>
     <button type="button" id="files-toggle" class="iconbtn" data-i18n-label="toggleFiles" aria-controls="right" aria-expanded="false" hidden><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg></button>
     <button type="button" id="right-toggle" class="iconbtn" data-i18n-label="toggleRightPanel" aria-controls="right" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-panel"/></svg></button>
@@ -282,15 +282,20 @@
   </div>
 
   <div id="update-pop" class="pop update-pop" popover role="dialog" aria-labelledby="update-title" data-width="340">
-    <h2 id="update-title" data-i18n="upd_chip"></h2>
+    <h2 id="update-title"></h2>
     <p id="update-versions"></p>
-    <p id="update-notes" class="update-notes"></p>
-    <p class="muted" data-i18n="upd_manual"></p>
+    <p id="update-notes" class="update-notes" tabindex="0"></p>
+    <div id="update-progress" class="update-progress" hidden><progress id="update-bar" aria-labelledby="update-title"></progress><span id="update-got" class="muted"></span></div>
+    <p id="update-why" role="status"></p>
+    <p id="update-detail" class="muted update-detail" lang="en"></p>
     <div class="update-actions">
-      <button type="button" class="btn primary" id="update-get"></button>
+      <button type="button" class="btn primary" id="update-act"></button>
+      <button type="button" class="btn" id="update-link"></button>
+      <button type="button" class="btn" id="update-later"></button>
+      <button type="button" class="btn" id="update-skip"></button>
       <button type="button" class="btn" id="update-news" data-i18n="upd_news"></button>
-      <button type="button" class="btn" id="update-hide" data-i18n="upd_hide"></button>
     </div>
+    <label id="update-quit-row" class="check-row"><input type="checkbox" id="update-quit"><span data-i18n="upd_onQuit"></span></label>
   </div>
 
   <div id="inbox-pop" class="pop inbox-pop" popover data-width="380">

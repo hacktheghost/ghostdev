@@ -23,6 +23,10 @@ Seen working on 2026-12-30 with the real Claude Code, Qwen Code and Antigravity 
 
 A tool is called `<server>__<tool>`; one whose name would pass 64 characters is left out.
 
+## ghostdev's own tools
+
+The server `ghostdev` also has what the [`ghostdev` command](agent-cli.md#what-each-agent-knows-from-the-start) does, as tools without `__` in their name: `crew_propose`, `ask_user`, `browser_open`... Every session has them, also when you wrote no MCP server. They are made from `server/data/capabilities.json` and call the routes of the command with the session's token, so approvals, limits and refusals are the same. `GHOSTDEV_AGENT_TOOLS=off` leaves them out.
+
 ## Changes wait for the user
 
 A tool only reads when its server says so (`annotations.readOnlyHint: true`); one that says nothing is taken to change things. A call to one of those waits: a card over the session, a notice (and so Telegram and push), and a dialog with what the agent wrote. A yes is good once, for that very call. If the call gives up waiting (nine minutes), the agent is told in its terminal when you answer, and makes the same call again.

@@ -18,7 +18,7 @@ function createHibernation({ restore, sessions, launches, workspaces, agents, tm
 
   // Whether session `s` of the /sessions list may be ended: at its prompt, owed nothing.
   function idle(s, limit, at) {
-    if (!s.workspaceId || s.state !== 'input' || s.attention === 'needs-you' || s.asked || s.waitingFor || s.background || s.limit || s.windows > 1) return false;
+    if (!s.workspaceId || s.state !== 'input' || s.attention === 'needs-you' || s.asked || s.waitingFor || s.notice || s.background || s.limit || s.windows > 1) return false;
     const record = launches.get(s.name);
     if (!record || !(record.argc > 0) || record.agent === 'shell' || record.exitCode !== null) return false;
     if (at - Math.max(s.since || at, (s.activity || 0) * 1000, record.created) < limit) return false;

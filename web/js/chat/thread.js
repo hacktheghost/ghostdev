@@ -312,6 +312,7 @@ export function createThread(ctx) {
     let content = null;
     if (s.status === 'loading') content = h('p', { class: 'state-loading cv-delayed', text: t('loading') });
     else if (s.status === 'waiting') content = emptyArt(card(t('chat_emptyTitle'), t('chat_emptyText', { agent }), h('p', { class: 'muted', role: 'status', text: t('chat_waitingStart', { agent }) })));
+    else if (ctx.blocked?.() && (s.status === 'none' || s.status === 'gone')) content = null; // the banner says what it waits for
     else if (s.status === 'none') content = card(t('chat_noRecordTitle'), t('chat_noRecordText'), terminal);
     else if (s.status === 'gone') content = card(t('chat_goneTitle'), t('chat_goneText', { agent }), terminal);
     else if (s.status === 'error') content = card(t('chat_loadFailed'), s.error?.message || '', h('button', { type: 'button', class: 'btn primary', text: t('retry'), onclick: () => store.retry() }));

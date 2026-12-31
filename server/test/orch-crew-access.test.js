@@ -7,9 +7,14 @@ const { createCrewBox, refusal } = require('./helpers/orch-crew');
 const { FAKE_AGENT } = require('./helpers/orch-harness');
 
 const rules = (commands) => commands.flatMap((c) => [`Bash(ghostdev ${c})`, `Bash(ghostdev ${c}:*)`]);
+// The same as tools of ghostdev's MCP server: free only where the command is.
+const TOOLS = (names) => names.map((n) => `mcp__ghostdev__${n}`);
 // What every session may do (reading), and what crew members may do on top of it.
-const READING = rules(['status', 'peers', 'inbox', 'task list', 'task show', 'checks', 'machine status', 'artifact list', 'artifact show', 'artifact comments', 'files wait', 'files list', 'db list', 'db schema']).concat('Bash(ghostdev crew)', 'Bash(ghostdev crew --json)');
-const CREW = rules(['delegate', 'spawn', 'report', 'crew say', 'crew release', 'task block', 'check', 'msg send']);
+const READING = rules(['status', 'peers', 'inbox', 'task list', 'task show', 'checks', 'machine status', 'artifact list', 'artifact show', 'artifact comments', 'files wait', 'files list', 'db list', 'db schema',
+  // Only file something for the user to accept, or read what ghostdev offers.
+  'help', 'capabilities', 'crew templates', 'crew proposals', 'crew propose', 'company propose']).concat('Bash(ghostdev crew)', 'Bash(ghostdev crew --json)', TOOLS(['ghostdev_help', 'crew_propose', 'crew_templates', 'crew_proposals', 'company_propose', 'status', 'list_agents', 'read_messages',
+  'wait_for_file', 'list_files', 'page_comments', 'task_list', 'checks_list', 'check_result', 'machine_status', 'db_list', 'db_schema', 'crew_status']));
+const CREW = rules(['delegate', 'spawn', 'report', 'crew say', 'crew release', 'task block', 'check', 'msg send']).concat(TOOLS(['ask_user', 'send_message', 'task_block', 'check_run', 'delegate', 'spawn_helper', 'report', 'crew_say', 'crew_release']));
 
 let t;
 const ok = (promise) => t.ok(promise);
@@ -47,7 +52,7 @@ test('by default every mission member may coordinate; other sessions may only re
 
   // Nothing broad, nothing that could carry a second command, nothing that changes the board at will.
   const added = (await allow(lead.session)).filter((r) => !READING.includes(r));
-  for (const rule of added) {
+  for (const rule of added.filter((r) => !r.startsWith('mcp__'))) {
     assert.match(rule, /^Bash\(ghostdev (delegate|spawn|report|crew say|crew release|task block|check|checks|msg send)(:\*)?\)$/);
   }
 

@@ -13,6 +13,9 @@ const HEADER = 'x-ghostdev-agent';
 // reaches another agent goes through the permission mode the user chose.
 const READ_COMMANDS = ['status', 'peers', 'inbox', 'task list', 'task show', 'checks', 'machine status'];
 // Allowed only exactly as written: "crew say" reaches other agents.
+// Nor these: one looks up what there is, the others file a proposal that does nothing until the
+// user accepts it in the interface, and that the server limits (orchestration/proposals.js).
+const FREE_COMMANDS = ['help', 'capabilities', 'crew templates', 'crew proposals', 'crew propose', 'company propose'];
 const EXACT_READ_COMMANDS = ['crew', 'crew --json'];
 // Also without asking, but only in the sessions of a crew mission whose crew allows it: the
 // server itself enforces the limits, approvals and loop protection of these.
@@ -65,8 +68,8 @@ function agentEnv({ url, workspaceId, token, path, files, stateDir, platform = p
     const same = (a, b) => (platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
     if (!path.split(P.delimiter).some((entry) => same(entry, dir))) env.PATH = `${dir}${P.delimiter}${path}`;
     env.GHOSTDEV_CLI = files.cli;
-    env.GHOSTDEV_AGENT_HINT = 'You are running in a ghostdev workspace. The `ghostdev` command shows your tasks, messages and ' +
-      'peer agents (`ghostdev --help`).' + (files.skillDir ? ` Instructions: ${P.join(files.skillDir, 'SKILL.md')}` : '');
+    env.GHOSTDEV_AGENT_HINT = 'You are running in a ghostdev workspace. `ghostdev capabilities` lists what you can do in it for your user: ' +
+      'propose a crew (a team of agents), ask for files or a decision, Telegram, pages, a browser, tasks (`ghostdev --help`).' + (files.skillDir ? ` Instructions: ${P.join(files.skillDir, 'SKILL.md')}` : '');
   }
   if (files.skillDir) env.GHOSTDEV_SKILL = P.join(files.skillDir, 'SKILL.md');
   return env;
@@ -105,4 +108,4 @@ function requireAssistant(agentAuth) {
   };
 }
 
-module.exports = { createAgentAuth, requireAssistant, ASSISTANT_ROLE, findAgentFiles, agentEnv, READ_COMMANDS, EXACT_READ_COMMANDS, CREW_COMMANDS, HEADER };
+module.exports = { createAgentAuth, requireAssistant, ASSISTANT_ROLE, findAgentFiles, agentEnv, READ_COMMANDS, FREE_COMMANDS, EXACT_READ_COMMANDS, CREW_COMMANDS, HEADER };

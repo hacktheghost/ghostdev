@@ -27,6 +27,8 @@ Mission states: `planning`, `running`, `review` (waiting for your approval, with
 
 `GHOSTDEV_CREW_MAX` (12) limits crew agents at work across all crews. A repeated brief and delegation loops are refused.
 
+A member on a [model provider](providers.md#permission-modes) has no auto mode: its `auto` edits without asking and asks you before commands. The editor says so beside the mode.
+
 With `autoAllowCrewCommands` on, an agent can run the project's checks, hand work to a member with a wider permission mode than its own lead, and write to other agents, all without asking. These limits and approvals are workflow guards, not security boundaries. Read [SECURITY.md](SECURITY.md#agents-running-without-asking).
 
 ## Closing agents that are no longer in use
@@ -44,7 +46,7 @@ Crews saved before these settings existed use the defaults.
 
 **During a mission** a member or helper is released `after` minutes from its last report, message or turn, once every task it was given is finished and reported. It is not released while:
 
-- it is in a turn, has background work, or shows a permission prompt or a question;
+- it is in a turn, has background work, or shows a permission prompt, a question or a [notice of its CLI](providers.md#notices-that-stop-the-cli);
 - work it delegated is unfinished, or another open task on the board is assigned to it;
 - a question it sent to you or to the lead has no answer (to you: any message with a question mark, or sent after its last report);
 - a message is on its way to it, or something is typed at its prompt and not sent;
@@ -77,6 +79,58 @@ A mission and its agents are under **Missions**, not among your workspaces: the 
 "Not in use" in the sidebar (shown with a count when there is something) lists the agents nobody needs: finished members, leads of missions that are over, and any other agent that has sat at its prompt for longer than the time you choose there (one hour by default). You close one or all; nothing on that list is closed without you, except what the rules above close. A session on screen, waiting for you, with a message or a check pending is not listed. Each one is looked at again before it is closed.
 
 The Owner can do all of this. An Editor can release, wake and close in the workspaces shared with them, where they may already end sessions; releasing a whole mission is the Owner's.
+
+## A crew proposed by an agent
+
+Ask any agent in a workspace of the project, in your own words: "put together a team for this project". It runs `ghostdev crew propose` (or the tool `crew_propose`), and **nothing is created**. You get a notice (and so Telegram and push), and a card on top of **Crews**. There you:
+
+- read why, each member's instructions, agent, model and permission mode, in the same form as any crew, and change what you like;
+- see what was **asked for, not granted**: a permission mode above the one of the session that proposes, an agent it is not run by that spends on an API key or is a command of yours, limits above the defaults. The form holds the lower value; *Grant* is your choice, one by one;
+- **Create crew**, or **Create and start** with the first mission it suggests (yours to edit), or **Decline** with a note. The agent gets the answer as a message, and `ghostdev crew proposals` shows it.
+
+An agent in a plain folder proposes for the project that folder is in. If it is in none, the proposal arrives all the same, with a button that adds the folder as a project.
+
+The same name proposed again replaces the one that waits. If that happens while you read, the form says so and an acceptance of the old text is refused. At most 3 wait per workspace (20 in all) and 6 are taken in an hour; one not answered in 14 days expires.
+
+**Design a crew for this project** (the project's menu, *New crew*, the command palette) starts a session with that request ready. A company is proposed in the same way ([companies.md](companies.md#proposed-by-an-agent)).
+
+The definition is flags, YAML or JSON, from a file or stdin:
+
+```yaml
+name: Metering
+purpose: Keeps the collector and the dashboard right.
+why: Two parts that change for different reasons.
+members:
+  - { name: Nora, role: lead, lead: true }   # a role of the catalogue, or any title
+  - name: Milo
+    role: Modbus engineer
+    agent: claude
+    model: opus
+    permission: auto
+    instructions: Owns collector/ and its register profiles.
+mission: { title: Cover the collector with tests, body: Start with the profiles. }
+```
+
+`ghostdev crew templates` lists templates and roles; `--template`, `--from PATH` and `--member "Name: role"` start from something. Windows paths, a BOM, UTF-16 and CRLF, as PowerShell writes them, are read. The YAML is a subset: no anchors, tags or several documents.
+
+## A crew from agent files
+
+**Import from files** (*New crew*, or `ghostdev crew propose --from .claude/agents`) reads the sub-agents other tools keep. Name, role (from the description), instructions, model and the closest permission mode go into the form; a list of tools cannot be carried over, so it only suggests a mode, and never `yolo` from a session that does not have it. If no file is a lead, one of the catalogue is added.
+
+| Tool | Folders, in the project and in the home folder | Format | Read in its documentation, 2026-12-31 |
+|---|---|---|---|
+| Claude Code | `.claude/agents` | Markdown | [sub-agents](https://code.claude.com/docs/en/sub-agents) |
+| Codex | `.codex/agents` | TOML | [subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents) |
+| Qwen Code | `.qwen/agents` | Markdown | its sub-agents page |
+| Antigravity | `.agents/agents`; `~/.gemini/config/agents` | Markdown | [subagents](https://antigravity.google/docs/subagents.md) |
+| Gemini CLI | `.gemini/agents` | Markdown | [subagents](https://geminicli.com/docs/core/subagents) |
+| Kiro | `.kiro/agents` | JSON or Markdown | [configuration reference](https://kiro.dev/docs/custom-agents/configuration-reference) |
+| opencode | `.opencode/agents`; `~/.config/opencode/agents` | Markdown | its agents page |
+| Copilot CLI | `.github/agents`; `~/.copilot/agents` | Markdown | **Not confirmed**: the folders are an assumption |
+
+Pi has no sub-agents. All were tried with files written for the tests, none with files a real tool produced.
+
+The crew remembers its files. When one changes, *Edit crew* says "changed since import", and you take what it says now (role, instructions and model; the permission mode stays yours) or keep your own. **Write as Claude Code agents** does the reverse: one file per member in `.claude/agents` of a project. Files that are there are only replaced after you say so, and `yolo` is not written.
 
 ## Role catalogue and templates
 

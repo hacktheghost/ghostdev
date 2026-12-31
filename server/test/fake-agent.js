@@ -32,6 +32,7 @@ function parse(argv) {
     else if (a === '--model') out.model = argv[++i];
     else if (a === '--settings') out.settings = argv[++i];
     else if (a === '--plugin-dir') out.pluginDir = argv[++i];
+    else if (a === '--mcp-config') out.mcp = argv[++i];
     else if (a === '--') { out.prompt = argv[i + 1]; break; }
     else out.prompt = a;
   }

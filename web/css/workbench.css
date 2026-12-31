@@ -164,6 +164,7 @@ body.no-terminals .view-tree .group-bar { visibility: hidden; }
 .view-banner.error { border-bottom-color: color-mix(in srgb, var(--danger) 50%, var(--line)); }
 .view-banner .banner-text { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--danger); }
 .view-banner.archived .banner-text { color: var(--text-2); }
+.view-banner.is-notice .banner-text { white-space: pre-line; max-height: 40vh; overflow-y: auto; color: var(--text); }
 .view-banner .btn { height: 24px; font-size: 12px; }
 @media (pointer: coarse) {
   .view-banner .btn { height: 36px; }

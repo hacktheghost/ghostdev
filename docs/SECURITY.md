@@ -40,6 +40,20 @@ A token identifies the calling workspace. With it, the `/agent/*` routes can: re
 
 The scope limits what the `ghostdev` command does. It does not contain an agent: an agent is a process of the same user as the server. It can call the browser routes without any token, type into other sessions, read other sessions' tokens from the state directory, and edit the state files.
 
+### Crews and companies proposed by agents
+
+`crew propose` and `company propose` run without a permission prompt, because they only file a proposal. The text may come from a repository or a web page that got at the agent, so it is untrusted:
+
+- **It creates nothing and starts nothing.** Only the Owner's own page accepts (`POST /crews/proposals/accept`); an agent token, an Editor, a Viewer and a phone through the relay without that role are refused.
+- **It cannot raise itself.** A permission mode above that of the proposing session (above *manual* when that is not known), an agent that spends on an API key or is one of your commands, and limits above the defaults are taken out and listed as asked for, not granted. Each is a click of yours. It cannot ask for access to other projects, for fewer approvals or for a company's budget.
+- **You accept what you read.** The acceptance names the version; one changed meanwhile is refused.
+- **It cannot flood you**: 3 waiting per workspace, 20 in all, 6 an hour.
+- **Files**: `--from` and the import read only agent files inside the project, the workspace and the agent folders of the home folder, 256 KB each, with links resolved first. A session can so learn the names and texts of your own agents in the home folder; it runs as your user and could read them anyway.
+
+What is left: instructions are prose, and a harmful one can read well. Read them; the members' own permission modes and approvals still hold.
+
+The [list of capabilities](agent-cli.md#what-there-is) and the MCP tools made from it grant nothing: they call the same routes with the same token.
+
 ### Ghost, the assistant
 
 [Ghost](assistant.md) is an agent session whose token has one capability more: the `/agent/assistant/*` routes, and `ghostdev msg send` to a workspace of any project. With it Ghost's session can read the state of every workspace and session, read the last lines of any session's terminal (secrets the redaction knows are masked; whatever else is on screen is not), read what agents wrote to the user, start agents in any project (which spends the user's quota), and type messages to any agent.
@@ -460,6 +474,18 @@ Hardening of `ghostdev-stats.service` is **weaker than in 2.0**, because termina
 
 A [plugin](plugins.md) is third-party code or instructions. Installing one runs nothing; enabling it is a separate confirmation of exactly the files that will be used. Panels run in a sandboxed frame without an origin, network or API. An enabled skill or MCP server has the power of the agent that uses it. The threat model, with what is left, is in [plugins.md](plugins.md#threat-model).
 
+## Programs ghostdev installs
+
+ghostdev downloads and runs programs of others when the Owner asks for one, and by itself to keep up to date what it installed ([software.md](software.md)).
+
+- **Only the Owner**, by role: an editor, a viewer, another ghostdev machine and a request with an agent's token are refused by the server. A phone paired through the relay is refused too. That keeps a tap on a borrowed phone from installing something; a paired phone still has a shell, where anything can be installed.
+- **What is installed is not up to the request.** It names a program of a fixed list and one of three ways. Addresses, package names and arguments come from ghostdev's code.
+- **Checked** against a checksum its publisher gives, over HTTPS: npm's integrity value, the SHA-256 GitHub holds for a release file, the vendor's manifest, nodejs.org's list. This finds a damaged or swapped download. It does not protect from a publisher whose account or server was taken: package and vendor signatures are not verified. Kiro CLI, and the vendor's installer when you choose it, come without a checksum: the file is kept apart, its SHA-256 shown, and that file is what runs.
+- **Updates by themselves** mean that a bad release of a vendor reaches you without a click. Turn it off per program or for all, pause it, or set `GHOSTDEV_AGENT_UPDATES=off`. A version that does not start is taken back; one that starts and misbehaves is yours to take back with **Go back**.
+- Installers run as the user of the server, with a job object on Windows and in a process group elsewhere, so that Cancel ends all of it. Never with `sudo`; the one that asks Windows for an administrator (Kiro CLI) says so before.
+- npm runs the install scripts of the packages that need them, as on the command line. Pi's are left out, as its vendor advises.
+- Addresses with a password, tokens and the like are removed from the output that is shown.
+
 ## Resource guard
 
 The [guard](machine-guard.md) stops, continues, re-prioritises and in the last resort ends processes, always as the user ghostdev runs as and only below the sessions it knows; the server, tmux, ttyd, nginx and system processes are refused by name as well. Freezing, thawing, closing, the settings and "start anyway" are the Owner's. An agent can read the level and queue its own heavy commands; it cannot freeze others, change the settings or get past a refusal, and it does not see other workspaces' commands. The command lines of heavy programs are shown to the Owner and kept in the incident log, in a folder of the state directory that the file explorer does not open: a secret passed as an argument would be in it, as it is in `ps`.
@@ -471,7 +497,8 @@ It protects against accidents, not against an agent that means harm: an agent ru
 - `GHOSTDEV_FILES_ROOT`, the other allowed folders and `GHOSTDEV_FILES_READONLY` restrict the file panel and the harness manager, not terminals, agents or git operations. They are not a sandbox.
 - **No host name check.** nginx answers for any `Host`. A malicious web page could use DNS rebinding to reach an unauthenticated instance on localhost or your LAN. Turn on authentication if that matters to you: with `GHOSTDEV_AUTH=password` or basic auth such a page gets nothing without the cookie or the password.
 - **Outbound requests.** With `GHOSTDEV_SHOW_PUBLIC_IP=true` (default) the server asks api.ipify.org for the public IP. Git fetch, pull and push and `gh` contact your remotes. "Generate" for a commit message sends the staged diff to Claude. The optional Telegram bridge sends messages, and screen excerpts, to Telegram. Agents have their own network access.
-- **Update check of the desktop application.** Once a day it reads one public file (by default from GitHub), with a plain `GET` that has no version, system or identifier in it; the host of the file sees the IP address and the time. It accepts only `https`, does not follow a redirect to this machine, and offers `https` links that open in the browser: nothing is downloaded or run. Settings, About or `GHOSTDEV_UPDATE_URL=off` turns it off. A server installation never does this.
+- **Updates of the desktop application.** Every six hours or so it reads one public file of the update server, with a plain `GET` that has no version, system or identifier in it; that server sees the IP address and the time. A newer package is downloaded from the same address only, over `https`, and is run only when it carries the signature of a key compiled into the application, for a version newer than the installed one, and when the user asked for it. Without a key nothing is installed. Who could do what: [desktop-updates.md](desktop-updates.md#what-this-protects-against). Settings, About or `GHOSTDEV_UPDATE_URL=off` turns it off. A server installation never does this.
+- **Update server.** With `GHOSTDEV_UPDATES_DIR` a server answers `/updates/` to everybody, signed in or not: only `<channel>/latest.json` and the files of `releases/<version>/`. Off by default.
 - **Push notifications.** For each subscribed device the server posts to the browser vendor's push service (Google, Mozilla, Apple, Microsoft) an encrypted message holding the kind of notice, the workspace or session name and ids, never screen text; the service sees the server's IP address and the timing. Nothing is sent until a device subscribes; `GHOSTDEV_PUSH=false` turns it off. See [push.md](push.md).
 - The Proxmox host stats provider does not verify the TLS certificate. See [host-stats.md](host-stats.md).
 

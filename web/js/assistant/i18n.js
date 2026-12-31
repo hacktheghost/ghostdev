@@ -73,6 +73,7 @@ export default {
   // What waits for the user.
   ghost_waiting: ['Waiting for you', 'Te está esperando', 'Esperando por você', 'En attente de vous'],
   ghost_waitApproval: ['{name} needs your approval', '{name} necesita tu aprobación', '{name} precisa da sua aprovação', '{name} attend votre approbation'],
+  ghost_waitNotice: ['{name} shows a notice and waits', '{name} muestra un aviso y espera', '{name} mostra um aviso e espera', '{name} affiche un avis et attend'],
   ghost_waitQuestion: ['{name} has a question', '{name} tiene una pregunta', '{name} tem uma pergunta', '{name} a une question'],
   ghost_go: ['Go there', 'Ir allí', 'Ir até lá', 'Y aller'],
   ghost_more: ['and {n} more', 'y {n} más', 'e mais {n}', 'et {n} de plus'],

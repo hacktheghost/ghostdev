@@ -14,7 +14,7 @@ const { createHarness, waitFor } = require('./helpers/server-harness');
 
 const h = createHarness('gdauth-');
 const STATE = h.env.GHOSTDEV_STATE_DIR;
-const USER = 'dani', PASSWORD = 'correct horse battery staple';
+const USER = 'nora', PASSWORD = 'correct horse battery staple';
 const FAST = { N: 1 << 14 }; // real scrypt, cheaper than the default so the suite stays quick
 const WEB = P.join(__dirname, '..', '..', 'web');
 const CLI = P.join(__dirname, '..', '..', 'bin', 'ghostdev');

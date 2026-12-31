@@ -86,9 +86,17 @@
 .update-chip .icon { width: 13px; height: 13px; }
 .update-pop:popover-open { display: grid; gap: 8px; padding: 12px; }
 .update-pop p { font-size: 12.5px; }
+.update-pop .check-row { display: flex; align-items: center; gap: 8px; min-height: var(--hit); font-size: 12.5px; }
+.update-pop .check-row input { flex: none; margin: 0; }
 .update-notes { max-height: 30vh; overflow: auto; white-space: pre-line; overflow-wrap: anywhere; color: var(--text-2); }
+.update-chip.is-quiet { color: var(--text-2); border-color: var(--line); }
+.update-chip.is-failed { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 60%, transparent); }
+.update-pop .update-detail { overflow-wrap: anywhere; font-size: 11.5px; }
+.update-progress { display: grid; gap: 4px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.update-progress progress { width: 100%; height: 6px; accent-color: var(--accent); }
 .update-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 @media (max-width: 899px) { .update-chip > span { display: none; } }
+@media (pointer: coarse) { .update-actions .btn, #update-quit-row { min-height: 44px; } }
 
 #more-button { display: none; }
 .topbar-tabs { display: none; }
