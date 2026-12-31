@@ -122,7 +122,7 @@ test('the only routes let through are the ones that check a secret of their own,
     const routes = app.server.app.routes();
     // docs/SECURITY.md lists these. A new one must be added there and here.
     assert.deepStrictEqual(routes.filter((r) => r.kind === 'hook').map((r) => `${r.method} ${r.path}`).sort(),
-      ['DELETE /peer/call', 'GET /peer/call', 'GET /peer/hello', 'PATCH /peer/call', 'POST /automations/webhook', 'POST /hooks/claude', 'POST /hooks/statusline',
+      ['DELETE /peer/call', 'GET /peer/call', 'GET /peer/hello', 'PATCH /peer/call', 'POST /agent/start-here', 'POST /automations/webhook', 'POST /hooks/claude', 'POST /hooks/statusline',
         'POST /peer/call', 'POST /peer/leave', 'POST /peer/pair', 'PUT /peer/call']);
     // Pages of agents: only for whoever has the secret in the address, and only to read
     // (artifacts.test.js has the rest).
@@ -141,6 +141,8 @@ test('the only routes let through are the ones that check a secret of their own,
       const res = await app.api(method, path, { body: method === 'GET' ? undefined : {}, headers: { 'X-Ghostdev-Agent': 'nope' } });
       assert.ok([401, 403].includes(res.status) && res.json.code !== 'auth.required', `${method} ${path}: ${res.status} ${res.text}`);
     }
+    const here = await app.api('POST', '/agent/start-here', { body: { agent: 'claude', cwd: '/', pids: [2] }, headers: { 'X-Ghostdev-Here': 'nope' } });
+    assert.deepStrictEqual([here.status, here.json.code], [403, 'here.refused']);
     for (const path of ['/hooks/claude?s=x', '/hooks/statusline?s=x', '/automations/webhook?id=nope']) {
       const res = await app.api('POST', path, { body: {}, headers: { 'X-Ghostdev': '0', 'X-Ghostdev-Hook': 'nope' } });
       assert.ok([401, 403, 404].includes(res.status) && (!res.json || res.json.code !== 'auth.required'), `${path}: ${res.status} ${res.text}`);

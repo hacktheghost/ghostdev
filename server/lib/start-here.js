@@ -5,7 +5,8 @@
 // The command finds the server, and shows that it is of the same user, with <state>/here.json (0600,
 // made at every start): the desktop application has another port each time and no session to sign in with.
 const crypto = require('crypto');
-const fsp = require('fs').promises;
+const fs = require('fs');
+const fsp = fs.promises;
 const P = require('path');
 const { HttpError, readJson } = require('./http');
 const { isLocal } = require('./hooks');
@@ -92,10 +93,11 @@ function registerStartHere(route, deps) {
     return startHere(await readJson(req));
   }, { hook: true });
   return {
-    async listening(url) {
+    // At once: the server looks at what the run before left right after this, before any request.
+    listening(url) {
       const fresh = `${file}.${process.pid}`;
-      await fsp.writeFile(fresh, JSON.stringify({ url, token }), { mode: 0o600 });
-      await fsp.rename(fresh, file);
+      fs.writeFileSync(fresh, JSON.stringify({ url, token }), { mode: 0o600 });
+      fs.renameSync(fresh, file);
     }
   };
 }

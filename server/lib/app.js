@@ -274,7 +274,7 @@ function createApp(cfg, version, options = {}) {
     async start(port, gateway = null) {
       front = { origin: `http://127.0.0.1:${port}`, gateway: !!gateway, cookie: gateway ? gateway.cookie() : '', wsPort: typeof tmux.wsPort === 'function' ? tmux.wsPort : () => tmux.wsPort || 0 };
       baseUrl = options.hookBase || loopbackBase(cfg.bind, port);
-      await here.listening(loopbackBase(cfg.bind, port)).catch((e) => console.error(`[start-here] ${e.message}`));
+      try { here.listening(loopbackBase(cfg.bind, port)); } catch (e) { console.error(`[start-here] ${e.message}`); }
       // Both look at what the previous run left, so both begin before any request is served.
       const recovered = workspaces.recover().catch((e) => console.error(`[recover] ${e.stack || e}`));
       await restore.scan().catch((e) => console.error(`[restore] ${e.stack || e}`));
