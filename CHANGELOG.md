@@ -4,7 +4,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [3.0.0] - 2026-12-28 (unreleased)
 
-ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-to-v3.md](docs/upgrading-v2-to-v3.md) before upgrading. Crews, the harness manager, the timeline, checks and checkpoints have a complete server API; their interface is still in progress. Real phones, Safari and Firefox have not been tested, and the Docker image has not been built.
+ghostdev becomes a workspace for several coding agents. See [docs/upgrading-v2-to-v3.md](docs/upgrading-v2-to-v3.md) before upgrading. The [README](README.md#status-of-the-features) says what of each feature was tried and what was not. Real phones, Safari and Firefox have not been tested, and the Docker image has not been built.
 
 ### Added
 

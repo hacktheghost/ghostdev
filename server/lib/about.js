@@ -58,7 +58,7 @@ function parseChangelog(source, max = RELEASES) {
 const MARK = /^=+ \[(\d+)\] =+$/m;
 function noticeText(source, id) {
   const parts = source.split(MARK);
-  for (let i = 1; i < parts.length; i += 2) if (parts[i] === String(id)) return parts[i + 1].trim();
+  for (let i = 1; i < parts.length; i += 2) if (parts[i] === String(id)) return parts[i + 1].trim().replace(/^For: [^\n]*\n+/, ''); // whose it is, the page knows
   return null;
 }
 

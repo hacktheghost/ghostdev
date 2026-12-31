@@ -6,7 +6,7 @@
 //   node scripts/ui-about-check.mjs --sample FILE        writes a filled-in publisher file
 //   scripts/ui-stack.sh --open --demo --fake-clis --publisher FILE -- node scripts/ui-about-check.mjs --filled
 //
-// Pictures per width: PREFIX-about, -news, -notices, -licence, -report. It checks the versions,
+// Pictures per width: PREFIX-about, -news, -notices, -licence, -report, -es, -pt, -fr. It checks the versions,
 // that no fact of the publisher is empty or made up, that the entries of the changelog and the
 // licences open, what is copied, and the entries of the palette. Exit status: 0, or 1.
 import { spawnSync } from 'node:child_process';
@@ -59,13 +59,14 @@ for (const width of option('--width', '1440,390').split(',')) {
     '--click', '#about-copy', '--eval', until('window.copiedText'), '--eval', inView('#about-report'), '--sleep', '200', '--shot', `${out}-report`, '--eval', REPORT,
     // "Report a problem" of the palette leads to the same text.
     '--key', 'Escape', '--sleep', '300', '--key', 'Alt+K', '--type', 'Report a problem', '--sleep', '300', '--key', 'Enter', '--wait', '#about-report-box', '--eval', `'palette'`,
+    ...['es', 'pt', 'fr'].flatMap((lang) => ['--eval', `import('/js/i18n/index.js').then((m) => { m.setLang('${lang}'); document.getElementById('settings-body').scrollTop = 0; return '${lang}'; })`, '--sleep', '200', '--shot', `${out}-${lang}`, '--eval', LOOK]),
   ], { encoding: 'utf8' });
   if (run.status) { process.stdout.write(run.stdout); process.stderr.write(run.stderr); }
   expect(`${width}: the steps ran without errors in the browser`, run.status === 0);
   let evals;
   try { evals = JSON.parse(run.stdout).evals.map((e) => (e && typeof e === 'object' && 'value' in e ? e.value : e)); } catch (e) { continue; }
   const objects = evals.filter((e) => typeof e === 'string' && e.startsWith('{')).map((e) => JSON.parse(e));
-  const [look, news, report] = objects;
+  const [look, news, report, ...translated] = objects;
   if (!report) { expect(`${width}: everything was read`, false, JSON.stringify(evals)); continue; }
 
   const raw = JSON.parse(readFileSync(publisherFile, 'utf8'));
@@ -83,6 +84,7 @@ for (const width of option('--width', '1440,390').split(',')) {
   expect(`${width}: what is copied is what is shown`, report.copied === report.text && /^System: /m.test(report.text) && /^Agents: .*Claude Code 2\.1\.0/m.test(report.text), report.text);
   expect(`${width}: diagnostics have no path or project`, ![work, files, '/home/', 'demo', 'ui-stack'].some((w) => w && report.text.includes(w)), report.text);
   expect(`${width}: ${filled ? 'support can be reached' : 'it says that there is no support address'}`, filled ? report.contact && report.write.includes('help@example.com') : !report.contact && /no support address/.test(report.write), JSON.stringify(report));
+  expect(`${width}: in Spanish, Portuguese and French, each its own and no wider`, translated.length === 3 && new Set([look, ...translated].map((l) => l.marks)).size === 4 && translated.every((l) => l.overflow <= 0 && l.marks), JSON.stringify(translated));
   if (width === '1440') console.log(report.text);
 }
 if (failures.length) console.error(`${failures.length} failed`);
