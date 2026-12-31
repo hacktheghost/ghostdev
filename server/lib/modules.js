@@ -77,7 +77,7 @@ function createGuards() {
   };
 }
 
-function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models = null, providers = null, gitStats, notices, hooks, agentAuth, auth = null, access = null, upgrades = null, reveal = null, front = () => null,
+function moduleApi(name, { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, launcher = null, models = null, providers = null, gitStats, notices, hooks, agentAuth, auth = null, access = null, upgrades = null, reveal = null, front = () => null,
   hookSettings, terminal, inspector, beforeComplete = createGuards(), humanWaits = createHumanWaits(), quietFinish = createFlags(), keepStopped = createFlags(),
   succeeded = createFlags(), needsUser = createNeeds(), conversations = createConversations(), bundles = createBundleSlot(), keepAwake = createFlags() }) {
   const key = (k) => `mod:${name}:${k}`;
@@ -150,6 +150,8 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
       allowCrewCommands: (fn) => hookSettings.allowCrewCommandsWhen(fn),
       // allowCommands(fn(workspaceId) -> [`ghostdev` commands]): also run without a prompt there.
       allowCommands: (fn) => hookSettings.allowCommandsWhen(fn),
+      // provideMcp(fn(workspaceId) -> boolean): whether the sessions started there get the MCP hub.
+      provideMcp: (fn) => { if (launcher) launcher.setMcpCheck(fn); },
       list: () => agents.list(),
       // The name the CLI itself wants for a model of this agent.
       cliModel: (id, model) => { const def = agents.get(id); return def ? agents.cliModel(def, model) : model; },

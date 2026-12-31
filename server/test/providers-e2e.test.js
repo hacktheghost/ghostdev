@@ -44,6 +44,18 @@ test('a provider from the key to the bill', async (t) => {
     const spent = (n) => waitFor(async () => { const s = (await get('/providers/spend?id=deepseek')).json; return s.today.total.requests >= n && s; }, { what: `${n} answers counted`, timeout: 25000 });
 
     const project = (h.repo('shop'), await post('/projects/add', { path: 'shop' })).json;
+    // The MCP hub (docs/mcp-hub.md) has a server for this project: it reaches a provider's sessions
+    // through the option of the CLI that drives them.
+    for (const body of [{ id: 'fake', isNew: true, command: process.execPath, args: [P.join(__dirname, 'helpers', 'fake-mcp.js')], env: { KEY: 'k', FAKE_MCP_LOG: P.join(P.dirname(state), 'mcp.log') } }, { id: 'fake', projects: [project.id] }]) {
+      const r = await post('/mcp-hub/save', body);
+      assert.strictEqual(r.status, 200, r.text);
+    }
+    const hubOf = (session, argv) => {
+      assert.strictEqual(argv.filter((a) => a === '--mcp-config').length, 1, argv.join(' '));
+      const file = argv[argv.indexOf('--mcp-config') + 1];
+      assert.strictEqual(file, P.join(state, 'run', session, 'mcp.json'));
+      assert.match(JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers.ghostdev.url, /\/agent\/mcp$/);
+    };
     const start = async (body) => {
       const r = await post('/workspaces/create', Object.assign({ projectId: project.id, name: `with ${body.agent}`, prompt: 'hello' }, body));
       assert.ok(r.status < 300, r.text);
@@ -78,6 +90,7 @@ test('a provider from the key to the bill', async (t) => {
       assert.strictEqual(env.CLAUDE_CONFIG_DIR, P.join(state, 'providers', 'deepseek', 'claude'));
       assert.ok(argv.includes('--permission-mode') && argv[argv.indexOf('--permission-mode') + 1] === 'auto' && argv.includes('--settings'));
       assert.ok(!argv.join(' ').includes(KEY), 'never in the process list');
+      hubOf(first.session, argv);
       const s = await spent(3); // the test, the answer, the subagent's
       assert.ok(Math.abs(s.today.total.usd - 3 * answerCost) < 1e-6, String(s.today.total.usd));
       assert.deepStrictEqual(s.today.workspaces.map((w) => [w.name, w.requests]), [[first.ws.name, 2]]);
@@ -109,7 +122,8 @@ test('a provider from the key to the bill', async (t) => {
     await t.test('with Qwen Code: the other API, the same key, counted from its own records', async () => {
       await post('/providers/save', { id: 'deepseek', driver: 'qwen' });
       const own = await start({ agent: 'deepseek' });
-      const { name, env } = await cli(own.session);
+      const { name, env, argv } = await cli(own.session);
+      hubOf(own.session, argv);
       assert.deepStrictEqual([name, env.OPENAI_BASE_URL, env.OPENAI_API_KEY, env.OPENAI_MODEL], ['qwen', url, KEY, 'deepseek-flash']);
       assert.ok(!env.ANTHROPIC_AUTH_TOKEN);
       await waitFor(() => fs.existsSync(P.join(state, 'providers', 'deepseek', 'qwen', 'usage')), { what: 'its records' });

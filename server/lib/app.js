@@ -222,7 +222,7 @@ function createApp(cfg, version, options = {}) {
   auth.routes(router.route);
   const sharedTty = registerSharedTty(router.route, { cfg, auth, access, sessions, terminal: tmux, upgrades, now: options.authNow });
   const modules = loadModules(options.modulesDir || P.join(__dirname, '..', 'modules'),
-    { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, models, gitStats, notices, hooks, hookSettings, providers, terminal: tmux, inspector,
+    { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, launcher, models, gitStats, notices, hooks, hookSettings, providers, terminal: tmux, inspector,
       quietFinish: quietTurns, succeeded, keepStopped, keepAwake, needsUser, auth, access, upgrades, reveal, front: () => front, agentAuth: createAgentAuth({ launches, workspaces }) });
 
   let stopping = null;

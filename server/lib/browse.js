@@ -67,12 +67,25 @@ async function findDrives({ exists = isFolder, ms = PLACES_MS } = {}) {
   return letters.filter((drive) => answers.get(drive) || silent.includes(drive));
 }
 
-// Folders most people have in their home, by the name the disk gives them. OneDrive moves some.
-function knownFolders(home, platform = process.platform) {
+// Folders most people have in their home, by the name the disk gives them. OneDrive moves some,
+// and a Linux desktop in another language names them its own way and says so in
+// ~/.config/user-dirs.dirs (`xdg`: that file's text), e.g. XDG_DESKTOP_DIR="$HOME/Escritorio".
+function knownFolders(home, platform = process.platform, xdg = '') {
   const path = platform === 'win32' ? P.win32 : P.posix;
+  const said = new Map();
+  for (const line of String(xdg).split('\n')) {
+    const m = /^\s*XDG_(DESKTOP|DOCUMENTS|DOWNLOAD)_DIR="(\$HOME\/|\/)([^"$`\\]*)"\s*$/.exec(line);
+    if (!m) continue;
+    const dir = m[2] === '/' ? path.join('/', m[3]) : path.join(home, m[3]);
+    if (dir !== home && dir !== home + path.sep) said.set(m[1] === 'DOWNLOAD' ? 'Downloads' : m[1][0] + m[1].slice(1).toLowerCase(), dir); // "$HOME/" means it has none
+  }
   return ['Desktop', 'Documents', 'Downloads'].map((name) => ({
     kind: name.toLowerCase(),
-    paths: [...(platform === 'win32' ? [path.join(home, 'OneDrive', name)] : []), path.join(home, name)]
+    paths: [...new Set([
+      ...(platform !== 'win32' && said.has(name) ? [said.get(name)] : []),
+      ...(platform === 'win32' ? [path.join(home, 'OneDrive', name)] : []),
+      path.join(home, name)
+    ])]
   }));
 }
 
@@ -105,7 +118,8 @@ function createBrowse({ cfg, platform = process.platform, readMs = READ_MS, max 
     const roots = allRoots(cfg).map((r) => ({ kind: r.id ? 'allowed' : 'main', path: r.path }));
     if (limited) return roots;
     const mine = await fsp.realpath(home()).catch(home);
-    const known = knownFolders(mine, platform);
+    const xdg = platform === 'win32' ? '' : await fsp.readFile(P.join(mine, '.config', 'user-dirs.dirs'), 'utf8').catch(() => '');
+    const known = knownFolders(mine, platform, xdg);
     const { answers } = await pooled(known.flatMap((k) => k.paths), AT_ONCE, PLACES_MS, isFolder);
     if (platform === 'win32' && !(drives && drives.at + DRIVES_FOR_MS > Date.now())) drives = { at: Date.now(), list: await findDrives() };
     const found = [

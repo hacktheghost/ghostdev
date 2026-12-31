@@ -75,7 +75,7 @@ Claude Code is used when it is installed; change it in the provider's form. open
 
 A session of a provider has a folder of its own, `~/.ghostdev/providers/<id>/<cli>`, as `CLAUDE_CONFIG_DIR` or `QWEN_HOME`. So it does not use, change or spend your Claude sign-in: not its credentials, its limits, its default model, its history or its connectors. ghostdev also empties `ANTHROPIC_API_KEY`, the OAuth token and the Bedrock, Vertex and Foundry switches for it, turns off Claude Code's non-essential traffic to Anthropic, and leaves its limits out of the Claude meter. No other session gets the provider's variables.
 
-The other side of that: your own `~/.claude` (its `CLAUDE.md`, skills, MCP servers and settings) does not apply there. A project's does.
+The other side of that: your own `~/.claude` (its `CLAUDE.md`, skills, MCP servers and settings) does not apply there. A project's does, and so do the servers of the [MCP hub](mcp-hub.md).
 
 Claude Code asks once, in that folder, to accept the mode that runs without permission. ghostdev does not accept it for you.
 
