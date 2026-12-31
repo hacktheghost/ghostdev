@@ -103,6 +103,25 @@ right on Windows at all. Until a tag is green, releasing agents in the Windows a
 - Never tried on real devices: a real phone, the native folder dialog, a real SSH machine,
   real Authentik roles, SmartScreen on the installer, a screen reader.
 
+## A priority the owner set on 2026-12-31: the interaction between ghostdev and agents
+
+"Any model should know what is available without having it explained", and "the interaction
+ghostdev - agents must be strengthened a lot". An agent asked for "a team" on Windows wrote
+`.claude/agents` files because nothing told it that ghostdev has crews and nothing let it
+make one. Every feature needs its agent side in the same change. Known gaps when this was
+written:
+
+- Only Claude Code and Qwen Code get ghostdev's own MCP server (`mcpArg`); Codex, Gemini,
+  Antigravity, OpenCode, Copilot, Kiro and Pi do not, though most can take MCP servers.
+- The skill and the hint are written by hand and had fallen behind the product.
+- An agent cannot propose a crew, a company, an automation or a check to the user.
+- ghostdev speaks to an agent by typing into its terminal; what the agent answered, whether
+  it understood, and what it is waiting for are read from the screen.
+- Nothing measures whether an agent, given the user's own words, reaches for ghostdev.
+
+In progress: a capabilities catalogue from which help, skill, hint and MCP tools come, and
+`ghostdev crew propose` with import from agent definition files.
+
 ## Next, in order
 
 1. Green Windows CI for the release work, then a new preview tag.
