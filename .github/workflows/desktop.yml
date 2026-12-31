@@ -14,7 +14,8 @@
 #
 # Then updates: the packages of both as the folder an update server hands out, signed for
 # ghostdev's own updater when the repository has the key (docs/desktop-updates.md), artifact
-# ghostdev-updates. Nothing is published from here.
+# ghostdev-updates; or ghostdev-updates-UNPROVEN, offered to nobody, when all that failed on
+# Windows is an older version updating itself. Nothing is published from here.
 #
 # The version is the tag's (desktop-v0.1.0-preview.30 makes 0.1.0-preview.30); without a tag it
 # is the one of tauri.conf.json, older than any that was published.
@@ -50,6 +51,9 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 100
+    outputs:
+      # success, failure, or skipped when something before it failed
+      self_update: ${{ steps.self_update.outcome }}
     defaults:
       run:
         shell: pwsh
@@ -301,6 +305,7 @@ jobs:
       # fetches it, and "Update and restart" is pressed in its window. After the installer is
       # kept: when only this fails, there is still an installer to look into it with.
       - name: The older version updates itself to this one
+        id: self_update
         timeout-minutes: 15
         working-directory: ${{ github.workspace }}
         env:
@@ -315,6 +320,14 @@ jobs:
           cargo tauri signer sign --app-version $env:GHOSTDEV_VERSION $setup | Out-Null
           node scripts/publish-update.mjs --from $from --out "$env:RUNNER_TEMP/smoke-site" --version $env:GHOSTDEV_VERSION --keys "$env:RUNNER_TEMP/smoke-publisher.json" --require-signed
           node desktop/shell/smoke/windows-update.js app "$env:RUNNER_TEMP/older-setup.exe" $setup $env:GHOSTDEV_VERSION "$env:RUNNER_TEMP/smoke-site"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-update-logs
+          path: ${{ runner.temp }}/update-logs
+          if-no-files-found: ignore
+          retention-days: 14
 
   linux:
     # The oldest Ubuntu there is a runner of: the packages need its glibc (2.35) or a newer one.
@@ -589,11 +602,18 @@ jobs:
   # What an update server hands out, of both systems. The signing key exists only as the secret of
   # this repository, and only the step that signs sees it. Without the secret the folder is made
   # all the same, unsigned, and ghostdev installs nothing of it by itself.
+  #
+  # When the only thing that failed is the older version updating itself, the folder is made too,
+  # so that it can be tried by hand without another hour of building. But it is not one to put on a
+  # server: the run stays red (release.yml takes no such run), the artifact is called
+  # ghostdev-updates-UNPROVEN, and its manifest offers the version to nobody (rollout 0).
   updates:
     needs: [windows, linux]
+    if: ${{ !cancelled() && needs.linux.result == 'success' && (needs.windows.result == 'success' || contains(fromJSON('["failure", "cancelled"]'), needs.windows.outputs.self_update)) }}
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     env:
+      PROVEN: ${{ needs.windows.outputs.self_update == 'success' }}
       SIGNED: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
@@ -646,13 +666,17 @@ jobs:
       - name: Lay out the update folder
         run: |
           [ "$SIGNED" = true ] || echo "::warning::there is no signing key (secret TAURI_SIGNING_PRIVATE_KEY): these updates are unsigned, and ghostdev will not install them by itself. See docs/desktop-updates.md"
-          node scripts/publish-update.mjs --from "$RUNNER_TEMP/packages" --out "$RUNNER_TEMP/updates" $([ "$SIGNED" = true ] && echo --require-signed)
+          node scripts/publish-update.mjs --from "$RUNNER_TEMP/packages" --out "$RUNNER_TEMP/updates" $([ "$SIGNED" = true ] && echo --require-signed) $([ "$PROVEN" = true ] || echo --rollout 0)
+          if [ "$PROVEN" != true ]; then
+            echo "::warning::the older version did not update itself to this one: ghostdev-updates-UNPROVEN is for trying by hand, not for the update server"
+            echo "In the run that made this folder, an older ghostdev did not update itself to this version on Windows ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Do not put it on the update server. Its manifest offers the version to 0 %." > "$RUNNER_TEMP/updates/UNPROVEN.txt"
+          fi
           find "$RUNNER_TEMP/updates" -type f | sort
           cat "$RUNNER_TEMP"/updates/*/latest.json
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ghostdev-updates
+          name: ${{ env.PROVEN == 'true' && 'ghostdev-updates' || 'ghostdev-updates-UNPROVEN' }}
           path: ${{ runner.temp }}/updates
           if-no-files-found: error
           retention-days: 30

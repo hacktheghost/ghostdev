@@ -12,6 +12,8 @@
  * app: OLD is installed and updates itself, as a user has it do it: it finds VERSION on an
  *   update server that hands out SITE (made by scripts/publish-update.mjs, signed with a key OLD
  *   was built with), fetches it, and the button "Update and restart" is pressed in its window.
+ *   Unlike a user's, this OLD is elevated, as everything a runner starts is, and the click is a
+ *   script's, through the debugging port of the window (window.js).
  *
  * It installs and removes %USERPROFILE%\.ghostdev: only on a CI machine. No dependencies.
  */
@@ -21,7 +23,7 @@ const http = require('http');
 const os = require('os');
 const P = require('path');
 const { connect: hostClient } = require('../../host/examples/client');
-const ws = require('../../../server/modules/relay/ws');
+const { openPage, knowsSession, pressUpdate } = require('./window');
 
 const [mode, OLD, NEW, VERSION, SITE] = process.argv.slice(2);
 if (!process.env.CI || process.platform !== 'win32') { console.error('only on a CI machine with Windows: this removes the ghostdev of the user who runs it'); process.exit(2); }
@@ -29,6 +31,8 @@ if (!VERSION || (mode === 'app' && !SITE)) { console.error('usage: node windows-
 
 const dir = P.join(process.env.LOCALAPPDATA, 'ghostdev');
 const state = P.join(os.homedir(), '.ghostdev');
+// What a failure leaves for whoever looks into it: artifact windows-update-logs.
+const LOGS = P.join(process.env.RUNNER_TEMP || os.tmpdir(), 'update-logs', mode);
 const UNINSTALL = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ghostdev';
 const RUN = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -43,7 +47,7 @@ async function until(what, check, ms = 90000) {
 }
 
 const powershell = (command) => {
-  const run = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8', env: { ...process.env, SMOKE_DIR: `${dir}\\` } });
+  const run = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8', env: { ...process.env, SMOKE_DIR: `${dir}\\`, SMOKE_LOGS: LOGS } });
   if (run.status !== 0) throw new Error(`powershell: ${run.stderr}`);
   return run.stdout.trim();
 };
@@ -74,8 +78,10 @@ const hostPid = () => JSON.parse(fs.readFileSync(P.join(state, 'host.json'), 'ut
 const stackUp = () => until('ghostdev and its server', async () => app() && await healthy(port()));
 
 function start(env = {}) {
-  const clean = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith('GHOSTDEV_')));
-  spawn(P.join(dir, 'ghostdev.exe'), [], { env: { ...clean, ...env }, detached: true, stdio: 'ignore' }).unref();
+  const clean = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(GHOSTDEV|WEBVIEW2)_/i.test(name)));
+  const log = fs.openSync(P.join(LOGS, 'app.log'), 'a');
+  spawn(P.join(dir, 'ghostdev.exe'), [], { env: { ...clean, ...env }, detached: true, stdio: ['ignore', log, log] }).unref();
+  fs.closeSync(log);
   return stackUp();
 }
 async function withHost(fn) {
@@ -119,6 +125,8 @@ function isVersion(version) {
 async function clean() {
   if (fs.existsSync(P.join(dir, 'uninstall.exe'))) await setup(P.join(dir, 'uninstall.exe'), '/S');
   await until('the uninstaller', () => !fs.existsSync(P.join(dir, 'ghostdev.exe')) && !running().length);
+  // A browser process of the window before would be used again, with the arguments it was started with.
+  powershell("$mine = { @(Get-CimInstance Win32_Process -Filter \"Name = 'msedgewebview2.exe'\" | Where-Object { $_.CommandLine -like '*dev.ghostdev.desktop*' }) }; for ($i = 0; $i -lt 40 -and @(& $mine).Count; $i++) { Start-Sleep -Milliseconds 250 }; & $mine | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; exit 0");
   spawnSync('reg.exe', ['delete', RUN, '/v', 'ghostdev', '/f']);
   fs.rmSync(state, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
 }
@@ -164,32 +172,27 @@ const serve = () => new Promise((done) => {
   server.listen(0, '127.0.0.1', () => done(server));
 });
 
-// The page in the window of ghostdev, through WebView2's debugging port.
-async function page(debugPort) {
-  const target = await until('the interface in the window', async () => {
-    const list = await (await fetch(`http://127.0.0.1:${debugPort}/json`)).json();
-    return list.find((t) => t.type === 'page' && /^http:\/\/127\.0\.0\.1:\d+\//.test(t.url));
-  });
-  const conn = await ws.connect(target.webSocketDebuggerUrl, { maxMessage: 16 << 20 });
-  const waiting = new Map();
-  let id = 0;
-  conn.on('message', (data) => { const m = JSON.parse(data.toString()); if (waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); } });
-  return {
-    async run(expression) {
-      const answer = await new Promise((r) => { waiting.set(++id, r); conn.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } })); });
-      if (answer.error || answer.result.exceptionDetails) throw new Error(JSON.stringify(answer.error || answer.result.exceptionDetails));
-      return answer.result.result.value;
-    },
-    close: () => conn.close()
-  };
+// The debugging port of WebView2. A runner's programs are elevated, and WebView2 takes no
+// WEBVIEW2_* variable and nothing of HKCU for an elevated program, only what an administrator wrote
+// for the whole machine; and that only when the variable is not there.
+// https://learn.microsoft.com/microsoft-edge/webview2/concepts/security (elevated host apps)
+const BROWSER_ARGUMENTS = 'HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments';
+const DEBUG_PORT = 9333;
+function openDebugPort() {
+  const flag = `--remote-debugging-port=${DEBUG_PORT}`;
+  const run = spawnSync('reg.exe', ['add', BROWSER_ARGUMENTS, '/v', 'ghostdev.exe', '/t', 'REG_SZ', '/d', flag, '/f'], { encoding: 'utf8' });
+  if (run.status !== 0) throw new Error(`cannot give WebView2 its debugging port: ${run.stderr}`);
+  equal('the debugging port of WebView2, written', value(BROWSER_ARGUMENTS, 'ghostdev.exe'), flag);
 }
+const closeDebugPort = () => spawnSync('reg.exe', ['delete', BROWSER_ARGUMENTS, '/v', 'ghostdev.exe', '/f']);
 
 async function itself() {
   const server = await serve();
-  const debugPort = 9333;
-  const { pid, pane } = await begin({ GHOSTDEV_UPDATE_URL: `http://127.0.0.1:${server.address().port}`, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugPort}` });
-  const window = await page(debugPort);
-  const ask = (method, path, body) => window.run(`fetch('/api${path}', { method: '${method}', headers: { 'X-Ghostdev': '1', 'Content-Type': 'application/json' }, body: ${body ? `'${JSON.stringify(body)}'` : 'undefined'} }).then((r) => r.json())`);
+  openDebugPort();
+  const { pid, pane } = await begin({ GHOSTDEV_UPDATE_URL: `http://127.0.0.1:${server.address().port}` });
+  const window = await openPage(DEBUG_PORT);
+  ok('the interface is in the window');
+  const { ask } = window;
   await ask('POST', '/setup', { done: true });
   await ask('POST', '/desktop/update', { channel: /-/.test(VERSION) ? 'preview' : 'stable' });
   await ask('POST', '/desktop/update/check', {});
@@ -202,8 +205,8 @@ async function itself() {
   ok('found, fetched, and its signature accepted by the server');
 
   const old = app().id;
-  await window.run(`new Promise((done) => { const press = () => { const ask = document.querySelector('dialog.small[open] .btn.primary'), act = document.querySelector('#update-act');
-    if (ask) { ask.click(); done(true); } else { if (act?.checkVisibility()) act.click(); else document.querySelector('#update-chip')?.click(); setTimeout(press, 500); } }; press(); })`);
+  await knowsSession(window, 'smoke-update');
+  await pressUpdate(window);
   window.close();
   ok('"Update and restart" pressed, and confirmed');
   await until('the new ghostdev', () => listed() === VERSION && app() && app().id !== old, 240000);
@@ -218,15 +221,41 @@ async function itself() {
   server.close();
 }
 
+// What the machine looks like when something did not come.
+function diagnose() {
+  const look = {
+    'this program': "whoami /groups | Select-String 'Mandatory Label'",
+    'processes': "Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(ghostdev|ghostdev-host|node|msedgewebview2|older-setup|uninstall)|setup' } | ForEach-Object { \"$($_.ProcessId) of $($_.ParentProcessId) $($_.Name): $($_.CommandLine)\" }",
+    'listening': "Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -in '127.0.0.1', '::1', '0.0.0.0', '::' } | Sort-Object LocalPort | ForEach-Object { \"$($_.LocalAddress) $($_.LocalPort) of $($_.OwningProcess)\" }",
+    'WebView2': "Get-ItemProperty 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue | ForEach-Object { $_.pv }; Get-ItemProperty 'HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\*' -ErrorAction SilentlyContinue | Out-String",
+    'picture': "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height; $g = [System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save((Join-Path $env:SMOKE_LOGS 'screen.png')); 'screen.png'"
+  };
+  for (const [name, command] of Object.entries(look)) {
+    let said;
+    try { said = powershell(`${command}; exit 0`); } catch (e) { said = e.message; }
+    console.log(`---- ${name} ----\n${said.slice(0, 12000)}`);
+    try { fs.writeFileSync(P.join(LOGS, `${name}.txt`), said); } catch (e) { /* it was printed */ }
+  }
+  console.log(`in the folder: ${fs.existsSync(dir) ? fs.readdirSync(dir).join(', ') : 'nothing'}`);
+  const files = { 'app.log': P.join(LOGS, 'app.log') };
+  for (const name of ['logs/server.log', 'logs/host.log', 'updates/attempt.json', 'updates/ready.json']) files[name] = P.join(state, name);
+  for (const [name, file] of Object.entries(files)) {
+    try {
+      console.log(`---- end of ${name} ----\n${fs.readFileSync(file, 'utf8').slice(-4000)}`);
+      if (!file.startsWith(LOGS)) fs.copyFileSync(file, P.join(LOGS, P.basename(file)));
+    } catch (e) { /* it is not there */ }
+  }
+}
+
 (async () => {
   let code = 0;
+  fs.mkdirSync(LOGS, { recursive: true });
   try { await (mode === 'app' ? itself() : installer()); } catch (e) {
     code = 1;
-    console.log(`::error::${e.message}`);
-    console.log(`running: ${JSON.stringify((() => { try { return running(); } catch (x) { return x.message; } })())}`);
-    console.log(`in the folder: ${fs.existsSync(dir) ? fs.readdirSync(dir).join(', ') : 'nothing'}`);
-    for (const name of ['logs/server.log', 'logs/host.log', 'updates/attempt.json', 'updates/ready.json']) try { console.log(`---- end of ${name} ----\n${fs.readFileSync(P.join(state, name), 'utf8').slice(-4000)}`); } catch (x) { /* it is not there */ }
+    console.log(`::error::${e.message.replace(/\r?\n/g, ' ')}`);
+    diagnose();
   }
+  closeDebugPort();
   try { await clean(); } catch (e) { console.log(`not cleaned up: ${e.message}`); }
   process.exit(code);
 })();

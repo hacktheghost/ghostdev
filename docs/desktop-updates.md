@@ -124,7 +124,7 @@ The address has to be `https`. Plain `http` is accepted for this computer (`127.
 
 1. Write what is new, for the people who use it, in `desktop/release-notes.json` (`en`, `es`, `pt`, `fr`; English is required).
 2. Tag: `desktop-v0.2.0-preview.1` or `desktop-v0.2.0`. The version is the tag's, everywhere: installer, packages, About, what Windows lists, AppStream. No file has to be changed for it.
-3. CI builds and tests it, updates an older version to it with a session running, and leaves `ghostdev-windows-x64-unsigned`, `ghostdev-linux-x64-unsigned` and `ghostdev-updates`.
+3. CI builds and tests it, updates an older version to it with a session running, and leaves `ghostdev-windows-x64-unsigned`, `ghostdev-linux-x64-unsigned` and `ghostdev-updates`. When only the older version updating itself failed, the folder is called `ghostdev-updates-UNPROVEN`: for trying by hand, never for the server. It offers the version to 0 %.
 4. Try the packages.
 5. Put `ghostdev-updates` on the server ([above](#putting-a-version-there)). For a stable version begin with a small share: lay the folder out again with `node scripts/publish-update.mjs --from <releases/0.2.0 of the artifact> --out DIR --version 0.2.0 --rollout 10`.
 
@@ -225,5 +225,5 @@ What the server learns: the IP address, the time, and which file was asked for. 
 ## What has been tried
 
 - On Linux, automatically: the server's part against a stand-in update server (a broken connection, wrong sizes, wrong signatures, an old package under a new number, redirects, channels, shares), the application's check of packages, the session host surviving a change of version, the folder and its server, and the interface in a browser at the sizes of a desktop and a phone (`scripts/ui-update-check.mjs`).
-- In CI, on Windows: an older version is updated to the new one by the installer and by itself, with a session running (`desktop/shell/smoke/windows-update.js`), and the installer is walked through page by page. **These steps are new and have not run yet.**
+- In CI, on Windows: an older version is updated to the new one by the installer and by itself, with a session running (`desktop/shell/smoke/windows-update.js`), and the installer is walked through page by page. The installer's part has passed there (0.1.0-preview.31). **The older version updating itself has not passed yet**: its window could not be reached in that run.
 - Not tried by anybody: an update on a real person's Windows, an AppImage that replaces itself, and anything over a real update server.
