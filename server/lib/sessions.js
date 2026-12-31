@@ -238,12 +238,14 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
     return { delivered: true };
   }
 
-  // The user has typed something there and not sent it. Only where the input line can be read.
+  // What its screen says that its state does not: 'draft', something typed there and not sent
+  // (where the input line can be read), 'question', an approval of an agent without hooks; or null.
   async function draft(s) {
     const record = launches.get(s);
-    if (!running(record) || !record.paneId) return false;
+    if (!running(record) || !record.paneId) return null;
     const screen = await tmux.captureStyled(record.paneId).catch(() => null);
-    return screen !== null && ['draft', 'bash-mode'].includes(typingHazard(record.detect, screen, screenOf(record.agent)));
+    const hazard = screen === null ? null : typingHazard(record.detect, screen, screenOf(record.agent));
+    return hazard === 'draft' || hazard === 'bash-mode' ? 'draft' : hazard === 'approval' ? 'question' : null;
   }
 
   // The session is over for ghostdev, whether or not the terminal backend still had it.
@@ -273,7 +275,7 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
       const typed = await deliver({ s, text: quit }).catch(() => ({}));
       asked = typed.delivered === true;
       // It went to work, asks something or is being typed into since it was looked at.
-      if (onlyIdle && ['busy', 'perms', 'active', 'draft', 'bash-mode'].includes(typed.reason)) return { closed: false, asked, exited };
+      if (onlyIdle && ['busy', 'perms', 'active', 'draft', 'bash-mode', 'approval'].includes(typed.reason)) return { closed: false, asked, exited };
       for (const until = Date.now() + waitMs; asked && !exited && Date.now() < until;) {
         await new Promise((resolve) => setTimeout(resolve, 100));
         await launches.refreshExits();

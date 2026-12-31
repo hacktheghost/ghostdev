@@ -5,7 +5,7 @@
 
 const each = (values, x, prefix) => (Array.isArray(values) ? x.list(values.map((v) => (x.has(prefix + v) ? x.t(prefix + v) : String(v)))) : undefined);
 const none = () => ({});
-const KEPT = { work: 'or_ckpWork', waiting: 'or_ckpWaiting', busy: 'or_ckpBusy', question: 'or_ckpQuestion', message: 'or_ckpMessage', check: 'or_ckpCheck', starting: 'or_ckpStarting', lead: 'or_ckpLead', released: 'or_ckpReleased' };
+const KEPT = { work: 'or_ckpWork', waiting: 'or_ckpWaiting', busy: 'or_ckpBusy', question: 'or_ckpQuestion', message: 'or_ckpMessage', check: 'or_ckpCheck', draft: 'or_ckpDraft', starting: 'or_ckpStarting', lead: 'or_ckpLead', released: 'or_ckpReleased' };
 export const KEPT_KEYS = [...Object.values(KEPT), 'or_ckpOther'];
 /** Why an agent was not released, by the reason the server gives. */
 export const keptKey = (reason) => (Object.prototype.hasOwnProperty.call(KEPT, reason) ? KEPT[reason] : 'or_ckpOther');

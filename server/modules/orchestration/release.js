@@ -203,10 +203,10 @@ function createRelease(ctx) {
 
   // ---- the look --------------------------------------------------------------
 
-  // Words the user has typed there and not sent.
+  // What the screens hold it back for: words typed there and not sent, or an approval.
   async function drafted(own) {
-    for (const s of own) if (await app.sessions.draft(s.name)) return true;
-    return false;
+    for (const s of own) { const hold = await app.sessions.draft(s.name); if (hold) return hold; }
+    return null;
   }
   const pendingRelease = (m) => m.agents.filter((a) => a.ws && !releasing.has(a.ws) && !waking.has(a.ws));
 
@@ -239,7 +239,8 @@ function createRelease(ctx) {
         if (noteIdle(entry, own, now)) dirty = shown = true;
         if (remember(entry, own)) dirty = true;
         let v = judge(m, entry, own, now);
-        if (v.due !== null && v.due <= now && !v.now && await drafted(own)) v = { due: null, hold: 'draft', rule: null };
+        const typed = v.due !== null && v.due <= now && !v.now ? await drafted(own) : null;
+        if (typed) v = { due: null, hold: typed, rule: null };
         const before = verdicts.get(entry.ws);
         verdicts.set(entry.ws, { due: v.due, hold: v.hold });
         if (!before || before.due !== v.due || before.hold !== v.hold) shown = true;
@@ -483,7 +484,7 @@ function createRelease(ctx) {
       const works = over(m) ? null : given(m, entry).some((d) => missions.UNFINISHED.includes(d.state)) ? 'work'
         : unfinished(m).some((d) => d.from === entry.ws) ? 'waiting' : null;
       const why = works || (sessionHold(own) === 'busy' ? 'busy' : null) ||
-        (which === 'finished' ? sessionHold(own) || (over(m) ? null : needed(m, entry)) : null);
+        (which === 'finished' ? sessionHold(own) || (over(m) ? null : needed(m, entry)) || await drafted(own) : null);
       if (why && !(force && which !== 'finished')) { keep(why); continue; }
       chosen.push(entry);
     }
@@ -506,7 +507,7 @@ function createRelease(ctx) {
 
   const REASONS = {
     work: 'has unfinished work', waiting: 'waits for work it delegated', busy: 'is in the middle of a turn', question: 'waits for an answer',
-    message: 'has a message on its way', check: 'has a check or a review running', released: 'is released already', lead: 'leads an open mission',
+    message: 'has a message on its way', check: 'has a check or a review running', draft: 'has something typed at its prompt', released: 'is released already', lead: 'leads an open mission',
     starting: 'is being started', failed: 'could not be closed'
   };
 

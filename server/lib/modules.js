@@ -139,7 +139,7 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
       list: sessions.list, send: sessions.send, peek: sessions.peek, deliver: sessions.deliver, running: sessions.running,
       kill: (s) => sessions.kill(s),
       // end(s, { onlyIdle, waitMs }): ask the CLI to leave, then close its session.
-      // draft(s): something is typed there and not sent. onScreen(s): somebody has it open.
+      // draft(s): 'draft' (something is typed there and not sent), 'question' or null. onScreen(s): somebody has it open.
       end: (s, options) => sessions.end(s, options),
       draft: (s) => sessions.draft(s),
       onScreen: (s) => !!watching && watching.has(s),

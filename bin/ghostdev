@@ -349,7 +349,7 @@ function inUse(m) {
 
 const KEPT = {
   work: 'has unfinished work', waiting: 'waits for work it delegated', busy: 'is in the middle of a turn', question: 'waits for an answer',
-  message: 'has a message on its way', check: 'has a check or a review running', released: 'was released already', starting: 'is being started', failed: 'could not be closed'
+  message: 'has a message on its way', check: 'has a check or a review running', draft: 'has something typed at its prompt', released: 'was released already', starting: 'is being started', failed: 'could not be closed'
 };
 function printReleased(r) {
   if (!r.released.length) out('nobody was released');

@@ -140,12 +140,14 @@ test('not while: open work, a turn, a question of its own, work of a colleague, 
 });
 
 test('not while something is typed there and not sent', async () => {
-  const { mission, builder } = await finished({ after: 5 }, { builder: { agent: 'claude' } });
+  const { mission, builder } = await finished({ after: 40 }, { builder: { agent: 'claude' } });
   await waitFor(async () => (await t.get('/sessions')).find((s) => s.name === builder.session && s.state === 'input'), { what: 'the prompt' });
   await ok(t.post('/sessions/send', { s: builder.session, text: 'half a sentence', enter: false }));
   await holds(mission.id, 'builder', 'draft');
   await stays(mission.id, 'builder', 1000);
   assert.strictEqual((await sessionsOf(builder.id)).length, 1);
+  assert.strictEqual((await t.row(mission.id, 'builder')).releaseHold, 'draft');
+  assert.deepStrictEqual((await ok(t.post('/crews/missions/release', { id: mission.id, which: 'finished' }))).kept.map((k) => k.reason), ['draft']);
 });
 
 test('not while a check of its work runs', async () => {
@@ -356,12 +358,32 @@ test('a server restart during the grace and after a release', async () => {
   await t.hand(after.lead, 'builder', 'after the restart');
 });
 
+test('the first start of a server that knows of releases: what was finished before is closed after the grace', async () => {
+  const over = await finished({ after: null, leadAfter: null });
+  const open = await finished({ after: null });
+  await ok(t.report(over.lead, 'all done'));
+  await t.app().close();
+  // As an older server left it.
+  const file = P.join(t.box.tmp, 'state', 'state.json');
+  const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const kept = (name) => state.data[`mod:orchestration:${name}`];
+  for (const c of kept('crews')) delete c.release;
+  for (const m of kept('missions')) { delete m.over; delete m.tidied; delete m.sessionsClosed; for (const a of m.agents) for (const key of ['released', 'idleSince', 'memory', 'wokenAt', 'awake', 'toldAt', 'merged']) delete a[key]; }
+  fs.writeFileSync(file, JSON.stringify(state));
+  const at = Date.now();
+  await t.restart();
+  for (const m of [over, open]) assert.ok((await released(m.mission.id, 'builder')).released.at - at > GRACE * 0.8, 'with the grace');
+  assert.ok((await released(over.mission.id, 'lead')).released.at - at > GRACE * 2.4, 'the lead with its own');
+  assert.strictEqual((await t.row(open.mission.id, 'lead')).released, null);
+  assert.strictEqual((await t.ws(over.builder.id)).status, 'ready', 'nothing is archived');
+});
+
 test('after a reboot, who had finished is released and not offered to be resumed', async () => {
   const { mission, lead, builder } = await finished(LONG);
   await waitFor(async () => (await t.row(mission.id, 'builder')).idleSince, { what: 'idle' });
   await t.app().close();
   await t.box.terminal.killAll();
-  await t.restart().catch(async () => {});
+  await t.restart();
   const row = await released(mission.id, 'builder');
   assert.strictEqual(row.released.rule, 'ended');
   const { pending } = await t.get('/sessions/restore');

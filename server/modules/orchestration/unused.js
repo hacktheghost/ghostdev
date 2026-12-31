@@ -68,7 +68,8 @@ function createUnused({ app, messages, missions, release }) {
         const row = rows.get(name);
         if (!row) return void skipped.push({ session: name, reason: 'inUse' });
         try {
-          if (await app.sessions.draft(name)) return void skipped.push({ session: name, reason: 'draft' });
+          const hold = await app.sessions.draft(name);
+          if (hold) return void skipped.push({ session: name, reason: hold });
           if (row.mission) {
             if (!members.has(row.workspaceId)) {
               const m = missions.peek(row.mission);

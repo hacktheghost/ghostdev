@@ -422,6 +422,7 @@ export default {
   or_ckpQuestion: ['It waits for an answer.', 'Espera una respuesta.', 'Espera uma resposta.', 'Il attend une réponse.'],
   or_ckpMessage: ['A message is on its way to it.', 'Le está llegando un mensaje.', 'Há uma mensagem a caminho dele.', 'Un message est en route vers lui.'],
   or_ckpCheck: ['A check or a review of its work is running.', 'Hay un check o una revisión de su trabajo en curso.', 'Há um check ou uma revisão do trabalho dele em andamento.', 'Un check ou une revue de son travail est en cours.'],
+  or_ckpDraft: ['Something is typed at its prompt and not sent.', 'Hay algo escrito en su prompt sin enviar.', 'Há algo digitado no prompt dele sem enviar.', 'Du texte est saisi à son invite sans être envoyé.'],
   or_ckpStarting: ['It is being started.', 'Se está arrancando.', 'Está sendo iniciado.', 'Il est en cours de lancement.'],
   or_ckpLead: ['It leads a mission that is still open.', 'Lidera una misión que sigue abierta.', 'Lidera uma missão que continua aberta.', 'Il dirige une mission encore ouverte.'],
   or_ckpReleased: ['It is released already.', 'Ya está liberado.', 'Já está liberado.', 'Il est déjà libéré.'],
