@@ -59,7 +59,7 @@ const families = {
   pr_a_: ['permission', 'agent'],
   pr_n_: ['cut', 'tools', 'agent', 'model', 'skipped', 'lead'],
   im_: ['project', 'user'],
-  sr_: ['same', 'changed', 'gone'],
+  af_: ['same', 'changed', 'gone'],
   ca_a_: ['user', 'mode', 'never'],
   ca_w_: ['mission', 'chief', 'ghost', 'user'],
   or_ckw_: ['failing', 'running', 'started', 'notRun'],
@@ -69,7 +69,7 @@ const indirect = ['or_reviewBadgeOne', 'or_unreadBadgeOne'];
 
 test('every key the views use exists', () => {
   const used = new Set([...code.matchAll(/\b(?:t|t2)\(\s*(?:[^()'"]*\?\s*)?'([A-Za-z0-9_]+)'(?:\s*:\s*'([A-Za-z0-9_]+)')?/g)].flatMap((m) => [m[1], m[2]]).filter(Boolean));
-  for (const m of code.matchAll(/'((?:or|pr|im|sr|de|ca)_[A-Za-z0-9_]+)'/g)) used.add(m[1]);
+  for (const m of code.matchAll(/'((?:or|pr|im|af|de|ca)_[A-Za-z0-9_]+)'/g)) used.add(m[1]);
   for (const [prefix, values] of Object.entries(families)) {
     if (used.delete(prefix)) for (const value of values) used.add(prefix + value);
   }
@@ -92,7 +92,7 @@ test('four languages, same placeholders, nothing left empty', () => {
       assert.ok(typeof value === 'string' && value.trim(), key + ' is empty');
       assert.equal(holes(value), holes(values[0]), key + ' placeholders differ');
     }
-    assert.match(key, /^(or|pr|im|sr|de|ca)_/, key + ' must not shadow a shell key');
+    assert.match(key, /^(or|pr|im|af|de|ca)_/, key + ' must not shadow a shell key');
     assert.ok(!shell[key], key + ' already exists in the shell');
   }
 });
@@ -101,4 +101,10 @@ test('no visible English is left in the views', () => {
   // Text given straight to the DOM instead of through t().
   const literal = /(?:text|title|placeholder|'aria-label'):\s*'[A-Za-z][a-z]+(?: [A-Za-z]+)+[.?!]?'/g;
   assert.deepEqual(code.match(literal) || [], []);
+});
+
+test('no other module of the interface has a text under the same name', async () => {
+  const mine = Object.keys(await table('i18n/proposals.js'));
+  const others = readdirSync(js, { recursive: true }).map(String).filter((f) => f.endsWith('.js') && !/(^|[\\/])test[\\/]|proposals\.js$/.test(f)).map(read).join('\n');
+  assert.deepEqual(mine.filter((key) => new RegExp(`^\\s*${key}: \\[`, 'm').test(others)), []);
 });

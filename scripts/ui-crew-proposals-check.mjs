@@ -36,16 +36,21 @@ const meter = join(agents, 'metering-engineer.md');
 writeFileSync(meter, '---\r\nname: metering-engineer\r\ndescription: Modbus acquisition and register profiles.\r\ntools: [Read, Grep, Glob, Edit, Write, Bash]\r\nmodel: opus\r\n---\r\n\r\nYou own collector/.\r\n');
 writeFileSync(join(agents, 'reviewer.md'), '---\nname: reviewer\ndescription: Reads every change before it is merged.\ntools: Read, Grep, Glob\n---\n\nYou change nothing.\n');
 
-const { id: ws } = await api('POST', '/workspaces/create', { kind: 'dir', path: 'demo', name: 'designer', agent: 'fake', permission: 'manual' });
-let found = null;
-for (const end = Date.now() + 30000; !(found = (await api('GET', '/workspaces')).find((w) => w.id === ws && w.status === 'ready'));) {
-  if (Date.now() > end) throw new Error('the workspace was never ready');
-  await new Promise((r) => setTimeout(r, 200));
+async function workspace(path, name = path) {
+  const { id: ws } = await api('POST', '/workspaces/create', { kind: 'dir', path, name, agent: 'fake', permission: 'manual' });
+  for (const end = Date.now() + 30000; ;) {
+    const found = (await api('GET', '/workspaces')).find((w) => w.id === ws && w.status === 'ready');
+    if (found) {
+      const env = (key) => readFileSync(join(process.env.UI_STACK_WORK, 'state', 'run', found.sessions[0], 'env', key), 'utf8');
+      return { path: found.path, env: { PATH: process.env.PATH, GHOSTDEV_URL: env('GHOSTDEV_URL'), GHOSTDEV_WS: ws, GHOSTDEV_TOKEN: env('GHOSTDEV_TOKEN') } };
+    }
+    if (Date.now() > end) throw new Error('the workspace was never ready');
+    await new Promise((r) => setTimeout(r, 200));
+  }
 }
-const env = (name) => readFileSync(join(process.env.UI_STACK_WORK || dirname(files), 'state', 'run', found.sessions[0], 'env', name), 'utf8');
-const agent = { PATH: process.env.PATH, GHOSTDEV_URL: env('GHOSTDEV_URL'), GHOSTDEV_WS: ws, GHOSTDEV_TOKEN: env('GHOSTDEV_TOKEN') };
-const cli = (words, input) => {
-  const r = spawnSync(process.execPath, [join(here, '..', 'bin', 'ghostdev'), ...words], { cwd: found.path, env: agent, encoding: 'utf8', input });
+const designer = await workspace('demo', 'designer');
+const cli = (words, input, who = designer) => {
+  const r = spawnSync(process.execPath, [join(here, '..', 'bin', 'ghostdev'), ...words], { cwd: who.path, env: who.env, encoding: 'utf8', input });
   if (r.status) throw new Error(`ghostdev ${words.join(' ')}: ${r.status} ${r.stdout}${r.stderr}`);
   return r.stdout;
 };
@@ -64,7 +69,7 @@ mission:\r
   title: Cover the collector with tests\r
   body: Start with the register profiles.\r
 `;
-const company = (name) => q({ name, purpose: 'Runs the electrical monitor.', projects: [demo.id], crews: [{ name: `${name} build`, members: [{ name: 'Ada', role: 'lead', lead: true }, { name: 'Bo', role: 'Developer', permission: 'yolo' }] }], objectives: [{ title: 'First release', measure: 'Installed at one site' }] });
+const company = (name) => q({ name, purpose: 'Runs the electrical monitor.', departments: [{ name: `${name} build`, remit: 'Builds it.', members: [{ name: 'Ada', role: 'lead', lead: true }, { name: 'Bo', role: 'Developer', permission: 'yolo' }] }], objectives: [{ title: 'First release', department: `${name} build`, result: 'Installed at one site' }] });
 
 const walk = (node, into) => { if (node && typeof node === 'object') { if (node.value && typeof node.value === 'object' && 'step' in node.value) into[node.value.step] = node.value; else Object.values(node).forEach((v) => walk(v, into)); } return into; };
 const say = (step, js) => ['--eval', `(async () => ({ step: ${q(step)}, ...(await (async () => { ${js} })()) }))()`];
@@ -115,6 +120,19 @@ for (const width of [1440, 390]) {
   expect(at('the agent reads the note'), /Dos personas bastan\./.test(cli(['crew', 'proposals'])));
   expect(at('no crew was made of it'), !(await api('GET', '/crews')).some((c) => c.name === other));
 
+  // ---- from a folder that is no project yet: one button makes it one ----
+  const lone = join(files, `lone-${width}`);
+  mkdirSync(lone);
+  for (const a of [['init', '-q', '-b', 'main'], ['-c', 'user.name=ui', '-c', 'user.email=ui@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'first']]) spawnSync('git', ['-C', lone, ...a]);
+  const other2 = await workspace(`lone-${width}`);
+  cli(['crew', 'propose', '--file', '-'], crewText(`Lone ${width}`), other2);
+  const loneId = (await api('GET', '/crews/proposals')).find((p) => p.name === `Lone ${width}`).id;
+  got = shot(width, 'lone', [...say('home', `${open} return {};`), '--click', `.cr-proposals [data-proposal="${loneId}"] .primary`, '--wait', '.cr-prop-head', '--eval', set('.cr-page [data-field="name"]', `Kept ${width}`), ...pic('lone-before'), '--click', '.cr-prop-head .primary', '--sleep', '1500',
+    ...say('added', `return { name: document.querySelector('.cr-page [data-field="name"]').value, ask: !!document.querySelector('.cr-prop-head .primary') };`), '--click', '.cr-page button[type=submit]:not([value])', '--sleep', '900']);
+  const own = (await api('GET', '/projects')), added = (own.projects || own).find((p) => p.path.endsWith(`lone-${width}`));
+  expect(at('a folder that is no project becomes one, and what was edited stays'), !!added && got.added?.name === `Kept ${width}` && !got.added.ask, got.added);
+  expect(at('and the crew is made for it'), q((await api('GET', '/crews')).find((c) => c.name === `Kept ${width}`)?.projects) === q([added?.id]));
+
   // ---- from the files of Claude Code ----
   const team = `Imported ${width}`;
   got = shot(width, 'import', ['--eval', `import('/js/i18n/index.js').then((m) => m.setLang('en'))`, '--eval', `import('/js/orch/crews/editor.js').then((m) => m.openImport({}))`, '--wait', '.cr-im-file', ...say('files', `return { names: [...document.querySelectorAll('.cr-im-file strong')].map((e) => e.textContent) };`), ...pic('files'),
@@ -149,8 +167,8 @@ for (const width of [1440, 390]) {
 
 function spawnLate(words, input, ms) {
   // In a process of its own: spawnSync below keeps this one still.
-  const js = `setTimeout(() => { const r = require('child_process').spawnSync(process.execPath, ${q([join(here, '..', 'bin', 'ghostdev'), ...words])}, { cwd: ${q(found.path)}, input: ${q(input)}, stdio: ['pipe', 'inherit', 'inherit'] }); process.exit(r.status); }, ${ms})`;
-  return new Promise((r) => { spawn(process.execPath, ['-e', js], { env: agent, stdio: 'ignore' }).on('close', r); });
+  const js = `setTimeout(() => { const r = require('child_process').spawnSync(process.execPath, ${q([join(here, '..', 'bin', 'ghostdev'), ...words])}, { cwd: ${q(designer.path)}, input: ${q(input)}, stdio: ['pipe', 'inherit', 'inherit'] }); process.exit(r.status); }, ${ms})`;
+  return new Promise((r) => { spawn(process.execPath, ['-e', js], { env: designer.env, stdio: 'ignore' }).on('close', r); });
 }
 console.log(failures.length ? `${failures.length} failed` : `clean; screenshots ${out}-NAME-WIDTH.png`);
 process.exit(failures.length ? 1 : 0);

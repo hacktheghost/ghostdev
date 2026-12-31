@@ -160,7 +160,7 @@ export function proposalHead(p, draft, { changed, renew }) {
   }
   const paint = () => asked.replaceChildren(...p.asked.map(row).filter(Boolean));
   paint();
-  const stale = h('div', { class: 'or-banner is-warn cr-prop-stale', role: 'status', hidden: true }, h('span', { text: t('pr_changed') }), button(t('pr_readNew'), renew));
+  const stale = h('div', { class: 'or-banner is-warn cr-prop-stale', role: 'status', hidden: true }, h('span', { text: t('pr_changed') }), button(t('pr_readNew'), () => renew()));
   const homeless = p.project ? null : h('div', { class: 'or-banner is-warn cr-prop-stale' }, h('span', { text: t('pr_noProject') }),
     button(t('pr_addProject'), () => openAddProject({ folder: p.folder, onAdded: async () => { await load(); renew(true); } }), { kind: 'primary' }));
   const el = h('section', { class: 'cr-prop-head' }, stale, homeless,
