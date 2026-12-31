@@ -68,7 +68,7 @@ async function generate(repo) {
   let result;
   try {
     // A neutral directory: the workspace's project settings and hooks do not apply to this call.
-    result = await run(bin, args, { cwd: os.tmpdir(), env: repo.env, input: prompt, timeout: AI_MS, maxBytes: 64 * 1024 });
+    result = await run(bin, args, { cwd: os.tmpdir(), env: repo.env, input: prompt, timeout: AI_MS, maxBytes: 64 * 1024, hooks: true });
   } catch (e) {
     throw repo.fail(503, `the AI command cannot be started (${e.code || e.message})`);
   }

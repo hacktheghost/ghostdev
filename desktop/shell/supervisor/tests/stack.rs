@@ -440,6 +440,7 @@ fn server_environment_is_the_dev_script_plus_stop_on_stdin() {
     assert_eq!(get("GHOSTDEV_SHOW_PUBLIC_IP").as_deref(), Some("false"));
     assert_eq!(get("GHOSTDEV_PUSH").as_deref(), Some("false"));
     assert_eq!(get("GHOSTDEV_STOP_ON_STDIN").as_deref(), Some("1"));
+    assert_eq!(get("GHOSTDEV_HOST_BIN"), Some(cfg.layout.host_bin.to_string_lossy().into_owned()));
     assert_eq!(get("GHOSTDEV_STATE_DIR"), Some(scratch.state().to_string_lossy().into_owned()));
     assert_eq!(get("GHOSTDEV_WEB_ROOT"), Some(cfg.layout.web_root.to_string_lossy().into_owned()));
     assert_eq!(get("GHOSTDEV_FILES_ROOT"), Some(scratch.home().to_string_lossy().into_owned()));

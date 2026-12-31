@@ -91,7 +91,9 @@ pub struct JobTree {
     leaders: Vec<(u32, OwnedHandle)>,
 }
 
-fn create_job() -> io::Result<OwnedHandle> {
+/// A new job whose processes all end when its last handle is closed. The handle is not
+/// inheritable: a child holding a copy would keep the job, and itself, alive.
+pub fn create_job() -> io::Result<OwnedHandle> {
     // SAFETY: both arguments may be null: default security, no name.
     let raw = unsafe { CreateJobObjectW(null(), null()) };
     if raw.is_null() {

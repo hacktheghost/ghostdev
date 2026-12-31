@@ -55,6 +55,7 @@ pub const SCRUBBED_ENV: &[&str] = &[
 /// What the server is started with, on top of the scrubbed environment. The first nine
 /// are the script's; `GHOSTDEV_STOP_ON_STDIN` is how the server is stopped cleanly on
 /// every platform (server/index.js): closing its stdin, since Windows has no SIGTERM.
+/// `GHOSTDEV_HOST_BIN` is the program whose `exec` runs the server's commands on Windows.
 /// `GHOSTDEV_DESKTOP_VERSION` and `_PACKAGE` tell the server that it is the application's: the
 /// `ghostdev` command then runs on the bundled Node, and the server looks for a newer version.
 pub fn server_env(cfg: &Config, port: u16, enter_key: &str) -> Vec<(&'static str, OsString)> {
@@ -70,6 +71,7 @@ pub fn server_env(cfg: &Config, port: u16, enter_key: &str) -> Vec<(&'static str
         ("GHOSTDEV_PUSH", flag(cfg.push)),
         ("GHOSTDEV_STOP_ON_STDIN", "1".into()),
     ];
+    env.push(("GHOSTDEV_HOST_BIN", cfg.layout.host_bin.clone().into()));
     if let Some(version) = &cfg.app_version {
         env.push(("GHOSTDEV_DESKTOP_VERSION", version.into()));
         env.push(("GHOSTDEV_DESKTOP_PACKAGE", cfg.package.into()));

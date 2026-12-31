@@ -13,6 +13,8 @@ A check is a command that says whether the work is done, such as the tests. Each
 | `when` | `manual` | `manual`, `onStop` (after a turn, if the code changed) or `beforeDone` |
 | `required` | `false` | Must pass before a task counts as done |
 
+When the command ends, is cancelled or runs out of time, the processes it started are ended too, those in the background included: a check cannot leave a server running. On Linux and macOS that is its process group, so a program that makes a session of its own (`setsid`) stays. On Windows with the desktop application it is everything the command started, build daemons too. **On Windows with the server run by Node alone it is not complete**: cancelling and the time limit end what still hangs from the shell, and what a finished shell left in the background goes on running. Setting [`GHOSTDEV_HOST_BIN`](configuration.md) to a `ghostdev-host.exe` closes that gap.
+
 A task cannot be marked done while a required check is failing, still running or has not run on the current code. `beforeDone` checks that are required and have not run are part of that gate. You can force it from the app; an agent cannot through `ghostdev`. This is a workflow guard, not a security boundary.
 
 With the project's `feedback` setting on, the end of a failing run's output is typed into the agent's terminal, at most five times in a row. Output is kept as a tail of 16 KB; runs are kept 14 days, 20 per check and 200 per workspace.

@@ -1,10 +1,10 @@
 'use strict';
 // Runs check commands like setup commands run (a login shell, then bash -c; on Windows the
-// default shell), in the workspace folder, each in a process group of its own: one at a time
-// per workspace, a few in all.
+// default shell), in the workspace folder, each in a process group of its own (on Windows in a
+// Job Object, see contained()): one at a time per workspace, a few in all.
 const { spawn } = require('child_process');
 const crypto = require('crypto');
-const { cleanEnv, killTree } = require('../../lib/exec');
+const { cleanEnv, killTree, contained } = require('../../lib/exec');
 const { createShellRegistry, commandSpawn } = require('../../lib/shells');
 
 const KILL_GRACE_MS = 3000;
@@ -24,7 +24,7 @@ function tailOf(chunks, total, max) {
 }
 
 // How to start `command` with the session's PATH: { file, args, options } for spawn.
-async function checkSpawn(command, env, { platform = process.platform, shells = null } = {}) {
+async function checkSpawn(command, env, { platform = process.platform, shells = null, host, isFile } = {}) {
   if (platform !== 'win32') {
     return {
       file: 'bash', args: ['-l', '-c', 'export PATH="$1"; exec bash -c "$2"', 'ghostdev-check', env.PATH, command],
@@ -32,7 +32,7 @@ async function checkSpawn(command, env, { platform = process.platform, shells = 
     };
   }
   const found = await (shells || createShellRegistry({ env: Object.assign({}, process.env, env), platform }))();
-  const plan = commandSpawn(found.default, command);
+  const plan = contained(commandSpawn(found.default, command), { env, platform, host, isFile });
   return Object.assign(plan, { options: Object.assign({ windowsHide: true }, plan.options) });
 }
 
@@ -106,7 +106,7 @@ function createRunner({ save, prepare, seal, done, outputBytes, parallel }) {
           child.on('exit', () => setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); }, PIPE_GRACE_MS).unref());
           child.on('close', (exit, signal) => resolve(exit !== null ? exit : signal));
         });
-        killTree(child); // nothing is left behind
+        killTree(child); // nothing is left behind; on Windows contained() has seen to it
         run.exitCode = typeof code === 'number' ? code : null;
         run.signal = typeof code === 'number' ? null : code;
         if (!stopped) await seal(run);

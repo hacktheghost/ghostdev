@@ -3,7 +3,7 @@
 // timeouts that also reach grandchildren (ssh, hooks).
 const { spawn } = require('child_process');
 const P = require('path');
-const { killTree, whichSync, spawnPlan } = require('../../lib/exec');
+const { killTree, whichSync, spawnPlan, contained } = require('../../lib/exec');
 
 const KILL_GRACE_MS = 3000; // SIGTERM lets git remove its lock files; SIGKILL is the fallback
 const PIPE_GRACE_MS = 1000;
@@ -34,7 +34,9 @@ function childEnv(base) {
 
 // Resolves with { code, stdout, stderr, output, truncated, timedOut } (Buffers; `output` is both
 // streams in arrival order). Rejects only when the program cannot be started.
-function run(cmd, args, { cwd, env, input, timeout = 30000, maxBytes = 16 << 20 } = {}) {
+// `hooks`: it may run programs of the user's, which a timeout has to reach on Windows too, where
+// that takes one more process: not for the reads, which are many and run none.
+function run(cmd, args, { cwd, env, input, hooks = false, timeout = 30000, maxBytes = 16 << 20 } = {}) {
   return new Promise((resolve, reject) => {
     // `detached` gives the child its own session: without a controlling terminal nothing can
     // block on a password prompt, and the whole process group can be signalled.
@@ -42,7 +44,8 @@ function run(cmd, args, { cwd, env, input, timeout = 30000, maxBytes = 16 << 20 
     // batch file (gh.cmd, claude.cmd) only starts through cmd.exe, which spawnPlan() arranges.
     let child;
     try {
-      const plan = spawnPlan(cmd, args);
+      let plan = spawnPlan(cmd, args);
+      if (hooks) plan = contained(plan, { keep: true, env });
       child = spawn(plan.file, plan.args, Object.assign({ cwd, env }, process.platform === 'win32' ? { windowsHide: true } : { detached: true }, plan.options));
     } catch (e) { return reject(e); }
     const stdout = [], stderr = [], output = [];

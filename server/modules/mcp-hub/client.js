@@ -2,6 +2,7 @@
 // One connection to an MCP server: a program of this machine over its standard input and output,
 // or an address (streamable HTTP). Only what the hub needs: initialize, tools/list, tools/call.
 const { spawn } = require('child_process');
+const { contained } = require('../../lib/exec');
 
 const PROTOCOL = '2025-06-18';
 const MAX_MESSAGE = 8 * 1024 * 1024;
@@ -12,7 +13,9 @@ class McpError extends Error {}
 const say = (error) => String((error && error.message) || 'error').slice(0, 500);
 
 function overStdio({ command, args, env, cwd }, onClose) {
-  const child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+  // A server is often behind a launcher (`cmd /c npx …`), and ending that alone leaves it running.
+  const plan = contained({ file: command, args, options: {} }, { env });
+  const child = spawn(plan.file, plan.args, Object.assign({ cwd, env, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }, plan.options));
   const waiting = new Map();
   let buffer = [], size = 0, next = 0, closed = false;
   const end = (why) => {

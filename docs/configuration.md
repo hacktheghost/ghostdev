@@ -31,6 +31,7 @@ Docker reads `.env` next to `docker-compose.yml`. The native install reads `/etc
 | `GHOSTDEV_HOST_ENDPOINT` | from `<state dir>/host.json` | Control socket (Unix) or named pipe (Windows) of `ghostdev-host` when `GHOSTDEV_TERMINAL=host` |
 | `GHOSTDEV_HOST_TOKEN` | from `<state dir>/host.json` | Control protocol token of `ghostdev-host`. Removed from the environment sessions inherit |
 | `GHOSTDEV_HOST_TOKEN_FILE` | `<state dir>/host.json` | Path to the host's `host.json` (or a plain token file) read on connect and reconnect |
+| `GHOSTDEV_HOST_BIN` | none | Windows only: full path of `ghostdev-host.exe`. Checks, git commands that can run hooks, the AI command for commit messages, model and usage questions to agent CLIs and the MCP hub's servers then run in a Job Object, so that what they start ends with them ([what each one ends](../desktop/README.md#commands-the-server-runs-on-windows)). The desktop application sets it. Without it they are ended with `taskkill`, which does not find what a program that has already ended left behind |
 
 ## Built-in sign-in
 

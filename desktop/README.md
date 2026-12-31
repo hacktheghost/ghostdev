@@ -41,6 +41,7 @@ Environment of the server, on top of the inherited one with the script's `unset`
 |---|---|
 | `GHOSTDEV_STATE_DIR` | the state directory |
 | `GHOSTDEV_TERMINAL` | `host` |
+| `GHOSTDEV_HOST_BIN` | the session host's program. On Windows the server runs checks and other commands through its [`exec`](host/README.md#exec), so that nothing they start is left behind |
 | `GHOSTDEV_WEB_ROOT` | the bundled `web/` |
 | `GHOSTDEV_STATS_BIND` | `127.0.0.1` |
 | `GHOSTDEV_STATS_PORT` | the free port |
@@ -50,6 +51,22 @@ Environment of the server, on top of the inherited one with the script's `unset`
 | `GHOSTDEV_STOP_ON_STDIN` | `1` (not in the script: Windows has no SIGTERM) |
 | `GHOSTDEV_DESKTOP_VERSION`, `GHOSTDEV_DESKTOP_PACKAGE` | the application's version and which package it is; only from the application itself. They turn on the [update notice](../docs/desktop-plan.md#update-notice) |
 | `GHOSTDEV_FILES_ROOT` | only when `Config::files_root` is set; the server's default is the user's home |
+
+### Commands the server runs on Windows
+
+`contained()` in `server/lib/exec.js` puts a command in a Job Object through `ghostdev-host exec`. Which commands go through it:
+
+| Command | How | Why |
+|---|---|---|
+| Checks | job, nothing stays | The user's own command, in a shell |
+| Asking an agent CLI for its models (ACP) or its usage (`codex app-server`) | job, nothing stays | The CLI starts helpers and is ended in the middle |
+| MCP servers of the hub | job, nothing stays | Often behind a launcher (`cmd /c npx …`); ending that alone left the server running |
+| git commands that write, `git worktree add`, the AI command for commit messages | job with `--keep` | A time limit has to reach hooks. After a normal end nothing is touched, as on Linux: git starts helpers that are meant to stay, such as its file system monitor |
+| git commands that read, `gh`, version and sign-in questions, `ssh`, database clients, downloads | `taskkill /T /F` at the time limit | Single programs without the user's scripts, and many of them; `exec` is one more process each time |
+| The agent browser | `taskkill /T /F` | Talks over extra pipes, which `exec` does not promise to pass on, and is ended while it runs |
+| Setup commands, agents, automations, `ghostdev run-heavy` | nothing to add | They run in a session, which has a job of its own in the session host |
+
+A server that stops or dies takes these commands with it: Node ends its direct children on Windows, and with `exec` goes its job. Without `GHOSTDEV_HOST_BIN` (a server run by Node alone) all of them use `taskkill`, and what a finished program left behind stays.
 
 Output of both children is appended to `<state>/logs/host.log` and `server.log`; the error page shows the end of it.
 

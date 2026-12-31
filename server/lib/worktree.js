@@ -72,7 +72,7 @@ function createWorktrees({ git, lock }) {
       throw new HttpError(400, `the base "${base}" no longer exists`, { code: 'workspace.baseGone', params: { base } });
     }
     const args = reuse ? [path, branch] : ['--no-track', '-b', branch, path, from];
-    await git.text(project.path, ['worktree', 'add', ...args], { timeout: 10 * 60000 });
+    await git.text(project.path, ['worktree', 'add', ...args], { timeout: 10 * 60000, hooks: true });
     // So that pull and push know the pull request's branch. Only a remote branch that is here.
     if (!reuse && upstream && await upstreamRef(project, upstream) && await git.hasRef(project.path, `refs/remotes/${upstream}`)) {
       await git.raw(project.path, ['branch', `--set-upstream-to=${upstream}`, branch]);

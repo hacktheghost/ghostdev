@@ -206,12 +206,19 @@ test('a check runs through bash on posix and through the default shell on win32'
     file: 'bash', args: ['-l', '-c', 'export PATH="$1"; exec bash -c "$2"', 'ghostdev-check', '/x/bin:/usr/bin', 'npm test'], options: { detached: true }
   });
   const shells = (def) => async () => ({ shells: [def], default: def });
-  const ps = await checkSpawn('npm test', env, { platform: 'win32', shells: shells({ id: 'pwsh', file: PWSH }) });
+  const ps = await checkSpawn('npm test', env, { platform: 'win32', host: null, shells: shells({ id: 'pwsh', file: PWSH }) });
   assert.strictEqual(ps.file, PWSH);
   const psScript = decode(ps.args[ps.args.length - 1]);
   assert.ok(psScript.includes('& {\nnpm test\n\n}'));
   assert.match(psScript, /if \(-not \$\?\)/);
   assert.deepStrictEqual(ps.options, { windowsHide: true });
-  const cmd = await checkSpawn('npm test', env, { platform: 'win32', shells: shells({ id: 'cmd', file: CMD }) });
+  const cmd = await checkSpawn('npm test', env, { platform: 'win32', host: null, shells: shells({ id: 'cmd', file: CMD }) });
   assert.deepStrictEqual(cmd, { file: CMD, args: ['/d', '/s', '/c', '"npm test"'], options: { windowsHide: true, windowsVerbatimArguments: true } });
+
+  // With the session host's program, in a job of its own: what the check leaves running ends with it.
+  const host = 'C:\\Apps\\ghostdev\\ghostdev-host.exe';
+  const inJob = await checkSpawn('npm test', env, { platform: 'win32', host, isFile: () => true, shells: shells({ id: 'cmd', file: CMD }) });
+  assert.deepStrictEqual(inJob, {
+    file: host, args: ['exec', '--', `"${CMD}"`, '/d', '/s', '/c', '"npm test"'], options: { windowsHide: true, windowsVerbatimArguments: true, argv0: `"${host}"` }
+  });
 });
