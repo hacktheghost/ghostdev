@@ -109,13 +109,15 @@ function createHostDriver(cfg = {}, options = {}) {
     if (defaultsOption && typeof defaultsOption === 'object') return defaultsOption;
     const { shells, default: chosen } = await shellRegistry();
     const init = initEnabled(env);
+    // Which ghostdev this is, for the command typed there (start-here.js).
+    const ownEnv = (sh) => Object.assign(shellEnv(sh), cfg && cfg.stateDir ? { GHOSTDEV_STATE_DIR: cfg.stateDir } : {});
     const shellMap = {};
     for (const sh of shells) {
-      shellMap[sh.id] = { argv: interactiveArgv(sh, { init }), env: shellEnv(sh) };
+      shellMap[sh.id] = { argv: interactiveArgv(sh, { init }), env: ownEnv(sh) };
     }
     const payload = {
       shellArgv: interactiveArgv(chosen, { init }),
-      shellEnv: shellEnv(chosen),
+      shellEnv: ownEnv(chosen),
       preferences: {},
       shells: shellMap
     };

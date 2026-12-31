@@ -2097,7 +2097,7 @@ function runLaunch({ dir, wrapper, unset }, env) {
 async function agentCommand(argv, env) {
   const flags = {}, words = [];
   for (let i = 0; i < argv.length; i++) {
-    const m = /^--(help|mode|model|url|state-dir)(?:=([\s\S]*))?$/.exec(argv[i]);
+    const m = /^--(help|mode|model|state-dir)(?:=([\s\S]*))?$/.exec(argv[i]);
     if (!m) { if (/^-/.test(argv[i])) throw usage(`unknown option ${argv[i]}`); words.push(argv[i]); continue; }
     if (m[1] === 'help') { flags.help = true; continue; }
     flags[m[1]] = m[2] !== undefined ? m[2] : argv[++i];
@@ -2108,16 +2108,13 @@ async function agentCommand(argv, env) {
   switch (action) {
     case 'start': {
       only(rest, 0);
-      const api = connectAsUser(env, flags);
-      const agents = await api.get('/agents', 60000);
-      const list = agents.filter((a) => a.id !== 'shell' && a.available !== false);
-      const names = list.map((a) => a.id).join(', ');
-      const same = (a) => [a.id, a.name].some((n) => String(n).toLowerCase() === String(wanted).toLowerCase());
-      if (!wanted) throw usage(`which agent: ${names}`);
-      const agent = agents.find(same);
-      if (!agent || agent.id === 'shell') throw new Failure(EXIT.MISSING, `there is no agent "${line(wanted)}" here: ${names}`);
+      need(wanted, 'which agent (ghostdev agents, ghostdev providers)');
       if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Failure(EXIT.USAGE, 'run it in a terminal, not from a program or a pipe');
-      const launch = await api.post('/agents/start-here', { agent: agent.id, permission: flags.mode, model: flags.model, cwd: process.cwd(), pids: pidsAbove() }, SLOW_MS);
+      const state = flags['state-dir'] || env.GHOSTDEV_STATE_DIR || P.join(env.HOME || require('os').homedir(), '.ghostdev');
+      let here;
+      try { here = JSON.parse(fs.readFileSync(P.join(state, 'here.json'), 'utf8')); } catch (e) { throw new Failure(EXIT.UNREACHABLE, `no ghostdev server keeps its state in ${line(state)}: --state-dir says where`); }
+      const launch = await client(new URL(here.url), { 'X-Ghostdev-Here': here.token })
+        .post('/agent/start-here', { agent: wanted, permission: flags.mode, model: flags.model, cwd: process.cwd(), pids: pidsAbove() }, SLOW_MS);
       return runLaunch(launch, env);
     }
     default: throw usage(action ? `unknown agent command "${action}"` : 'agent start <id>');

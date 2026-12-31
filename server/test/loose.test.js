@@ -74,7 +74,7 @@ test('ghostdev agent start, in a terminal that is open', { skip: WIN && 'typed i
   const app = await h.boot({ GHOSTDEV_AGENT_PATH: bin, GHOSTDEV_PROVIDERS_ORIGIN: url, GHOSTDEV_AGENT_UPDATES: 'off' });
   t.after(async () => { await h.cleanup(); await fake.stop(); });
   const state = app.env.GHOSTDEV_STATE_DIR;
-  const type = (session, words) => h.terminal.type(session, `cd ${h.root} && ${process.execPath} ${CLI} ${words} --url http://127.0.0.1:${app.port} --state-dir ${state}`);
+  const type = (session, words) => h.terminal.type(session, `cd ${h.root} && ${process.execPath} ${CLI} ${words} --state-dir ${state}`);
   const cli = (session) => waitFor(() => { try { return JSON.parse(fs.readFileSync(P.join(h.fakeDir, `${session}.cli.json`), 'utf8')); } catch (e) { return null; } }, { what: `the stand-in of ${session}` });
   const screen = async (session) => (await app.get(`/sessions/peek?s=${encodeURIComponent(session)}&lines=200`)).text;
   const says = (session, what) => waitFor(async () => what.test(await screen(session)), { what: `${what} on the screen of ${session}` });
@@ -100,9 +100,15 @@ test('ghostdev agent start, in a terminal that is open', { skip: WIN && 'typed i
 
   await t.test('not where an agent is at work, and not outside ghostdev', async () => {
     const pid = Number(h.tmux('list-panes', '-t', `=${mine.sessions[0]}`, '-F', '#{pane_pid}').trim());
-    const busy = await app.post('/agents/start-here', { agent: 'claude', cwd: h.root, pids: [pid] });
+    const { token, url: at } = JSON.parse(fs.readFileSync(P.join(state, 'here.json'), 'utf8'));
+    assert.strictEqual(Number(new URL(at).port), app.port);
+    assert.strictEqual(fs.statSync(P.join(state, 'here.json')).mode & 0o777, 0o600);
+    const ask = (pids, headers = { 'X-Ghostdev-Here': token }) => app.api('POST', '/agent/start-here', { body: { agent: 'claude', cwd: h.root, pids }, headers });
+    const stranger = await ask([pid], {});
+    assert.deepStrictEqual([stranger.status, stranger.json.code], [403, 'here.refused']);
+    const busy = await ask([pid]);
     assert.deepStrictEqual([busy.status, busy.json.code], [409, 'here.busy']);
-    const none = await app.post('/agents/start-here', { agent: 'claude', cwd: h.root, pids: [process.pid] });
+    const none = await ask([process.pid]);
     assert.deepStrictEqual([none.status, none.json.code], [409, 'here.noTerminal']);
     assert.ok(!busy.text.includes(KEY) && !none.text.includes(KEY));
   });

@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const { UI_STACK_ORIGIN: origin, UI_STACK_URL: entry, UI_STACK_FILES: files, UI_STACK_SERVER: server, UI_STACK_PROVIDER_KEY: key } = process.env;
+const { UI_STACK_ORIGIN: origin, UI_STACK_URL: entry, UI_STACK_FILES: files, UI_STACK_PROVIDER_KEY: key } = process.env;
 if (!origin || !files || !key) { console.error('ui-agent-session-check: run it as its first lines say'); process.exit(2); }
 const arg = (name, fallback) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback);
 const out = arg('--out', '/tmp/ghostdev-agent-session');
@@ -52,7 +52,7 @@ const es = evaluate(`(await import('/js/i18n/index.js')).setLang('es'); await wa
 
 await call('POST', '/providers/save', { preset: 'deepseek', key, peak: null });
 await call('POST', '/projects/add', { path: 'demo' });
-const command = `${process.execPath} ${join(here, '..', 'bin', 'ghostdev')} agent start deepseek --mode auto --url ${new URL(server).origin} --state-dir ${join(dirname(files), 'state')}`;
+const command = `${process.execPath} ${join(here, '..', 'bin', 'ghostdev')} agent start deepseek --mode auto --state-dir ${join(dirname(files), 'state')}`;
 
 for (const width of arg('--width', '1440,390').split(',')) {
   console.log(`\n${width} px`);
