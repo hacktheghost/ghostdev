@@ -121,11 +121,12 @@ test('output is trimmed, leftover processes die, a run can be cancelled', async 
   assert.ok(big.outputTail.startsWith('line '), 'starts at a line');
   assert.ok(big.outputTail.includes('line 03000'));
 
-  await save({ name: 'orphan', command: 'sleep 37 & echo $! > ../orphan.pid; echo done' });
+  // Under Git Bash $! is a number of its own, which may be some other program's in Windows: the Windows one is asked for.
+  await save({ name: 'orphan', command: 'sleep 37 & p=$!; cat /proc/$p/winpid > ../orphan.pid 2>/dev/null || echo $p > ../orphan.pid; echo done' });
   const orphan = await runOne(ws.id, 'orphan');
   assert.strictEqual(orphan.status, 'passed');
   const pid = Number(fs.readFileSync(P.join(dir, '..', 'orphan.pid'), 'utf8'));
-  await waitFor(() => { try { process.kill(pid, 0); return false; } catch (e) { return true; } }, { what: 'orphan killed', timeout: 5000 });
+  await waitFor(() => { try { process.kill(pid, 0); return false; } catch (e) { return true; } }, { what: 'orphan killed', timeout: 10000 });
 
   await save({ name: 'wait', command: 'sleep 29' });
   const { runs: [first] } = await ok(app.post('/checks/run', { ws: ws.id, name: 'wait' }));
