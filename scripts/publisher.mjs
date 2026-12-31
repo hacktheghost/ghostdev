@@ -55,6 +55,9 @@ const BLOCKS = {
   support: () => (facts.supportUrl || facts.supportEmail
     ? `Write to ${contact(facts.supportUrl, facts.supportEmail)}.`
     : `**A support contact has not been published yet.**${facts.repository ? ` The source code is at <${facts.repository}>.` : ''}`),
+  installers: () => (facts.signed
+    ? 'The installers are signed by the publisher.'
+    : '**Unsigned preview.** The installers carry no code-signing signature, so Windows may warn before running one and cannot say who made it. Take them only from where the source code is.'),
   terms: () => `${publisherFacts()}\n- Status: ${facts.terms ? `published at <${facts.terms}>` : 'draft, not published'}`,
   privacy: () => `${publisherFacts()}\n- Status: ${facts.privacy ? `published at <${facts.privacy}>` : 'draft, not published'}`
 };
@@ -70,6 +73,7 @@ const FILES = {
   'web/index.html': page,
   'SECURITY.md': blocks,
   'docs/SUPPORT.md': blocks,
+  'desktop/README.md': blocks,
   'docs/legal/terms.md': blocks,
   'docs/legal/privacy.md': blocks
 };

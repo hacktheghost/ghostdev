@@ -26,7 +26,7 @@ function renderHead() {
   setText($('about-summary'), p.summary || '');
   const facts = [
     ['about_version', version], ['about_build', commit],
-    ['about_desktop', desktop?.version], ['about_publisher', p.legalName || p.publisher],
+    ['about_desktop', desktop && (p.signed ? desktop.version : t('about_unsigned', { version: desktop.version }))], ['about_publisher', p.legalName || p.publisher],
   ].filter(([, value]) => value);
   $('about-facts').replaceChildren(...facts.flatMap(([key, value]) => [h('dt', { text: t(key) }), h('dd', { text: value })]));
   setText($('about-copyright'), p.copyright || '');
@@ -137,7 +137,8 @@ export function initAbout() {
       h('img', { src: 'brand/app-icon.svg', alt: '', width: '64', height: '64' }),
       h('div', {}, h('p', { id: 'about-name', class: 'about-name' }), h('p', { id: 'about-summary', class: 'field-hint' }),
         h('dl', { id: 'about-facts', class: 'shortcuts' }), h('p', { id: 'about-copyright', class: 'field-hint' }),
-        h('p', { id: 'about-links', class: 'about-links', hidden: true }))),
+        h('p', { id: 'about-links', class: 'about-links', hidden: true }),
+        text('about_marks', 'p', { id: 'about-marks', class: 'field-hint' }))),
     lazy('about-news', 'about_news', 'about_newsHint', loadNews),
     lazy('about-notices', 'about_notices', 'about_noticesHint', loadNotices, renderNotices),
     h('fieldset', { class: 'set-group' }, text('about_support', 'legend', { class: 'field-label' }),

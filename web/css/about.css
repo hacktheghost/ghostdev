@@ -8,6 +8,7 @@
 .about-head dt { color: var(--text-3); }
 .about-head dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
 .about-links { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-top: 6px; font-size: 12px; }
+.about-head #about-marks { margin-top: 8px; color: var(--text-3); }
 #settings-about a { color: var(--accent-text); }
 #settings-about .set-group { padding-top: 4px; border-top: 1px solid var(--line); }
 .about-body li summary::marker { color: var(--text-3); font-size: 10px; }

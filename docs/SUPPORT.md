@@ -6,6 +6,12 @@
 
 Security problems have their own way: [SECURITY.md](../SECURITY.md).
 
+## The desktop application
+
+<!-- publisher:installers -->
+**Unsigned preview.** The installers carry no code-signing signature, so Windows may warn before running one and cannot say who made it. Take them only from where the source code is.
+<!-- /publisher -->
+
 ## Before you write
 
 - Look at **Settings, About**: the version, and what is new in it.

@@ -55,7 +55,7 @@ In the interface
 - Background photographs: Public domain (NASA) (text 5)
   https://www.nasa.gov/nasa-brand-center/images-and-media/
 - Marks of other services: licence not established
-  The logos of Claude, OpenAI, Antigravity, Gemini, opencode, GitHub, Qwen, Kiro and Pi are trademarks of their owners, shown only to name each service. ghostdev is not affiliated with or endorsed by any of them. The guidelines of several ask for an approval that has not been obtained (docs/brand-assets.md).
+  The logos of Claude, OpenAI, Antigravity, Gemini, opencode, GitHub, Qwen, Kiro, Pi and DeepSeek are trademarks of their owners, shown only to name each service. The other model providers (Kimi, Z.ai, OpenRouter, Ollama, LM Studio) appear by name, without a logo. ghostdev is not affiliated with or endorsed by any of them. The guidelines of several ask for an approval that has not been obtained, and for some no guideline was found (docs/brand-assets.md).
 - Crew portraits and illustrations: licence not established
   Made for ghostdev with image models. The portraits are recorded in web/assets/crew/CREDITS.md; the terms of the tools for these files have not been reviewed.
 - Interface icons: licence not established
@@ -502,23 +502,25 @@ Rust crates of the desktop application
   https://crates.io/crates/regex-syntax/0.8.12
 - reqwest 0.13.5: MIT OR Apache-2.0 (text 138, 139)
   https://crates.io/crates/reqwest/0.13.5
-- rust-ini 0.21.3: MIT (text 140)
+- rfd 0.18.0: MIT (text 140)
+  https://crates.io/crates/rfd/0.18.0
+- rust-ini 0.21.3: MIT (text 141)
   https://crates.io/crates/rust-ini/0.21.3
 - rustc-hash 2.1.5: Apache-2.0 OR MIT (text 15, 8)
   https://crates.io/crates/rustc-hash/2.1.5
-- rustix 1.1.7: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT (text 141, 16, 104, 8)
+- rustix 1.1.7: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT (text 142, 16, 104, 8)
   https://crates.io/crates/rustix/1.1.7
-- rustls-pki-types 1.16.0: MIT OR Apache-2.0 (text 142, 143)
+- rustls-pki-types 1.16.0: MIT OR Apache-2.0 (text 143, 144)
   https://crates.io/crates/rustls-pki-types/1.16.0
-- same-file 1.0.6: Unlicense/MIT (text 11, 144, 13)
+- same-file 1.0.6: Unlicense/MIT (text 11, 145, 13)
   https://crates.io/crates/same-file/1.0.6
-- schannel 0.1.31: MIT (text 145)
+- schannel 0.1.31: MIT (text 146)
   https://crates.io/crates/schannel/0.1.31
-- schemars 0.8.22: MIT (text 146)
+- schemars 0.8.22: MIT (text 147)
   https://crates.io/crates/schemars/0.8.22
-- schemars_derive 0.8.22: MIT (text 146)
+- schemars_derive 0.8.22: MIT (text 147)
   https://crates.io/crates/schemars_derive/0.8.22
-- scopeguard 1.2.0: MIT OR Apache-2.0 (text 16, 147)
+- scopeguard 1.2.0: MIT OR Apache-2.0 (text 16, 148)
   https://crates.io/crates/scopeguard/1.2.0
 - selectors 0.41.0: MPL-2.0
   https://crates.io/crates/selectors/0.41.0
@@ -539,39 +541,39 @@ Rust crates of the desktop application
   https://crates.io/crates/serde_json/1.0.157
 - serde_repr 0.1.21: MIT OR Apache-2.0 (text 15, 8)
   https://crates.io/crates/serde_repr/0.1.21
-- serde_spanned 1.1.3: MIT OR Apache-2.0 (text 148, 149)
+- serde_spanned 1.1.3: MIT OR Apache-2.0 (text 149, 150)
   https://crates.io/crates/serde_spanned/1.1.3
-- serde_with 3.25.0: MIT OR Apache-2.0 (text 16, 150)
+- serde_with 3.25.0: MIT OR Apache-2.0 (text 16, 151)
   https://crates.io/crates/serde_with/3.25.0
-- serde_with_macros 3.25.0: MIT OR Apache-2.0 (text 16, 150)
+- serde_with_macros 3.25.0: MIT OR Apache-2.0 (text 16, 151)
   https://crates.io/crates/serde_with_macros/3.25.0
-- serial2 0.2.41: BSD-2-Clause OR Apache-2.0 (text 151, 152)
+- serial2 0.2.41: BSD-2-Clause OR Apache-2.0 (text 152, 153)
   https://crates.io/crates/serial2/0.2.41
-- serialize-to-javascript 0.1.2: MIT OR Apache-2.0 (text 16, 153)
+- serialize-to-javascript 0.1.2: MIT OR Apache-2.0 (text 16, 154)
   https://crates.io/crates/serialize-to-javascript/0.1.2
-- serialize-to-javascript-impl 0.1.2: MIT OR Apache-2.0 (text 16, 153)
+- serialize-to-javascript-impl 0.1.2: MIT OR Apache-2.0 (text 16, 154)
   https://crates.io/crates/serialize-to-javascript-impl/0.1.2
 - servo_arc 0.5.0: MIT OR Apache-2.0 (text 16, 8)
   https://crates.io/crates/servo_arc/0.5.0
-- sha1 0.11.0: MIT OR Apache-2.0 (text 16, 154)
+- sha1 0.11.0: MIT OR Apache-2.0 (text 16, 155)
   https://crates.io/crates/sha1/0.11.0
-- sha2 0.11.3: MIT OR Apache-2.0 (text 16, 154)
+- sha2 0.11.3: MIT OR Apache-2.0 (text 16, 155)
   https://crates.io/crates/sha2/0.11.3
-- shared_library 0.1.9: Apache-2.0/MIT (text 16, 155)
+- shared_library 0.1.9: Apache-2.0/MIT (text 16, 156)
   https://crates.io/crates/shared_library/0.1.9
-- shell-words 1.1.1: MIT/Apache-2.0 (text 16, 156)
+- shell-words 1.1.1: MIT/Apache-2.0 (text 16, 157)
   https://crates.io/crates/shell-words/1.1.1
-- signal-hook-registry 1.4.9: MIT OR Apache-2.0 (text 16, 157)
+- signal-hook-registry 1.4.9: MIT OR Apache-2.0 (text 16, 158)
   https://crates.io/crates/signal-hook-registry/1.4.9
-- simd-adler32 0.3.10: MIT (text 158)
+- simd-adler32 0.3.10: MIT (text 159)
   https://crates.io/crates/simd-adler32/0.3.10
-- siphasher 1.0.6: MIT OR Apache-2.0 (text 159, 16, 8)
+- siphasher 1.0.6: MIT OR Apache-2.0 (text 160, 16, 8)
   https://crates.io/crates/siphasher/1.0.6
-- sirocco 0.4.3: MIT OR Apache-2.0 (text 9, 160)
+- sirocco 0.4.3: MIT OR Apache-2.0 (text 9, 161)
   https://crates.io/crates/sirocco/0.4.3
-- slab 0.4.12: MIT (text 161)
+- slab 0.4.12: MIT (text 162)
   https://crates.io/crates/slab/0.4.12
-- smallvec 1.16.7: MIT OR Apache-2.0 (text 16, 162)
+- smallvec 1.16.7: MIT OR Apache-2.0 (text 16, 163)
   https://crates.io/crates/smallvec/1.16.7
 - socket2 0.6.7: MIT OR Apache-2.0 (text 16, 29)
   https://crates.io/crates/socket2/0.6.7
@@ -579,11 +581,11 @@ Rust crates of the desktop application
   https://crates.io/crates/soup3/0.9.0
 - soup3-sys 0.9.0: MIT (text 95)
   https://crates.io/crates/soup3-sys/0.9.0
-- stable_deref_trait 1.2.1: MIT OR Apache-2.0 (text 16, 163)
+- stable_deref_trait 1.2.1: MIT OR Apache-2.0 (text 16, 164)
   https://crates.io/crates/stable_deref_trait/1.2.1
-- string_cache 0.11.0: MIT OR Apache-2.0 (text 16, 164)
+- string_cache 0.11.0: MIT OR Apache-2.0 (text 16, 165)
   https://crates.io/crates/string_cache/0.11.0
-- strsim 0.11.1: MIT (text 165)
+- strsim 0.11.1: MIT (text 166)
   https://crates.io/crates/strsim/0.11.1
 - syn 2.0.119: MIT OR Apache-2.0 (text 15, 8)
   https://crates.io/crates/syn/2.0.119
@@ -591,33 +593,37 @@ Rust crates of the desktop application
   https://crates.io/crates/syn/3.0.12
 - sync_wrapper 1.0.3: Apache-2.0 (text 15)
   https://crates.io/crates/sync_wrapper/1.0.3
-- synstructure 0.14.0: MIT (text 166)
+- synstructure 0.14.0: MIT (text 167)
   https://crates.io/crates/synstructure/0.14.0
-- sys-locale 0.3.2: MIT OR Apache-2.0 (text 16, 167)
+- sys-locale 0.3.2: MIT OR Apache-2.0 (text 16, 168)
   https://crates.io/crates/sys-locale/0.3.2
-- tao 0.38.0: Apache-2.0 (text 9, 168)
+- tao 0.38.0: Apache-2.0 (text 9, 169)
   https://crates.io/crates/tao/0.38.0
-- tauri 2.13.1: Apache-2.0 OR MIT (text 15, 169)
+- tauri 2.13.1: Apache-2.0 OR MIT (text 15, 170)
   https://crates.io/crates/tauri/2.13.1
-- tauri-codegen 2.8.1: Apache-2.0 OR MIT (text 15, 169)
+- tauri-codegen 2.8.1: Apache-2.0 OR MIT (text 15, 170)
   https://crates.io/crates/tauri-codegen/2.8.1
-- tauri-macros 2.8.1: Apache-2.0 OR MIT (text 15, 169)
+- tauri-macros 2.8.1: Apache-2.0 OR MIT (text 15, 170)
   https://crates.io/crates/tauri-macros/2.8.1
-- tauri-plugin-deep-link 2.6.3: Apache-2.0 OR MIT (text 170, 15, 169)
+- tauri-plugin-deep-link 2.6.3: Apache-2.0 OR MIT (text 171, 15, 170)
   https://crates.io/crates/tauri-plugin-deep-link/2.6.3
-- tauri-plugin-single-instance 2.5.5: Apache-2.0 OR MIT (text 170, 15, 171)
+- tauri-plugin-dialog 2.9.0: Apache-2.0 OR MIT (text 171, 15, 170)
+  https://crates.io/crates/tauri-plugin-dialog/2.9.0
+- tauri-plugin-fs 2.8.0: Apache-2.0 OR MIT (text 171, 15, 170)
+  https://crates.io/crates/tauri-plugin-fs/2.8.0
+- tauri-plugin-single-instance 2.5.5: Apache-2.0 OR MIT (text 171, 15, 172)
   https://crates.io/crates/tauri-plugin-single-instance/2.5.5
-- tauri-plugin-updater 2.14.1: Apache-2.0 OR MIT (text 170, 15, 169)
+- tauri-plugin-updater 2.14.1: Apache-2.0 OR MIT (text 171, 15, 170)
   https://crates.io/crates/tauri-plugin-updater/2.14.1
-- tauri-runtime 2.13.1: Apache-2.0 OR MIT (text 15, 169)
+- tauri-runtime 2.13.1: Apache-2.0 OR MIT (text 15, 170)
   https://crates.io/crates/tauri-runtime/2.13.1
-- tauri-runtime-wry 2.14.0: Apache-2.0 OR MIT (text 15, 169)
+- tauri-runtime-wry 2.14.0: Apache-2.0 OR MIT (text 15, 170)
   https://crates.io/crates/tauri-runtime-wry/2.14.0
-- tauri-utils 2.11.1: Apache-2.0 OR MIT (text 15, 169)
+- tauri-utils 2.11.1: Apache-2.0 OR MIT (text 15, 170)
   https://crates.io/crates/tauri-utils/2.11.1
-- tempfile 3.27.0: MIT OR Apache-2.0 (text 16, 172)
+- tempfile 3.27.0: MIT OR Apache-2.0 (text 16, 173)
   https://crates.io/crates/tempfile/3.27.0
-- tendril 0.5.1: MIT OR Apache-2.0 (text 16, 173)
+- tendril 0.5.1: MIT OR Apache-2.0 (text 16, 174)
   https://crates.io/crates/tendril/0.5.1
 - thiserror 1.0.69: MIT OR Apache-2.0 (text 15, 8)
   https://crates.io/crates/thiserror/1.0.69
@@ -627,91 +633,91 @@ Rust crates of the desktop application
   https://crates.io/crates/thiserror-impl/1.0.69
 - thiserror-impl 2.0.27: MIT OR Apache-2.0 (text 15, 8)
   https://crates.io/crates/thiserror-impl/2.0.27
-- time 0.3.55: MIT OR Apache-2.0 (text 15, 174)
+- time 0.3.55: MIT OR Apache-2.0 (text 15, 175)
   https://crates.io/crates/time/0.3.55
-- time-core 0.1.9: MIT OR Apache-2.0 (text 15, 174)
+- time-core 0.1.9: MIT OR Apache-2.0 (text 15, 175)
   https://crates.io/crates/time-core/0.1.9
-- time-macros 0.2.32: MIT OR Apache-2.0 (text 15, 174)
+- time-macros 0.2.32: MIT OR Apache-2.0 (text 15, 175)
   https://crates.io/crates/time-macros/0.2.32
 - tiny-keccak 2.0.2: CC0-1.0 (text 55)
   https://crates.io/crates/tiny-keccak/2.0.2
 - tinystr 0.8.5: Unicode-3.0 (text 87)
   https://crates.io/crates/tinystr/0.8.5
-- tokio 1.55.1: MIT (text 175)
+- tokio 1.55.1: MIT (text 176)
   https://crates.io/crates/tokio/1.55.1
-- tokio-macros 2.7.2: MIT (text 176)
+- tokio-macros 2.7.2: MIT (text 177)
   https://crates.io/crates/tokio-macros/2.7.2
-- tokio-native-tls 0.3.1: MIT (text 177)
+- tokio-native-tls 0.3.1: MIT (text 178)
   https://crates.io/crates/tokio-native-tls/0.3.1
-- tokio-tungstenite 0.30.0: MIT (text 178)
+- tokio-tungstenite 0.30.0: MIT (text 179)
   https://crates.io/crates/tokio-tungstenite/0.30.0
-- tokio-util 0.7.20: MIT (text 175)
+- tokio-util 0.7.20: MIT (text 176)
   https://crates.io/crates/tokio-util/0.7.20
-- toml 1.2.3+spec-1.1.0: MIT OR Apache-2.0 (text 148, 149)
+- toml 1.2.3+spec-1.1.0: MIT OR Apache-2.0 (text 149, 150)
   https://crates.io/crates/toml/1.2.3+spec-1.1.0
-- toml_datetime 1.1.3+spec-1.1.0: MIT OR Apache-2.0 (text 148, 149)
+- toml_datetime 1.1.3+spec-1.1.0: MIT OR Apache-2.0 (text 149, 150)
   https://crates.io/crates/toml_datetime/1.1.3+spec-1.1.0
-- toml_edit 0.25.22+spec-1.1.0: MIT OR Apache-2.0 (text 148, 149)
+- toml_edit 0.25.22+spec-1.1.0: MIT OR Apache-2.0 (text 149, 150)
   https://crates.io/crates/toml_edit/0.25.22+spec-1.1.0
-- toml_parser 1.1.7+spec-1.1.0: MIT OR Apache-2.0 (text 148, 149)
+- toml_parser 1.1.7+spec-1.1.0: MIT OR Apache-2.0 (text 149, 150)
   https://crates.io/crates/toml_parser/1.1.7+spec-1.1.0
-- toml_writer 1.2.0+spec-1.1.0: MIT OR Apache-2.0 (text 148, 149)
+- toml_writer 1.2.0+spec-1.1.0: MIT OR Apache-2.0 (text 149, 150)
   https://crates.io/crates/toml_writer/1.2.0+spec-1.1.0
-- tower 0.5.3: MIT (text 179)
+- tower 0.5.3: MIT (text 180)
   https://crates.io/crates/tower/0.5.3
-- tower-http 0.6.11: MIT (text 180)
+- tower-http 0.6.11: MIT (text 181)
   https://crates.io/crates/tower-http/0.6.11
-- tower-layer 0.3.3: MIT (text 179)
+- tower-layer 0.3.3: MIT (text 180)
   https://crates.io/crates/tower-layer/0.3.3
-- tower-service 0.3.3: MIT (text 179)
+- tower-service 0.3.3: MIT (text 180)
   https://crates.io/crates/tower-service/0.3.3
-- tracing 0.1.45: MIT (text 177)
+- tracing 0.1.45: MIT (text 178)
   https://crates.io/crates/tracing/0.1.45
-- tracing-attributes 0.1.32: MIT (text 177)
+- tracing-attributes 0.1.32: MIT (text 178)
   https://crates.io/crates/tracing-attributes/0.1.32
-- tracing-core 0.1.37: MIT (text 177)
+- tracing-core 0.1.37: MIT (text 178)
   https://crates.io/crates/tracing-core/0.1.37
-- tray-icon 0.27.0: MIT OR Apache-2.0 (text 16, 112, 181)
+- tray-icon 0.27.0: MIT OR Apache-2.0 (text 16, 112, 182)
   https://crates.io/crates/tray-icon/0.27.0
-- try-lock 0.2.5: MIT (text 182)
+- try-lock 0.2.5: MIT (text 183)
   https://crates.io/crates/try-lock/0.2.5
-- tungstenite 0.30.0: MIT OR Apache-2.0 (text 16, 183)
+- tungstenite 0.30.0: MIT OR Apache-2.0 (text 16, 184)
   https://crates.io/crates/tungstenite/0.30.0
 - typeid 1.0.3: MIT OR Apache-2.0 (text 15, 8)
   https://crates.io/crates/typeid/1.0.3
-- typenum 1.20.1: MIT OR Apache-2.0 (text 184, 185, 186)
+- typenum 1.20.1: MIT OR Apache-2.0 (text 185, 186, 187)
   https://crates.io/crates/typenum/1.20.1
-- unicode-ident 1.0.27: (MIT OR Apache-2.0) AND Unicode-3.0 (text 15, 8, 187)
+- unicode-ident 1.0.27: (MIT OR Apache-2.0) AND Unicode-3.0 (text 15, 8, 188)
   https://crates.io/crates/unicode-ident/1.0.27
-- unicode-segmentation 1.14.0: MIT OR Apache-2.0 (text 188, 16, 75)
+- unicode-segmentation 1.14.0: MIT OR Apache-2.0 (text 189, 16, 75)
   https://crates.io/crates/unicode-segmentation/1.14.0
-- unicode-width 0.2.3: MIT OR Apache-2.0 (text 188, 16, 75)
+- unicode-width 0.2.3: MIT OR Apache-2.0 (text 189, 16, 75)
   https://crates.io/crates/unicode-width/0.2.3
 - url 2.5.9: MIT OR Apache-2.0 (text 16, 88)
   https://crates.io/crates/url/2.5.9
-- urlpattern 0.6.0: MIT (text 189)
+- urlpattern 0.6.0: MIT (text 190)
   https://crates.io/crates/urlpattern/0.6.0
-- utf8_iter 1.1.0: Apache-2.0 OR MIT (text 190, 16, 191)
+- utf8_iter 1.1.0: Apache-2.0 OR MIT (text 191, 16, 192)
   https://crates.io/crates/utf8_iter/1.1.0
-- utf_types 1.0.0: Apache-2.0 OR MIT (text 192, 16, 191)
+- utf_types 1.0.0: Apache-2.0 OR MIT (text 193, 16, 192)
   https://crates.io/crates/utf_types/1.0.0
-- uuid 1.30.0: Apache-2.0 OR MIT (text 16, 193)
+- uuid 1.30.0: Apache-2.0 OR MIT (text 16, 194)
   https://crates.io/crates/uuid/1.30.0
-- vt100 0.18.1: MIT (text 194)
+- vt100 0.18.1: MIT (text 195)
   https://crates.io/crates/vt100/0.18.1
-- vte 0.15.0: Apache-2.0 OR MIT (text 15, 195)
+- vte 0.15.0: Apache-2.0 OR MIT (text 15, 196)
   https://crates.io/crates/vte/0.15.0
 - walkdir 2.5.1: Unlicense/MIT (text 11, 12, 13)
   https://crates.io/crates/walkdir/2.5.1
-- want 0.3.2: MIT (text 196)
+- want 0.3.2: MIT (text 197)
   https://crates.io/crates/want/0.3.2
-- web-time 1.1.0: MIT OR Apache-2.0 (text 197, 198)
+- web-time 1.1.0: MIT OR Apache-2.0 (text 198, 199)
   https://crates.io/crates/web-time/1.1.0
 - web_atoms 0.3.0: MIT OR Apache-2.0 (text 16, 77)
   https://crates.io/crates/web_atoms/0.3.0
-- webkit2gtk 3.1.0: MIT (text 199)
+- webkit2gtk 3.1.0: MIT (text 200)
   https://crates.io/crates/webkit2gtk/3.1.0
-- webkit2gtk-sys 3.1.0: MIT (text 200)
+- webkit2gtk-sys 3.1.0: MIT (text 201)
   https://crates.io/crates/webkit2gtk-sys/3.1.0
 - webview2-com 0.39.1: MIT
   https://crates.io/crates/webview2-com/0.39.1
@@ -722,51 +728,51 @@ Rust crates of the desktop application
 - webview2-com-sys 0.39.1: MIT
   https://crates.io/crates/webview2-com-sys/0.39.1
   The package has no licence file; the licence is the one it declares.
-- winapi 0.3.9: MIT/Apache-2.0 (text 9, 201)
+- winapi 0.3.9: MIT/Apache-2.0 (text 9, 202)
   https://crates.io/crates/winapi/0.3.9
-- winapi-util 0.1.11: Unlicense OR MIT (text 11, 144, 13)
+- winapi-util 0.1.11: Unlicense OR MIT (text 11, 145, 13)
   https://crates.io/crates/winapi-util/0.1.11
-- window-vibrancy 0.8.1: Apache-2.0 OR MIT (text 16, 202, 203)
+- window-vibrancy 0.8.1: Apache-2.0 OR MIT (text 16, 203, 204)
   https://crates.io/crates/window-vibrancy/0.8.1
-- windows 0.62.2: MIT OR Apache-2.0 (text 204, 205)
+- windows 0.62.2: MIT OR Apache-2.0 (text 205, 206)
   https://crates.io/crates/windows/0.62.2
-- windows-collections 0.3.2: MIT OR Apache-2.0 (text 204, 205)
+- windows-collections 0.3.2: MIT OR Apache-2.0 (text 205, 206)
   https://crates.io/crates/windows-collections/0.3.2
-- windows-core 0.62.2: MIT OR Apache-2.0 (text 204, 205)
+- windows-core 0.62.2: MIT OR Apache-2.0 (text 205, 206)
   https://crates.io/crates/windows-core/0.62.2
-- windows-future 0.3.2: MIT OR Apache-2.0 (text 204, 205)
+- windows-future 0.3.2: MIT OR Apache-2.0 (text 205, 206)
   https://crates.io/crates/windows-future/0.3.2
-- windows-implement 0.60.2: MIT OR Apache-2.0 (text 204, 205)
+- windows-implement 0.60.2: MIT OR Apache-2.0 (text 205, 206)
   https://crates.io/crates/windows-implement/0.60.2
-- windows-interface 0.59.3: MIT OR Apache-2.0 (text 204, 205)
+- windows-interface 0.59.3: MIT OR Apache-2.0 (text 205, 206)
   https://crates.io/crates/windows-interface/0.59.3
-- windows-link 0.101.0: MIT OR Apache-2.0 (text 204, 205)
+- windows-link 0.101.0: MIT OR Apache-2.0 (text 205, 206)
   https://crates.io/crates/windows-link/0.101.0
-- windows-link 0.2.1: MIT OR Apache-2.0 (text 204, 205)
+- windows-link 0.2.1: MIT OR Apache-2.0 (text 205, 206)
   https://crates.io/crates/windows-link/0.2.1
-- windows-numerics 0.3.1: MIT OR Apache-2.0 (text 204, 205)
+- windows-numerics 0.3.1: MIT OR Apache-2.0 (text 205, 206)
   https://crates.io/crates/windows-numerics/0.3.1
-- windows-registry 0.6.1: MIT OR Apache-2.0 (text 204, 205)
+- windows-registry 0.6.1: MIT OR Apache-2.0 (text 205, 206)
   https://crates.io/crates/windows-registry/0.6.1
-- windows-result 0.4.1: MIT OR Apache-2.0 (text 204, 205)
+- windows-result 0.4.1: MIT OR Apache-2.0 (text 205, 206)
   https://crates.io/crates/windows-result/0.4.1
-- windows-strings 0.5.1: MIT OR Apache-2.0 (text 204, 205)
+- windows-strings 0.5.1: MIT OR Apache-2.0 (text 205, 206)
   https://crates.io/crates/windows-strings/0.5.1
-- windows-sys 0.101.0: MIT OR Apache-2.0 (text 204, 205)
+- windows-sys 0.101.0: MIT OR Apache-2.0 (text 205, 206)
   https://crates.io/crates/windows-sys/0.101.0
-- windows-sys 0.61.2: MIT OR Apache-2.0 (text 204, 205)
+- windows-sys 0.61.2: MIT OR Apache-2.0 (text 205, 206)
   https://crates.io/crates/windows-sys/0.61.2
-- windows-threading 0.2.1: MIT OR Apache-2.0 (text 204, 205)
+- windows-threading 0.2.1: MIT OR Apache-2.0 (text 205, 206)
   https://crates.io/crates/windows-threading/0.2.1
-- windows-version 0.1.7: MIT OR Apache-2.0 (text 204, 205)
+- windows-version 0.1.7: MIT OR Apache-2.0 (text 205, 206)
   https://crates.io/crates/windows-version/0.1.7
 - winnow 1.0.5: MIT (text 8)
   https://crates.io/crates/winnow/1.0.5
-- winreg 0.10.1: MIT (text 206)
+- winreg 0.10.1: MIT (text 207)
   https://crates.io/crates/winreg/0.10.1
 - writeable 0.6.4: Unicode-3.0 (text 87)
   https://crates.io/crates/writeable/0.6.4
-- wry 0.58.2: Apache-2.0 OR MIT (text 16, 207, 208)
+- wry 0.58.2: Apache-2.0 OR MIT (text 16, 208, 209)
   https://crates.io/crates/wry/0.58.2
 - x11 2.21.0: MIT (text 8)
   https://crates.io/crates/x11/2.21.0
@@ -776,19 +782,19 @@ Rust crates of the desktop application
   https://crates.io/crates/yoke/0.8.4
 - yoke-derive 0.8.4: Unicode-3.0 (text 87)
   https://crates.io/crates/yoke-derive/0.8.4
-- zbus 5.19.1: MIT (text 209)
+- zbus 5.19.1: MIT (text 210)
   https://crates.io/crates/zbus/5.19.1
-- zbus_macros 5.19.1: MIT (text 209)
+- zbus_macros 5.19.1: MIT (text 210)
   https://crates.io/crates/zbus_macros/5.19.1
-- zbus_names 4.3.5: MIT (text 209)
+- zbus_names 4.3.5: MIT (text 210)
   https://crates.io/crates/zbus_names/4.3.5
-- zcheapstr 1.4.0: MIT (text 210)
+- zcheapstr 1.4.0: MIT (text 211)
   https://crates.io/crates/zcheapstr/1.4.0
 - zerofrom 0.1.8: Unicode-3.0 (text 87)
   https://crates.io/crates/zerofrom/0.1.8
 - zerofrom-derive 0.1.8: Unicode-3.0 (text 87)
   https://crates.io/crates/zerofrom-derive/0.1.8
-- zeroize 1.9.2: Apache-2.0 OR MIT (text 16, 211)
+- zeroize 1.9.2: Apache-2.0 OR MIT (text 16, 212)
   https://crates.io/crates/zeroize/1.9.2
 - zerotrie 0.2.5: Unicode-3.0 (text 87)
   https://crates.io/crates/zerotrie/0.2.5
@@ -796,13 +802,13 @@ Rust crates of the desktop application
   https://crates.io/crates/zerovec/0.11.9
 - zerovec-derive 0.11.7: Unicode-3.0 (text 87)
   https://crates.io/crates/zerovec-derive/0.11.7
-- zlib-rs 0.6.10: Zlib (text 212)
+- zlib-rs 0.6.10: Zlib (text 213)
   https://crates.io/crates/zlib-rs/0.6.10
 - zmij 1.0.23: MIT (text 8)
   https://crates.io/crates/zmij/1.0.23
-- zvariant 5.15.1: MIT (text 209)
+- zvariant 5.15.1: MIT (text 210)
   https://crates.io/crates/zvariant/5.15.1
-- zvariant_derive 5.15.1: MIT (text 209)
+- zvariant_derive 5.15.1: MIT (text 210)
   https://crates.io/crates/zvariant_derive/5.15.1
 - zvariant_utils 4.2.0: MIT (text 8)
   https://crates.io/crates/zvariant_utils/4.2.0
@@ -3645,7 +3651,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 ============================== [15] ==============================
 
-For: anyhow 1.0.105, async-trait 0.1.95, dlv-list 0.5.2, dtoa 1.0.11, dyn-clone 1.0.20, erased-serde 0.4.12, fdeflate 0.3.7, field-offset 0.3.8, itoa 1.0.19, libc 0.2.192, miniz_oxide 0.8.9, miniz_oxide 0.9.1, num-conv 0.2.2, pin-project-lite 0.2.19, proc-macro2 1.0.113, quote 1.0.47, raw-window-handle 0.6.2, rustc-hash 2.1.5, semver 1.0.28, serde 1.0.230, serde-untagged 0.1.9, serde_core 1.0.230, serde_derive 1.0.230, serde_derive_internals 0.29.1, serde_json 1.0.157, serde_repr 0.1.21, syn 2.0.119, syn 3.0.12, sync_wrapper 1.0.3, tauri 2.13.1, tauri-codegen 2.8.1, tauri-macros 2.8.1, tauri-plugin-deep-link 2.6.3, tauri-plugin-single-instance 2.5.5, tauri-plugin-updater 2.14.1, tauri-runtime 2.13.1, tauri-runtime-wry 2.14.0, tauri-utils 2.11.1, thiserror 1.0.69, thiserror 2.0.27, thiserror-impl 1.0.69, thiserror-impl 2.0.27, time 0.3.55, time-core 0.1.9, time-macros 0.2.32, typeid 1.0.3, unicode-ident 1.0.27, vte 0.15.0
+For: anyhow 1.0.105, async-trait 0.1.95, dlv-list 0.5.2, dtoa 1.0.11, dyn-clone 1.0.20, erased-serde 0.4.12, fdeflate 0.3.7, field-offset 0.3.8, itoa 1.0.19, libc 0.2.192, miniz_oxide 0.8.9, miniz_oxide 0.9.1, num-conv 0.2.2, pin-project-lite 0.2.19, proc-macro2 1.0.113, quote 1.0.47, raw-window-handle 0.6.2, rustc-hash 2.1.5, semver 1.0.28, serde 1.0.230, serde-untagged 0.1.9, serde_core 1.0.230, serde_derive 1.0.230, serde_derive_internals 0.29.1, serde_json 1.0.157, serde_repr 0.1.21, syn 2.0.119, syn 3.0.12, sync_wrapper 1.0.3, tauri 2.13.1, tauri-codegen 2.8.1, tauri-macros 2.8.1, tauri-plugin-deep-link 2.6.3, tauri-plugin-dialog 2.9.0, tauri-plugin-fs 2.8.0, tauri-plugin-single-instance 2.5.5, tauri-plugin-updater 2.14.1, tauri-runtime 2.13.1, tauri-runtime-wry 2.14.0, tauri-utils 2.11.1, thiserror 1.0.69, thiserror 2.0.27, thiserror-impl 1.0.69, thiserror-impl 2.0.27, time 0.3.55, time-core 0.1.9, time-macros 0.2.32, typeid 1.0.3, unicode-ident 1.0.27, vte 0.15.0
 
 Apache License
                         Version 2.0, January 2004
@@ -11520,6 +11526,32 @@ THE SOFTWARE.
 
 ============================== [140] ==============================
 
+For: rfd 0.18.0
+
+MIT License
+
+Copyright (c) 2022 Bartłomiej Maryńczak
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+============================== [141] ==============================
+
 For: rust-ini 0.21.3
 
 The MIT License (MIT)
@@ -11532,7 +11564,7 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-============================== [141] ==============================
+============================== [142] ==============================
 
 For: rustix 1.1.7
 
@@ -11566,7 +11598,7 @@ is licensed under:
 
 at your option.
 
-============================== [142] ==============================
+============================== [143] ==============================
 
 For: rustls-pki-types 1.16.0
 
@@ -11772,7 +11804,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-============================== [143] ==============================
+============================== [144] ==============================
 
 For: rustls-pki-types 1.16.0
 
@@ -11802,7 +11834,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [144] ==============================
+============================== [145] ==============================
 
 For: same-file 1.0.6, winapi-util 0.1.11
 
@@ -11828,7 +11860,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-============================== [145] ==============================
+============================== [146] ==============================
 
 For: schannel 0.1.31
 
@@ -11841,7 +11873,7 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-============================== [146] ==============================
+============================== [147] ==============================
 
 For: schemars 0.8.22, schemars_derive 0.8.22
 
@@ -11867,7 +11899,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-============================== [147] ==============================
+============================== [148] ==============================
 
 For: scopeguard 1.2.0
 
@@ -11897,7 +11929,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [148] ==============================
+============================== [149] ==============================
 
 For: serde_spanned 1.1.3, toml 1.2.3+spec-1.1.0, toml_datetime 1.1.3+spec-1.1.0, toml_edit 0.25.22+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0, toml_writer 1.2.0+spec-1.1.0
 
@@ -12103,7 +12135,7 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
-============================== [149] ==============================
+============================== [150] ==============================
 
 For: serde_spanned 1.1.3, toml 1.2.3+spec-1.1.0, toml_datetime 1.1.3+spec-1.1.0, toml_edit 0.25.22+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0, toml_writer 1.2.0+spec-1.1.0
 
@@ -12127,7 +12159,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-============================== [150] ==============================
+============================== [151] ==============================
 
 For: serde_with 3.25.0, serde_with_macros 3.25.0
 
@@ -12157,7 +12189,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [151] ==============================
+============================== [152] ==============================
 
 For: serial2 0.2.41
 
@@ -12175,7 +12207,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-============================== [152] ==============================
+============================== [153] ==============================
 
 For: serial2 0.2.41
 
@@ -12204,7 +12236,7 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-============================== [153] ==============================
+============================== [154] ==============================
 
 For: serialize-to-javascript 0.1.2, serialize-to-javascript-impl 0.1.2
 
@@ -12230,7 +12262,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-============================== [154] ==============================
+============================== [155] ==============================
 
 For: sha1 0.11.0, sha2 0.11.3
 
@@ -12263,7 +12295,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [155] ==============================
+============================== [156] ==============================
 
 For: shared_library 0.1.9
 
@@ -12293,7 +12325,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [156] ==============================
+============================== [157] ==============================
 
 For: shell-words 1.1.1
 
@@ -12323,7 +12355,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [157] ==============================
+============================== [158] ==============================
 
 For: signal-hook-registry 1.4.9
 
@@ -12353,7 +12385,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [158] ==============================
+============================== [159] ==============================
 
 For: simd-adler32 0.3.10
 
@@ -12379,7 +12411,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-============================== [159] ==============================
+============================== [160] ==============================
 
 For: siphasher 1.0.6
 
@@ -12391,7 +12423,7 @@ http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
 <LICENSE-MIT or http://opensource.org/licenses/MIT>, at your
 option.
 
-============================== [160] ==============================
+============================== [161] ==============================
 
 For: sirocco 0.4.3
 
@@ -12422,7 +12454,7 @@ ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-============================== [161] ==============================
+============================== [162] ==============================
 
 For: slab 0.4.12
 
@@ -12452,7 +12484,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [162] ==============================
+============================== [163] ==============================
 
 For: smallvec 1.16.7
 
@@ -12482,7 +12514,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [163] ==============================
+============================== [164] ==============================
 
 For: stable_deref_trait 1.2.1
 
@@ -12512,7 +12544,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [164] ==============================
+============================== [165] ==============================
 
 For: string_cache 0.11.0
 
@@ -12542,7 +12574,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [165] ==============================
+============================== [166] ==============================
 
 For: strsim 0.11.1
 
@@ -12570,7 +12602,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-============================== [166] ==============================
+============================== [167] ==============================
 
 For: synstructure 0.14.0
 
@@ -12582,7 +12614,7 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-============================== [167] ==============================
+============================== [168] ==============================
 
 For: sys-locale 0.3.2
 
@@ -12608,7 +12640,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-============================== [168] ==============================
+============================== [169] ==============================
 
 For: tao 0.38.0
 
@@ -12631,9 +12663,9 @@ PackageDownloadLocation: git+https://github.com/tauri-apps/tao.git
 PackageDownloadLocation: git+ssh://github.com/tauri-apps/tao.git
 Creator: Person: Daniel Thompson-Yvetot
 
-============================== [169] ==============================
+============================== [170] ==============================
 
-For: tauri 2.13.1, tauri-codegen 2.8.1, tauri-macros 2.8.1, tauri-plugin-deep-link 2.6.3, tauri-plugin-updater 2.14.1, tauri-runtime 2.13.1, tauri-runtime-wry 2.14.0, tauri-utils 2.11.1
+For: tauri 2.13.1, tauri-codegen 2.8.1, tauri-macros 2.8.1, tauri-plugin-deep-link 2.6.3, tauri-plugin-dialog 2.9.0, tauri-plugin-fs 2.8.0, tauri-plugin-updater 2.14.1, tauri-runtime 2.13.1, tauri-runtime-wry 2.14.0, tauri-utils 2.11.1
 
 MIT License
 
@@ -12657,9 +12689,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-============================== [170] ==============================
+============================== [171] ==============================
 
-For: tauri-plugin-deep-link 2.6.3, tauri-plugin-single-instance 2.5.5, tauri-plugin-updater 2.14.1
+For: tauri-plugin-deep-link 2.6.3, tauri-plugin-dialog 2.9.0, tauri-plugin-fs 2.8.0, tauri-plugin-single-instance 2.5.5, tauri-plugin-updater 2.14.1
 
 SPDXVersion: SPDX-2.1
 DataLicense: CC0-1.0
@@ -12682,7 +12714,7 @@ PackageDownloadLocation: git+https://github.com/tauri-apps/tauri.git
 PackageDownloadLocation: git+ssh://github.com/tauri-apps/tauri.git
 Creator: Person: Daniel Thompson-Yvetot
 
-============================== [171] ==============================
+============================== [172] ==============================
 
 For: tauri-plugin-single-instance 2.5.5
 
@@ -12708,7 +12740,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-============================== [172] ==============================
+============================== [173] ==============================
 
 For: tempfile 3.27.0
 
@@ -12738,7 +12770,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [173] ==============================
+============================== [174] ==============================
 
 For: tendril 0.5.1
 
@@ -12768,7 +12800,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [174] ==============================
+============================== [175] ==============================
 
 For: time 0.3.55, time-core 0.1.9, time-macros 0.2.32
 
@@ -12792,7 +12824,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-============================== [175] ==============================
+============================== [176] ==============================
 
 For: tokio 1.55.1, tokio-util 0.7.20
 
@@ -12818,7 +12850,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-============================== [176] ==============================
+============================== [177] ==============================
 
 For: tokio-macros 2.7.2
 
@@ -12845,7 +12877,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-============================== [177] ==============================
+============================== [178] ==============================
 
 For: tokio-native-tls 0.3.1, tracing 0.1.45, tracing-attributes 0.1.32, tracing-core 0.1.37
 
@@ -12875,7 +12907,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [178] ==============================
+============================== [179] ==============================
 
 For: tokio-tungstenite 0.30.0
 
@@ -12900,7 +12932,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-============================== [179] ==============================
+============================== [180] ==============================
 
 For: tower 0.5.3, tower-layer 0.3.3, tower-service 0.3.3
 
@@ -12930,7 +12962,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [180] ==============================
+============================== [181] ==============================
 
 For: tower-http 0.6.11
 
@@ -12960,7 +12992,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [181] ==============================
+============================== [182] ==============================
 
 For: tray-icon 0.27.0
 
@@ -12984,7 +13016,7 @@ PackageDownloadLocation: git+https://github.com/tauri-apps/tray-icon.git
 PackageDownloadLocation: git+ssh://github.com/tauri-apps/tray-icon.git
 Creator: Person: Daniel Thompson-Yvetot
 
-============================== [182] ==============================
+============================== [183] ==============================
 
 For: try-lock 0.2.5
 
@@ -13009,7 +13041,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-============================== [183] ==============================
+============================== [184] ==============================
 
 For: tungstenite 0.30.0
 
@@ -13034,13 +13066,13 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-============================== [184] ==============================
+============================== [185] ==============================
 
 For: typenum 1.20.1
 
 MIT OR Apache-2.0
 
-============================== [185] ==============================
+============================== [186] ==============================
 
 For: typenum 1.20.1
 
@@ -13246,7 +13278,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-============================== [186] ==============================
+============================== [187] ==============================
 
 For: typenum 1.20.1
 
@@ -13272,7 +13304,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-============================== [187] ==============================
+============================== [188] ==============================
 
 For: unicode-ident 1.0.27
 
@@ -13316,7 +13348,7 @@ not be used in advertising or otherwise to promote the sale, use or other
 dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
-============================== [188] ==============================
+============================== [189] ==============================
 
 For: unicode-segmentation 1.14.0, unicode-width 0.2.3
 
@@ -13328,7 +13360,7 @@ at your option. All files in the project carrying such
 notice may not be copied, modified, or distributed except
 according to those terms.
 
-============================== [189] ==============================
+============================== [190] ==============================
 
 For: urlpattern 0.6.0
 
@@ -13354,7 +13386,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-============================== [190] ==============================
+============================== [191] ==============================
 
 For: utf8_iter 1.1.0
 
@@ -13401,7 +13433,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 
-============================== [191] ==============================
+============================== [192] ==============================
 
 For: utf8_iter 1.1.0, utf_types 1.0.0
 
@@ -13431,7 +13463,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [192] ==============================
+============================== [193] ==============================
 
 For: utf_types 1.0.0
 
@@ -13456,7 +13488,7 @@ limitations under the Licenses.
 Test code is dedicated to the Public Domain when so designated (see
 the individual files for PD/CC0-dedicated sections).
 
-============================== [193] ==============================
+============================== [194] ==============================
 
 For: uuid 1.30.0
 
@@ -13487,7 +13519,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [194] ==============================
+============================== [195] ==============================
 
 For: vt100 0.18.1
 
@@ -13513,7 +13545,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-============================== [195] ==============================
+============================== [196] ==============================
 
 For: vte 0.15.0
 
@@ -13543,7 +13575,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [196] ==============================
+============================== [197] ==============================
 
 For: want 0.3.2
 
@@ -13567,7 +13599,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-============================== [197] ==============================
+============================== [198] ==============================
 
 For: web-time 1.1.0
 
@@ -13773,7 +13805,7 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
-============================== [198] ==============================
+============================== [199] ==============================
 
 For: web-time 1.1.0
 
@@ -13799,7 +13831,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-============================== [199] ==============================
+============================== [200] ==============================
 
 For: webkit2gtk 3.1.0
 
@@ -13824,7 +13856,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-============================== [200] ==============================
+============================== [201] ==============================
 
 For: webkit2gtk-sys 3.1.0
 
@@ -13847,7 +13879,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-============================== [201] ==============================
+============================== [202] ==============================
 
 For: winapi 0.3.9
 
@@ -13871,7 +13903,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-============================== [202] ==============================
+============================== [203] ==============================
 
 For: window-vibrancy 0.8.1
 
@@ -13897,7 +13929,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-============================== [203] ==============================
+============================== [204] ==============================
 
 For: window-vibrancy 0.8.1
 
@@ -13921,7 +13953,7 @@ PackageDownloadLocation: git+https://github.com/tauri-apps/window-vibrancy.git
 PackageDownloadLocation: git+ssh://github.com/tauri-apps/window-vibrancy.git
 Creator: Person: Daniel Thompson-Yvetot
 
-============================== [204] ==============================
+============================== [205] ==============================
 
 For: windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.61.2, windows-threading 0.2.1, windows-version 0.1.7
 
@@ -14127,7 +14159,7 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
-============================== [205] ==============================
+============================== [206] ==============================
 
 For: windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.61.2, windows-threading 0.2.1, windows-version 0.1.7
 
@@ -14153,7 +14185,7 @@ MIT License
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE
 
-============================== [206] ==============================
+============================== [207] ==============================
 
 For: winreg 0.10.1
 
@@ -14177,7 +14209,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-============================== [207] ==============================
+============================== [208] ==============================
 
 For: wry 0.58.2
 
@@ -14203,7 +14235,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-============================== [208] ==============================
+============================== [209] ==============================
 
 For: wry 0.58.2
 
@@ -14228,7 +14260,7 @@ PackageDownloadLocation: git+https://github.com/tauri-apps/wry.git
 PackageDownloadLocation: git+ssh://github.com/tauri-apps/wry.git
 Creator: Person: Daniel Thompson-Yvetot
 
-============================== [209] ==============================
+============================== [210] ==============================
 
 For: zbus 5.19.1, zbus_macros 5.19.1, zbus_names 4.3.5, zvariant 5.15.1, zvariant_derive 5.15.1
 
@@ -14258,7 +14290,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [210] ==============================
+============================== [211] ==============================
 
 For: zcheapstr 1.4.0
 
@@ -14288,7 +14320,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [211] ==============================
+============================== [212] ==============================
 
 For: zeroize 1.9.2
 
@@ -14318,7 +14350,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-============================== [212] ==============================
+============================== [213] ==============================
 
 For: zlib-rs 0.6.10
 

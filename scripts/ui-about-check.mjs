@@ -33,7 +33,7 @@ const failures = [];
 const expect = (what, ok, detail = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : ` ${detail}`}`); if (!ok) failures.push(what); };
 
 const LOOK = `JSON.stringify((() => { const $ = (id) => document.getElementById(id); const seen = (el) => !!el && el.checkVisibility();
-  return { title: document.title, name: $('about-name').textContent, facts: [...$('about-facts').children].map((e) => e.textContent), copyright: $('about-copyright').textContent,
+  return { title: document.title, name: $('about-name').textContent, facts: [...$('about-facts').children].map((e) => e.textContent), copyright: $('about-copyright').textContent, marks: $('about-marks').textContent,
     links: [...$('about-links').querySelectorAll('a')].filter(seen).map((a) => a.href), overflow: $('settings-body').scrollWidth - $('settings-body').clientWidth }; })())`;
 const REPORT = `JSON.stringify((() => { const $ = (id) => document.getElementById(id); return { text: $('about-diagnostics').textContent, copied: window.copiedText,
   contact: $('about-contact').checkVisibility(), write: $('about-write').checkVisibility() ? $('about-write').textContent : '' }; })())`;
@@ -75,6 +75,8 @@ for (const width of option('--width', '1440,390').split(',')) {
   const wanted = filled ? ['https://example.com/', raw.repository, 'https://example.com/terms', 'https://example.com/privacy'] : [raw.repository];
   expect(`${width}: links: ${wanted.length}`, JSON.stringify(look.links) === JSON.stringify(wanted), JSON.stringify(look.links));
   expect(`${width}: copyright`, look.copyright === `© ${raw.copyrightYear} ${filled ? 'Example Name' : raw.publisher}`, look.copyright);
+  expect(`${width}: the marks of others are said to be theirs`, /belong to their owners/.test(look.marks), look.marks);
+  if (filled) expect(`${width}: the desktop application is an unsigned preview`, look.facts.includes('0.1.0, unsigned preview'), JSON.stringify(look.facts));
   expect(`${width}: what is new, without raw links`, news.releases > 0 && news.items > 5 && !news.marks, JSON.stringify(news));
   expect(`${width}: hundreds of components`, evals.some((e) => Number(e) > 300));
   expect(`${width}: a licence opens`, evals.some((e) => typeof e === 'string' && /Permission is hereby granted|Apache License/.test(e)));

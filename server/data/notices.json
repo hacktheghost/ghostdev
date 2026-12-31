@@ -1,7 +1,7 @@
 {
  "madeFrom": {
-  "cargoLock": "955b4cb2ba9460abfdd53851f38faf75697c01a0385d98cd1dcbd74cad115b5a",
-  "components": "7872bc6ffa677e6a9bb1c9b4482f7f0bc6962405870f2f97aabdc36ee4eb3290"
+  "cargoLock": "f07adffe62fbc74f07765f6ea99400015ad23524971af68dd3ae5e5f30517a1c",
+  "components": "98062fa6eaad3f62504a06f1bf3e03b7df6ea9413aca3cde0604ee670e246551"
  },
  "components": [
   {
@@ -87,7 +87,7 @@
    ]
   },
   {
-   "note": "The logos of Claude, OpenAI, Antigravity, Gemini, opencode, GitHub, Qwen, Kiro and Pi are trademarks of their owners, shown only to name each service. ghostdev is not affiliated with or endorsed by any of them. The guidelines of several ask for an approval that has not been obtained (docs/brand-assets.md).",
+   "note": "The logos of Claude, OpenAI, Antigravity, Gemini, opencode, GitHub, Qwen, Kiro, Pi and DeepSeek are trademarks of their owners, shown only to name each service. The other model providers (Kimi, Z.ai, OpenRouter, Ollama, LM Studio) appear by name, without a logo. ghostdev is not affiliated with or endorsed by any of them. The guidelines of several ask for an approval that has not been obtained, and for some no guideline was found (docs/brand-assets.md).",
    "group": "interface",
    "name": "Marks of other services",
    "version": null,
@@ -2657,13 +2657,24 @@
   },
   {
    "group": "rust",
+   "name": "rfd",
+   "version": "0.18.0",
+   "license": "MIT",
+   "url": "https://crates.io/crates/rfd/0.18.0",
+   "note": null,
+   "texts": [
+    140
+   ]
+  },
+  {
+   "group": "rust",
    "name": "rust-ini",
    "version": "0.21.3",
    "license": "MIT",
    "url": "https://crates.io/crates/rust-ini/0.21.3",
    "note": null,
    "texts": [
-    140
+    141
    ]
   },
   {
@@ -2686,7 +2697,7 @@
    "url": "https://crates.io/crates/rustix/1.1.7",
    "note": null,
    "texts": [
-    141,
+    142,
     16,
     104,
     8
@@ -2700,8 +2711,8 @@
    "url": "https://crates.io/crates/rustls-pki-types/1.16.0",
    "note": null,
    "texts": [
-    142,
-    143
+    143,
+    144
    ]
   },
   {
@@ -2713,7 +2724,7 @@
    "note": null,
    "texts": [
     11,
-    144,
+    145,
     13
    ]
   },
@@ -2725,7 +2736,7 @@
    "url": "https://crates.io/crates/schannel/0.1.31",
    "note": null,
    "texts": [
-    145
+    146
    ]
   },
   {
@@ -2736,7 +2747,7 @@
    "url": "https://crates.io/crates/schemars/0.8.22",
    "note": null,
    "texts": [
-    146
+    147
    ]
   },
   {
@@ -2747,7 +2758,7 @@
    "url": "https://crates.io/crates/schemars_derive/0.8.22",
    "note": null,
    "texts": [
-    146
+    147
    ]
   },
   {
@@ -2759,7 +2770,7 @@
    "note": null,
    "texts": [
     16,
-    147
+    148
    ]
   },
   {
@@ -2875,8 +2886,8 @@
    "url": "https://crates.io/crates/serde_spanned/1.1.3",
    "note": null,
    "texts": [
-    148,
-    149
+    149,
+    150
    ]
   },
   {
@@ -2888,7 +2899,7 @@
    "note": null,
    "texts": [
     16,
-    150
+    151
    ]
   },
   {
@@ -2900,7 +2911,7 @@
    "note": null,
    "texts": [
     16,
-    150
+    151
    ]
   },
   {
@@ -2911,8 +2922,8 @@
    "url": "https://crates.io/crates/serial2/0.2.41",
    "note": null,
    "texts": [
-    151,
-    152
+    152,
+    153
    ]
   },
   {
@@ -2924,7 +2935,7 @@
    "note": null,
    "texts": [
     16,
-    153
+    154
    ]
   },
   {
@@ -2936,7 +2947,7 @@
    "note": null,
    "texts": [
     16,
-    153
+    154
    ]
   },
   {
@@ -2960,7 +2971,7 @@
    "note": null,
    "texts": [
     16,
-    154
+    155
    ]
   },
   {
@@ -2972,7 +2983,7 @@
    "note": null,
    "texts": [
     16,
-    154
+    155
    ]
   },
   {
@@ -2984,7 +2995,7 @@
    "note": null,
    "texts": [
     16,
-    155
+    156
    ]
   },
   {
@@ -2996,7 +3007,7 @@
    "note": null,
    "texts": [
     16,
-    156
+    157
    ]
   },
   {
@@ -3008,7 +3019,7 @@
    "note": null,
    "texts": [
     16,
-    157
+    158
    ]
   },
   {
@@ -3019,7 +3030,7 @@
    "url": "https://crates.io/crates/simd-adler32/0.3.10",
    "note": null,
    "texts": [
-    158
+    159
    ]
   },
   {
@@ -3030,7 +3041,7 @@
    "url": "https://crates.io/crates/siphasher/1.0.6",
    "note": null,
    "texts": [
-    159,
+    160,
     16,
     8
    ]
@@ -3044,7 +3055,7 @@
    "note": null,
    "texts": [
     9,
-    160
+    161
    ]
   },
   {
@@ -3055,7 +3066,7 @@
    "url": "https://crates.io/crates/slab/0.4.12",
    "note": null,
    "texts": [
-    161
+    162
    ]
   },
   {
@@ -3067,7 +3078,7 @@
    "note": null,
    "texts": [
     16,
-    162
+    163
    ]
   },
   {
@@ -3113,7 +3124,7 @@
    "note": null,
    "texts": [
     16,
-    163
+    164
    ]
   },
   {
@@ -3125,7 +3136,7 @@
    "note": null,
    "texts": [
     16,
-    164
+    165
    ]
   },
   {
@@ -3136,7 +3147,7 @@
    "url": "https://crates.io/crates/strsim/0.11.1",
    "note": null,
    "texts": [
-    165
+    166
    ]
   },
   {
@@ -3182,7 +3193,7 @@
    "url": "https://crates.io/crates/synstructure/0.14.0",
    "note": null,
    "texts": [
-    166
+    167
    ]
   },
   {
@@ -3194,7 +3205,7 @@
    "note": null,
    "texts": [
     16,
-    167
+    168
    ]
   },
   {
@@ -3206,7 +3217,7 @@
    "note": null,
    "texts": [
     9,
-    168
+    169
    ]
   },
   {
@@ -3218,7 +3229,7 @@
    "note": null,
    "texts": [
     15,
-    169
+    170
    ]
   },
   {
@@ -3230,7 +3241,7 @@
    "note": null,
    "texts": [
     15,
-    169
+    170
    ]
   },
   {
@@ -3242,7 +3253,7 @@
    "note": null,
    "texts": [
     15,
-    169
+    170
    ]
   },
   {
@@ -3253,9 +3264,35 @@
    "url": "https://crates.io/crates/tauri-plugin-deep-link/2.6.3",
    "note": null,
    "texts": [
-    170,
+    171,
     15,
-    169
+    170
+   ]
+  },
+  {
+   "group": "rust",
+   "name": "tauri-plugin-dialog",
+   "version": "2.9.0",
+   "license": "Apache-2.0 OR MIT",
+   "url": "https://crates.io/crates/tauri-plugin-dialog/2.9.0",
+   "note": null,
+   "texts": [
+    171,
+    15,
+    170
+   ]
+  },
+  {
+   "group": "rust",
+   "name": "tauri-plugin-fs",
+   "version": "2.8.0",
+   "license": "Apache-2.0 OR MIT",
+   "url": "https://crates.io/crates/tauri-plugin-fs/2.8.0",
+   "note": null,
+   "texts": [
+    171,
+    15,
+    170
    ]
   },
   {
@@ -3266,9 +3303,9 @@
    "url": "https://crates.io/crates/tauri-plugin-single-instance/2.5.5",
    "note": null,
    "texts": [
-    170,
+    171,
     15,
-    171
+    172
    ]
   },
   {
@@ -3279,9 +3316,9 @@
    "url": "https://crates.io/crates/tauri-plugin-updater/2.14.1",
    "note": null,
    "texts": [
-    170,
+    171,
     15,
-    169
+    170
    ]
   },
   {
@@ -3293,7 +3330,7 @@
    "note": null,
    "texts": [
     15,
-    169
+    170
    ]
   },
   {
@@ -3305,7 +3342,7 @@
    "note": null,
    "texts": [
     15,
-    169
+    170
    ]
   },
   {
@@ -3317,7 +3354,7 @@
    "note": null,
    "texts": [
     15,
-    169
+    170
    ]
   },
   {
@@ -3329,7 +3366,7 @@
    "note": null,
    "texts": [
     16,
-    172
+    173
    ]
   },
   {
@@ -3341,7 +3378,7 @@
    "note": null,
    "texts": [
     16,
-    173
+    174
    ]
   },
   {
@@ -3401,7 +3438,7 @@
    "note": null,
    "texts": [
     15,
-    174
+    175
    ]
   },
   {
@@ -3413,7 +3450,7 @@
    "note": null,
    "texts": [
     15,
-    174
+    175
    ]
   },
   {
@@ -3425,7 +3462,7 @@
    "note": null,
    "texts": [
     15,
-    174
+    175
    ]
   },
   {
@@ -3458,7 +3495,7 @@
    "url": "https://crates.io/crates/tokio/1.55.1",
    "note": null,
    "texts": [
-    175
+    176
    ]
   },
   {
@@ -3469,7 +3506,7 @@
    "url": "https://crates.io/crates/tokio-macros/2.7.2",
    "note": null,
    "texts": [
-    176
+    177
    ]
   },
   {
@@ -3480,7 +3517,7 @@
    "url": "https://crates.io/crates/tokio-native-tls/0.3.1",
    "note": null,
    "texts": [
-    177
+    178
    ]
   },
   {
@@ -3491,7 +3528,7 @@
    "url": "https://crates.io/crates/tokio-tungstenite/0.30.0",
    "note": null,
    "texts": [
-    178
+    179
    ]
   },
   {
@@ -3502,7 +3539,7 @@
    "url": "https://crates.io/crates/tokio-util/0.7.20",
    "note": null,
    "texts": [
-    175
+    176
    ]
   },
   {
@@ -3513,8 +3550,8 @@
    "url": "https://crates.io/crates/toml/1.2.3+spec-1.1.0",
    "note": null,
    "texts": [
-    148,
-    149
+    149,
+    150
    ]
   },
   {
@@ -3525,8 +3562,8 @@
    "url": "https://crates.io/crates/toml_datetime/1.1.3+spec-1.1.0",
    "note": null,
    "texts": [
-    148,
-    149
+    149,
+    150
    ]
   },
   {
@@ -3537,8 +3574,8 @@
    "url": "https://crates.io/crates/toml_edit/0.25.22+spec-1.1.0",
    "note": null,
    "texts": [
-    148,
-    149
+    149,
+    150
    ]
   },
   {
@@ -3549,8 +3586,8 @@
    "url": "https://crates.io/crates/toml_parser/1.1.7+spec-1.1.0",
    "note": null,
    "texts": [
-    148,
-    149
+    149,
+    150
    ]
   },
   {
@@ -3561,8 +3598,8 @@
    "url": "https://crates.io/crates/toml_writer/1.2.0+spec-1.1.0",
    "note": null,
    "texts": [
-    148,
-    149
+    149,
+    150
    ]
   },
   {
@@ -3573,7 +3610,7 @@
    "url": "https://crates.io/crates/tower/0.5.3",
    "note": null,
    "texts": [
-    179
+    180
    ]
   },
   {
@@ -3584,7 +3621,7 @@
    "url": "https://crates.io/crates/tower-http/0.6.11",
    "note": null,
    "texts": [
-    180
+    181
    ]
   },
   {
@@ -3595,7 +3632,7 @@
    "url": "https://crates.io/crates/tower-layer/0.3.3",
    "note": null,
    "texts": [
-    179
+    180
    ]
   },
   {
@@ -3606,7 +3643,7 @@
    "url": "https://crates.io/crates/tower-service/0.3.3",
    "note": null,
    "texts": [
-    179
+    180
    ]
   },
   {
@@ -3617,7 +3654,7 @@
    "url": "https://crates.io/crates/tracing/0.1.45",
    "note": null,
    "texts": [
-    177
+    178
    ]
   },
   {
@@ -3628,7 +3665,7 @@
    "url": "https://crates.io/crates/tracing-attributes/0.1.32",
    "note": null,
    "texts": [
-    177
+    178
    ]
   },
   {
@@ -3639,7 +3676,7 @@
    "url": "https://crates.io/crates/tracing-core/0.1.37",
    "note": null,
    "texts": [
-    177
+    178
    ]
   },
   {
@@ -3652,7 +3689,7 @@
    "texts": [
     16,
     112,
-    181
+    182
    ]
   },
   {
@@ -3663,7 +3700,7 @@
    "url": "https://crates.io/crates/try-lock/0.2.5",
    "note": null,
    "texts": [
-    182
+    183
    ]
   },
   {
@@ -3675,7 +3712,7 @@
    "note": null,
    "texts": [
     16,
-    183
+    184
    ]
   },
   {
@@ -3698,9 +3735,9 @@
    "url": "https://crates.io/crates/typenum/1.20.1",
    "note": null,
    "texts": [
-    184,
     185,
-    186
+    186,
+    187
    ]
   },
   {
@@ -3713,7 +3750,7 @@
    "texts": [
     15,
     8,
-    187
+    188
    ]
   },
   {
@@ -3724,7 +3761,7 @@
    "url": "https://crates.io/crates/unicode-segmentation/1.14.0",
    "note": null,
    "texts": [
-    188,
+    189,
     16,
     75
    ]
@@ -3737,7 +3774,7 @@
    "url": "https://crates.io/crates/unicode-width/0.2.3",
    "note": null,
    "texts": [
-    188,
+    189,
     16,
     75
    ]
@@ -3762,7 +3799,7 @@
    "url": "https://crates.io/crates/urlpattern/0.6.0",
    "note": null,
    "texts": [
-    189
+    190
    ]
   },
   {
@@ -3773,9 +3810,9 @@
    "url": "https://crates.io/crates/utf8_iter/1.1.0",
    "note": null,
    "texts": [
-    190,
+    191,
     16,
-    191
+    192
    ]
   },
   {
@@ -3786,9 +3823,9 @@
    "url": "https://crates.io/crates/utf_types/1.0.0",
    "note": null,
    "texts": [
-    192,
+    193,
     16,
-    191
+    192
    ]
   },
   {
@@ -3800,7 +3837,7 @@
    "note": null,
    "texts": [
     16,
-    193
+    194
    ]
   },
   {
@@ -3811,7 +3848,7 @@
    "url": "https://crates.io/crates/vt100/0.18.1",
    "note": null,
    "texts": [
-    194
+    195
    ]
   },
   {
@@ -3823,7 +3860,7 @@
    "note": null,
    "texts": [
     15,
-    195
+    196
    ]
   },
   {
@@ -3847,7 +3884,7 @@
    "url": "https://crates.io/crates/want/0.3.2",
    "note": null,
    "texts": [
-    196
+    197
    ]
   },
   {
@@ -3858,8 +3895,8 @@
    "url": "https://crates.io/crates/web-time/1.1.0",
    "note": null,
    "texts": [
-    197,
-    198
+    198,
+    199
    ]
   },
   {
@@ -3882,7 +3919,7 @@
    "url": "https://crates.io/crates/webkit2gtk/3.1.0",
    "note": null,
    "texts": [
-    199
+    200
    ]
   },
   {
@@ -3893,7 +3930,7 @@
    "url": "https://crates.io/crates/webkit2gtk-sys/3.1.0",
    "note": null,
    "texts": [
-    200
+    201
    ]
   },
   {
@@ -3932,7 +3969,7 @@
    "note": null,
    "texts": [
     9,
-    201
+    202
    ]
   },
   {
@@ -3944,7 +3981,7 @@
    "note": null,
    "texts": [
     11,
-    144,
+    145,
     13
    ]
   },
@@ -3957,8 +3994,8 @@
    "note": null,
    "texts": [
     16,
-    202,
-    203
+    203,
+    204
    ]
   },
   {
@@ -3969,8 +4006,8 @@
    "url": "https://crates.io/crates/windows/0.62.2",
    "note": null,
    "texts": [
-    204,
-    205
+    205,
+    206
    ]
   },
   {
@@ -3981,8 +4018,8 @@
    "url": "https://crates.io/crates/windows-collections/0.3.2",
    "note": null,
    "texts": [
-    204,
-    205
+    205,
+    206
    ]
   },
   {
@@ -3993,8 +4030,8 @@
    "url": "https://crates.io/crates/windows-core/0.62.2",
    "note": null,
    "texts": [
-    204,
-    205
+    205,
+    206
    ]
   },
   {
@@ -4005,8 +4042,8 @@
    "url": "https://crates.io/crates/windows-future/0.3.2",
    "note": null,
    "texts": [
-    204,
-    205
+    205,
+    206
    ]
   },
   {
@@ -4017,8 +4054,8 @@
    "url": "https://crates.io/crates/windows-implement/0.60.2",
    "note": null,
    "texts": [
-    204,
-    205
+    205,
+    206
    ]
   },
   {
@@ -4029,8 +4066,8 @@
    "url": "https://crates.io/crates/windows-interface/0.59.3",
    "note": null,
    "texts": [
-    204,
-    205
+    205,
+    206
    ]
   },
   {
@@ -4041,8 +4078,8 @@
    "url": "https://crates.io/crates/windows-link/0.101.0",
    "note": null,
    "texts": [
-    204,
-    205
+    205,
+    206
    ]
   },
   {
@@ -4053,8 +4090,8 @@
    "url": "https://crates.io/crates/windows-link/0.2.1",
    "note": null,
    "texts": [
-    204,
-    205
+    205,
+    206
    ]
   },
   {
@@ -4065,8 +4102,8 @@
    "url": "https://crates.io/crates/windows-numerics/0.3.1",
    "note": null,
    "texts": [
-    204,
-    205
+    205,
+    206
    ]
   },
   {
@@ -4077,8 +4114,8 @@
    "url": "https://crates.io/crates/windows-registry/0.6.1",
    "note": null,
    "texts": [
-    204,
-    205
+    205,
+    206
    ]
   },
   {
@@ -4089,8 +4126,8 @@
    "url": "https://crates.io/crates/windows-result/0.4.1",
    "note": null,
    "texts": [
-    204,
-    205
+    205,
+    206
    ]
   },
   {
@@ -4101,8 +4138,8 @@
    "url": "https://crates.io/crates/windows-strings/0.5.1",
    "note": null,
    "texts": [
-    204,
-    205
+    205,
+    206
    ]
   },
   {
@@ -4113,8 +4150,8 @@
    "url": "https://crates.io/crates/windows-sys/0.101.0",
    "note": null,
    "texts": [
-    204,
-    205
+    205,
+    206
    ]
   },
   {
@@ -4125,8 +4162,8 @@
    "url": "https://crates.io/crates/windows-sys/0.61.2",
    "note": null,
    "texts": [
-    204,
-    205
+    205,
+    206
    ]
   },
   {
@@ -4137,8 +4174,8 @@
    "url": "https://crates.io/crates/windows-threading/0.2.1",
    "note": null,
    "texts": [
-    204,
-    205
+    205,
+    206
    ]
   },
   {
@@ -4149,8 +4186,8 @@
    "url": "https://crates.io/crates/windows-version/0.1.7",
    "note": null,
    "texts": [
-    204,
-    205
+    205,
+    206
    ]
   },
   {
@@ -4172,7 +4209,7 @@
    "url": "https://crates.io/crates/winreg/0.10.1",
    "note": null,
    "texts": [
-    206
+    207
    ]
   },
   {
@@ -4195,8 +4232,8 @@
    "note": null,
    "texts": [
     16,
-    207,
-    208
+    208,
+    209
    ]
   },
   {
@@ -4251,7 +4288,7 @@
    "url": "https://crates.io/crates/zbus/5.19.1",
    "note": null,
    "texts": [
-    209
+    210
    ]
   },
   {
@@ -4262,7 +4299,7 @@
    "url": "https://crates.io/crates/zbus_macros/5.19.1",
    "note": null,
    "texts": [
-    209
+    210
    ]
   },
   {
@@ -4273,7 +4310,7 @@
    "url": "https://crates.io/crates/zbus_names/4.3.5",
    "note": null,
    "texts": [
-    209
+    210
    ]
   },
   {
@@ -4284,7 +4321,7 @@
    "url": "https://crates.io/crates/zcheapstr/1.4.0",
    "note": null,
    "texts": [
-    210
+    211
    ]
   },
   {
@@ -4318,7 +4355,7 @@
    "note": null,
    "texts": [
     16,
-    211
+    212
    ]
   },
   {
@@ -4362,7 +4399,7 @@
    "url": "https://crates.io/crates/zlib-rs/0.6.10",
    "note": null,
    "texts": [
-    212
+    213
    ]
   },
   {
@@ -4384,7 +4421,7 @@
    "url": "https://crates.io/crates/zvariant/5.15.1",
    "note": null,
    "texts": [
-    209
+    210
    ]
   },
   {
@@ -4395,7 +4432,7 @@
    "url": "https://crates.io/crates/zvariant_derive/5.15.1",
    "note": null,
    "texts": [
-    209
+    210
    ]
   },
   {

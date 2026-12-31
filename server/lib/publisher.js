@@ -43,7 +43,10 @@ function readPublisher(raw) {
     facts[key] = doc.published === true ? url(doc.url) : null;
     if (doc.published === true && !facts[key]) problems.push(`${key} is published but has no https address`);
   }
-  for (const key of Object.keys(given)) if (!(key in FIELDS) && !DOCUMENTS.includes(key)) problems.push(`${key} is not a known field`);
+  // Whether the installers carry a code-signing signature. Anything but true is no.
+  facts.signed = given.signed === true;
+  if (typeof given.signed !== 'boolean' && given.signed !== undefined) problems.push('signed is not true or false');
+  for (const key of Object.keys(given)) if (key !== 'signed' && !(key in FIELDS) && !DOCUMENTS.includes(key)) problems.push(`${key} is not a known field`);
   facts.product = facts.product || 'ghostdev';
   facts.publisher = facts.publisher || facts.product;
   facts.copyright = facts.copyrightYear ? `© ${facts.copyrightYear} ${facts.legalName || facts.publisher}` : null;

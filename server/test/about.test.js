@@ -37,6 +37,8 @@ test('a fact that is missing or wrong is null, and a document shows only once it
   assert.deepStrictEqual([bad.facts.website, bad.facts.supportUrl, bad.facts.supportEmail, bad.facts.privacy], [null, null, null, null]);
   assert.strictEqual(bad.problems.length, 5, bad.problems.join('; '));
   assert.strictEqual(readPublisher(null).facts.publisher, 'ghostdev');
+  // Signed only when it says so.
+  assert.deepStrictEqual([undefined, false, true, 'yes'].map((signed) => { const r = readPublisher({ ...base, signed }); return [r.facts.signed, r.problems.length]; }), [[false, 0], [false, 0], [true, 0], [false, 1]]);
 });
 
 test('the notices are those of this Cargo.lock, this list and the Node the workflow ships', () => {

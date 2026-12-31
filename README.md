@@ -1,11 +1,13 @@
 # ghostdev
 
-A self-hosted web workspace for coding agents: Claude Code and other command-line agents run in tmux on your own machine, each task in its own git worktree, and you drive them from a browser.
+**Terminals and coding agents in one window.** Claude Code, Codex, Gemini CLI and other command-line agents run on your own machine, each task in its own git worktree. You drive them from a browser or a phone, and they keep working when you close it.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/hacktheghost/ghostdev)](https://github.com/hacktheghost/ghostdev/commits/main)
 
 ![ghostdev 3.0: workspaces in the sidebar, the diff of a file and the Changes panel](assets/workspace.png)
+
+[Quick start](#quick-start) · [Native install](#native-install) · [Documentation](docs/) · [What is new](CHANGELOG.md) · [Support](docs/SUPPORT.md) · [Security](SECURITY.md)
 
 The screenshots in this file are from 3.0, taken on a demo server that has no terminal host, so none of them shows a terminal ([docs/qa/README.md](docs/qa/README.md)).
 
@@ -79,7 +81,7 @@ Read [docs/SECURITY.md](docs/SECURITY.md) before running agents unattended: appr
 | Harness manager (Claude Code configuration) | UI + API. Seen working: project memory, permission rules, history. Not run: skills, subagents, commands, hooks, MCP servers, trash | [harness.md](docs/harness.md) |
 | Plugins: themes, panels in a closed frame, skills and MCP servers, from a folder, a git address or a small catalog | UI + API, CLI. Seen working with desktop Chromium: theme, note panel, a hostile test panel kept in its frame, a skill and an MCP entry written to a project, update and removal. Not run: a real Claude Code session using an installed skill or MCP server, a remote git host, Windows, Safari, Firefox | [plugins.md](docs/plugins.md) |
 
-Not tested: real phones and tablets (only narrow browser windows), Safari, Firefox, and building the Docker image. A desktop application for Windows and Linux is being built and is not released: [desktop/README.md](desktop/README.md) says what works.
+Not tested: real phones and tablets (only narrow browser windows), Safari, Firefox, and building the Docker image. A desktop application for Windows and Linux is being built and is not released; its builds are an unsigned preview: [desktop/README.md](desktop/README.md) says what works.
 
 ## What you get
 
@@ -205,4 +207,4 @@ Changes are listed in [CHANGELOG.md](CHANGELOG.md). ghostdev builds on [ttyd](ht
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). What ghostdev carries from others, with each licence, is in [server/data/NOTICES.txt](server/data/NOTICES.txt) and in **Settings, About**. The names and logos of other services belong to their owners ([docs/brand-assets.md](docs/brand-assets.md)). What leaves your machine, when and how to turn it off: [docs/legal/data-flows.md](docs/legal/data-flows.md).

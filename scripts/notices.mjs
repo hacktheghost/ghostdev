@@ -13,9 +13,16 @@
 // licence files inside each package in cargo's own folder, so nothing is downloaded; a machine
 // that never built for a target runs `cargo fetch --locked` once. The result is committed, and
 // a build does not run this.
+//
+//   node scripts/notices.mjs --add rfd@0.18.0,...
+//
+// is for where cargo must not run: the crates of the last list that are still in Cargo.lock, and
+// the ones named, which whoever runs it has found to end up in a program. It prints the rest of
+// what Cargo.lock has and the list does not, to be looked at.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -26,7 +33,7 @@ const read = (path) => readFileSync(join(ROOT, path), 'utf8').replace(/\r\n?/g, 
 
 // ---- the crates ----
 
-function crates() {
+function fromCargo() {
   const found = new Map();
   for (const target of TARGETS) {
     const meta = JSON.parse(execFileSync('cargo', ['metadata', '--format-version', '1', '--locked', '--offline', '--filter-platform', target],
@@ -42,8 +49,29 @@ function crates() {
     meta.workspace_members.forEach(visit);
     for (const id of seen) if (packages.get(id).source) found.set(id, packages.get(id));
   }
-  return [...found.values()].map((p) => {
-    const dir = dirname(p.manifest_path);
+  return [...found.values()].map((p) => ({ name: p.name, version: p.version, license: p.license, dir: dirname(p.manifest_path) }));
+}
+
+function withoutCargo(added) {
+  const locked = [...read('desktop/Cargo.lock').matchAll(/^name = "(.+)"\nversion = "(.+)"\nsource = /gm)].map((m) => `${m[1]}@${m[2]}`);
+  for (const id of added) if (!locked.includes(id)) throw new Error(`${id} is not in desktop/Cargo.lock`);
+  const before = JSON.parse(read('server/data/notices.json')).components.filter((c) => c.group === 'rust').map((c) => `${c.name}@${c.version}`);
+  const listed = new Set([...before.filter((id) => locked.includes(id)), ...added]);
+  console.log(`gone: ${before.filter((id) => !listed.has(id)).join(', ') || 'none'}`);
+  console.log(`in Cargo.lock and not listed (other systems, build tools): ${locked.filter((id) => !listed.has(id)).join(', ') || 'none'}\n`);
+  const sources = join(process.env.CARGO_HOME || join(homedir(), '.cargo'), 'registry', 'src');
+  return [...listed].map((id) => {
+    const [name, version] = id.split('@');
+    const dir = readdirSync(sources).map((d) => join(sources, d, `${name}-${version}`)).find((d) => existsSync(d));
+    if (!dir) throw new Error(`${id} is not in ${sources}`);
+    const license = /^license = "(.*)"$/m.exec(readFileSync(join(dir, 'Cargo.toml'), 'utf8'));
+    return { name, version, license: license && license[1], dir };
+  });
+}
+
+function crates() {
+  const add = process.argv.indexOf('--add');
+  return (add < 0 ? fromCargo() : withoutCargo((process.argv[add + 1] || '').split(',').filter(Boolean))).map(({ dir, ...p }) => {
     const files = readdirSync(dir, { withFileTypes: true }).filter((f) => f.isFile() && LICENSE_FILE.test(f.name)).map((f) => f.name).sort();
     return {
       group: 'rust', name: p.name, version: p.version, license: p.license || null, url: `https://crates.io/crates/${p.name}/${p.version}`,

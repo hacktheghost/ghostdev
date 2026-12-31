@@ -1,6 +1,6 @@
 # Data flows
 
-What ghostdev itself sends out of the machine it runs on, read from the code on 2026-12-30. It is the source of [privacy.md](privacy.md): change both when one of these changes. "Switch" is what turns a flow off.
+What ghostdev itself sends out of the machine it runs on, read from the code on 2026-12-31. It is the source of [privacy.md](privacy.md): change both when one of these changes. "Switch" is what turns a flow off.
 
 ghostdev has no analytics, no crash reports, no account and no server of its publisher that it reports to. Every flow below goes to a third party or to something you set up.
 
@@ -16,6 +16,7 @@ ghostdev has no analytics, no crash reports, no account and no server of its pub
 | Usage limits of Qwen Code | From every 10 to every 60 minutes while the interface is in use, when it is signed in to a plan | Its provider, through the CLI's `/usage` screen | The same | `GHOSTDEV_QWEN_USAGE=log` or `off` | `server/lib/usage-qwen.js`, `server/lib/usage-qwen-screen.js` |
 | Models of an agent | When a list of models is opened; kept 6 hours | The agent's provider, if its CLI asks it | What the CLI sends to list models. No prompt | `GHOSTDEV_AGENT_MODELS=off` | `server/lib/models.js`, `server/lib/model-listing.js` |
 | Who is signed in | When the accounts are looked at; kept a minute | The agent's provider, if its CLI asks it | What the CLI's own status command sends | None of its own | `statusOf()` in `server/lib/accounts.js` |
+| Balance of a [model provider](../providers.md) (DeepSeek, Kimi, OpenRouter) | Once you have saved its key: every 15 minutes while a page is open, every hour with none open if something was spent since | The address of that provider | The key, in a header. No prompt | Remove the provider or its key | `readBalance()` in `server/lib/providers/client.js`, `tick()` in `server/lib/providers/index.js` |
 
 Claude's limits come from what Claude Code reports to its status line: nothing is asked for them (`server/lib/usage.js`).
 
@@ -23,7 +24,10 @@ Claude's limits come from what Claude Code reports to its status line: nothing i
 
 | What | When | To whom | What they get | Switch | Code |
 |---|---|---|---|---|---|
-| The agents | You start or prompt one, or an automation or a crew does | The provider of that agent | Whatever the CLI sends: prompts, files it reads, output of commands. ghostdev does not see or limit it | Do not start it | `server/lib/launch.js`, `server/lib/agents.js` |
+| The agents | You start or prompt one, or an automation, a crew or a [company](../companies.md) does. A company starts agents on its own rhythm once you have started it | The provider of that agent | Whatever the CLI sends: prompts, files it reads, output of commands. ghostdev does not see or limit it | Do not start it | `server/lib/launch.js`, `server/lib/agents.js` |
+| Sessions of a model provider | You start one, or an automation, a crew or a company does | The address saved for that provider: a company (DeepSeek, Kimi, Z.ai, OpenRouter, or one you name), or a program on your machine or network (Ollama, LM Studio) | Prompts, files the agent reads, output of commands, and the key. The service may keep them or train on them, by its own terms | Remove the provider, or turn it off; a cap stops new sessions | `server/lib/providers/drivers.js`, `server/lib/providers/catalog.js` |
+| Test of a model provider | You press **Test connection** | The same address | The key and a fixed sentence of six words | Do not press it | `server/lib/providers/client.js` |
+| Servers of the [MCP hub](../mcp-hub.md) | You add or test one; then when a session of a project you opened it to lists or calls its tools | The address you gave, or whatever a program you named contacts | The headers you gave (keys), and the arguments an agent writes | Remove the server, or open it to no project; **ask me every time** for tools that change things | `server/modules/mcp-hub.js`, `server/modules/mcp-hub/client.js` |
 | Written commit messages | You ask for one | Anthropic, through `claude -p`, or the command in `GHOSTDEV_AI_CMD` | The staged changes (up to 60 KB), the names of the files and the last ten commit subjects | Do not use the button; another command in `GHOSTDEV_AI_CMD` | `server/modules/git/ai.js` |
 | Git | A worktree is made from a remote branch or a pull request; you fetch, pull or push | The remotes of the repository | What git sends, with your credentials | Use a local base branch | `server/lib/provision.js`, `server/lib/worktree.js`, `server/modules/git/remote.js` |
 | Pull requests and issues | You open them; checks that are running are read again every 20 seconds while they are on screen | GitHub, through `gh` | What `gh` sends, with your account; what you write in a pull request | Do not install `gh`, or sign it out | `server/modules/git/github.js`, `server/modules/git/forge/github.js`, `web/js/diff/prview.js` |
@@ -42,7 +46,7 @@ All of these are off until then.
 | What | When | To whom | What they get | Switch | Code |
 |---|---|---|---|---|---|
 | Push notifications | An agent needs you, once a device has turned them on | The push service of that browser (Google, Mozilla, Apple, Microsoft) | An encrypted message it cannot read, its size and time, the server's address. The message has the kind of notice and the workspace's name | The switch on the device; `GHOSTDEV_PUSH=false` | `server/modules/push.js`, `server/modules/push/` |
-| Telegram bot and notices | With a bot token: you write to the bot, a session needs you, or an agent sends a message or a file | Telegram, and everybody in the chats you list | Replies, parts of screens, files. Telegram can read them | No token; `GHOSTDEV_TELEGRAM_NOTIFY` is off by default; `GHOSTDEV_TELEGRAM_AGENT_NOTIFY=false` | `telegram/bot.js`, `server/modules/telegram-notify.js` |
+| Telegram bot and notices | With a bot token: you write to the bot, a session needs you, an agent sends a message or a file, a company reports, a provider's balance or cap needs you, or the machine is under pressure | Telegram, and everybody in the chats you list | Replies, parts of screens, files. Telegram can read them | No token; `GHOSTDEV_TELEGRAM_NOTIFY` is off by default; `GHOSTDEV_TELEGRAM_AGENT_NOTIFY=false` | `telegram/bot.js`, `server/modules/telegram-notify.js`, `server/modules/machine/telegram.js` |
 | Remote access | With `GHOSTDEV_RELAY_URL`: all the time | The relay, which you host | Encrypted traffic, its size and time, the addresses of both sides | No `GHOSTDEV_RELAY_URL` | `server/modules/relay.js`, `server/modules/relay/` |
 | Share links of artifacts | With links turned on: when somebody opens one | Whoever has the link | That page or document, and nothing else | The switch in the Artifacts panel; `GHOSTDEV_ARTIFACT_LINKS=off` | `server/modules/artifacts.js` |
 | People and machines | You invite a person, or add or let in a machine | That person; that machine | What their role allows; what is needed to use the machine. Adding one by SSH copies ghostdev's server there | Remove them | `server/lib/people.js`, `server/lib/access.js`, `server/modules/machines.js`, `server/modules/machines/` |
@@ -56,7 +60,7 @@ The desktop shell contains Tauri's updater, which is registered and never called
 
 ## What stays
 
-Workspaces, tasks, messages, activity, checkpoints, uploaded files, artifacts, connections and keys are files of the state directory (`~/.ghostdev`, or `GHOSTDEV_STATE_DIR`), readable by the user ghostdev runs as. The interface keeps its preferences and unsent texts in the browser (`web/js/core/settings.js`, `web/js/chat/index.js`). The agents keep their own conversations in their own folders.
+Workspaces, tasks, messages, activity, checkpoints, uploaded files, artifacts, connections and keys are files of the state directory (`~/.ghostdev`, or `GHOSTDEV_STATE_DIR`), readable by the user ghostdev runs as. So are the keys, use and cost of model providers (`server/lib/providers/`), the servers of the MCP hub with their variables and headers, the plans and reports of companies, and the incidents of the [resource guard](../machine-guard.md) (`server/lib/guard/incidents.js`), which measures this machine and sends its readings nowhere but to the notices above. The interface keeps its preferences and unsent texts in the browser (`web/js/core/settings.js`, `web/js/chat/index.js`). The agents keep their own conversations in their own folders.
 
 With the sign-in on, each request that changes something is recorded in `auth-audit.jsonl` in the state directory: who and which action, not what was typed or written (`server/lib/audit.js`).
 

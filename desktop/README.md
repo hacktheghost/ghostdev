@@ -1,6 +1,10 @@
 # ghostdev desktop
 
-The desktop application of ghostdev for Windows and Linux (ADR: [`docs/adr/0001-desktop-app.md`](../docs/adr/0001-desktop-app.md), plan: [`docs/desktop-plan.md`](../docs/desktop-plan.md)). One cargo workspace:
+The desktop application of ghostdev for Windows and Linux (ADR: [`docs/adr/0001-desktop-app.md`](../docs/adr/0001-desktop-app.md), plan: [`docs/desktop-plan.md`](../docs/desktop-plan.md)). One cargo workspace, described below.
+
+<!-- publisher:installers -->
+**Unsigned preview.** The installers carry no code-signing signature, so Windows may warn before running one and cannot say who made it. Take them only from where the source code is.
+<!-- /publisher -->
 
 ```
 desktop/

@@ -3,6 +3,13 @@ export default {
   about_open: ['About ghostdev', 'Acerca de ghostdev', 'Sobre o ghostdev', 'À propos de ghostdev'],
   about_version: ['Version', 'Versión', 'Versão', 'Version'],
   about_desktop: ['Desktop app', 'Aplicación de escritorio', 'Aplicativo de desktop', 'Application de bureau'],
+  about_unsigned: ['{version}, unsigned preview', '{version}, versión preliminar sin firmar', '{version}, prévia sem assinatura', '{version}, préversion non signée'],
+  about_marks: [
+    'The names and logos of other services belong to their owners and only say which service is meant. ghostdev is not affiliated with them or endorsed by them.',
+    'Los nombres y logotipos de otros servicios son de sus propietarios y solo indican de qué servicio se trata. ghostdev no está afiliado a ellos ni cuenta con su respaldo.',
+    'Os nomes e logotipos de outros serviços pertencem aos seus donos e só indicam de que serviço se trata. O ghostdev não é afiliado a eles nem endossado por eles.',
+    'Les noms et logos d’autres services appartiennent à leurs propriétaires et indiquent seulement de quel service il s’agit. ghostdev n’est ni affilié à eux ni approuvé par eux.',
+  ],
   about_build: ['Build', 'Compilación', 'Compilação', 'Build'],
   about_publisher: ['Publisher', 'Editor', 'Editor', 'Éditeur'],
   about_website: ['Website', 'Sitio web', 'Site', 'Site web'],
