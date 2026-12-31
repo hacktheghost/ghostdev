@@ -6,9 +6,11 @@
  * costs money or that the user wrote) is taken out of the form and shown next to it as
  * "asked for, not granted". Threat model: docs/SECURITY.md.
  */
+const P = require('path');
 const { newId, oneLine, clip, refuser } = require('./common');
 const { templates: companyTemplates } = require('./company/templates');
 const { createModel, DEFAULTS, PRIORITIES } = require('./company/model');
+const { inside, realpathSoft } = require('../../lib/paths');
 
 const DAY = 24 * 3600 * 1000;
 const PENDING_PER_WORKSPACE = 3, PENDING = 20, PER_HOUR = 6;
@@ -40,6 +42,11 @@ function createProposals({ app, crews, missions, companies, roles, valid, tell, 
     if (kept.length !== all().length) save(kept);
   }
 
+  // The project a folder is in: a workspace opened on a plain folder has none of its own, though the
+  // folder may well be a project, or be made one later.
+  const projectAt = (folder) => (folder ? app.projects.list().filter((p) => inside(realpathSoft(p.path), realpathSoft(folder))).sort((a, b) => b.path.length - a.path.length)[0] : null) || null;
+  const projectIdOf = (p) => p.project || (projectAt(p.folder) || {}).id || null;
+
   // Who asks, and for which project. Only the assistant, which belongs to none, may name one.
   function proposer({ workspaceId, session, role }, body) {
     const ws = app.workspaces.get(workspaceId);
@@ -49,7 +56,11 @@ function createProposals({ app, crews, missions, companies, roles, valid, tell, 
       if (named.length !== 1) throw refuse(404, 'project.notFound', 'no such project (or several of that name: use its id)', { field: 'project' });
       project = named[0];
     }
-    if (!project) throw refuse(409, 'proposal.noProject', 'this workspace belongs to no project, and a crew works on one: ask the user to add the folder as a project', { noProject: true });
+    const folder = app.workspaces.path(ws.id);
+    if (!project && role !== 'assistant') project = projectAt(folder);
+    // Without one it is filed all the same: the user adds the folder as a project when they read it.
+    if (!project && role === 'assistant') throw refuse(409, 'proposal.noProject', 'say for which project: --project NAME', { noProject: true });
+    if (!project) project = { id: null, name: P.basename(folder), path: folder };
     const record = app.sessions.memory(session) || {};
     return { ws, session, project, agent: record.agent || ws.agent, permission: RANK[record.permission] ? record.permission : 'manual' };
   }
@@ -97,7 +108,7 @@ function createProposals({ app, crews, missions, companies, roles, valid, tell, 
     members: crew.members.map(({ name, role, agent, model, permission, instructions, avatar, canSpawn, lead }) => ({ name, role, agent, model, permission, instructions, avatar, canSpawn, lead }))
   });
   // The same checks as creating it: what is wrong is told to the agent, not to the user later.
-  const checked = async (crew, project) => plain(await crews.check({ name: crew.name, description: crew.description, members: crew.members, limits: crew.limits, projects: [project.id] }));
+  const checked = async (crew, project) => plain(await crews.check({ name: crew.name, description: crew.description, members: crew.members, limits: crew.limits, projects: project.id ? [project.id] : 'all' }));
 
   async function crewFrom(body, who, asked) {
     let base = {}, source = null;
@@ -146,8 +157,9 @@ function createProposals({ app, crews, missions, companies, roles, valid, tell, 
       if (i) departments.push({ crew: key, name: d.name, remit: d.remit });
     }
     // Checked as if its crews existed already.
-    const model = createModel({ app, crews: { peek: (id) => { const c = made.find((x) => x.key === id); return c && { id: c.key, name: c.name, projects: 'all' }; } } });
-    const shape = model.company({ name: body.name, purpose: body.purpose, projects: [who.project.id], departments, chief: { crew: chief.key } }, null);
+    const place = who.project.id ? app : { HttpError, projects: { get: () => who.project } };
+    const model = createModel({ app: place, crews: { peek: (id) => { const c = made.find((x) => x.key === id); return c && { id: c.key, name: c.name, projects: 'all' }; } } });
+    const shape = model.company({ name: body.name, purpose: body.purpose, projects: [who.project.id || 'later'], departments, chief: { crew: chief.key } }, null);
     if (body.objectives !== undefined && !Array.isArray(body.objectives)) throw refuse(400, 'company.objectives', 'objectives must be a list', { field: 'objectives' });
     const objectives = (body.objectives || []).slice(0, 40).map((o, i) => {
       const at = `objectives.${i}`;
@@ -189,7 +201,7 @@ function createProposals({ app, crews, missions, companies, roles, valid, tell, 
       const now = Date.now();
       const p = {
         id: same ? same.id : newId(), version: same ? same.version + 1 : 1, kind, name, state: 'pending', ws: id, wsName: who.ws.name, session: who.session, agent: who.agent,
-        permission: who.permission, project: who.project.id, why, crew: made.crew || null, company: made.company || null, mission,
+        permission: who.permission, project: who.project.id, folder: who.project.id ? null : who.project.path, why, crew: made.crew || null, company: made.company || null, mission,
         source: made.source || null, notes: made.notes || [], asked, at: now, expires: now + EXPIRE_MS, decidedAt: null, note: '', made: null,
         times: [...((same && same.times) || []), now].slice(-PER_HOUR)
       };
@@ -241,6 +253,8 @@ function createProposals({ app, crews, missions, companies, roles, valid, tell, 
   async function accept({ id, version, crew, company, assign, mission }) {
     if (!Number.isInteger(version)) throw refuse(400, 'proposal.changed', 'say which version you read', { field: 'version' });
     const p = pendingOf(id, version);
+    const project = projectIdOf(p);
+    if (!project) throw refuse(409, 'proposal.noProject', 'its folder is not a project yet: add it first', { noProject: true });
     if (deciding.has(id)) throw refuse(409, 'proposal.decided', 'this proposal is being accepted', {}, { state: 'accepted' });
     deciding.add(id);
     try {
@@ -248,16 +262,16 @@ function createProposals({ app, crews, missions, companies, roles, valid, tell, 
       if (p.kind === 'company') {
         out.company = await companies().setup(company || {
           crews: p.company.crews,
-          company: { name: p.company.name, purpose: p.company.purpose, projects: [p.project], autonomy: 'proposes', limits: DEFAULTS.limits, chief: p.company.chief, departments: p.company.departments,
+          company: { name: p.company.name, purpose: p.company.purpose, projects: [project], autonomy: 'proposes', limits: DEFAULTS.limits, chief: p.company.chief, departments: p.company.departments,
             objectives: p.company.objectives.map((o) => Object.assign({}, o, { department: p.company.departments.findIndex((d) => d.crew === o.department) })) }
         });
       } else {
         const wanted = assign ? missionOf(mission === undefined ? p.mission : mission) : null;
         if (assign && !wanted) throw refuse(400, 'field.required', 'the mission needs a title', { field: 'title' }, { field: 'title' });
-        out.crew = await crews.create(Object.assign({ projects: [p.project], source: p.source }, crew || p.crew));
+        out.crew = await crews.create(Object.assign({ projects: [project], source: p.source }, crew || p.crew));
         if (wanted) {
           // The crew stays when its first mission cannot start: that is said, and can be tried again.
-          try { out.mission = await missions.assign(Object.assign({ crew: out.crew.id, project: p.project, gate: isObject(mission) ? mission.gate : undefined, base: isObject(mission) ? mission.base : undefined }, wanted)); }
+          try { out.mission = await missions.assign(Object.assign({ crew: out.crew.id, project, gate: isObject(mission) ? mission.gate : undefined, base: isObject(mission) ? mission.base : undefined }, wanted)); }
           catch (e) { if (!(e instanceof HttpError)) throw e; out.missionError = Object.assign({ message: e.message }, e.extra); }
         }
       }
@@ -281,7 +295,7 @@ function createProposals({ app, crews, missions, companies, roles, valid, tell, 
     return userView(out);
   }
 
-  const userView = (p) => { const { times, session, ...rest } = p; return Object.assign(rest, { workspaceGone: !app.workspaces.get(p.ws) }); };
+  const userView = (p) => { const { times, session, ...rest } = p; return Object.assign(rest, { project: projectIdOf(p), workspaceGone: !app.workspaces.get(p.ws) }); };
 
   // A project that is gone takes its proposals along.
   app.events.on('project-removed', ({ id }) => { const kept = all().filter((p) => p.project !== id); if (kept.length !== all().length) { save(kept); app.events.emit('crew-proposal', { id: null, state: 'removed' }); } });

@@ -12,6 +12,7 @@ import { toast } from '../../ui/toast.js';
 import { button, field, when } from '../ui.js';
 import { errorText } from '../text.js';
 import { portrait, projectName, roleName } from './ui.js';
+import { openAddProject } from '../../workspaces/projects.js';
 import { openProposedCrew } from './editor.js';
 import { openCompanyForm } from '../company/form.js';
 
@@ -53,6 +54,7 @@ export function openProposal(id) {
   else openProposedCrew(p.id);
 }
 
+const placeOf = (p) => (p.project ? projectName(p.project) : p.folder);
 const agentName = (id) => store.data.agents.find((a) => a.id === id)?.name || id;
 export const byLine = (p) => t('pr_by', { agent: agentName(p.agent), workspace: store.workspace(p.ws)?.name || p.wsName });
 
@@ -97,7 +99,7 @@ export function createCards() {
     return h('li', { dataset: { proposal: p.id } },
       h('div', { class: 'cr-first-crew' },
         h('span', { class: 'cr-prop-name' }, h('span', { class: 'chip', text: t('pr_' + p.kind) }), h('strong', { text: p.name })),
-        h('span', { class: 'muted', text: [byLine(p), projectName(p.project), when(p.at)].join(' · ') }),
+        h('span', { class: 'muted', text: [byLine(p), placeOf(p), when(p.at)].join(' · ') }),
         h('span', { class: 'cr-stack' }, people.slice(0, 10).map((m) => portrait(m.avatar, m.name, { size: 's', label: `${m.name}: ${roleName(m.role)}` }))),
         h('span', { class: 'cr-flags' },
           p.asked.length ? h('span', { class: 'chip warn', text: t(p.asked.length === 1 ? 'pr_asksOne' : 'pr_asks', { n: p.asked.length }) }) : null,
@@ -134,7 +136,8 @@ export function noteText(n) {
   return t('pr_n_' + n.code, { ...p, name: n.member || '', to: p.to ? agentName(p.to) : '', mode: p.mode ? t('perm_' + p.mode) : '' });
 }
 
-/** Who proposes it and why, and what was asked for with a way to grant it. changed(): the draft was. */
+/** Who proposes it and why, and what was asked for with a way to grant it. changed(): the draft was.
+ *  renew(keep): read it again; `keep` what was edited, for it only got its project. */
 export function proposalHead(p, draft, { changed, renew }) {
   const asked = h('ul', { class: 'cr-asked' });
   const value = (a, v) => (v === null || v === undefined ? t('or_crPermDefault') : a.field.endsWith('.permission') ? t('perm_' + v) : a.field.endsWith('.agent') ? agentName(v) : String(v));
@@ -158,8 +161,10 @@ export function proposalHead(p, draft, { changed, renew }) {
   const paint = () => asked.replaceChildren(...p.asked.map(row).filter(Boolean));
   paint();
   const stale = h('div', { class: 'or-banner is-warn cr-prop-stale', role: 'status', hidden: true }, h('span', { text: t('pr_changed') }), button(t('pr_readNew'), renew));
-  const el = h('section', { class: 'cr-prop-head' }, stale,
-    h('p', null, h('strong', { text: byLine(p) }), h('span', { class: 'muted', text: ` · ${projectName(p.project)} · ${when(p.at)}` })),
+  const homeless = p.project ? null : h('div', { class: 'or-banner is-warn cr-prop-stale' }, h('span', { text: t('pr_noProject') }),
+    button(t('pr_addProject'), () => openAddProject({ folder: p.folder, onAdded: async () => { await load(); renew(true); } }), { kind: 'primary' }));
+  const el = h('section', { class: 'cr-prop-head' }, stale, homeless,
+    h('p', null, h('strong', { text: byLine(p) }), h('span', { class: 'muted', text: ` · ${placeOf(p)} · ${when(p.at)}` })),
     h('p', { class: 'muted', text: t('pr_nothing') }),
     p.why ? h('div', null, h('h3', { text: t('pr_why') }), h('p', { class: 'cr-prop-why', text: p.why })) : null,
     notesBox(p.notes),

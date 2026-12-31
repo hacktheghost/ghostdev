@@ -82,6 +82,8 @@ Ask any agent in a workspace of the project, in your own words: "put together a 
 - see what was **asked for, not granted**: a permission mode above the one of the session that proposes, an agent it is not run by that spends on an API key or is a command of yours, limits above the defaults. The form holds the lower value; *Grant* is your choice, one by one;
 - **Create crew**, or **Create and start** with the first mission it suggests (yours to edit), or **Decline** with a note. The agent gets the answer as a message, and `ghostdev crew proposals` shows it.
 
+An agent in a plain folder proposes for the project that folder is in. If it is in none, the proposal arrives all the same, with a button that adds the folder as a project.
+
 The same name proposed again replaces the one that waits. If that happens while you read, the form says so and an acceptance of the old text is refused. At most 3 wait per workspace (20 in all) and 6 are taken in an hour; one not answered in 14 days expires.
 
 **Design a crew for this project** (the project's menu, *New crew*, the command palette) starts a session with that request ready. A company is proposed in the same way ([companies.md](companies.md#proposed-by-an-agent)).

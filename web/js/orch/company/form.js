@@ -71,7 +71,7 @@ function formView(root, key, id, onSaved, proposal) {
         return;
       }
       if (!drafts.has(key)) {
-        const draft = draftFrom({ id: 'proposal', ...p.company }, base.defaults, { projects: [p.project] });
+        const draft = draftFrom({ id: 'proposal', ...p.company }, base.defaults, { projects: p.project ? [p.project] : [] });
         // By its own names and words, also for the chief: they are not a template's.
         draft.crews = p.company.crews.map((c, i) => ({ ...structuredClone(c), members: proposals.tagged(c.members, `crews.${i}.`) }));
         drafts.set(key, { ...draft, version: p.version });
@@ -287,7 +287,7 @@ function formView(root, key, id, onSaved, proposal) {
 
     const p = proposal ? read : null;
     head?.destroy();
-    head = p ? proposals.proposalHead(p, d, { changed: () => { paintPeople(); meters(); }, renew: () => { drafts.delete(key); read = null; start(); root.scrollTop = 0; } }) : null;
+    head = p ? proposals.proposalHead(p, d, { changed: () => { paintPeople(); meters(); }, renew: (keep) => { read = null; if (keep) drafts.get(key).projects = [proposals.all.get(p.id).project].filter(Boolean); else drafts.delete(key); start(); if (!keep) root.scrollTop = 0; } }) : null;
     const no = p ? button(t('pr_decline'), async () => { if (await proposals.decline(p)) close(); }) : null;
     const save = h('button', { type: 'submit', class: 'btn primary', text: t(id ? 'save' : 'or_coCreate') });
     const title = h('h2', { class: 'or-title', text: id ? t('or_coSettingsOf', { name: d.name }) : p ? t('pr_reviewTitle', { name: p.name }) : t('or_coNew') });

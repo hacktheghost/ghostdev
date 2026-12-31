@@ -66,7 +66,7 @@ const sourceOf = (draft) => ({ files: draft.members.filter((m) => m.file).map((m
 const fromParts = (parts, projects) => ({ ...blank(), ...parts, limits: { ...blank().limits, ...parts.limits }, projects, members: withFiles(parts.members, parts.source, (f) => f.member, 'name') });
 
 function fromProposal(p) {
-  const draft = fromParts({ ...p.crew, source: p.source }, [p.project]);
+  const draft = fromParts({ ...p.crew, source: p.source }, p.project ? [p.project] : []);
   return { ...draft, members: proposals.tagged(draft.members), version: p.version, mission: { title: p.mission?.title || '', body: p.mission?.body || '', gate: 'none' } };
 }
 
@@ -416,7 +416,7 @@ function editorView(root, key, id, extra = {}) {
     head?.destroy();
     head = p ? proposals.proposalHead(p, draft, {
       changed: () => { paintMembers(); for (const [k] of LIMITS) root.querySelector('#cr-' + k).value = draft.limits[k]; },
-      renew: () => { drafts.delete(key); read = null; start(); root.scrollTop = 0; },
+      renew: (keep) => { read = null; if (keep) drafts.get(key).projects = [proposals.all.get(p.id).project].filter(Boolean); else drafts.delete(key); start(); if (!keep) root.scrollTop = 0; },
     }) : null;
     const mission = p ? missionSection(draft.mission) : null;
     const startToo = p ? h('button', { type: 'submit', class: 'btn' + (p.mission ? ' primary' : ''), value: 'start', text: t('pr_createStart') }) : null;

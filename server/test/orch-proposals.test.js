@@ -200,3 +200,23 @@ test('proposals survive a restart', async () => {
   await waitFor(async () => (await t.app().api('GET', '/crews/proposals')).status === 200, { what: 'the server' });
   assert.deepStrictEqual((await list()).map((p) => [p.id, p.state]), before);
 });
+
+test('an agent in a plain folder proposes for the project it is in, or for the one it will be', async () => {
+  const at = await t.make('plain', { kind: 'dir', projectId: undefined, path: 'demo', permission: 'manual' });
+  const p = await t.ok(propose(at, crew({ name: 'Plain' })));
+  assert.strictEqual((await list()).find((x) => x.id === p.id).project, t.project.id);
+  await t.ok(decline(p.id, ''));
+  const dir = P.join(t.box.root, 'later');
+  fs.mkdirSync(dir);
+  t.box.git(dir, 'init', '-q', '-b', 'main');
+  t.box.git(dir, '-c', 'user.name=x', '-c', 'user.email=x@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'first');
+  const w = await t.make('later', { kind: 'dir', projectId: undefined, path: 'later', permission: 'manual' });
+  const q = await t.ok(propose(w, crew({ name: 'Later' })));
+  const seen = (await list()).find((x) => x.id === q.id);
+  assert.deepStrictEqual([seen.project, fs.realpathSync(seen.folder)], [null, fs.realpathSync(dir)]);
+  refusal(await accept({ id: q.id, version: 1 }), 409, 'proposal.noProject');
+  const added = await t.ok(t.post('/projects/add', { path: dir }));
+  assert.strictEqual((await list()).find((x) => x.id === q.id).project, added.id);
+  assert.deepStrictEqual((await t.ok(accept({ id: q.id, version: 1 }))).crew.projects, [added.id]);
+  await t.ok(t.post('/crews/delete', { id: (await t.get('/crews')).find((c) => c.name === 'Later').id }));
+});
