@@ -37,7 +37,7 @@ The hub calls it with `preview` (it must change nothing) and shows the answer in
 
 ## For who writes a server
 
-One process for each server and workspace, started at its first call and ended after five idle minutes (24 at most). It runs in the workspace's folder with `PATH`, `HOME` and the like, the variables you gave it, `GHOSTDEV_WS` (who calls, for its log) and `GHOSTDEV_MCP_HUB=1`. One more, without `GHOSTDEV_WS`, lists the tools. Only tools go through: no resources, prompts or sign-in with OAuth.
+One process for each server and workspace, started at its first call and ended after five idle minutes (24 at most). It runs in the workspace's folder with `PATH`, `HOME` and the like, the variables you gave it, `GHOSTDEV_WS` (who calls, for its log) and `GHOSTDEV_MCP_HUB=1`. One more, without `GHOSTDEV_WS`, lists the tools. Only tools go through: no resources, prompts, elicitation or sign-in with OAuth. A server that confirms its changes by elicitation, or keeps a plan in memory between two calls, is best opened with *never*: its tools that read work, and its changes are made elsewhere.
 
 ## What it does not do
 
