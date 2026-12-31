@@ -96,21 +96,42 @@ const factsText = (m, options) => modelFacts(m, options).map((f) => t(f.key, f.v
 export function modelPicker(input, { agent, label = t('model'), onPick } = {}) {
   let options = [];
   let listed = null; // whose models the options are
-  const box = combobox(input, { label, getOptions: () => options, onPick });
+  const box = combobox(input, { label, getOptions: () => options, onPick: (...args) => { onPick?.(...args); tellProvider(); } });
   const note = h('span', { class: 'ag-model-note field-hint', hidden: true });
   async function sync() {
     const id = agent();
-    if (id !== listed) { options = []; note.hidden = true; box.refresh(); }
+    if (id !== listed) { options = []; note.hidden = true; about.hidden = true; box.refresh(); }
     listed = id;
+    tellProvider();
     if (!id || !can(agentById(id), 'model').ok) return;
     const data = await loadModels(id);
     if (agent() !== id || !data) return;
     options = data.models.map((m) => ({ value: m.id, text: m.name, hint: hintOf(m), detail: factsText(m, { context: false }), out: !!m.quota?.exhausted }));
-    note.textContent = !options.length ? t('ag_modelsNone') : data.source === 'cli' ? '' : t('ag_modelsTable', { date: data.verified });
+    models = data.models;
+    tellProvider();
+    note.textContent = !options.length ? t('ag_modelsNone') : data.source === 'cli' || data.source === 'provider' ? '' : t('ag_modelsTable', { date: data.verified });
     note.hidden = !note.textContent;
     setAttr(input, 'title', note.textContent || null);
     box.refresh();
   }
+  // A model provider: what it runs in, who is paid, and what does not work with it.
+  const about = h('div', { class: 'ag-provider-note field-hint', hidden: true });
+  const after = input.closest('.combo') || input;
+  let models = [];
+  function tellProvider() {
+    const agent_ = agentById(agent());
+    const p = agent_?.modelProvider;
+    about.hidden = !p;
+    if (!p) { models = []; return; }
+    if (!about.isConnected && after.parentElement) after.after(about);
+    const model = models.find((m) => m.id === (input.value.trim() || p.model));
+    const open = about.querySelector('details')?.open;
+    about.replaceChildren(h('p', { text: t(p.local ? 'pv_pickLocal' : 'pv_pick', { cli: p.driverName, name: agent_.name }) }),
+      model?.vision === false ? h('p', { class: 'warn', text: t('pv_blind', { model: model.name }) }) : '',
+      p.notes.length ? h('details', { class: 'pv-notes', open }, h('summary', { text: t('pv_limits') }), h('ul', {}, p.notes.map((n) => h('li', { text: t('pv_n_' + n.code, n.params) })))) : '');
+  }
+  input.addEventListener('input', tellProvider);
+  input.addEventListener('change', tellProvider);
   input.addEventListener('focus', sync); // a limit may have been reached since
   sync();
   return { sync, note };

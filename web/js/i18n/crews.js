@@ -285,6 +285,8 @@ export default {
   or_mcDenied: ['Denied: “{title}” for {name}', 'Rechazado: «{title}» para {name}', 'Recusado: “{title}” para {name}', 'Refusé : « {title} » pour {name}'],
   or_mcCancelled: ['Cancelled: “{title}”', 'Cancelada: «{title}»', 'Cancelada: “{title}”', 'Annulée : « {title} »'],
   or_mcStop: ['Stop work on “{title}” and summarise', 'Deja de trabajar en «{title}» y resume', 'Pare de trabalhar em “{title}” e resuma', 'Arrêtez « {title} » et résumez'],
+  or_mcBudgetNear: ['{provider} has used {spent} of its cap of {cap}', '{provider} lleva {spent} de su tope de {cap}', '{provider} usou {spent} do teto de {cap}', '{provider} a utilisé {spent} de son plafond de {cap}'],
+  or_mcBudgetReached: ['{provider} has reached its cap ({cap}): no new agent starts on it', '{provider} alcanzó su tope ({cap}): no empieza ningún agente nuevo con él', '{provider} atingiu o teto ({cap}): nenhum agente novo começa com ele', '{provider} a atteint son plafond ({cap}) : aucun nouvel agent n’y démarre'],
   or_mcResume: ['Resume work on “{title}”', 'Sigue con «{title}»', 'Retome “{title}”', 'Reprenez « {title} »'],
 
   // ---- the check gate on the board ----

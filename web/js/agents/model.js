@@ -13,6 +13,8 @@ export const MARKS = {
   qwen: { img: 'brand/services/qwen.svg', letters: 'Qw', color: '#a78bfa' },
   kiro: { img: 'brand/services/kiro.svg', letters: 'Ki', color: '#c084fc' },
   pi: { img: 'brand/services/pi.svg', letters: 'Pi', color: '#94a3b8' },
+  // Model providers: by the `provider` of the agent, whichever CLI drives it.
+  deepseek: { img: 'brand/services/deepseek.svg', letters: 'De', color: '#4d6bfe' },
   shell: { letters: '>_', color: '#8d919a' },
 };
 const NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity CLI', opencode: 'opencode', copilot: 'GitHub Copilot CLI', qwen: 'Qwen Code', kiro: 'Kiro CLI', pi: 'Pi', shell: 'Shell' };
@@ -23,7 +25,8 @@ export const nameOf = (agents, id) => (!id ? '' : agents.find((a) => a.id === id
 
 /** { img?, letters, color } of an agent; a custom one takes the mark of the CLI it runs. */
 export function markOf(agent, id = agent?.id) {
-  const family = agent?.capabilities?.family;
+  if (agent?.modelProvider && has(MARKS, agent.provider)) return MARKS[agent.provider];
+  const family = agent?.modelProvider ? null : agent?.capabilities?.family;
   if (family && has(MARKS, family)) return MARKS[family];
   if (id && has(MARKS, id)) return MARKS[id];
   const letters = String(agent?.name || id || '?').replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2) || '?';
@@ -72,7 +75,8 @@ export function modelFacts(m, { context = true } = {}) {
     typeof m.tools === 'boolean' && say(m.tools ? 'ag_mTools' : 'ag_mNoTools'),
     m.effort ? say('ag_mEffort', { level: m.effort }) : levels.length > 0 && say('ag_mEfforts', { from: levels[0], to: levels[levels.length - 1] }),
     m.speed && has(SPEEDS, m.speed) && say(SPEEDS[m.speed]),
-    m.price && say('ag_mPrice', { in: m.price.in, out: m.price.out }),
+    m.free ? say('ag_mFree') : m.price && (typeof m.price.cached === 'number' ? say('ag_mPriceOwn', { in: m.price.in, cached: m.price.cached, out: m.price.out }) : say('ag_mPrice', { in: m.price.in, out: m.price.out })),
+    m.price && typeof m.offPeak === 'number' && say('ag_mOffPeak', { pct: Math.round(m.offPeak * 100) }),
     m.bucket && has(BUCKETS, m.bucket) && say(BUCKETS[m.bucket]),
   ].filter(Boolean);
 }

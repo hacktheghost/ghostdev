@@ -24,7 +24,7 @@
 .pp-audit-list time { color: var(--text-2); }
 .pp-audit-list .is-refused code { color: var(--danger); }
 
-html:not([data-role="owner"]) :is([data-needs="owner"], #stats, #usage, #usage-codex, #usage-antigravity, #usage-qwen, #limits-button, #machine-trouble,
+html:not([data-role="owner"]) :is([data-needs="owner"], #stats, #usage, #usage-codex, #usage-antigravity, #usage-qwen, #usage-provider, #limits-button, #machine-trouble,
   #side-open-folder, #side-empty-folder, #side-add-project, #side-sessions, #side-machines, #side-empty-project, #side-empty-agents, #side-empty-install, #side-empty-accounts,
   #files-url, .files-scope .segmented-buttons, .set-action:has(#set-roots), .field:has(#set-push)),
 html[data-role="viewer"] :is([data-needs="editor"], #side-new-workspace, #side-empty-workspace, .item-add, .group-add, #keybar,

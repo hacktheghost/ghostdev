@@ -328,6 +328,7 @@ function createEngine(app, options = {}) {
     for (const a of items.values()) {
       if (!a.enabled || !timed(a)) continue;
       if (wentBack || !a.nextRun) {
+        delete a.deferred;
         a.nextRun = computeNext(a, at);
         persist();
         emit(a);
@@ -346,7 +347,7 @@ function createEngine(app, options = {}) {
       if (deferred) delete a.deferred;
       // Several slots may have passed: only the latest matters, and only for an hour.
       let latest;
-      if (deferred) latest = at;
+      if (deferred && at - a.nextRun <= HOUR) latest = at;
       else if (a.trigger.type === 'interval') {
         const period = a.trigger.minutes * 60000;
         latest = a.nextRun + Math.floor((at - a.nextRun) / period) * period;

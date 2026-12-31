@@ -6,12 +6,13 @@ import { subscribe } from '../core/live.js';
 import * as store from '../core/store.js';
 import { ago } from '../core/format.js';
 import { t } from '../i18n/index.js';
-import { askDialog, createDialog, dialogHead, dialogShowing, openDialog } from '../ui/dialog.js';
+import { askDialog, closeThen, createDialog, dialogHead, dialogShowing, openDialog } from '../ui/dialog.js';
 import { fail, toast } from '../ui/toast.js';
 import { serviceMark } from '../ui/service-mark.js';
 import { activeAccount, listed, needsSignIn, stateOf } from './accounts-model.js';
 import { resumeFlow, startSignIn, startSignOut } from './accounts-flow.js';
 import { startSetup } from './agent-setup.js';
+import { openSettings } from './surface.js';
 
 const CHIP = { in: 'ok', key: 'ok', saved: 'ok', out: 'warn', unknown: '', absent: '' };
 
@@ -21,7 +22,8 @@ export function openAccounts() {
   const busy = new Set();
   const list = h('ul', { class: 'acc-list', 'aria-busy': 'true' }, h('li', { class: 'muted pad', text: t('loading') }));
   const recheck = h('button', { type: 'button', class: 'btn', id: 'acc-recheck', onclick: () => load(true) }, h('span', { text: t('acc_checkAll') }));
-  const body = h('div', { class: 'form-body' }, h('p', { class: 'field-hint', text: t('acc_intro') }), list, h('div', { class: 'agent-foot' }, recheck));
+  const body = h('div', { class: 'form-body' }, h('p', { class: 'field-hint', text: t('acc_intro') }), list, h('div', { class: 'agent-foot' }, recheck),
+    h('p', { class: 'field-hint' }, t('pv_fromAccounts') + ' ', h('button', { type: 'button', class: 'linklike', id: 'acc-providers', text: t('pv_title'), onclick: () => closeThen(dialog, () => openSettings('providers')) })));
   const dialog = createDialog('modal form-dialog', body);
   dialog.id = 'accounts-dialog';
   dialog.prepend(dialogHead(t('acc_title'), dialog, 'accounts-title'));

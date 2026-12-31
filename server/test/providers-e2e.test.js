@@ -6,6 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const P = require('path');
+const { spawn } = require('child_process');
 const { createHarness, waitFor } = require('./helpers/server-harness');
 const { nodeProgram } = require('./helpers/programs');
 const { createFakeProvider } = require('./helpers/fake-provider');
@@ -134,6 +135,40 @@ test('a provider from the key to the bill', async (t) => {
       assert.strictEqual((await get('/providers/export?id=deepseek&period=ever')).status, 400);
       assert.strictEqual((await get('/providers/spend?id=__proto__')).status, 404);
       assert.strictEqual((await post('/providers/remove', { id: 'deepseek' })).json.code, 'provider.inUse');
+    });
+
+    await t.test('ghostdev providers: the same from a shell, with the key on standard input or in a file', async () => {
+      // Without an address the command asks the usual port, where a real ghostdev may be.
+      const port = Number(app.port);
+      assert.ok(Number.isInteger(port) && port > 0 && port !== 9090, `the port of the throwaway server: ${app.port}`);
+      const run = (args, { input = '', env = {} } = {}) => new Promise((resolve) => {
+        const child = spawn(process.execPath, [P.join(__dirname, '..', '..', 'bin', 'ghostdev'), 'providers', ...args], { env: { PATH: process.env.PATH, HOME: h.env.HOME, GHOSTDEV_STATE_DIR: state, GHOSTDEV_URL: `http://127.0.0.1:${port}`, ...env } });
+        let text = '';
+        for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { text += d; });
+        child.on('close', (code) => { said.push(text); resolve({ code, text }); });
+        child.stdin.end(input);
+      });
+      const listed = await run(['list']);
+      assert.strictEqual(listed.code, 0, listed.text);
+      assert.match(listed.text, /deepseek .*key \.\.\.wxyz/);
+      const spend = await run(['spend', 'deepseek']);
+      assert.match(spend.text, /this month/);
+      assert.match(spend.text, /REACHED/);
+      assert.match((await run(['balance', '--refresh'])).text, /\$12\.34 left \(topped up \$10\.34, granted \$2\.00\)/);
+      assert.match((await run(['test', 'deepseek'])).text, /^ok: /);
+      // Never as an argument, and a mistaken one is not repeated.
+      for (const args of [['add', 'kimi', KEY], ['add', 'kimi', `--key=${KEY}`]]) assert.strictEqual((await run(args)).code, 2);
+      const file = P.join(h.env.HOME, 'kimi.key');
+      fs.writeFileSync(file, `${KEY}\n`);
+      const added = await run(['add', 'kimi', '--file', file, '--cap-day', '1.5']);
+      fs.unlinkSync(file);
+      assert.strictEqual(added.code, 0, added.text);
+      assert.strictEqual((await get('/providers')).json.providers.find((p) => p.id === 'kimi').caps.day, 1.5);
+      assert.strictEqual((await run(['remove', 'kimi'])).code, 0);
+      const piped = await run(['add', 'zai', '--json'], { input: `${KEY}\n` });
+      assert.strictEqual(piped.code, 0, piped.text);
+      assert.strictEqual((await run(['remove', 'zai'])).code, 0);
+      assert.strictEqual((await run(['list'], { env: { GHOSTDEV_TOKEN: 'x' } })).code, 3, 'not for a session');
     });
 
     await t.test('the key is in two places only: its file and the sessions\' own', async () => {
