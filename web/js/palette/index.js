@@ -60,6 +60,9 @@ function browse(items) {
   section(t('paletteFailed'), items.filter((x) => x.failed && !x.current));
   section(t('workspaces'), items.filter((x) => x.group === 'workspace' && !x.current).slice(0, 8));
   section(t('sessions'), items.filter((x) => x.group === 'session' && !x.current).slice(0, 8));
+  // What crews and companies made comes after what the user did, and only a few of them.
+  section(t('scp_missions'), items.filter((x) => x.group === 'mission' && !x.current).slice(0, 4));
+  section(t('scp_companies'), items.filter((x) => x.group === 'company' && !x.current).slice(0, 4));
   const actions = items.filter((x) => x.group === 'action');
   for (const [id, title] of SECTIONS) section(t(title), actions.filter((x) => x.section === id));
   section(t('paletteActions'), actions);

@@ -5,6 +5,7 @@ import { addStrings, t } from '../../i18n/index.js';
 import strings from '../../i18n/crews.js';
 import { COMMANDS } from '../../app/commands.js';
 import * as sidebar from '../../sidebar/index.js';
+import { openers } from '../../workspaces/scope.js';
 import { noticeOpeners } from '../../topbar/inbox.js';
 import * as data from './data.js';
 import { assign, openCrews } from './home.js';
@@ -40,6 +41,8 @@ export function initCrews() {
     openOffice(n.params.mission);
     return true;
   });
+  openers.mission = openOffice;
+  Object.assign(sidebar.scopeCommands, { crews: () => openCrews(), assign: () => assign() });
   data.start();
   startUnused();
 }

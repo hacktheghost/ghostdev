@@ -20,6 +20,7 @@ export async function renameSession(session, newName, originTabId) {
   try {
     let actual = to;
     if (to !== session) {
+      wb.renaming(session);
       try {
         actual = (await post('sessions/rename', { s: session, to })).name;
       } catch (e) {

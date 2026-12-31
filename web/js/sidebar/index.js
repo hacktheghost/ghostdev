@@ -1,11 +1,11 @@
-// The sidebar: workspaces by project, loose sessions and archived workspaces, as trees with
-// filtering, keyboard navigation and context menus.
+// The sidebar: what the user made, plain sessions, crew missions and companies, each in a scope of
+// its own (docs/design/scopes.md), as trees with filtering, keyboard navigation and menus.
 import { $, reconcile, setText } from '../core/dom.js';
 import { schedule } from '../core/emitter.js';
 import * as store from '../core/store.js';
 import { readStore, writeStore } from '../core/settings.js';
 import { atLeast } from '../core/role.js';
-import { t } from '../i18n/index.js';
+import { lang, t } from '../i18n/index.js';
 import { openMenu } from '../ui/menu.js';
 import { inlineInput } from '../ui/inline.js';
 import { copyWithToast } from '../ui/clipboard.js';
@@ -20,6 +20,13 @@ import { openAgents } from '../settings/agents.js';
 import { offerSignIn, openAccounts } from '../settings/accounts.js';
 import { noAgentInstalled } from '../settings/agent-model.js';
 import { buildSidebar } from './model.js';
+import { buildScopes } from './scopes.js';
+import { createHeads } from './heads.js';
+import { archiveAll, setAdopted } from './tidy.js';
+import { isUsers, openers, partOf } from '../workspaces/scope.js';
+import { needsYou } from '../core/status.js';
+import * as crewData from '../orch/crews/data.js';
+import * as companyData from '../orch/company/data.js';
 import { createArt } from '../fx/art.js';
 import { byId, machineOf, machines, onMachines } from '../machines/index.js';
 import { machineRows } from '../machines/model.js';
@@ -33,9 +40,12 @@ const open = {
   groups: new Set(saved.groups || []),
   parents: new Set(saved.parents || []),
   archived: !!saved.archived,
+  folds: new Map(Object.entries(saved.folds || {})), // missions, companies and what is in them
+  shut: new Set(saved.shut || []), // whole scopes
+  view: saved.view || {}, // scope -> 'work' | 'needs'
 };
 let syncSignIn = null; // the first-run offer to sign in (init)
-const persist = () => writeStore(KEY, { collapsed: [...open.collapsed], groups: [...open.groups], parents: [...open.parents], archived: open.archived });
+const persist = () => writeStore(KEY, { collapsed: [...open.collapsed], groups: [...open.groups], parents: [...open.parents], archived: open.archived, folds: Object.fromEntries([...open.folds].slice(-300)), shut: [...open.shut], view: open.view });
 
 let root = null;
 let filter = null;
@@ -59,7 +69,7 @@ function looseRows() {
 }
 
 // Other modules add entries to the context menus: each function gets the row.
-export const menuExtensions = { project: [], group: [], workspace: [] };
+export const menuExtensions = { project: [], group: [], workspace: [], mission: [], company: [] };
 // What only works on this machine says nothing on the rows of another: `remote` marks the rest.
 const extra = (kind, row) => menuExtensions[kind].filter((entries) => !row.machine || entries.remote).flatMap((entries) => entries(row));
 
@@ -67,6 +77,10 @@ const api = {
   activate(row, { toggle } = {}) {
     if (row.type === 'project' || row.type === 'machine') return flip(open.collapsed, row.id);
     if (row.type === 'group') return flip(open.groups, row.id);
+    if (FOLDS.includes(row.type) || (row.type === 'archived' && !row.mine)) {
+      if (row.expanded === undefined) return openPage(row);
+      return fold(row.key, !row.expanded);
+    }
     if (row.type === 'archived' && row.machine) return flip(open.groups, 'archived@' + row.machine);
     if (row.type === 'archived') { open.archived = !row.expanded; persist(); return render(); }
     if (row.type === 'session') {
@@ -81,16 +95,51 @@ const api = {
     if (row.type === 'session') return sessionMenu(row, at);
     if (row.type === 'project') return projectMenu(row, at);
     if (row.type === 'machine') return machineMenu(row.id, at);
+    if (row.type === 'mission') return missionMenu(row, at);
+    if (row.type === 'company' && row.live) return openMenu([{ label: t('scp_openCompany'), icon: 'or-company', action: () => openPage(row) }, ...extra('company', row)], at);
     if (row.type === 'workspace') return workspaceMenu(row, at);
     if (row.type === 'group' && extra('group', row).length) return openMenu(extra('group', row), at);
     return null;
   },
+  describe,
+  openPage: (row) => openPage(row),
   newWorkspace: (projectId) => openNewWorkspace({ projectId }),
   rename: (row) => renameRow(row),
   retry: (row) => actions.retry(row.ws.id),
   remove: (row) => actions.remove(row.ws.id),
   stateLabel: (row) => (row.state === 'idle' ? '' : ['creating', 'error', 'archived'].includes(row.state) ? t('ws_' + row.state) : stateName(row.state, row.sessions.find((s) => store.sessionStatus(s) === row.state))),
   sessionTitle: (row) => (row.stopped ? row.label + ': ' + stoppedNote(row.stopped) : sessionTooltip(row.name, row.info || undefined)),
+};
+
+const FOLDS = ['mission', 'company', 'cycle', 'history'];
+function fold(key, isOpen) {
+  open.folds.delete(key); // the ones used last are kept
+  open.folds.set(key, isOpen);
+  persist();
+  render();
+}
+function openPage(row) {
+  if (!row.live) return;
+  closeDrawer();
+  openers[row.type]?.(row.id);
+}
+
+// What a mission, a company or a cycle says of itself.
+const projectOf = (id) => (store.projects().length > 1 && store.project(id)?.name) || null;
+function describe(row) {
+  const say = (name, sub, more = []) => ({ name, sub: sub.filter(Boolean).join(' · '), title: [name, ...sub, ...more].filter(Boolean).join('\n') });
+  if (row.type === 'mission') {
+    const state = row.gone ? t('scp_missionGone') : row.status ? t('or_ms_' + row.status) : t(row.working ? 'scp_atWork' : 'scp_atRest');
+    return say(row.title || t('scp_missions'), [state, row.crew], [projectOf(row.project)]);
+  }
+  if (row.type === 'cycle') return say(row.n ? t('scp_cycle', { n: row.n }) : t('scp_aCycle'), [row.status ? t('scp_cy_' + row.status) : t(row.working ? 'scp_atWork' : 'scp_atRest')]);
+  const state = row.pulse ? t('or_coPulse_' + row.pulse) : row.gone ? t('scp_companyGone') : row.name ? t(row.working ? 'scp_atWork' : 'scp_atRest') : t('scp_notShared');
+  return say(row.name || t('scp_aCompany'), [state, row.live && !row.n ? t('scp_noCycle') : null]);
+}
+const roleText = (member, origin) => {
+  if (['lead', 'chief', 'helper'].includes(origin.role)) return t('scp_' + origin.role);
+  const name = crewData.roleOf(member?.role)?.name;
+  return name?.[lang()] || name?.en || t('scp_member');
 };
 
 function flip(set, id) {
@@ -128,10 +177,31 @@ function workspaceMenu(row, at) {
     ws.branch && { label: t('copyBranch'), icon: 'copy', action: () => copyWithToast(ws.branch, t('branchCopied')) },
     ...extra('workspace', row),
     '-',
+    ...partItems(ws),
+    '-',
     ready && { needs: 'editor', label: t('archiveWorkspace'), icon: 'archive', action: () => actions.archive(ws.id) },
     ws.status === 'archived' && { needs: 'editor', label: t('restore'), icon: 'restore', action: () => actions.restore(ws.id) },
     ws.status === 'error' && { needs: 'editor', label: t('retry'), icon: 'refresh', action: () => actions.retry(ws.id) },
     ws.status !== 'creating' && { needs: 'editor', label: t(ws.kind && ws.kind !== 'worktree' ? 'forgetWorkspace' : 'deleteWorkspace'), icon: 'trash', danger: true, action: () => actions.remove(ws.id) },
+  ], at);
+}
+
+// From an agent's workspace to what it is part of, and out of there.
+export function partItems(ws) {
+  const part = partOf(ws);
+  if (!part) return [];
+  return [
+    part.open && { label: t('scp_partOf', { name: part.name }), icon: part.icon, action: () => { closeDrawer(); part.open(); } },
+    { needs: 'editor', label: t(ws.adopted ? 'scp_giveBack' : 'scp_keep'), icon: ws.adopted ? 'left' : 'ghost', action: () => setAdopted(ws, !ws.adopted) },
+  ];
+}
+
+function missionMenu(row, at) {
+  openMenu([
+    row.live && { label: t('scp_openMission'), icon: 'flag', action: () => openPage(row) },
+    ...extra('mission', row),
+    '-',
+    row.tidy.length > 0 && { needs: 'editor', label: t('scp_tidyMission'), icon: 'archive', action: () => archiveAll(row.tidy) },
   ], at);
 }
 
@@ -209,21 +279,55 @@ function renderNow() {
   const workspaces = store.workspaces();
   // A tab can outlive the machine it was on: it is then listed with this one's.
   const here = (id) => !byId(machineOf(id));
+  const query = filter.value.trim();
+  const mine = workspaces.filter((w) => here(w.id));
+  const own = mine.filter(isUsers);
+  const plain = loose.filter((s) => here(s.name));
   const common = { sessionsOf: store.sessionsOf, stoppedOf: store.lostOf, filter: filter.value, selected, open };
-  const model = buildSidebar({ projects, workspaces: workspaces.filter((w) => here(w.id)), loose: loose.filter((s) => here(s.name)), ...common });
-  const others = machineRows({ machines: machines(), projects: store.allProjects(), workspaces, loose, ...common });
+  const model = buildSidebar({ projects, workspaces: own, loose: [], view: open.view.workspaces, ...common });
+  const sessions = buildSidebar({ projects: [], workspaces: [], loose: plain, view: open.view.sessions, ...common }).sessions;
+  const others = machineRows({ machines: machines(), projects: store.allProjects(), workspaces, loose, roleText, ...common });
   const supported = store.data.supported;
+  // Until both lists are here nothing is said of missions: they would come and go.
+  const known = crewData.status.missions !== 'loading' && companyData.status.state !== 'loading';
+  const agents = buildScopes({
+    workspaces: known ? mine.filter((w) => !isUsers(w)) : [], missions: known ? [...crewData.missions.values()] : [], companies: known ? [...companyData.companies.values()] : [],
+    known: crewData.status.missions === 'ready' && companyData.status.state === 'ready', roleText, view: open.view, folds: open.folds, ...common,
+  });
+  first = { ...firstOf(own, plain), missions: agents.missions.first, companies: agents.companies.first };
+  tidy = { missions: agents.missions.past, companies: agents.companies.past };
+  const asking = (list) => list.filter((s) => s && needsYou(s)).length;
+  const scopes = {
+    workspaces: { rows: model.workspaces, count: own.filter((w) => w.status !== 'archived').length, asks: asking(own.filter((w) => w.status !== 'archived').flatMap((w) => store.sessionsOf(w.id))) },
+    sessions: { rows: sessions, count: plain.length, asks: asking(plain.map((s) => s.info)) },
+    missions: { ...agents.missions, none: t(agents.missions.any ? 'scp_missionsOver' : 'scp_noMissions') },
+    companies: { ...agents.companies, none: t('scp_noCompanies') },
+  };
+  // A plain session is there because somebody asked for one; missions and companies once there is a
+  // crew or a company. The ways in are at the foot of the sidebar, not in empty boxes.
   $('side-workspaces').hidden = !supported;
-  renderTree($('ws-tree'), supported ? model.workspaces : []);
-  renderTree($('session-tree'), model.sessions);
+  $('side-sessions').hidden = !plain.length || (!!query && !sessions.length);
+  $('side-missions').hidden = !supported || !known || !(agents.missions.any || crewData.crews.size) || (!!query && !agents.missions.rows.length);
+  $('side-companies').hidden = !supported || !known || !agents.companies.any || (!!query && !agents.companies.rows.length);
+  for (const [id, tree] of TREES) {
+    const { rows, count, asks, none } = scopes[id];
+    renderTree($(tree), supported || id === 'sessions' ? (heads.shows(id, query) ? rows : []) : []);
+    heads.paint(id, { count, asks, rows: rows.length, query, none });
+  }
   renderTree($('machine-tree'), others);
   $('side-machines').hidden = !others.length;
-  renderTree($('archived-tree'), supported ? model.archived : []);
-  $('side-archived').hidden = !model.archived.length;
+  const archived = supported && heads.shows('workspaces', query) ? model.archived.map((r) => (r.type === 'archived' ? { ...r, mine: true } : r)) : [];
+  renderTree($('archived-tree'), archived);
+  $('side-archived').hidden = !archived.length;
+
+  // What a filter found, and where.
+  const real = (rows) => rows.filter((r) => r.type === 'workspace' || r.type === 'session').length;
+  const hits = { workspaces: real(model.workspaces) + real(model.archived), sessions: sessions.length, missions: agents.missions.hits, companies: agents.companies.hits };
+  setText($('side-found'), query ? Object.entries(hits).filter(([, n]) => n).map(([id, n]) => t('scp_found', { n, name: t('scp_' + id) })).join(' · ') : '');
 
   const hint = $('side-empty');
-  const firstRun = store.data.loaded.projects && store.data.loaded.workspaces && !workspaces.length;
-  hint.hidden = !firstRun || !!filter.value;
+  const firstRun = store.data.loaded.projects && store.data.loaded.workspaces && !own.length && !others.length;
+  hint.hidden = !firstRun || !!filter.value || !heads.shows('workspaces', query);
   if (!hint.hidden) {
     if (!hint.querySelector('.fx-art')) {
       const art = createArt('first-run', 'fx-art is-compact is-alive');
@@ -239,7 +343,7 @@ function renderNow() {
     $('side-empty-agents').hidden = $('side-empty-install').hidden = !noAgent;
     syncSignIn?.();
   }
-  $('side-nomatch').hidden = !filter.value || !!(others.length || model.workspaces.length || model.sessions.length || model.archived.length);
+  $('side-nomatch').hidden = !filter.value || !!(others.length || model.workspaces.length || sessions.length || model.archived.length || agents.missions.rows.length || agents.companies.rows.length);
 
   // One tab stop for the whole sidebar.
   const all = items();
@@ -258,6 +362,55 @@ function renderNow() {
   }
 }
 
+// The first thing of a scope that needs the user.
+const TREES = [['workspaces', 'ws-tree'], ['sessions', 'session-tree'], ['missions', 'mission-tree'], ['companies', 'company-tree']];
+let heads = null;
+let first = {};
+let tidy = {};
+const firstOf = (own, plain) => {
+  const ws = own.find((w) => w.status !== 'archived' && store.sessionsOf(w.id).some(needsYou));
+  const s = plain.find((x) => x.info && needsYou(x.info));
+  return { workspaces: ws && { type: 'workspace', id: ws.id }, sessions: s && { type: 'session', id: s.name } };
+};
+function go(scope) {
+  const to = first[scope];
+  if (!to) return;
+  closeDrawer();
+  if (to.type === 'session') wb.openSession(to.id);
+  else if (to.type !== 'workspace') openers[to.type]?.(to.id);
+  else {
+    const asking = store.sessionsOf(to.id).find(needsYou);
+    if (asking) wb.openSession(asking.name); else wb.select(to.id);
+  }
+}
+const run = (id) => () => { closeDrawer(); scopeCommands[id]?.(); };
+/** How a scope's menu reaches the views of other modules (orch/): each fills in its own. */
+export const scopeCommands = { crews: null, assign: null, companies: null, newCompany: null };
+const headItems = {
+  workspaces: () => [
+    { needs: 'editor', label: t('newWorkspace'), icon: 'plus', action: () => openNewWorkspace() },
+    { needs: 'owner', label: t('br_open'), icon: 'folder', action: () => $('side-open-folder').click() },
+    { needs: 'owner', label: t('addProject'), icon: 'folder-plus', action: () => $('side-add-project').click() },
+    { needs: 'owner', label: t('newSession'), icon: 'terminal', action: () => { closeDrawer(); wb.newLooseSession(); } },
+  ],
+  sessions: () => [
+    { needs: 'owner', label: t('newSession'), icon: 'plus', action: () => { closeDrawer(); wb.newLooseSession(); } },
+    { label: t('allSessions'), icon: 'sessions', action: () => { closeDrawer(); allSessions(); } },
+  ],
+  missions: () => [
+    scopeCommands.assign && store.projects().length > 0 && { needs: 'owner', label: t('or_crAssignMission'), icon: 'plus', action: run('assign') },
+    scopeCommands.crews && { label: t('toolCrews'), icon: 'or-crew', action: run('crews') },
+    '-',
+    tidy.missions?.length > 0 && { needs: 'editor', label: t('scp_tidyMissions'), icon: 'archive', hint: String(tidy.missions.length), info: true, action: () => archiveAll(tidy.missions) },
+  ],
+  companies: () => [
+    scopeCommands.newCompany && { needs: 'owner', label: t('or_coNew'), icon: 'plus', action: run('newCompany') },
+    scopeCommands.companies && { label: t('toolCompanies'), icon: 'or-company', action: run('companies') },
+    '-',
+    tidy.companies?.length > 0 && { needs: 'editor', label: t('scp_tidyCycles'), icon: 'archive', hint: String(tidy.companies.length), info: true, action: () => archiveAll(tidy.companies) },
+  ],
+};
+
 export const render = () => schedule(renderNow);
 
 export function focus() {
@@ -272,6 +425,7 @@ export function init({ onNavigate }) {
   root = $('sidebar');
   filter = $('side-filter');
   closeDrawer = onNavigate;
+  heads = createHeads(TREES.map(([id]) => id), { open, changed: () => { persist(); render(); }, go, items: (id) => headItems[id]() });
   root.addEventListener('keydown', onKeydown);
   root.addEventListener('focusin', (e) => {
     const item = e.target.closest('[role="treeitem"]');
@@ -306,6 +460,9 @@ export function init({ onNavigate }) {
   store.on('projects', render);
   store.on('agents', render);
   onMachines(render);
+  crewData.on('missions', render);
+  crewData.on('crews', render);
+  companyData.on('companies', render);
   wb.onWorkbench('select', render);
   wb.onWorkbench('focus', render);
   wb.onWorkbench('rendered', render);

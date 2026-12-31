@@ -1,5 +1,5 @@
 // The top bar: navigation, search, offline and usage indicators, meters, inbox, panels.
-import { $, setAttr, setText } from '../core/dom.js';
+import { $, h, icon, setAttr, setText } from '../core/dom.js';
 import * as store from '../core/store.js';
 import { refreshAll } from '../core/live.js';
 import { t } from '../i18n/index.js';
@@ -7,10 +7,14 @@ import { openMenu } from '../ui/menu.js';
 import { keyLabel } from '../core/platform.js';
 import { withMachine } from '../machines/index.js';
 import * as wb from '../workbench/index.js';
+import { partOf } from '../workspaces/scope.js';
+import * as crewData from '../orch/crews/data.js';
+import * as companyData from '../orch/company/data.js';
 import * as panels from '../panels/host.js';
 import { COMMANDS, applies } from '../app/commands.js';
 import { openPalette } from '../palette/index.js';
 import { schedule } from '../core/emitter.js';
+import { partItems } from '../sidebar/index.js';
 import { narrow } from '../terminal/keybar.js';
 import { openSettings } from '../settings/surface.js';
 import { renderDetails, renderStats, renderTrouble } from './status.js';
@@ -67,7 +71,10 @@ export const refit = () => schedule(fitBar);
 
 function moreMenu() {
   const ghost = COMMANDS.find((c) => c.id === 'ghost.open'); // its button steps aside when a screen is full
+  const ws = wb.currentWorkspace();
   openMenu([
+    ...(ws ? partItems(ws) : []),
+    '-',
     { id: 'more-search', label: t('commandPalette'), icon: 'search', action: openPalette },
     store.data.stats?.files !== false && { id: 'more-files', label: t('files'), icon: 'folder', action: () => panels.toggle('files') },
     ghost && applies(ghost) && { id: 'more-ghost', label: t('ghost_name'), icon: 'ghost', action: ghost.run },
@@ -84,6 +91,17 @@ export function renderChrome() {
   const ws = wb.currentWorkspace();
   setText($('nav-title'), ws ? withMachine(ws.name, ws.id) : t('sessions'));
   document.body.classList.toggle('in-workspace', !!ws);
+  const part = partOf(ws);
+  const chip = $('nav-part');
+  chip.hidden = !part;
+  chip.disabled = !part?.open;
+  if (part) {
+    const say = t(ws.adopted ? 'scp_madeBy' : 'scp_partOf', { name: part.title });
+    if (chip.dataset.icon !== part.icon) { chip.dataset.icon = part.icon; chip.replaceChildren(icon(part.icon), h('span')); }
+    setText(chip.lastChild, part.name);
+    setAttr(chip, 'title', say);
+    setAttr(chip, 'aria-label', say);
+  }
   const files = store.data.stats?.files !== false;
   $('files-toggle').hidden = !files;
   const open = panels.isOpen();
@@ -115,6 +133,9 @@ export function relabel() {
 }
 
 export function init() {
+  $('nav-part').addEventListener('click', () => partOf(wb.currentWorkspace())?.open?.());
+  crewData.on('missions', () => schedule(renderChrome));
+  companyData.on('companies', () => schedule(renderChrome));
   wirePopover('status-pop', [$('brand'), $('stats'), $('machine-trouble')], renderDetails);
   for (const [id, button] of METERS) wirePopover(button + '-pop', [$(button)], () => renderUsageDetails(id));
   wirePopover('limits-pop', [$('limits-button')], () => renderLimits($('limits-body')));

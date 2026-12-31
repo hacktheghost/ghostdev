@@ -8,6 +8,7 @@ import { alerts, failed, needsYou } from '../core/status.js';
 import * as wb from '../workbench/index.js';
 import { looseName, sessionLabel } from '../sessions/labels.js';
 import { setUnread } from '../workspaces/actions.js';
+import { whereOf } from '../workspaces/scope.js';
 import { noticeTexts } from '../topbar/inbox.js';
 import * as watching from './watching.js';
 
@@ -70,7 +71,8 @@ function announce(notice) {
     const text = noticeTexts.reduce((found, say) => found || say(notice), null) || notice;
     const own = info && /^session\./.test(notice.code || '');
     const title = own ? (info.workspaceId ? sessionLabel(notice.session, info) : looseName(notice.session)) : text.title;
-    const note = new Notification(title, { body: text.body || '', icon: 'ghost-mark.png', tag: 'ghostdev-' + (notice.session || notice.id) });
+    const ws = notice.workspaceId && store.workspace(notice.workspaceId);
+    const note = new Notification(title, { body: [text.body, ws && whereOf(ws)].filter(Boolean).join('\n'), icon: 'ghost-mark.png', tag: 'ghostdev-' + (notice.session || notice.id) });
     note.onclick = () => { window.focus(); open(notice); note.close(); };
   } catch (e) { /* Android only allows notifications from a service worker */ }
 }

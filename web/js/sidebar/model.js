@@ -1,6 +1,7 @@
-// What the sidebar shows, as rows. Pure: no DOM, no store.
+// What the user made, as rows: workspaces by project, plain sessions, archived. What agents made
+// for a mission or a company: scopes.js. Pure: no DOM, no store.
 import { fold } from '../core/format.js';
-import { aggregate, statusOfSessions } from '../core/status.js';
+import { aggregate, needsYou, statusOfSessions } from '../core/status.js';
 
 export const FOLDERS = 'folders'; // pseudo project for workspaces without one
 
@@ -20,17 +21,23 @@ export function stateOfWorkspace(ws, sessions, stopped = []) {
   return statusOfSessions(sessions);
 }
 
+/** Whether a workspace is shown when its scope shows only what is at work, or what needs the user. */
+export const inView = (view, sessions, state) => !view || view === 'all'
+  || sessions.some((s) => needsYou(s) || (view === 'work' && s.state === 'busy')) || (view === 'work' && state === 'creating');
+
 /*
  * input: { projects, workspaces, sessionsOf(id), loose: [{name, label, open, info}],
- *          stoppedOf(id): its sessions that can be started again, filter, selected, open: {collapsed:Set(projectId), groups:Set, parents:Set, archived} }
+ *          stoppedOf(id): its sessions that can be started again, filter, selected, open: {collapsed:Set(projectId), groups:Set, parents:Set, archived},
+ *          view: 'all' | 'work' | 'needs' }
  * returns { workspaces: rows, sessions: rows, archived: rows }
  */
-export function buildSidebar({ projects, workspaces, sessionsOf, stoppedOf = () => [], loose, filter = '', selected, open }) {
+export function buildSidebar({ projects, workspaces, sessionsOf, stoppedOf = () => [], loose, filter = '', selected, open, view = 'all' }) {
   const query = fold(filter.trim());
   const matches = (...texts) => !query || texts.some((x) => x && fold(x).includes(query));
   const projectOf = new Map(projects.map((p) => [p.id, p]));
   const projectName = (id) => projectOf.get(id)?.name || '';
-  const active = workspaces.filter((w) => w.status !== 'archived');
+  const partial = !query && view !== 'all';
+  const active = workspaces.filter((w) => w.status !== 'archived' && (!partial || w.id === selected || inView(view, sessionsOf(w.id), w.status)));
   const rows = [];
 
   const wsRow = (ws, level, extra = {}) => {
@@ -41,7 +48,7 @@ export function buildSidebar({ projects, workspaces, sessionsOf, stoppedOf = () 
   const buckets = [...projects.map((p) => ({ id: p.id, name: p.name, project: p })), { id: FOLDERS, name: null, project: null }];
   for (const bucket of buckets) {
     const members = active.filter((w) => (bucket.id === FOLDERS ? !projectOf.has(w.projectId) : w.projectId === bucket.id)).sort(byCreated);
-    if (!members.length && !bucket.project) continue;
+    if (!members.length && (!bucket.project || partial)) continue;
 
     const ids = new Set(members.map((w) => w.id));
     const children = new Map();
@@ -109,9 +116,10 @@ export function buildSidebar({ projects, workspaces, sessionsOf, stoppedOf = () 
 
   const sessionRows = loose
     .filter((s) => matches(s.name, s.label))
+    .filter((s) => !partial || s.selected || inView(view, s.info ? [s.info] : []))
     .map((s) => ({ type: 'session', key: 's:' + s.name, level: 1, ...s }));
 
-  const archivedAll = workspaces.filter((w) => w.status === 'archived').sort((a, b) => (b.lastActive || 0) - (a.lastActive || 0));
+  const archivedAll = (partial ? [] : workspaces).filter((w) => w.status === 'archived').sort((a, b) => (b.lastActive || 0) - (a.lastActive || 0));
   const archivedShown = archivedAll.filter((w) => matches(w.name, w.branch, projectName(w.projectId)));
   const archived = [];
   if (archivedShown.length) {

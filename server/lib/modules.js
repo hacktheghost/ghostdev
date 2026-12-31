@@ -134,8 +134,9 @@ function moduleApi(name, { router, cfg, store, events, workspaces, projects, ses
       home: async (options) => copy(await workspaces.home(Object.assign({}, options))),
       path: (id) => workspaces.path(id),
       // The same options, validation and errors as the /workspaces/* routes.
-      create: async (opts, { groupId } = {}) => copy(await workspaces.create(Object.assign({}, opts), { groupId })),
+      create: async (opts, { groupId, origin } = {}) => copy(await workspaces.create(Object.assign({}, opts), { groupId, origin })),
       setGroup: (id, groupId) => workspaces.setGroup(id, groupId),
+      setOrigin: (id, origin) => workspaces.setOrigin(id, origin),
       // Bring the git counters in the views up to date (waits at most a moment).
       refreshStats: (ids) => gitStats.listed(ids.filter((id) => workspaces.ids().includes(id))),
       // A new session in an existing workspace: { agent, prompt, model, permission }.

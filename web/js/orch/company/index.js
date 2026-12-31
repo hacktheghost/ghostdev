@@ -4,7 +4,9 @@ import * as store from '../../core/store.js';
 import { addStrings, t } from '../../i18n/index.js';
 import strings from '../../i18n/companies.js';
 import { COMMANDS } from '../../app/commands.js';
+import * as sidebar from '../../sidebar/index.js';
 import * as tools from '../../sidebar/tools.js';
+import { openers } from '../../workspaces/scope.js';
 import { noticeOpeners } from '../../topbar/inbox.js';
 import * as data from './data.js';
 import { newCompany, openCompanies } from './home.js';
@@ -24,5 +26,7 @@ export function initCompanies() {
     return true;
   });
   data.on('companies', () => tools.render());
+  openers.company = openCompanies;
+  Object.assign(sidebar.scopeCommands, { companies: () => openCompanies(), newCompany });
   data.start();
 }

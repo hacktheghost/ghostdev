@@ -5,6 +5,7 @@ import { t } from '../i18n/index.js';
 import { readStore } from '../core/settings.js';
 import { modelName } from '../agents/index.js';
 import { localId } from '../machines/ids.js';
+import { partOf } from '../workspaces/scope.js';
 
 export const displayName = (session) => localId(session).replace(/^g-/, '') || session;
 
@@ -77,5 +78,7 @@ export function sessionTooltip(name, info = store.session(name)) {
   if (info?.detail) lines.push(info.detail);
   const ctx = contextPct(info);
   if (ctx !== null) lines.push(t('contextUsed', { pct: ctx }) + (info.usage.model ? ' · ' + modelName(info.agent, info.usage.model) : ''));
+  const part = partOf(workspaceOf(name, info));
+  if (part) lines.push(t('scp_partOf', { name: part.title }));
   return lines.join('\n');
 }

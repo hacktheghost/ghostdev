@@ -1,4 +1,5 @@
-/* Sidebar: workspaces by project, loose sessions and archived workspaces. */
+/* Sidebar: a scope each for the user's workspaces, plain sessions, missions and companies
+   (docs/design/scopes.md). */
 .sidebar {
   flex: none;
   width: var(--sidebar-width, 264px);
@@ -15,7 +16,25 @@ body:not(.sidebar-open) .sidebar { display: none; }
 /* Section titles stay while their rows scroll. */
 .side-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 2px; min-height: 30px; padding: 8px 2px 2px 8px; background: var(--chrome); }
 .side-section .item { scroll-margin-top: 36px; }
-.side-head h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--text-3); }
+.side-head h2 { flex: 1; min-width: 0; font-size: 11.5px; color: var(--text-3); }
+.side-fold { display: flex; align-items: center; gap: 4px; width: 100%; min-height: 22px; margin-left: -6px; padding: 0 2px; border: 0; border-radius: var(--radius); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.side-fold:hover { color: var(--text); }
+.side-fold:focus-visible, .side-asks:focus-visible, .side-view:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.side-twisty { flex: none; width: 12px; height: 12px; transition: transform .12s; }
+.side-fold[aria-expanded="true"] .side-twisty { transform: rotate(90deg); }
+.side-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-n { flex: none; margin-left: 2px; font-weight: 400; font-variant-numeric: tabular-nums; }
+/* How many things need the user: on a heading always, on a row while it is shut. */
+.side-asks, .item-asks { flex: none; min-width: 18px; height: 16px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--warn) 65%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); font: 600 10.5px/14px var(--ui); text-align: center; font-variant-numeric: tabular-nums; }
+.side-asks { height: 20px; border-radius: 10px; line-height: 18px; cursor: pointer; }
+.side-asks:hover { background: color-mix(in srgb, var(--warn) 26%, transparent); }
+.side-view { display: block; max-width: calc(100% - 16px); margin: 0 8px 4px; padding: 2px 8px; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 10px; background: none; color: var(--text-2); font: 11.5px/16px var(--ui); text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.side-view::after { content: " \00d7"; color: var(--text-3); }
+.side-view:hover { color: var(--text); }
+.side-none { margin: 0; padding: 2px 8px 8px 20px; color: var(--text-3); font-size: 12px; }
+.side-found:empty { display: none; }
+.side-found { margin: 0; padding: 10px 8px 4px; color: var(--text-2); font-size: 12px; }
+.side-section + .side-section { margin-top: 4px; }
 .side-head .iconbtn { width: 24px; height: 24px; color: var(--text-3); }
 .side-head .iconbtn:hover { color: var(--text); }
 .side-empty { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 4px 6px 10px; }
@@ -31,7 +50,6 @@ body:not(.sidebar-open) .sidebar { display: none; }
 .side-tool .side-tool-n { flex: none; margin-left: auto; padding: 0 6px; border-radius: 8px; background: var(--surface-2, var(--surface)); color: var(--text-2); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; }
 /* The list of workspaces needs the height more: two columns. */
 @media (max-height: 820px), (pointer: coarse) { .side-tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
-#side-archived { margin-top: 8px; }
 
 .item {
   position: relative;
@@ -105,14 +123,35 @@ body:not(.sidebar-open) .sidebar { display: none; }
 .item-stats.tone-input, .item-stats.tone-done { font-family: var(--ui); }
 .item-stats.tone-error { color: var(--danger); font-family: var(--ui); }
 
+/* A mission, a company, a cycle: one mark each, where a workspace has its dot. */
+.item-kind { flex: none; display: grid; place-items: center; width: 14px; height: 20px; margin-left: -2px; color: var(--text-3); }
+.item-kind .icon { width: 14px; height: 14px; }
+.item.is-mission.st-busy .item-kind, .item.is-company.st-busy .item-kind { color: var(--text); }
+.item.is-mission.st-perms .item-kind, .item.is-company.st-perms .item-kind, .item.is-cycle.st-perms .item-kind { color: var(--warn); }
+.item.is-mission .item-name, .item.is-company .item-name { font-weight: 600; }
+.item.is-mission .item-sub, .item.is-company .item-sub, .item.is-cycle .item-sub, .item.is-agent .item-sub { font-family: var(--ui); }
+.item.is-mission .item-sub, .item.is-company .item-sub, .item.is-cycle .item-sub { display: block; overflow: hidden; text-overflow: ellipsis; }
+.item.is-history .item-name { color: var(--text-2); }
+.item.is-rest .item-name { color: var(--text-3); font-weight: 400; }
+.item.is-rest > .dot { opacity: .45; }
+.item.is-rest .ag-mark { opacity: .55; }
+.item-role { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
 @media (pointer: coarse) {
   .item { padding-top: 8px; padding-bottom: 8px; padding-right: 44px; }
   .item-actions { display: flex; top: 0; right: 0; background: none; }
   .item.selected .item-actions { background: none; }
-  .item.is-project { padding-right: 84px; }
+  .item.is-project, .item.is-mission, .item.is-company { padding-right: 84px; }
+  .item.is-cycle, .item.is-history { padding-right: 8px; }
   .item-actions .iconbtn { width: 40px; height: 40px; }
   .item.is-group, .item.is-archived { padding-right: 8px; }
   .side-head .iconbtn { width: 40px; height: 36px; }
+  .side-fold { min-height: 40px; }
+  .side-asks { min-width: 40px; height: 40px; border-radius: 20px; font-size: 13px; line-height: 38px; }
+  .side-view { height: 40px; border-radius: 20px; padding: 0 14px; font-size: 13px; }
+  .item-asks { min-width: 22px; height: 20px; font-size: 12px; line-height: 18px; }
+  /* Four buttons leave no room for the title: these two are in its menu. */
+  #side-open-folder, #side-add-project { display: none; }
 }
 
 /* The count on the menu button is for when the sidebar is hidden. */

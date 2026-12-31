@@ -29,6 +29,8 @@ import { isOwner } from '../core/role.js';
 import { SESSIONS, dropLayout, loadLayout, orderedTabs, pruneLayouts, saveLayout, succeed, tabId, terminalTab } from './persist.js';
 import { machineOf } from '../machines/ids.js';
 import { placeFor } from './place.js';
+import { createLoose } from './loose.js';
+import { isUsers } from '../workspaces/scope.js';
 
 export { SESSIONS };
 
@@ -44,6 +46,7 @@ export const onWorkbench = events.on; // 'select', 'focus', 'ready', 'mode', 're
 const layouts = new Map();
 const justCreated = new Set(); // workspaces created here: show the agent when it starts
 const lastAgents = new Map(); // workspace id -> agent session last worked with
+const plain = createLoose();
 const suspended = new Set();
 const leftArchived = new Set(); // of those, the ones that did get archived
 let recent = []; // workspaces looked at, last first
@@ -210,6 +213,17 @@ function tabInfo(id) {
   return { kind: 'terminal', title, state: store.sessionStatus(info), tooltip, agent: agent && agent !== 'shell' ? agent : null };
 }
 
+// What the start page offers to pick up again: plain sessions first, for they have no other place
+// on screen; then the user's own workspaces, last used first.
+function recents() {
+  const sessions = [...store.looseSessions().map((s) => ({ name: s.name, state: store.sessionStatus(s) })), ...store.lostOf(null).map((p) => ({ name: p.session, state: 'stopped' }))]
+    .map((s) => ({ id: 's:' + s.name, title: looseName(s.name), sub: t('session'), state: s.state, run: () => openSession(s.name) }));
+  const visited = (w) => (recent.indexOf(w.id) + 1 || recent.length + 1);
+  const workspaces = store.workspaces().filter((w) => w.status === 'ready' && isUsers(w)).sort((a, b) => visited(a) - visited(b) || (b.lastActive || 0) - (a.lastActive || 0))
+    .map((w) => ({ id: 'w:' + w.id, title: w.name, sub: [store.project(w.projectId)?.name, w.kind === 'dir' ? '' : w.branch].filter(Boolean).join(' · '), state: store.workspaceState(w), run: () => select(w.id) }));
+  return [...sessions.slice(0, 4), ...workspaces].slice(0, 7);
+}
+
 // ---- painting ----
 export function render() {
   schedule(renderNow);
@@ -238,18 +252,17 @@ function renderNow() {
   const ws = currentWorkspace();
   if (windows) taskbar.render(layout, { workspace: !!ws });
   drawStates({
+    recents: current === SESSIONS && !layout.tabs.size && isOwner() ? recents() : null,
     key: current, ws, tabCount: layout.tabs.size, loaded: store.data.loaded.workspaces,
     closed: ws ? [...store.sessionsOf(ws.id).map((s) => s.name), ...store.lostOf(ws.id).map((p) => p.session)].filter((name) => layout.closed.has(name)).length : 0,
   });
   events.emit('rendered', current);
 }
 
-// Loose sessions attach as soon as they are shown (creating them, as in ghostdev 2).
-// Workspace terminals only once the server lists them: attaching first would create a
-// stray shell with a workspace session name. A loose one that a restart ended is not made anew
-// by looking at it either: its tab offers that (stoppedView).
-const mountLoose = (name) => !!machineOf(name) || !!store.session(name) || (store.lostKnown() && !store.keepsPlace(name));
-const canMount = (tab) => tab.kind === 'panel' || (!WORKSPACE_NAME.test(tab.session) && mountLoose(tab.session)) || (WORKSPACE_NAME.test(tab.session) && !!store.session(tab.session)
+// A loose session that was asked for here is made by attaching to it; any other one is attached to
+// only while it runs (loose.js). Workspace terminals only once the server lists them: attaching first would create a
+// stray shell with a workspace session name.
+const canMount = (tab) => tab.kind === 'panel' || (!WORKSPACE_NAME.test(tab.session) && plain.mayAttach(tab.session)) || (WORKSPACE_NAME.test(tab.session) && !!store.session(tab.session)
   && !suspended.has(workspaceIdOf(tab.session)) && store.workspace(workspaceIdOf(tab.session))?.status !== 'archived');
 
 // While a workspace is being archived or deleted its terminals are detached: a ttyd left
@@ -377,6 +390,16 @@ export function openSession(name, { focus = true, groupId, title, activate: show
   if (key !== current) select(key, { focus: false });
   const layout = layoutOf(key);
   let tab = terminalIn(layout, name);
+  if (key === SESSIONS && !tab && !plain.mayAttach(name)) {
+    if (plain.over(name) && !title) {
+      toast(t('scp_sessionOver'));
+      return null;
+    }
+    // Just made by the server: its tab waits for it to be listed.
+    plain.expect(name);
+    setTimeout(onSessions, plain.WAIT + 50);
+    refresh('sessions');
+  }
   if (!tab) {
     tab = terminalTab(name, key === SESSIONS ? { name: title || looseName(name) } : { agent: store.session(name)?.agent });
     layout.tabs.set(tab.id, tab);
@@ -422,7 +445,7 @@ export function markCreated(workspaceId) {
   justCreated.add(workspaceId);
 }
 
-export function closeTab(id, { key = current, focus = true, force = false } = {}) {
+export function closeTab(id, { key = current, focus = true, force = false, quiet = false } = {}) {
   const layout = layouts.get(key);
   const tab = layout?.tabs.get(id);
   if (!tab) return;
@@ -431,7 +454,7 @@ export function closeTab(id, { key = current, focus = true, force = false } = {}
   if (content?.canClose) {
     const may = content.canClose();
     if (may !== true) {
-      Promise.resolve(may).then((yes) => { if (yes) closeTab(id, { key, focus, force: true }); });
+      Promise.resolve(may).then((yes) => { if (yes) closeTab(id, { key, focus, force: true, quiet }); });
       return;
     }
   }
@@ -441,6 +464,11 @@ export function closeTab(id, { key = current, focus = true, force = false } = {}
   const back = tab.opener && container?.active === id && container.tabs.includes(tab.opener) ? tab.opener : null;
   removeTab(layout, id);
   if (back) show(layout, back);
+  if (tab.kind === 'terminal' && !quiet && key === SESSIONS) {
+    plain.forget(tab.session);
+    // Closing a tab does not end what runs in it. Said here, with the way to do both.
+    if (store.session(tab.session)) toast(t('scp_stillRuns', { name: tab.name || displayName(tab.session) }), 'info', { action: t('scp_end'), onAction: () => actions.killSession(tab.session) });
+  }
   save(key);
   renderNow();
   if (focus && key === current) focusTerminal();
@@ -449,15 +477,19 @@ export function closeTab(id, { key = current, focus = true, force = false } = {}
 
 // Close every tab of a session, e.g. before killing it, so ttyd cannot recreate it.
 export function closeSession(name) {
+  plain.forget(name);
   layoutOf(homeOf(name));
   for (const [key, layout] of layouts) {
     const tab = terminalIn(layout, name);
-    if (tab) closeTab(tab.id, { key, focus: false });
+    if (tab) closeTab(tab.id, { key, focus: false, quiet: true });
     layout.closed.delete(name);
   }
 }
 
+/** The server is about to call a session something else: its tab stays meanwhile. */
+export const renaming = (name) => plain.expect(name);
 export function renameSession(from, to, name, originTabId) {
+  if (from !== to) plain.renamed(from, to);
   for (const [key, layout] of layouts) {
     let changed = false;
     for (const tab of layout.tabs.values()) {
@@ -478,6 +510,7 @@ export async function newLooseSession(groupId) {
   const taken = (n) => store.session('g-dev-' + n) || store.lost('g-dev-' + n) || tabs.some((x) => x.session === 'g-dev-' + n || x.name === 'dev-' + n);
   let n = 1;
   while (taken(n)) n += 1;
+  plain.ask('g-dev-' + n);
   openSession('g-dev-' + n, { title: 'dev-' + n, groupId });
 }
 
@@ -874,9 +907,16 @@ function syncWorkspace(key, layout) {
   if (changed) saveLayout(key, layout);
 }
 
+function syncLoose(layout) {
+  const stale = plain.stale(layout.tabs.values());
+  for (const id of stale) removeTab(layout, id);
+  if (stale.length) saveLayout(SESSIONS, layout);
+}
+
 function onSessions() {
   for (const [key, layout] of layouts) {
     if (key !== SESSIONS) syncWorkspace(key, layout);
+    else syncLoose(layout);
     // A terminal in the background of a session that is gone: its tab shows what can be done.
     for (const tab of layout.tabs.values()) {
       const item = tab.kind === 'terminal' && layer?.get(tab.id);
@@ -1062,6 +1102,8 @@ export function init({ actions: injected, terminalHooks }) {
     newWorkspace: () => actions.newWorkspace(),
     addProject: () => actions.addProject(),
     setup: () => actions.setup(),
+    openFolder: () => actions.openFolder(),
+    palette: () => actions.palette(),
     retry: (id) => actions.retry(id),
     remove: (id) => actions.remove(id),
     restore: (id) => actions.restore(id),
@@ -1076,6 +1118,7 @@ export function init({ actions: injected, terminalHooks }) {
   noteVisit(current);
   if (current !== SESSIONS && store.data.loaded.workspaces && !store.workspace(current)) current = SESSIONS;
   layoutOf(SESSIONS);
+  if (store.data.loaded.sessions) syncLoose(layoutOf(SESSIONS));
   store.on('sessions', onSessions);
   store.on('workspaces', onWorkspaces);
   store.on('removed', onRemoved);

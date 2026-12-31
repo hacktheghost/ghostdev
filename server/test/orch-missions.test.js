@@ -81,6 +81,20 @@ test('delegating starts the member from the lead\'s branch with the brief', asyn
   assert.strictEqual(sent.brief, 'Write hello.js that prints hello.');
 });
 
+test('a workspace says which mission made it; the user can keep it, and no request can claim that', async () => {
+  const from = { mission: mission.id, title: 'Add a greeting', crew: crew.id, crewName: crew.name, company: null };
+  assert.deepStrictEqual((await t.ws(lead.id)).origin, { ...from, name: 'lead', role: 'lead' });
+  assert.deepStrictEqual((await t.ws(builder.id)).origin, { ...from, name: 'builder', role: 'member' });
+  const own = await ok(t.post('/workspaces/create', { projectId: t.project.id, kind: 'main', agent: 'shell', name: 'mine', origin: from, parentId: lead.id }));
+  await ok(t.post('/workspaces/update', { id: own.id, origin: from, adopted: true }));
+  const mine = await t.ws(own.id);
+  assert.deepStrictEqual([mine.origin, mine.adopted], [undefined, undefined], 'what the user makes is the user\'s');
+  assert.strictEqual((await ok(t.post('/workspaces/update', { id: builder.id, adopted: true }))).adopted, true);
+  const back = await ok(t.post('/workspaces/update', { id: builder.id, adopted: false }));
+  assert.deepStrictEqual([back.adopted, back.origin.name], [undefined, 'builder']);
+  await ok(t.post('/workspaces/delete', { id: own.id }));
+});
+
 test('a role finds a member; a running member gets new work as a message', async () => {
   tester = (await t.hand(lead, 'Tester', 'Test the greeting once it exists.')).who;
   const before = (await t.get('/workspaces')).length;
@@ -106,6 +120,7 @@ test('spawning a helper, and what the server refuses', async () => {
   assert.deepStrictEqual([spawned.state, spawned.to.name, spawned.to.role, spawned.to.member], ['open', 'builder-helper1', 'helper', null]);
   helper = await t.who(spawned.ws);
   assert.strictEqual((await t.ws(helper.id)).parentId, builder.id);
+  assert.strictEqual((await t.ws(helper.id)).origin.role, 'helper');
   const brief = await t.prompt(helper);
   assert.ok(brief.startsWith('You are "builder-helper1", a helper that "builder" started'), brief.slice(0, 100));
   assert.ok(!brief.includes('ghostdev spawn'));

@@ -22,7 +22,7 @@ import * as panels from './panels/host.js';
 import * as sessions from './sessions/actions.js';
 import * as workspaces from './workspaces/actions.js';
 import { openNewWorkspace, setAddProject } from './workspaces/new-dialog.js';
-import { openAddProject } from './workspaces/projects.js';
+import { openAddProject, openFolder } from './workspaces/projects.js';
 import * as shell from './app/shell.js';
 import * as attention from './app/attention.js';
 import * as restore from './app/restore.js';
@@ -32,7 +32,7 @@ import * as commands from './app/commands.js';
 import * as controls from './settings/controls.js';
 import { initSetupCard } from './settings/setup-card.js';
 import { onShortcut } from './app/keys.js';
-import { remember } from './palette/index.js';
+import { openPalette, remember } from './palette/index.js';
 import { registerServiceWorker } from './app/pwa.js';
 import * as auth from './app/auth.js';
 import * as people from './settings/people.js';
@@ -76,6 +76,8 @@ wb.init({
     newWorkspace: () => openNewWorkspace(),
     addProject: openAddProject,
     setup: openSetup,
+    openFolder: () => openFolder({ onAdded: (p) => openNewWorkspace({ projectId: p.id }) }),
+    palette: openPalette,
   },
   terminalHooks: {
     key: onShortcut,

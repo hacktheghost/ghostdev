@@ -15,10 +15,11 @@ import people from './people.js';
 import update from './update.js';
 import providers from './providers.js';
 import about from './about.js';
+import scopes from './scopes.js';
 
 export const LANGS = ['en', 'es', 'pt', 'fr'];
 const KEY = 'ghost.dev.lang';
-export const tables = [common, shell, workspaces, files, windows, auth, fx, relay, accounts, machines, roots, browse, people, update, providers, about];
+export const tables = [common, shell, workspaces, files, windows, auth, fx, relay, accounts, machines, roots, browse, people, update, providers, about, scopes];
 const strings = Object.assign(Object.create(null), ...tables);
 const listeners = new Set();
 

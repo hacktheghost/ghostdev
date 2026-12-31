@@ -810,6 +810,12 @@ function createCompanies(ctx, options = {}) {
 
   const forMissions = {
     cap: (id) => { const c = companies.get(id); return c ? { id, max: c.limits.maxAgents } : null; },
+    // The name and the number of the cycle, for the workspaces of its agents (missions.js originOf).
+    label(origin) {
+      const c = companies.get(origin.id);
+      const cyc = c && entries(c).find((e) => e.id === origin.cycle);
+      return { name: c ? c.name : null, n: cyc ? cyc.n : null };
+    },
     // Why no further agent of this mission may start now. The chief has its own crew to ask.
     brake(m, spec) {
       const c = companies.get(m.company.id);
@@ -874,6 +880,10 @@ function createCompanies(ctx, options = {}) {
 
   function reconcile() {
     for (const c of companies.values()) {
+      // Chiefs from before a workspace said who made it, whose mission is no longer listed.
+      for (const cyc of entries(c)) {
+        if (cyc.ws) app.workspaces.setOrigin(cyc.ws, { mission: cyc.mission || null, title: null, crew: c.chief.crew, crewName: null, name: names(c).chief, role: 'chief', company: { id: c.id, cycle: cyc.id, name: c.name, n: cyc.n } });
+      }
       for (const old of entries(c)) {
         if (LIVE.includes(old.status)) continue;
         for (const i of old.items.filter((x) => x.state === 'starting')) {

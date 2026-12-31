@@ -8,6 +8,7 @@ import { subscribe } from '../core/live.js';
 import { ago, duration } from '../core/format.js';
 import { stateName } from '../sessions/labels.js';
 import { t } from '../i18n/index.js';
+import { SCOPES, scopeOf, whereOf } from '../workspaces/scope.js';
 import {
   button, count, debounce, errorText, getJson, money, stateBlock, streaming, took, unsupported, whenFull, whileShown,
 } from './ui.js';
@@ -63,7 +64,11 @@ export function overviewView(root, { project = 'all', onOpen }) {
     pick.value = scope;
   }
 
-  function createRow() {
+  function createRow(item) {
+    if (item.head) {
+      const cell = h('th', { scope: 'rowgroup', colspan: String(COLUMNS.length) });
+      return { el: h('tr', { class: 'in-scope' }, cell), cell };
+    }
     const cells = {};
     const tr = h('tr', {}, COLUMNS.map((c) => {
       cells[c] = h('td', { class: 'in-c-' + c + (NUMERIC.has(c) ? ' in-num' : ''), 'data-label': t('in_col_' + c) });
@@ -81,12 +86,14 @@ export function overviewView(root, { project = 'all', onOpen }) {
   }
 
   function updateRow(node, r) {
+    if (r.head) { setText(node.cell, `${t('scp_' + r.head)} · ${r.n}`); return; }
     node.id = r.ws;
     const ws = store.workspace(r.ws);
     setText(node.open, r.name);
     const projectName = store.project(r.projectId)?.name || '';
-    setText(node.sub, scope === 'all' ? projectName : '');
-    node.sub.hidden = scope !== 'all' || !projectName;
+    const about = [whereOf(ws), scope === 'all' ? projectName : ''].filter(Boolean).join(' · ');
+    setText(node.sub, about);
+    node.sub.hidden = !about;
     setClass(node.dot, 'dot st-' + (ws ? store.workspaceState(ws) : 'unknown'));
     const now = standing(r.ws);
     node.said.hidden = !now;
@@ -119,7 +126,9 @@ export function overviewView(root, { project = 'all', onOpen }) {
     state.hidden = rows.length > 0;
     body.hidden = !rows.length;
     if (!rows.length) { state.replaceChildren(stateBlock(t('in_noWorkspaces'))); return; }
-    reconcile(tbody, rows, (r) => r.ws, createRow, updateRow);
+    // The user's own first; what crews and companies made under a heading of its own.
+    const by = SCOPES.map((id) => [id, rows.filter((r) => scopeOf(store.workspace(r.ws)) === id)]).filter(([, list]) => list.length);
+    reconcile(tbody, by.length > 1 || by[0][0] !== 'workspaces' ? by.flatMap(([id, list]) => [{ head: id, n: list.length }, ...list]) : rows, (r) => (r.head ? 'head:' + r.head : r.ws), createRow, updateRow);
     const asking = rows.filter((r) => store.sessionsOf(r.ws).some(store.needsYou)).length;
     const priced = rows.filter((r) => r.costUsd !== null && r.costUsd !== undefined);
     const parts = [];

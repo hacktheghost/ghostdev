@@ -38,6 +38,9 @@ const files = { files: true };
 const mission = { q: { id: 'mission' } };
 const list = (keep, shape) => ({ only: (answer, view) => answer.filter((item) => keep(item, view)).map((item) => (shape ? shape(item, view) : item)) });
 
+// Which company a workspace was made for is said to whom the company is shared with; to the others, only that it was one.
+const workspaceShown = (w, view) => (w.origin && w.origin.company && !view.company(w.origin.company.id)
+  ? Object.assign({}, w, { origin: Object.assign({}, w.origin, { title: w.origin.role === 'chief' ? null : w.origin.title, company: Object.assign({}, w.origin.company, { name: null }) }) }) : w);
 const projectShown = ({ id, name, path, defaultBase, setup, created }, view) => (view.role === 'editor' ? { id, name, path, defaultBase, setup, created } : { id, name, path, defaultBase, setup: null, created });
 // How an agent is started can hold what the Owner typed there; a Viewer starts none.
 const agentShown = (agent, view) => (view.role === 'editor' ? agent : { id: agent.id, name: agent.name, builtin: agent.builtin, provider: agent.provider, capabilities: agent.capabilities, available: agent.available });
@@ -82,7 +85,7 @@ const VIEWER = {
   'GET /stats': { open: true, only: statsShown },
   'GET /agents': { open: true, ...list(() => true, agentShown) },
   'GET /sessions': { open: true, ...list((s, view) => view.ws(s.workspaceId)) },
-  'GET /workspaces': { open: true, ...list((w, view) => view.project(w.projectId)) },
+  'GET /workspaces': { open: true, ...list((w, view) => view.project(w.projectId), workspaceShown) },
   'GET /projects': { open: true, ...list((p, view) => view.project(p.id), projectShown) },
   'GET /notices': { open: true, ...list((n, view) => view.ws(n.workspaceId)) },
   'GET /timeline/overview': { open: true, ...list((row, view) => view.project(row.projectId)) },
@@ -218,7 +221,7 @@ const routesFor = (role) => (role === 'owner' ? null : [...RULES].filter(([, rul
 const about = (key, kind) => (data, view) => (data && view[kind](data[key]) ? data : undefined);
 const EVENTS = {
   sessions: (data, view) => (Array.isArray(data) ? data.filter((s) => view.ws(s.workspaceId)) : undefined),
-  workspace: about('projectId', 'project'),
+  workspace: (data, view) => (view.project(data.projectId) ? workspaceShown(data, view) : undefined),
   // The workspace is gone, so whose it was cannot be asked any more; an id is all there is.
   'workspace-removed': (data) => ({ id: data.id }),
   project: (data, view) => (view.project(data.id) ? projectShown(data, view) : undefined),

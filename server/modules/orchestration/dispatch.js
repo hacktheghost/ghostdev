@@ -205,7 +205,7 @@ function createDispatch(ctx) {
         const ws = await app.workspaces.create(Object.assign({
           projectId: m.project, kind: 'worktree', name: clip(`${d.name} · ${d.title}`, 100), base: d.base || undefined,
           parentId: sender ? sender.id : undefined, prompt: memberBriefing(m, crew, d, spec, false)
-        }, options(spec)));
+        }, options(spec)), { origin: missions.originOf(m, d) });
         d.base = ws.base;
         entry = { member: d.member, ws: ws.id, name: d.name, role: d.role, adhoc: d.adhoc, depth: d.depth, parent: d.from, summary: '' };
         if (d.member) m.agents = m.agents.filter((a) => a.member !== d.member);

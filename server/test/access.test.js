@@ -437,6 +437,16 @@ test('a project that holds ghostdev\'s own folder is not shared', async () => {
   assert.deepStrictEqual([access.shareable(project), view.project('p1'), view.ws('w1')], [false, false, false]);
 });
 
+test('the company a workspace was made for is named only to whom it is shared with', () => {
+  const { RULES, EVENTS } = require('../lib/access');
+  const w = { id: 'w1', projectId: 'p1', origin: { mission: 'm1', title: 'Acme: cycle 1', role: 'chief', company: { id: 'c1', cycle: 'y1', name: 'Acme', n: 1 } } };
+  const view = (shared) => ({ project: () => true, company: () => shared });
+  const { only } = RULES.get('GET /workspaces');
+  assert.deepStrictEqual([only([w], view(true)), EVENTS.workspace(w, view(true))], [[w], w]);
+  for (const seen of [only([w], view(false))[0], EVENTS.workspace(w, view(false))]) assert.ok(!JSON.stringify(seen).includes('Acme') && seen.origin.company.n === 1);
+  assert.strictEqual(w.origin.company.name, 'Acme');
+});
+
 // ---- invitations and sessions ----
 
 test('an invitation works once, for a while, and only its hash is kept', async () => {

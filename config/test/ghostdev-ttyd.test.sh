@@ -42,6 +42,13 @@ attached() { # NAME
   return "$rc"
 }
 
+run ""
+check "no name: refused" [ "$rc" -ne 0 ]
+check "no name: says why" grep -q "no session was named" <<<"$out"
+out="$(env PATH="$tmp/bin:$PATH" "$launcher" session 2>&1 </dev/null)"; rc=$?
+check "no argument at all: refused" [ "$rc" -ne 0 ]
+check "no name: creates nothing" bash -c "! tmux -S '$sock' has-session 2>/dev/null"
+
 run gw-abcd1234-1
 check "gw- without a tmux server: exits non-zero" [ "$rc" -ne 0 ]
 check "gw- without a tmux server: says why" grep -q "is not running" <<<"$out"

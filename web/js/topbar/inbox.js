@@ -9,6 +9,7 @@ import { t } from '../i18n/index.js';
 import * as wb from '../workbench/index.js';
 import { sessionLabel, terminalLabel } from '../sessions/labels.js';
 import { withMachine } from '../machines/index.js';
+import { whereOf } from '../workspaces/scope.js';
 import { agentMark, setMark } from '../agents/index.js';
 import { createArt } from '../fx/art.js';
 
@@ -88,7 +89,10 @@ function updateItem(node, n) {
   // The title usually is the workspace's name already; then only the terminal needs saying.
   const named = ws && n.title === ws.name;
   const where = n.session ? (named ? terminalLabel(n.session, info) : sessionLabel(n.session)) : named ? '' : ws?.name || '';
-  setText(node.whereText, withMachine(where, n.id));
+  // The whole of it in the tooltip: a narrow list cuts it.
+  const place = withMachine([where, ws && whereOf(ws)].filter(Boolean).join(' · '), n.id);
+  setText(node.whereText, place);
+  setAttr(node.whereText, 'title', place);
   const agent = info?.agent && info.agent !== 'shell' ? info.agent : null;
   node.mark.hidden = !agent;
   if (agent) setMark(node.mark, agent);

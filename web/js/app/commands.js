@@ -21,6 +21,7 @@ import { reportProblem } from '../settings/about.js';
 import { byId, machineName, machineOf } from '../machines/index.js';
 import { openMachines } from '../machines/dialog.js';
 import { windowCommands } from './window-commands.js';
+import { scopeOf, partOf, whereOf } from '../workspaces/scope.js';
 import { toggleSidebar } from './shell.js';
 
 const thenWorkspace = { onAdded: (p) => openNewWorkspace({ projectId: p.id }) };
@@ -100,6 +101,7 @@ export const shortcutList = () => [
   [keys('Alt+Shift+M'), t('win_menu')],
 ];
 
+const GROUP_OF = { workspaces: 'workspace', missions: 'mission', companies: 'company' };
 function workspaceItems(current) {
   return store.workspaces()
     .filter((ws) => !store.isTemp(ws.id))
@@ -109,10 +111,10 @@ function workspaceItems(current) {
       const state = store.workspaceState(ws);
       const project = store.project(ws.projectId);
       return {
-        id: 'ws:' + ws.id, group: archived ? 'archived' : 'workspace', title: ws.name,
+        id: 'ws:' + ws.id, group: archived ? 'archived' : GROUP_OF[scopeOf(ws)], title: ws.name,
         agent: ws.agent && ws.agent !== 'shell' ? store.agentAtWork(ws, store.sessionsOf(ws.id)) : null,
-        subtitle: [machineName(ws.id), archived ? t('archived') : null, project?.name, ws.branch].filter(Boolean).join(' · '),
-        keywords: ws.path, dot: archived ? 'shell' : state,
+        subtitle: [machineName(ws.id), archived ? t('archived') : null, whereOf(ws), project?.name, ws.branch].filter(Boolean).join(' · '),
+        keywords: [ws.path, ws.origin && partOf(ws).title, ws.origin?.name].filter(Boolean).join(' '), dot: archived ? 'shell' : state,
         urgent: !archived && state === 'perms', failed: !archived && state === 'error', current: current === ws.id,
         run: () => wb.select(ws.id),
       };
@@ -137,7 +139,7 @@ function sessionItems(current) {
     if (!s.workspaceId) continue;
     items.push({
       agent: s.agent && s.agent !== 'shell' ? s.agent : null,
-      id: 's:' + s.name, group: 'terminal', title: sessionLabel(s.name, s), subtitle: [machineName(s.name), t('terminal'), stateName(store.sessionStatus(s), s), backgroundText(s)].filter(Boolean).join(' · '),
+      id: 's:' + s.name, group: 'terminal', title: sessionLabel(s.name, s), subtitle: [machineName(s.name), t('terminal'), whereOf(store.workspace(s.workspaceId)), stateName(store.sessionStatus(s), s), backgroundText(s)].filter(Boolean).join(' · '),
       keywords: s.name, dot: store.sessionStatus(s), current: s.name === wb.activeSession(), run: () => wb.openSession(s.name),
     });
   }

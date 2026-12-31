@@ -506,6 +506,7 @@ function createRelease(ctx) {
     }
   }
   async function archive(m, entry) {
+    if ((app.workspaces.get(entry.ws) || {}).adopted) return false; // the user keeps it as their own
     try {
       await app.workspaces.archive(entry.ws);
       log(m, 'archived', { member: ref(m, entry.ws), by: 'server', branch: (app.workspaces.get(entry.ws) || {}).branch || null });

@@ -5,6 +5,7 @@ import { t } from '../i18n/index.js';
 import { isOwner } from '../core/role.js';
 import { createArt } from '../fx/art.js';
 import { createMiniGhost } from '../fx/mini-ghost.js';
+import { keyLabel } from '../core/platform.js';
 
 export const CREATE_STEPS = ['fetch', 'worktree', 'include', 'setup', 'agent'];
 
@@ -40,21 +41,43 @@ function branchLine(ws) {
   return h('p', { class: 'state-branch' }, icon('branch'), h('code', { text: ws.branch }), ws.base ? h('span', { class: 'muted', text: t('fromBase', { base: ws.base }) }) : null);
 }
 
+// Nothing is open: where to begin, and what was left. Nothing starts by itself.
+function startPage(model, api) {
+  const workspaces = store.data.supported;
+  const projects = store.projects().length > 0;
+  const terminal = button(t('newTerminal'), () => api.newTab(), workspaces ? '' : 'primary', 'terminal');
+  const list = h('ul', { class: 'start-list' });
+  const node = h('div', { class: 'state-card is-start' },
+    createArt(workspaces && !projects ? 'no-workspaces' : 'no-sessions', 'fx-art is-alive'),
+    h('h1', { text: t('scp_startTitle') }),
+    line(t('scp_startHint')),
+    h('div', { class: 'state-actions' },
+      workspaces && (projects ? button(t('newWorkspace'), () => api.newWorkspace(), 'primary', 'plus') : button(t('br_open'), () => api.openFolder(), 'primary', 'folder')),
+      terminal,
+      workspaces && (projects ? button(t('br_open'), () => api.openFolder(), '', 'folder') : button(t('addProject'), () => api.addProject(), '', 'folder-plus')),
+      workspaces && !projects ? button(t('su_open'), () => api.setup(), '', 'ghost') : null),
+    model.recents.length ? h('h2', { id: 'start-pick', text: t('scp_startPick') }) : null,
+    model.recents.length ? list : null,
+    h('button', { type: 'button', class: 'start-find', onclick: () => api.palette() }, icon('search'), h('span', { text: t('scp_startFind') }), h('kbd', { text: keyLabel('Mod+K') })));
+  if (model.recents.length) list.setAttribute('aria-labelledby', 'start-pick');
+  for (const r of model.recents) {
+    list.append(h('li', {}, h('button', { type: 'button', class: 'start-row', 'data-id': r.id, onclick: r.run },
+      h('span', { class: 'dot st-' + r.state }), h('span', { class: 'start-name', text: r.title }), h('span', { class: 'start-sub', text: r.sub }))));
+  }
+  return node;
+}
+// Their states change all the time: only the dots are repainted.
+function paintRecents(root, recents) {
+  for (const row of root.querySelectorAll('.start-row')) {
+    const r = recents.find((x) => x.id === row.dataset.id);
+    if (r) setClass(row.firstChild, 'dot st-' + r.state);
+  }
+}
+
 function content(model, api) {
   const { key, ws, closed, loaded } = model;
   if (key === 'sessions' && !isOwner()) return block(t('pp_nothingShared'), line(t('pp_nothingSharedHint')), []);
-  if (key === 'sessions') {
-    // With nothing open this is the home screen: the way into workspaces comes first.
-    const start = !store.data.supported ? null : store.projects().length
-      ? button(t('newWorkspace'), () => api.newWorkspace(), 'primary', 'plus')
-      : button(t('addProject'), () => api.addProject(), 'primary', 'folder-plus');
-    return block(t('noTabs'), line(t('noTabsHint')), [
-      start,
-      store.data.supported && !store.projects().length ? button(t('su_open'), () => api.setup()) : null,
-      button(t('newTab'), () => api.newTab(), start ? '' : 'primary'),
-      button(t('allSessions'), () => api.allSessions()),
-    ].filter(Boolean), store.data.supported && !store.projects().length ? 'no-workspaces' : 'no-sessions');
-  }
+  if (key === 'sessions') return startPage(model, api);
   if (!ws) return loaded ? null : h('div', { class: 'state-loading fx-loading-row' }, createMiniGhost({ state: 'loading', size: 20 }), h('span', { text: t('loading') }));
   if (ws.status === 'creating') {
     return block(ws.name, [branchLine(ws), stepList(ws)], []);
@@ -95,7 +118,7 @@ export function createStates(stateEl, bannerEl, api) {
   return function render(model) {
     const { key, ws, tabCount, closed, loaded } = model;
     // Only rebuild on a change, so focus and selection survive live updates.
-    const home = key === 'sessions' ? [store.data.supported, store.projects().length > 0] : null;
+    const home = key === 'sessions' ? [store.data.supported, store.projects().length > 0, model.recents?.map((r) => [r.id, r.title, r.sub])] : null;
     const sig = tabCount ? '' : JSON.stringify([key, home, ws?.status, ws?.step, ws?.error, ws?.name, ws?.branch, ws?.base, ws?.kind, closed, loaded, document.documentElement.lang]);
     if (sig !== stateKey) {
       stateKey = sig;
@@ -108,6 +131,7 @@ export function createStates(stateEl, bannerEl, api) {
       document.body.classList.toggle('no-terminals', full);
       if (stateEl.previousElementSibling) stateEl.previousElementSibling.inert = full;
     }
+    if (sig && model.recents) paintRecents(stateEl, model.recents);
     const info = tabCount && ws ? banner(ws) : null;
     const bsig = info ? JSON.stringify([ws.id, ws.status, ws.name, ws.step, ws.error, document.documentElement.lang]) : '';
     if (bsig === bannerKey) return;

@@ -254,9 +254,12 @@ test('a restart neither loses a cycle nor runs it twice', async () => {
   const c = await company({ autonomy: 'acts' });
   const chief = await cycle(c);
   const mine = async () => (await t.get('/crews/missions')).filter((m) => m.company && m.company.id === c.id);
+  const origin = (await t.ws(chief.id)).origin;
+  assert.deepStrictEqual([origin.role, origin.company], ['chief', { id: c.id, cycle: chief.cycle.id, name: 'Acme', n: chief.cycle.n }]);
   // As if it had stopped right after the chief was asked for, before that was written down.
-  await between((data) => { Object.assign(slot(data, 'companyCycles')[c.id].at(-1), { status: 'starting', mission: null, ws: null }); });
+  await between((data) => { Object.assign(slot(data, 'companyCycles')[c.id].at(-1), { status: 'starting', mission: null, ws: null }); delete data.workspaces.find((w) => w.id === chief.id).origin; });
   let v = await until(c, (x) => x.cycle.status === 'thinking', 'the same cycle');
+  assert.deepStrictEqual((await t.ws(chief.id)).origin, origin, 'written down for those from before');
   assert.deepStrictEqual([v.cycle.id, v.cycle.ws, (await mine()).length], [chief.cycle.id, chief.id, 1]);
   await t.ok(chief.do('assign', plan(c)));
   await t.ok(chief.do('submit', { text: 'Go.' }));

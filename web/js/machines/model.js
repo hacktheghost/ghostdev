@@ -1,5 +1,7 @@
 // Machines as the sidebar and the settings show them. Pure: no DOM, no store.
 import { FOLDERS, buildSidebar } from '../sidebar/model.js';
+import { buildScopes } from '../sidebar/scopes.js';
+import { isUsers } from '../workspaces/scope.js';
 import { fold } from '../core/format.js';
 import { aggregate, sessionStatus } from '../core/status.js';
 import { t } from '../i18n/index.js';
@@ -34,7 +36,7 @@ export const sshText = (reason, vars = {}) => t(SSH_AS[reason] || (reason === 't
 export const unknownSession = (s) => (s.state === 'unknown' && !s.attention ? s : { ...s, state: 'unknown', claude: 'unknown', attention: null, detail: '', background: 0 });
 
 /** The rows of the other machines: each one with its projects, workspaces and sessions below. */
-export function machineRows({ machines, projects, workspaces, sessionsOf, loose, filter = '', selected, open }) {
+export function machineRows({ machines, projects, workspaces, sessionsOf, stoppedOf, roleText, loose, filter = '', selected, open }) {
   const query = fold(filter.trim());
   return machines.flatMap((m) => {
     const mine = (id) => machineOf(id) === m.id;
@@ -42,12 +44,14 @@ export function machineRows({ machines, projects, workspaces, sessionsOf, loose,
     const sessions = loose.filter((s) => mine(s.name));
     const inner = (id) => `${id}@${m.id}`;
     const built = buildSidebar({
-      projects: projects.filter((p) => mine(p.id)), workspaces: own, sessionsOf, loose: sessions, filter, selected,
+      projects: projects.filter((p) => mine(p.id)), workspaces: own.filter(isUsers), sessionsOf, loose: sessions, filter, selected,
       open: { collapsed: { has: (id) => open.collapsed.has(id === FOLDERS ? inner(id) : id) }, groups: open.groups, parents: open.parents, archived: open.groups.has(inner('archived')) },
     });
-    const rows = [...built.workspaces, ...built.sessions, ...built.archived].map((r) => ({
+    // Its missions and companies are known here by what their agents' workspaces say of them.
+    const agents = buildScopes({ workspaces: own.filter((w) => !isUsers(w)), known: false, sessionsOf, stoppedOf, roleText, filter, selected, folds: open.folds, suffix: '@' + m.id });
+    const rows = [...built.workspaces, ...built.sessions, ...agents.missions.rows, ...agents.companies.rows, ...built.archived].map((r) => ({
       ...r, machine: m.id, level: r.level + 1,
-      ...(r.id === FOLDERS ? { id: inner(FOLDERS), key: 'p:' + inner(FOLDERS) } : r.type === 'archived' ? { key: 'a:' + m.id } : {}),
+      ...(r.id === FOLDERS ? { id: inner(FOLDERS), key: 'p:' + inner(FOLDERS) } : r.type === 'archived' && r.key === 'a' ? { key: 'a:' + m.id, mine: true } : {}),
     }));
     if (query && !rows.length && !fold(m.name).includes(query)) return [];
     const expanded = query !== '' || !open.collapsed.has(m.id);

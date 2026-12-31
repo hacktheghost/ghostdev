@@ -205,3 +205,6 @@ dialog.in-dialog { width: min(560px, calc(100vw - 16px)); }
 .in-rowcheck.is-failing { color: var(--danger); }
 .in-rowcheck.is-passed .icon { color: var(--ok); }
 .in-rowcheck.is-running { color: var(--text-2); }
+
+/* Whose the workspaces below are (docs/design/scopes.md). */
+.in-table .in-scope th { position: static; padding-top: 14px; background: none; color: var(--text-2); }

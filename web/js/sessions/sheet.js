@@ -6,6 +6,7 @@ import { ago, shortPath } from '../core/format.js';
 import { t } from '../i18n/index.js';
 import { closeThen, createDialog, openDialog } from '../ui/dialog.js';
 import { machineName } from '../machines/index.js';
+import { SCOPES, scopeOf, whereOf } from '../workspaces/scope.js';
 import { coarsePointer } from '../terminal/keybar.js';
 import { backgroundText, contextPct, sessionLabel, stateText } from './labels.js';
 import { createArt } from '../fx/art.js';
@@ -13,10 +14,15 @@ import { createArt } from '../fx/art.js';
 const PRIORITY = { perms: 0, error: 1, done: 2, busy: 3, input: 4, shell: 5 };
 const byUrgency = (a, b) => ((PRIORITY[store.sessionStatus(a)] ?? 6) - (PRIORITY[store.sessionStatus(b)] ?? 6)) || a.name.localeCompare(b.name);
 
+// Whose a session is: the user's workspaces, plain ones, a mission's or a company's.
+const scopeOfSession = (s) => (s.workspaceId ? scopeOf(store.workspace(s.workspaceId)) : 'sessions');
+const byScope = (a, b) => SCOPES.indexOf(scopeOfSession(a)) - SCOPES.indexOf(scopeOfSession(b)) || byUrgency(a, b);
+
 export function openSessionsSheet(api) {
   const existing = document.getElementById('sessions');
   if (existing) return;
   const rows = new Map();
+  const heads = new Map(SCOPES.map((id) => [id, h('li', { class: 'sheet-scope', hidden: true }, h('h3', { text: t('scp_' + id) }))]));
   let order = [];
   let cursor = 0;
 
@@ -62,7 +68,8 @@ export function openSessionsSheet(api) {
     setText(refs.tags, [machineName(info.name), api.isOpen(info.name) && t('openTag'), info.attached && t('attached'), backgroundText(info)].filter(Boolean).join(' · '));
     setText(refs.state, stateText(info, { background: false }) + (info.detail ? ' · ' + info.detail : ''));
     const pct = contextPct(info);
-    setText(refs.meta, [info.cmd, info.cwd && shortPath(info.cwd), info.activity && t('activeAgo', { time: ago(info.activity * 1000) }), pct !== null && t('contextShort', { pct })].filter(Boolean).join(' · '));
+    const ws = info.workspaceId && store.workspace(info.workspaceId);
+    setText(refs.meta, [ws && whereOf(ws), info.cmd, info.cwd && shortPath(info.cwd), info.activity && t('activeAgo', { time: ago(info.activity * 1000) }), pct !== null && t('contextShort', { pct })].filter(Boolean).join(' · '));
     setAttr(refs.main, 'title', info.cwd || info.name);
     refs.rename.hidden = !!info.workspaceId;
     for (const [button, key] of [[refs.peek, 'peek'], [refs.rename, 'rename'], [refs.kill, 'killSession']]) {
@@ -71,6 +78,8 @@ export function openSessionsSheet(api) {
     }
   }
 
+  // A session is moved to its scope when a workspace is kept or given back.
+  const inOrder = () => SCOPES.flatMap((id) => order.filter((name) => scopeOfSession(store.session(name) || {}) === id));
   const visibleRows = () => order.map((name) => rows.get(name)).filter((row) => row && !row.el.hidden);
 
   function markCursor() {
@@ -84,20 +93,29 @@ export function openSessionsSheet(api) {
     const sessions = new Map(store.allSessions().map((s) => [s.name, s]));
     for (const [name, row] of rows) if (!sessions.has(name)) { row.el.remove(); rows.delete(name); }
     order = order.filter((name) => sessions.has(name));
-    order.push(...[...sessions.values()].filter((s) => !order.includes(s.name)).sort(byUrgency).map((s) => s.name));
+    order.push(...[...sessions.values()].filter((s) => !order.includes(s.name)).sort(byScope).map((s) => s.name));
+
+    order = inOrder();
 
     const query = filter.value.trim().toLowerCase();
     let shown = 0;
-    order.forEach((name, i) => {
+    const drawn = new Map();
+    order.forEach((name) => {
       const info = sessions.get(name);
       if (!rows.has(name)) rows.set(name, createRow(name));
       const row = rows.get(name);
       updateRow(row, info);
-      const haystack = [name, machineName(name), sessionLabel(name, info), info.cwd, info.cmd, stateText(info, { since: false })].join(' ').toLowerCase();
+      const ws = info.workspaceId && store.workspace(info.workspaceId);
+      const haystack = [name, ws && whereOf(ws), machineName(name), sessionLabel(name, info), info.cwd, info.cmd, stateText(info, { since: false })].join(' ').toLowerCase();
       row.el.hidden = !!query && !haystack.includes(query);
       if (!row.el.hidden) shown += 1;
-      if (list.children[i] !== row.el) list.insertBefore(row.el, list.children[i] || null);
+      const scope = scopeOfSession(info);
+      if (!drawn.has(scope)) drawn.set(scope, []);
+      drawn.get(scope).push(row.el);
     });
+    const scopes = [...drawn].filter(([, els]) => els.some((el) => !el.hidden));
+    for (const [id, el] of heads) el.hidden = scopes.length < 2 || !scopes.some(([x]) => x === id);
+    [...drawn].flatMap(([id, els]) => [heads.get(id), ...els]).forEach((el, i) => { if (list.children[i] !== el) list.insertBefore(el, list.children[i] || null); });
     empty.hidden = shown > 0;
     emptyArt.hidden = shown > 0;
     if (!shown) {

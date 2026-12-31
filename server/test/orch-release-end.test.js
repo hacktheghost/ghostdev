@@ -16,29 +16,33 @@ test('the end of a mission releases everybody, the lead after its own grace, and
   const builder = (await t.hand(lead, 'builder', 'a piece')).who;
   const merged = await t.who((await ok(t.agent(lead, 'POST', '/agent/crew/spawn', { brief: 'merged help' }))).ws);
   const open = await t.who((await ok(t.agent(lead, 'POST', '/agent/crew/spawn', { brief: 'unmerged help' }))).ws);
+  const kept = await t.who((await ok(t.agent(lead, 'POST', '/agent/crew/spawn', { brief: 'help the user keeps' }))).ws);
   const dirty = await t.who((await ok(t.agent(lead, 'POST', '/agent/crew/spawn', { brief: 'dirty help' }))).ws);
   t.commit(builder, 'b.txt');
   t.commit(merged, 'm.txt');
+  t.commit(kept, 'k.txt');
+  await ok(t.post('/workspaces/update', { id: kept.id, adopted: true }));
   t.commit(open, 'o.txt');
   t.commit(dirty, 'd.txt');
   fs.writeFileSync(P.join(dirty.path, 'left.txt'), 'x');
-  for (const who of [builder, merged, open, dirty]) await ok(t.report(who, 'done', { uncommitted: true }));
-  for (const who of [builder, merged, dirty]) t.box.git(lead.path, 'merge', '-q', '--no-edit', who.branch);
+  for (const who of [builder, merged, kept, open, dirty]) await ok(t.report(who, 'done', { uncommitted: true }));
+  for (const who of [builder, merged, kept, dirty]) t.box.git(lead.path, 'merge', '-q', '--no-edit', who.branch);
 
   await ok(t.report(lead, 'finished'));
-  const view = await waitFor(async () => { const m = await t.mission(mission.id); return m.members.filter((r) => r.released).length >= 4 && m; }, { what: 'everybody released' });
+  const view = await waitFor(async () => { const m = await t.mission(mission.id); return m.members.filter((r) => r.released).length >= 5 && m; }, { what: 'everybody released' });
   assert.strictEqual(view.status, 'done');
   assert.ok((await sessionsOf(lead.id)).length === 1, 'the lead has its own grace');
   await waitFor(async () => (await t.ws(merged.id)).status === 'archived', { what: 'the merged helper archived' });
   assert.ok(fs.existsSync(P.join(merged.path, 'm.txt')), 'archiving keeps the folder');
+  assert.strictEqual((await t.ws(kept.id)).status, 'ready', 'what the user keeps as their own stays');
   assert.strictEqual((await t.ws(open.id)).status, 'ready', 'unmerged work stays');
   assert.strictEqual((await t.ws(dirty.id)).status, 'ready', 'uncommitted work stays');
   assert.strictEqual((await t.ws(builder.id)).status, 'ready', 'named members stay by default');
   assert.strictEqual((await t.row(mission.id, 'builder')).merged, true);
   assert.deepStrictEqual((await t.activity(mission.id, 'archived')).map((e) => e.member.ws), [merged.id]);
 
-  await released(mission.id, 'lead', 60000); // four reports are typed in first, one turn each
-  assert.strictEqual((await t.mission(mission.id)).sessionsClosed, 5);
+  await released(mission.id, 'lead', 60000); // five reports are typed in first, one turn each
+  assert.strictEqual((await t.mission(mission.id)).sessionsClosed, 6);
   assert.strictEqual((await sessionsOf(lead.id)).length, 0);
 
   // What the user starts there afterwards is the user's.

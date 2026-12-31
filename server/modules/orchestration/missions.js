@@ -168,6 +168,13 @@ function createMissions(ctx) {
       summary: m.summary, sessionsClosed: m.sessionsClosed || 0, createdAt: m.createdAt, updatedAt: m.updatedAt, company: m.company ? Object.assign({}, m.company) : null
     };
   }
+  // What is written on the workspace of an agent, so that it is listed under its mission or company
+  // for good, also when either is removed later (docs/design/scopes.md).
+  const originOf = (m, { name, adhoc, lead }) => ({
+    mission: m.id, title: m.title, crew: m.crew, crewName: m.crewName, name,
+    role: m.company && m.company.chief ? 'chief' : lead ? 'lead' : adhoc ? 'helper' : 'member',
+    company: m.company ? Object.assign({ id: m.company.id, cycle: m.company.cycle }, parts.company ? parts.company.label(m.company) : { name: null, n: null }) : null
+  });
   const emit = (m) => { if (missions.has(m.id)) app.events.emit('mission', view(m)); };
 
   function touch(m) {
@@ -312,7 +319,7 @@ function createMissions(ctx) {
       const ws = await app.workspaces.create({
         projectId: target.id, kind: 'worktree', name: clip(`${lead.name} · ${title}`, 100), base: base || undefined,
         agent: lead.agent, model: lead.model, permission: lead.permission, prompt: leadBriefing(m, crew, lead, false)
-      });
+      }, { origin: originOf(m, { name: lead.name, lead: true }) });
       m.lead = ws.id;
       m.base = ws.base;
       m.leadSince = Date.now();
@@ -634,6 +641,8 @@ function createMissions(ctx) {
   }
 
   function reconcile() {
+    // Workspaces from before their origin was written down.
+    for (const m of missions.values()) for (const a of m.agents) app.workspaces.setOrigin(a.ws, originOf(m, { name: a.name, adhoc: a.adhoc, lead: a.ws === m.lead }));
     for (const m of missions.values()) {
       if (!isOpen(m) && m.status !== 'stopped') continue;
       if (!m.lead) { fail(m, 'interrupted'); touch(m); continue; }
@@ -708,7 +717,7 @@ function createMissions(ctx) {
 
   return {
     parts, OPEN, UNFINISHED, humanWaits, quietFinish, settled, engaged, delegated,
-    find, view, emit, touch, persist, setStatus, refuse, isOpen, unfinished, entryOf, ref, refTarget, log, taskOf, openTasks,
+    originOf, find, view, emit, touch, persist, setStatus, refuse, isOpen, unfinished, entryOf, ref, refTarget, log, taskOf, openTasks,
     beginRestart, endRestart, // held while an agent is started again: its end is not a loss
     needSlot, hasSlot, brake, activeAgents, endAgents, kill, isWorking, paused, send, cancel, lost, roster, leadBriefing, described, project,
     all: () => [...missions.values()],

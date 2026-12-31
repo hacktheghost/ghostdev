@@ -153,7 +153,8 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
 
   const activeAt = (kind, path) => [...items.values()].find((w) => w.kind === kind && w.path === path && w.status !== 'archived');
 
-  // `internal.groupId` is for modules (fan-out); it is not part of the request body.
+  // `internal` is for modules and not part of the request body: groupId (fan-out), origin (who
+  // made it, when that is not the user; see setOrigin).
   async function create(body, internal = {}) {
     assertCanLaunch(cfg);
     const kind = body.kind || (body.projectId ? 'worktree' : 'dir');
@@ -170,6 +171,7 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
       parentId: body.parentId || null, groupId: internal.groupId || null, agent: body.agent || null, status: 'creating', step: 'queued',
       error: null, created: Date.now(), lastActive: Date.now(), unread: false, note: '', launch
     };
+    if (internal.origin) ws.origin = structuredClone(internal.origin);
     const save = () => { items.set(id, ws); persist(); };
 
     if (kind === 'worktree') {
@@ -236,9 +238,11 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
     return view(ws);
   }
 
-  function update({ id, name, note, unread, parentId }) {
+  function update({ id, name, note, unread, parentId, adopted }) {
     const ws = find(id);
     const changes = {};
+    // The user keeps a workspace that agents made as one of their own, or gives it back.
+    if (adopted !== undefined && ws.origin) changes.adopted = adopted === true || undefined;
     if (name !== undefined) changes.name = cleanName(name);
     if (note !== undefined) {
       if (typeof note !== 'string' || note.length > MAX_NOTE) throw new HttpError(400, `note must be text of at most ${MAX_NOTE} characters`, { code: 'workspace.noteTooLong', params: { max: MAX_NOTE } });
@@ -260,6 +264,14 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
   function setGroup(id, groupId) {
     find(id);
     patch(id, { groupId: groupId || null });
+  }
+
+  // A workspace that a mission made says so for good (docs/design/scopes.md): { mission, title, crew,
+  // crewName, name, role: lead|member|helper|chief, company: { id, name, cycle, n } or null }. For those
+  // made before this was written down; one that has an origin keeps it.
+  function setOrigin(id, origin) {
+    const ws = items.get(id);
+    if (ws && !ws.role && !ws.origin) patch(id, { origin: structuredClone(origin) });
   }
 
   async function isDirectory(path) {
@@ -356,7 +368,7 @@ function createWorkspaces({ cfg, store, events, git, projects, agents, launcher,
   }
 
   const api = {
-    create, retry, update, setGroup, terminal, archive, restore, remove, recover, forgetProject, has, home,
+    create, retry, update, setGroup, setOrigin, terminal, archive, restore, remove, recover, forgetProject, has, home,
     attachStats: (s) => { stats = s; },
     // What the user's workspaces are; `all` adds ghostdev's own (those with a role).
     list: ({ all = false } = {}) => [...items.values()].filter((w) => all || !w.role).sort((a, b) => b.created - a.created).map(view),

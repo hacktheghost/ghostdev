@@ -36,9 +36,9 @@ function fromV2() {
     const session = entry.session || sessionNameFor(name);
     if (name && typeof session === 'string' && !tabs.some((x) => x.session === session)) tabs.push(terminalTab(session, { name }));
   }
-  if (!tabs.length) tabs.push(terminalTab('g-main', { name: 'main' }));
+  // Nothing was open: nothing is. A terminal exists when the user asks for one.
   const active = tabs[saved && saved.active] || tabs[0];
-  const layout = makeLayout(tabs.map((x) => x.id), active.id);
+  const layout = active ? makeLayout(tabs.map((x) => x.id), active.id) : makeLayout();
   return { ...layout, tabs: new Map(tabs.map((x) => [x.id, x])), closed: new Set(), mode: defaultMode(), win: W.makeWindows() };
 }
 
@@ -56,12 +56,6 @@ export function loadLayout(key) {
     // A tab may be known to one arrangement only; the other catches up when shown.
     const placed = new Set([...tabOrder(layout.root), ...W.tabOrder(win)]);
     for (const id of [...tabs.keys()]) if (!placed.has(id)) tabs.delete(id);
-    // As in ghostdev 2, a reload with no loose tabs at all brings back "main".
-    if (key === SESSIONS && !tabs.size) {
-      const main = terminalTab('g-main', { name: 'main' });
-      tabs.set(main.id, main);
-      Object.assign(layout.root, { kind: 'group', tabs: [main.id], active: main.id });
-    }
     // Layouts saved before windows existed were used as tiles.
     const mode = MODES.includes(raw.mode) ? raw.mode : 'tiles';
     return { ...layout, tabs, closed: new Set(Array.isArray(raw.closed) ? raw.closed : []), stored: true, mode, win };
