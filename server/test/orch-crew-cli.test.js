@@ -48,7 +48,7 @@ test('crew release: who is idle, who was released, and what is refused', async (
   assert.strictEqual((await cli(lead, ['crew', 'release', 'builder', '--all'])).code, 2);
   assert.strictEqual((await cli(builder, ['crew', 'release', '--all'])).code, 5);
   await ok(t.report(builder, 'done', { uncommitted: true }));
-  await waitFor(async () => (await t.row(mission.id, 'builder')).releaseAt, { what: 'idle' });
+  await t.settled(mission.id, 'builder');
   assert.match((await run(lead, ['crew'])).stdout, /builder \(builder\) {2}[^\n]*, idle for less than a minute, released in \d+ min/);
   out = await run(lead, ['crew', 'release', '--finished']);
   assert.match(out.stdout, new RegExp(`released builder \\(branch ${builder.branch} stays\\)`));

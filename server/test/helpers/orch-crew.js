@@ -49,6 +49,8 @@ async function createCrewBox(prefix, env = {}) {
   t.inbox = (who) => ok(t.agent(who, 'GET', '/agent/inbox?peek=1'));
   t.message = (who, code) => waitFor(async () => (await t.get('/messages?limit=500')).find((m) => m.code === code &&
     m.recipients.some((r) => r.id === who.id)), { what: `message ${code}` });
+  // At its prompt for good: a stand-in that has just started is there for a moment before it takes its first one.
+  t.settled = (id, name) => waitFor(async () => { const r = await t.row(id, name); return r.idleSince && Date.now() - r.idleSince > 2500; }, { what: `${name} idle`, timeout: 30000 });
   // Close the agent's program; the session's shell stays.
   t.quit = (who) => t.box.terminal.type(who.session, 'quit');
   return t;

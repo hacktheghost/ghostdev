@@ -239,7 +239,7 @@ test('the lead releases by name, the finished ones, or all; nobody else may; wor
   assert.strictEqual(refusal(await release(lead, { to: 'builder' }), 409, 'crew.stillNeeded').params.reason, 'work');
 
   await ok(t.report(builder, 'done', { uncommitted: true }));
-  await waitFor(async () => (await t.row(mission.id, 'builder')).idleSince, { what: 'idle' });
+  await t.settled(mission.id, 'builder');
   const some = await ok(release(lead, { which: 'finished' }));
   assert.deepStrictEqual(some.released.map((r) => r.name), ['builder']);
   assert.deepStrictEqual(some.kept.map((r) => [r.name, r.reason]), [['tester', 'work']]);
@@ -261,7 +261,7 @@ test('the lead releases by name, the finished ones, or all; nobody else may; wor
 
 test('the user releases and wakes; a message of the user wakes too', async () => {
   const { mission, lead, builder } = await finished(LONG, { builder: { agent: 'claude' } });
-  await waitFor(async () => (await t.row(mission.id, 'builder')).idleSince, { what: 'idle' });
+  await t.settled(mission.id, 'builder');
   const out = await waitFor(async () => { const r = await t.post('/crews/members/release', { id: mission.id, ws: builder.id }); return r.status === 200 && r.json; }, { what: 'the release' });
   assert.deepStrictEqual(out.released.map((r) => r.name), ['builder']);
   assert.strictEqual((await sessionsOf(builder.id)).length, 0);
@@ -393,7 +393,7 @@ test('the first start of a server that knows of releases: what was finished befo
 
 test('after a reboot, who had finished is released and not offered to be resumed', async () => {
   const { mission, lead, builder } = await finished(LONG);
-  await waitFor(async () => (await t.row(mission.id, 'builder')).idleSince, { what: 'idle' });
+  await t.settled(mission.id, 'builder');
   await t.app().close();
   await t.box.terminal.killAll();
   await t.restart();
