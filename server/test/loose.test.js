@@ -64,6 +64,26 @@ test('an agent without a workspace', async (t) => {
   });
 });
 
+test('after a reboot it is kept, and started again in the same place', async (t) => {
+  const h = createHarness('gdlooseboot-');
+  t.after(h.cleanup);
+  let app = await h.boot();
+  const dir = P.join(h.root, 'notes');
+  fs.mkdirSync(dir);
+  const made = (await app.post('/workspaces/create', { kind: 'dir', loose: true, agent: 'fake', path: dir })).json;
+  const ws = await app.status(made.id, 'ready');
+  await h.fakeReport(ws.sessions[0]);
+  await app.close();
+  await h.terminal.killAll();
+  app = await h.boot();
+  await new Promise((r) => { setTimeout(r, 7000); }); // longer than one may stand without a session
+  assert.strictEqual((await app.workspace(ws.id)).loose, true, 'kept while it can be started again');
+  const r = await app.post('/sessions/restore', { sessions: ws.sessions });
+  assert.strictEqual(r.status, 200, r.text);
+  const back = await waitFor(async () => { const w = await app.workspace(ws.id); return w && w.sessions.length && w; }, { what: 'its session' });
+  assert.deepStrictEqual([back.path, back.sessions.length], [dir, 1]);
+});
+
 test('ghostdev agent start, in a terminal that is open', { skip: WIN && 'typed in a POSIX shell' }, async (t) => {
   const h = createHarness('gdhere-');
   const fake = createFakeProvider({ key: KEY });
