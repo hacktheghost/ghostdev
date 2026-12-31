@@ -4,7 +4,7 @@
 // the errors that matter. Nothing here is real and nothing goes out.
 //
 //   createFakeProvider({ key }) -> { start() -> url, stop(), requests, set({ mode, balanceMode, usage, balance, text, delay }) }
-//   node fake-provider.js [port] [key]     prints its address and stays; POST /standin takes a set() as JSON
+//   node fake-provider.js PORT [key]     prints its address and stays; POST /standin takes a set() as JSON
 //
 // mode: 'ok' | 'badKey' | 'noBalance' | 'rateLimit' | 'badModel' | 'broken' | 'html' | 'redirect'
 //       or a list of them, one per request
@@ -101,7 +101,8 @@ function createFakeProvider({ key = 'sk-standin-0123456789abcdef' } = {}) {
   };
 }
 
-if (require.main === module) {
+// With a port only: `node --test` without files runs this one too, and it would never end.
+if (require.main === module && process.argv[2] !== undefined) {
   const fake = createFakeProvider(process.argv[3] ? { key: process.argv[3] } : {});
   fake.start(Number(process.argv[2]) || 0).then((url) => console.log(url));
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(0));

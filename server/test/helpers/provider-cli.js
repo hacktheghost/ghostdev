@@ -20,7 +20,8 @@ const flag = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : nul
 
 if (argv.includes('--version')) { console.log(NAME === 'claude' ? '2.1.358 (Claude Code)' : '0.34.0'); process.exit(0); }
 if (argv[0] === 'auth') { console.log('{"loggedIn":false,"authMethod":"none"}'); process.exit(1); }
-if (!env.GHOSTDEV_SESSION) process.exit(0);
+// Under its own name nobody started it as a CLI: `node --test` without files does.
+if (!env.GHOSTDEV_SESSION || NAME === 'provider-cli') process.exit(0);
 
 const kept = Object.fromEntries(Object.entries(env).filter(([k]) => /^(ANTHROPIC|CLAUDE|OPENAI|QWEN|API_TIMEOUT|DEEPSEEK)/.test(k)));
 if (env.GHOSTDEV_FAKE_LOG_DIR) fs.writeFileSync(P.join(env.GHOSTDEV_FAKE_LOG_DIR, `${env.GHOSTDEV_SESSION}.cli.json`), JSON.stringify({ name: NAME, argv, env: kept }));
