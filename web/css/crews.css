@@ -306,4 +306,4 @@ button.cr-name:hover, .cr-link:hover { text-decoration: underline; }
 .cap-commands { list-style: none; margin: 6px 0; padding: 0; }
 .cap-commands li { display: flex; flex-direction: column; gap: 2px; padding: 5px 0; }
 .cap-row code { font: 12px/1.45 var(--mono); }
-.cap-row summary { min-height: var(--hit); display: flex; align-items: center; cursor: pointer; }
+.cap-row summary { padding: 8px 0; cursor: pointer; }
