@@ -63,7 +63,7 @@ const row = async (id, ws) => (await get(`/crews/missions/get?id=${id}`)).member
 const idle = (r) => r.releaseAt && Date.now() - r.idleSince > 4000;
 const settled = (m) => until('both idle', async () => idle(await row(m.id, m.bo.ws)) && idle(await row(m.id, m.cy.ws)));
 // The same where nothing closes by itself, for the list of agents not in use.
-const listed = (m) => until('both listed', async () => {
+const bothListed = (m) => until('both listed', async () => {
   const quiet = (r) => r.idleSince && Date.now() - r.idleSince > 4000;
   return quiet(await row(m.id, m.bo.ws)) && quiet(await row(m.id, m.cy.ws)) && (await get('/sessions/unused')).sessions.length === 2;
 });
@@ -115,7 +115,7 @@ for (const width of [1440, 390]) {
   // What is not in use, closed one by one and all at once.
   await post('/crews/update', { id: crew.id, release: { after: null } });
   const second = await reported(crew, `Farewell ${width}`);
-  await listed(second);
+  await bothListed(second);
   const OK = 'dialog[open] .btn.danger';
   const [two, one, none] = browse(width, '--eval', unused, '--wait', '.cr-unused-row', '--sleep', '300', '--eval', list('two'), '--shot', `${out}-unused`,
     '--click', '.cr-unused-row [data-act="close"]', '--wait', OK, '--shot', `${out}-confirm`, '--click', OK, '--wait', '.cr-unused .cr-list:has(> li:only-child)', '--eval', list('one'),
