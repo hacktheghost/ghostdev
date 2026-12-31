@@ -22,6 +22,8 @@ Nothing starts until an agent or you open a page.
 
 When the limit of browsers is reached, one that nobody has watched or used for two minutes makes way. Archiving a workspace closes its browser; deleting it also deletes the browser's profile.
 
+Ubuntu 23.10 and later let only programs with an AppArmor profile make user namespaces. Google Chrome from its `.deb` package works there; a Chromium that was only unpacked from an archive says "No usable sandbox" and does not start. If both are installed, `GHOSTDEV_BROWSER_BIN=/usr/bin/google-chrome` chooses Chrome.
+
 In a container without user namespaces Chromium cannot build its sandbox and does not start. `GHOSTDEV_BROWSER_NO_SANDBOX=1` starts it without one: then the container is what is left between a hostile page and the rest.
 
 ## For agents

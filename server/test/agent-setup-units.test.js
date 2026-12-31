@@ -210,6 +210,9 @@ test('failures as npm, curl, the installers and Windows print them', () => {
 test('a line the terminal broke in two is still read', () => {
   const long = "npm ERR! Error: EACCES: permission denied, mkdir '/usr/local/lib/node_modules/@qwen-code'";
   assert.deepStrictEqual(classify(long.replace(/(.{80})/, '$1\n')).params, { path: '/usr/local/lib/node_modules/@qwen-code' });
+  // A long line that was not broken, and the next one of npm.
+  const own = '/home/someone/.nvm/versions/node/v20.19.2/lib/node_modules/@qwen-code';
+  for (const said of ['npm ERR!', 'npm error']) assert.deepStrictEqual(classify(`${said} code EACCES\n${said} path ${own}\n${said} errno -13`).params, { path: own });
 });
 
 test('a command that is there and cannot start says why', () => {

@@ -89,7 +89,13 @@ jobs:
           sudo install -m 755 "$RUNNER_TEMP/ttyd" /usr/local/bin/ttyd
           tmux -V; ttyd --version; /usr/sbin/nginx -v; git --version
       - name: Server tests
+        # Some five minutes. A program left behind must not take the summary with it.
+        timeout-minutes: 15
         working-directory: server
+        env:
+          # The runner's Chromium, first on PATH, is an unpacked archive: without an AppArmor
+          # profile Ubuntu 24.04 lets it build no sandbox. Chrome is installed from its package.
+          GHOSTDEV_BROWSER_BIN: /usr/bin/google-chrome
         run: |
           node --test --test-concurrency=4 --test-timeout=180000 \
             --test-reporter=spec --test-reporter-destination=stdout \

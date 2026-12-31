@@ -12,6 +12,7 @@ const { createProxy } = require('./proxy');
 
 const CALL_MS = 15 * 1000;       // one protocol call
 const START_MS = 30 * 1000;
+const LAST_WORDS_MS = 2000;      // for a browser that hung up to exit, and for what it said to arrive
 const MAX_LOG = 300;             // console and network entries kept per tab
 const MAX_NOTES = 30;
 const KEEP_ENV = /^(PATH|LANG|LANGUAGE|LC_.*|TZ|TMPDIR|TEMP|TMP|LD_LIBRARY_PATH|FONTCONFIG_.*|SystemRoot|SystemDrive|windir|ComSpec|ProgramFiles.*|ProgramW6432|ProgramData|NUMBER_OF_PROCESSORS|PROCESSOR_.*)$/i;
@@ -22,6 +23,17 @@ const PERMISSIONS = ['geolocation', 'notifications', 'push', 'midi', 'camera', '
   'local-network-access'];
 
 const SIZES = { desktop: { width: 1280, height: 800 }, tablet: { width: 820, height: 1180 }, phone: { width: 390, height: 844, mobile: true } };
+
+const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+// The lines of a crash dump that say nothing to a person: signal, stack, registers.
+const DUMP = /^(Received signal \d|#\d+ 0x|\[end of stack trace\]|[a-z0-9]{2,3}: [0-9a-f]{16}\b)/;
+// The end of what a browser said, in one line. The reason it gave up itself (FATAL) comes first.
+function lastWords(stderr) {
+  const lines = stderr.split('\n').map((l) => l.trim()).filter((l) => l && !DUMP.test(l));
+  const fatal = lines.find((l) => /:FATAL:/.test(l));
+  return fatal ? fatal.replace(/^\[[^\]]*\] */, '') : lines.slice(-3).join(' | ');
+}
 
 function browserArgs(proxyPort) {
   return [
@@ -339,14 +351,14 @@ async function createSession({ binary, dir, env, noSandbox, check, limits, saveD
   }
 
   try {
-    const lastWords = () => browser.stderr().split('\n').map((l) => l.trim()).filter(Boolean).slice(-3).join(' | ');
-    const failed = browser.exited.then(() => {
-      const said = browser.failure() ? browser.failure().message : lastWords();
+    const failed = browser.exited.then(async () => {
+      await Promise.race([browser.drained, pause(LAST_WORDS_MS)]);
+      const said = browser.failure() ? browser.failure().message : lastWords(browser.stderr());
       throw new Error(said || 'it ended at once');
     });
     failed.catch(() => {});
     let timer;
-    const late = new Promise((resolve, reject) => { timer = setTimeout(() => { const said = lastWords(); reject(new Error(`it did not answer in ${startMs / 1000} seconds${said ? `: ${said}` : ''}`)); }, startMs); });
+    const late = new Promise((resolve, reject) => { timer = setTimeout(() => { const said = lastWords(browser.stderr()); reject(new Error(`it did not answer in ${startMs / 1000} seconds${said ? `: ${said}` : ''}`)); }, startMs); });
     const boot = async () => {
       // The first answer comes when the browser has started, so it has the time a start has.
       await cdp.send('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath: staging, eventsEnabled: true });
@@ -354,7 +366,11 @@ async function createSession({ binary, dir, env, noSandbox, check, limits, saveD
       await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
       await ready;
     };
-    const booting = boot();
+    // A browser that ends hangs up first ("read ECONNRESET"): why it ended is what helps.
+    const booting = boot().catch(async (e) => {
+      if (cdp.closed()) await Promise.race([failed, pause(LAST_WORDS_MS)]);
+      throw e;
+    });
     booting.catch(() => {});
     try { await Promise.race([booting, failed, late]); } finally { clearTimeout(timer); }
   } catch (e) {
