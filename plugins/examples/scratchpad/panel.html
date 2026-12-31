@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Scratchpad</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; padding: 12px; background: var(--bg, #0f1117); color: var(--text, #e6e7ea); font: 13px/1.45 system-ui, sans-serif; }
+  label { color: var(--text-2, #b4b7be); overflow-wrap: anywhere; }
+  textarea { flex: 1; min-height: 0; resize: none; padding: 8px 10px; border: 1px solid var(--line-strong, #41454e); border-radius: 5px; background: var(--surface, #16181d); color: inherit; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+  textarea:focus-visible { outline: 2px solid var(--accent, #fcedb1); outline-offset: -1px; }
+  p { margin: 0; min-height: 1.45em; color: var(--text-3, #8d919a); font-size: 12px; }
+  @media (pointer: coarse) { textarea { font-size: 16px; } }
+</style>
+<label id="where" for="note"></label>
+<textarea id="note" spellcheck="false" disabled></textarea>
+<p id="state" role="status"></p>
+<script>
+  // Everything the panel may do goes through one message port (docs/plugins.md).
+  const WORDS = {
+    en: { general: 'Note without a workspace', of: 'Note of', saved: 'Saved in this browser', failed: 'Not saved: ' },
+    es: { general: 'Nota sin espacio de trabajo', of: 'Nota de', saved: 'Guardada en este navegador', failed: 'Sin guardar: ' },
+    pt: { general: 'Nota sem espaço de trabalho', of: 'Nota de', saved: 'Salva neste navegador', failed: 'Não salva: ' },
+    fr: { general: 'Note sans espace de travail', of: 'Note de', saved: 'Enregistrée dans ce navigateur', failed: 'Non enregistrée : ' },
+  };
+  const note = document.getElementById('note'), where = document.getElementById('where'), state = document.getElementById('state');
+  const waiting = new Map();
+  let port, count = 0, words = WORDS.en, key = null, timer = null;
+
+  const call = (method, params) => new Promise((resolve, reject) => {
+    waiting.set(++count, { resolve, reject });
+    port.postMessage({ id: count, method, params });
+  });
+
+  async function save() {
+    clearTimeout(timer);
+    timer = null;
+    try {
+      await call('storage.set', { key, value: note.value });
+      state.textContent = words.saved;
+    } catch (e) { state.textContent = words.failed + e.message; }
+  }
+
+  async function show(context) {
+    words = WORDS[context.lang] || WORDS.en;
+    document.documentElement.lang = context.lang;
+    for (const [name, colour] of Object.entries(context.colors)) document.documentElement.style.setProperty('--' + name, colour);
+    where.textContent = context.workspace ? words.of + ' ' + context.workspace.name : words.general;
+    const next = context.workspace ? 'ws-' + context.workspace.id : 'general';
+    if (next === key) return;
+    if (timer) await save(); // the note being left
+    key = next;
+    note.disabled = true;
+    const text = await call('storage.get', { key });
+    if (key !== next) return; // moved on meanwhile
+    note.value = typeof text === 'string' ? text : '';
+    note.disabled = false;
+    state.textContent = '';
+  }
+
+  note.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(save, 400); });
+  note.addEventListener('blur', () => { if (timer) save(); });
+
+  addEventListener('message', (event) => {
+    if (event.source !== parent || !event.data || event.data.ghostdev !== 1 || port) return;
+    port = event.ports[0];
+    port.onmessage = ({ data }) => {
+      if (data.event === 'context') { show(data.context); return; }
+      const call = waiting.get(data.id);
+      waiting.delete(data.id);
+      if (!call) return;
+      if (data.error) call.reject(new Error(data.error.message)); else call.resolve(data.result);
+    };
+    show(event.data.context);
+  });
+  parent.postMessage({ ghostdev: 1, type: 'hello' }, '*');
+</script>
+</html>

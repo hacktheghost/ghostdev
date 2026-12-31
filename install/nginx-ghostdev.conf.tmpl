@@ -3,17 +3,31 @@
 # with authentication in front before exposing it (docs/reverse-proxy.md).
 # Keep the server block in step with docker/nginx.conf.tmpl.
 
-# Full CSP for the static shell. ttyd's own page relies on inline scripts and styles, so
-# /tty (and the API) only get the framing restriction.
+# Full CSP for the static shell. ttyd's own page relies on inline scripts and styles, so /tty
+# only gets the framing restriction; /term (terminals of other machines) is ours, and xterm
+# writes its own styles. The API answers with data and files, never with a page:
+# whatever it sends runs no script and loads nothing but an image shown by itself. The pages
+# agents publish (/api/artifacts/page/) are the exception: the server sends each with a policy of
+# its own, which puts it in an origin apart (docs/artifacts.md); two policies would both apply.
 map $uri $ghostdev_csp {
-    default          "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
-    ~^/(tty|api)(/|$) "frame-ancestors 'self'";
+    default          "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'${GHOSTDEV_FRAME_SRC}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
+    ~^/tty(/|$)      "frame-ancestors 'self'";
+    ~^/term(/|$)     "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'";
+    # A plugin's page brings its script inside: the server sends the whole policy, which this only repeats in part.
+    ~^/api/plugins/page$  "frame-ancestors 'self'; sandbox allow-scripts";
+    ~^/api/artifacts/page/ "frame-ancestors 'self'";
+    ~^/api(/|$)      "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox";
+}
+# Terminals of other machines are websockets among plain requests to the same place.
+map $http_upgrade $ghostdev_connection {
+    default upgrade;
+    ""      close;
 }
 # Keep the scheme reported by an outer TLS proxy, if there is one.
 map $http_x_forwarded_proto $ghostdev_proto {
     default $http_x_forwarded_proto;
     ""      $scheme;
-}
+}${GHOSTDEV_IDENTITY_MAPS}
 
 server {
     listen ${GHOSTDEV_BIND}:${GHOSTDEV_PORT};
@@ -28,7 +42,7 @@ server {
     gzip on;
     gzip_vary on;
     gzip_proxied any;
-    gzip_types text/plain text/css text/javascript application/javascript application/json image/svg+xml;
+    gzip_types text/plain text/css text/javascript application/javascript application/json application/manifest+json image/svg+xml;
 
     add_header X-Frame-Options SAMEORIGIN always;
     add_header X-Content-Type-Options nosniff always;
@@ -40,7 +54,7 @@ server {
     proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-Host $http_host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $ghostdev_proto;
+    proxy_set_header X-Forwarded-Proto $ghostdev_proto;${GHOSTDEV_IDENTITY_PASS}
     proxy_hide_header X-Content-Type-Options;     # set once, above
 
     # Liveness probe; never behind basic auth.
@@ -70,21 +84,125 @@ server {
         proxy_read_timeout 3600s;
     }
 
-    # ttyd (terminal) under base-path /tty, with websocket upgrade.
-    location ^~ /tty {
+    # Live updates (server-sent events): pass every frame on at once.
+    location = /api/events {
+        proxy_pass http://127.0.0.1:${GHOSTDEV_STATS_PORT}/events;
+        proxy_buffering off;
+        proxy_cache off;
+        gzip off;                         # compression would hold events back
+        proxy_read_timeout 1h;            # the server pings well within this
+    }
+
+    # Pages agents published, in the app and behind share links (docs/artifacts.md). The address
+    # carries the secret that opens them, so basic auth stays out of it and it is not logged;
+    # the server answers 404 to any other.
+    location ^~ /api/artifacts/page/ {
+        auth_basic off;
+        access_log off;
+        proxy_pass http://127.0.0.1:${GHOSTDEV_STATS_PORT}/artifacts/page/;
+    }
+
+    # Updates of the desktop application, when this server is asked to hand them out
+    # (GHOSTDEV_UPDATES_DIR, docs/desktop-updates.md); 404 otherwise. They are for everybody:
+    # what protects them is the signature the application checks.
+    location ^~ /updates/ {
+        auth_basic off;
+        proxy_pass http://127.0.0.1:${GHOSTDEV_STATS_PORT}/updates/;
+        proxy_buffering off;
+        gzip off;                         # leaves Content-Length and ranges as they are
+    }
+
+    # Other machines (docs/machines.md). What they send carries a token of their own, which the
+    # server checks, so basic auth stays out of it; without a paired machine or a pairing code
+    # on screen the server answers 404 to all of it.
+    location ^~ /api/peer/ {
+        auth_basic off;
+        proxy_pass http://127.0.0.1:${GHOSTDEV_STATS_PORT}/peer/;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $ghostdev_connection;
+        proxy_set_header Host $http_host; # a location with headers of its own inherits none
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $ghostdev_proto;${GHOSTDEV_IDENTITY_PASS}
+        client_max_body_size 0;
+        proxy_request_buffering off;
+        proxy_buffering off;              # their live updates come through here too
+        gzip off;
+        proxy_send_timeout 3600s;
+        proxy_read_timeout 3600s;         # both ends ping well within this
+    }
+    # A terminal of another machine, for the pages of this one.
+    location = /api/machines/tty {
+        proxy_pass http://127.0.0.1:${GHOSTDEV_STATS_PORT}/machines/tty;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $ghostdev_connection;
+        proxy_set_header Host $http_host; # a location with headers of its own inherits none
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $ghostdev_proto;${GHOSTDEV_IDENTITY_PASS}
+        proxy_send_timeout 3600s;
+        proxy_read_timeout 3600s;
+    }
+    # A terminal for somebody this server is shared with: the server decides what they may do
+    # there, and /tty below stays the owner's (docs/sharing.md).
+    location = /api/shared/tty {
+        proxy_pass http://127.0.0.1:${GHOSTDEV_STATS_PORT}/shared/tty;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $ghostdev_connection;
+        proxy_set_header Host $http_host; # a location with headers of its own inherits none
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $ghostdev_proto;${GHOSTDEV_IDENTITY_PASS}
+        proxy_send_timeout 3600s;
+        proxy_read_timeout 3600s;
+    }
+
+    # ttyd (terminal) under base-path /tty, with websocket upgrade. With a sign-in
+    # (GHOSTDEV_AUTH=password or proxy) every request here, the websocket handshake included,
+    # first asks the server whether this is the owner: the two placeholders are empty otherwise.
+    location ^~ /tty {${GHOSTDEV_TTY_AUTH}
         proxy_pass http://127.0.0.1:${GHOSTDEV_TTYD_PORT};
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-Host $http_host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $ghostdev_proto;
+        proxy_set_header X-Forwarded-Proto $ghostdev_proto;${GHOSTDEV_IDENTITY_NONE}
         proxy_read_timeout 86400s;
         proxy_send_timeout 86400s;
+    }${GHOSTDEV_AUTH_LOCATION}
+
+    # The app has no build step and no hashed file names (ES modules import each other by
+    # plain name), so the browser revalidates pages, scripts, styles, the service worker and
+    # the manifest every time: "expires -1" sends Cache-Control: no-cache. A missing file is
+    # a 404, never index.html.
+    location ~* \.mjs$ {
+        types {}                          # not in every distribution's mime.types
+        default_type text/javascript;
+        try_files $uri =404;
+        expires -1;
+    }
+    location ~* \.webmanifest$ {
+        types {}
+        default_type application/manifest+json;
+        try_files $uri =404;
+        expires -1;
+    }
+    location ~* \.(html|js|css|json)$ {
+        try_files $uri =404;
+        expires -1;
     }
 
-    # CSS, JS and images are referenced with a version query string.
-    location ~* \.(css|js|png|svg|ico)$ {
+    # Pictures. ^~ keeps the rules above away from these directories.
+    location ^~ /assets/ {
+        try_files $uri =404;
+        expires 30d;
+    }
+    location ^~ /icons/ {
+        try_files $uri =404;
+        expires 30d;
+    }
+    location ~* \.(png|svg|ico|webp)$ {
         try_files $uri =404;
         expires 7d;
     }

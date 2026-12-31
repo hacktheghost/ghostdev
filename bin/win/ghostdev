@@ -1,0 +1,4 @@
+#!/bin/sh
+# Windows launcher of bin/ghostdev for a Unix-like shell (Git Bash): the session's PATH has this folder,
+# and node may be nowhere on it. GHOSTDEV_NODE is the runtime the server itself runs on.
+exec "${GHOSTDEV_NODE:-node}" "$(dirname "$0")/../ghostdev" "$@"

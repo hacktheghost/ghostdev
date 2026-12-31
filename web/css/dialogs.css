@@ -1,0 +1,73 @@
+/* Forms in dialogs: new workspace, add project, project settings and agents. */
+.linklike { font: inherit; color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.form-dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(var(--app-height, 100vh) - 32px); top: calc(var(--app-top, 0px) + min(56px, var(--app-height, 100vh) * .07)); }
+.form-dialog .dialog-head h2 { font-size: 14px; }
+.form-dialog .form-body section { display: flex; flex-direction: column; gap: 8px; }
+.form-dialog .form-body section + section { padding-top: 12px; border-top: 1px solid var(--line); }
+.form-dialog .form-body > * { flex: none; }
+#nw-kind + .field-hint { margin-top: -6px; }
+#ap-filter { width: 100%; }
+.repo-list { display: flex; flex-direction: column; max-height: 240px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.repo-list:empty { display: none; }
+.repo, .agent { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px; }
+.repo + .repo, .agent + .agent { border-top: 1px solid var(--line); }
+.repo-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.repo-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.repo-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px var(--mono); color: var(--text-3); }
+.agent-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); }
+.agent .chip { flex: none; }
+.agent { flex-wrap: wrap; }
+.agent .repo-text { flex: 1 1 160px; }
+.agent .chip.agent-newer { color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.agent .agent-setup-btn { flex: none; min-height: 26px; padding-block: 2px; }
+.agent-none { color: var(--warn); }
+/* Why an agent is not offered for installation: a line of its own under the row. */
+.agent .agent-superseded-note { flex: 1 0 100%; order: 3; }
+/* Narrow: the name on its own line, what there is to know and do about it below. */
+@media (max-width: 480px) { .agent .repo-text { flex-basis: 100%; } .agent .agent-setup-btn { order: 2; margin-left: auto; } .agent .sw-more { order: 2; margin-left: auto; } .agent .agent-setup-btn ~ .sw-more { margin-left: 0; } }
+.agent-foot { display: flex; flex-wrap: wrap; gap: 8px; }
+.agent-setup-command { margin: 0; padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.agent-form { display: flex; flex-direction: column; gap: 12px; }
+.agent-form .form-actions { border-top: 0; padding: 0; }
+.agent-form textarea { font-family: var(--mono); font-size: 12.5px; }
+/* The key bar's editor. */
+.key-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.key-presets .btn { flex: 1 1 90px; }
+.key-presets .btn[aria-pressed="true"] { background: var(--surface-2); border-color: var(--accent); }
+.key-list { border: 1px solid var(--line); border-radius: var(--radius); }
+.key-row { display: flex; align-items: center; gap: 4px; min-height: var(--row); padding: 2px 4px 2px 8px; }
+.key-row + .key-row { border-top: 1px solid var(--line); }
+.key-cap { flex: none; display: inline-grid; place-items: center; min-width: 48px; height: 28px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--radius); font: 13px var(--mono); }
+.key-cap .icon { width: 16px; height: 16px; }
+.key-name { flex: 1; min-width: 0; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.key-more { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 6px; }
+.key-more .key { height: 44px; min-width: 0; padding: 0 4px; }
+.key-more .key .icon { width: 18px; height: 18px; margin: auto; }
+@media (max-width: 799px), (pointer: coarse) and (max-width: 999px) {
+  .form-dialog { width: 100vw; height: var(--app-height, 100%); max-height: none; top: var(--app-top, 0px); border: 0; border-radius: 0; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  .form-dialog .form { flex: 1; min-height: 0; }
+  .form-dialog .form-body { flex: 1; }
+}
+/* What is wrong with a typed folder, and what can be done about it (js/workspaces/folder-help.js). */
+.folder-error { display: flex; flex-direction: column; gap: 6px; }
+.folder-error p { margin: 0; }
+.folder-error p + p { color: var(--text-2); }
+.folder-actions .btn:not(.primary) { color: var(--text); }
+.folder-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+/* Allowed folders (js/settings/roots.js). */
+.root-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); }
+.root-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
+.root-row + .root-row { border-top: 1px solid var(--line); }
+.root-row > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.root-path { font: 12px var(--mono); overflow-wrap: anywhere; }
+.root-add { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.root-add .field-block { flex: 1 1 220px; }
+.modal.small.root-dialog { width: min(460px, calc(100vw - 24px)); top: calc(var(--app-top, 0px) + min(56px, var(--app-height, 100vh) * .07)); max-height: calc(var(--app-height, 100vh) - 32px); overflow-y: auto; }
+.root-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 12.5px; }
+.root-facts:empty { display: none; }
+.root-facts dt { color: var(--text-3); }
+.root-facts dd { margin: 0; overflow-wrap: anywhere; }
+.root-facts dd:first-of-type, .ask-command { font-family: var(--mono); font-size: 12px; }
+.root-facts dd.is-warn { color: var(--warn); }
+.ask-command { margin: 0; padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); white-space: pre-wrap; overflow-wrap: anywhere; }
+.path-row > :first-child { flex: 2 1 260px; }

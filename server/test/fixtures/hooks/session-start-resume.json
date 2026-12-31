@@ -1,0 +1,12 @@
+{
+ "session_id": "3e0ed486-32de-45ad-a68f-81bcaacf159d",
+ "transcript_path": "/home/user/.claude/projects/-home-user--ghostdev-worktrees-repo-verify/3e0ed486-32de-45ad-a68f-81bcaacf159d.jsonl",
+ "cwd": "/home/user/.ghostdev/worktrees/repo/verify",
+ "scratchpad_dir": "/tmp/claude-1000/scratchpad",
+ "hook_event_name": "SessionStart",
+ "source": "resume",
+ "seconds_since_last_response": 20,
+ "context_tokens": 37561,
+ "prompt_cache_likely_expired": false,
+ "estimated_cache_write_usd": 0.0075
+}

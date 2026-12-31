@@ -1,0 +1,23 @@
+# Scripts run by a Unix shell or through a "#!" line break when checked out with CRLF.
+bin/* text eol=lf
+*.sh text eol=lf
+bin/win/* text eol=lf
+# cmd.exe wants CRLF in batch files.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+# PowerShell and makensis take LF, which is how they are in the repository.
+*.ps1 text eol=lf
+*.nsi text eol=lf
+*.nsh text eol=lf
+
+# Taken byte by byte: made by others, or input of a test.
+server/test/fixtures/** -text
+desktop/notices/** -text
+web/term/vendor/** -text
+
+# GitHub's language bar and diffs: what others wrote, and what a script writes.
+web/term/vendor/** linguist-vendored
+desktop/notices/** linguist-vendored
+server/data/NOTICES.txt linguist-generated
+server/data/notices.json linguist-generated
+desktop/Cargo.lock linguist-generated

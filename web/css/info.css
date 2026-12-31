@@ -1,0 +1,47 @@
+/* The info panel: where the workspace lives, its changes, note, terminals and actions. */
+.info { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: 12px; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.info > div:not([class]) { display: flex; flex-direction: column; gap: 12px; }
+.info-head { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.info-name { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.info-head .iconbtn { color: var(--text-3); }
+.info-head .inline { font: 600 14px var(--ui); }
+.info-state { display: flex; align-items: center; gap: 8px; margin-top: -12px; color: var(--text-2); }
+.info > div > .info-state { margin-top: -8px; }
+.state-error { flex: none; }
+.facts { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.fact { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: start; column-gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.fact dt { padding-top: 3px; font-size: 12px; color: var(--text-3); }
+.fact dd { display: flex; align-items: flex-start; gap: 4px; min-width: 0; }
+.fact-value { flex: 1; min-width: 0; padding: 3px 0; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.fact-value.code { font-family: var(--mono); }
+.fact-copy { width: 22px; height: 22px; color: var(--text-3); }
+.fact-copy .icon { width: 13px; height: 13px; }
+.info section { display: flex; flex-direction: column; gap: 8px; }
+.change-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
+.change-text { font-variant-numeric: tabular-nums; }
+.change-text .add, .change-text .del { font-family: var(--mono); font-size: 12px; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
+.section-head .btn { height: 24px; font-size: 12px; }
+.note-input { width: 100%; min-height: 72px; font-size: 12.5px; }
+.note-state { font-size: 11.5px; color: var(--text-3); }
+.term-list { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.term { display: flex; align-items: center; gap: 2px; border-bottom: 1px solid var(--line); }
+.term-main { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 9px; padding: 6px 4px; text-align: left; border-radius: var(--radius); }
+.term-main:hover { background: var(--surface); }
+.term-main .dot { margin-top: 6px; }
+.term-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.term-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.term-state { font-size: 11.5px; color: var(--text-3); }
+.term.st-perms .term-state { color: var(--warn); }
+.term.st-error .term-state { color: var(--danger); }
+.term-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--text-3); }
+.term-detail.code { font-family: var(--mono); }
+.term .iconbtn { color: var(--text-3); }
+.term .iconbtn:hover { color: var(--text); }
+.term .iconbtn.danger:hover { color: var(--danger); }
+.info-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 4px; }
+.info-actions .btn.danger { margin-left: auto; }
+@media (pointer: coarse) {
+  .fact-copy { width: 36px; height: 36px; }
+  .section-head .btn { height: 36px; }
+}

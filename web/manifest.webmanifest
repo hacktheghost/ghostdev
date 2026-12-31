@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "ghostdev",
+  "short_name": "ghostdev",
+  "description": "Runs coding agents and shells side by side, each task in its own git worktree. The sessions keep running when the window is closed.",
+  "categories": ["developer", "development", "productivity", "utilities"],
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "background_color": "#0f1117",
+  "theme_color": "#0b0c0f",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "startup",
+  "description": "The start page asks how far the start is; the error page offers to try again, to copy the details and to open the folder of the logs.",
+  "local": true,
+  "windows": ["main", "error"],
+  "permissions": ["allow-startup-step", "allow-startup-retry", "allow-startup-details", "allow-startup-logs"]
+}

@@ -1,0 +1,48 @@
+/* Other machines: their mark, their rows in the sidebar and the dialog (js/machines). */
+.mc-mark { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; background: hsl(var(--mc-hue, 205) 30% 26%); color: hsl(var(--mc-hue, 205) 60% 84%); font: 600 11px/1 var(--ui); }
+#side-machines { margin-top: 8px; }
+/* One level deeper for who listens, not for the eye: the heading of the machine is enough. */
+#machine-tree .item.l2 { padding-left: 8px; }
+#machine-tree .item.l3 { padding-left: 18px; }
+#machine-tree .item.l4 { padding-left: 28px; }
+#machine-tree .item.l5 { padding-left: 38px; }
+.item.is-machine { align-items: center; margin-top: 6px; padding-left: 4px; background: var(--chrome); border-top: 1px solid var(--line); border-radius: 0; min-height: 34px; }
+.item.is-machine .item-name { font-weight: 600; }
+.item.is-machine .item-sub { font-family: var(--ui); white-space: normal; }
+.item.is-machine > .dot { margin-top: 0; }
+.item.is-machine.is-off .item-name { color: var(--text-2); }
+.mc-body h3 { margin: 0; }
+.mc-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); }
+.mc-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
+.mc-row + .mc-row { border-top: 1px solid var(--line); }
+.mc-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.mc-state { font-size: 12px; color: var(--warn); }
+.mc-state.is-online { color: var(--ok); }
+.mc-state.is-refused, .mc-state.is-blocked, .mc-state.is-incompatible, .mc-state.is-attention { color: var(--danger); }
+.mc-buttons { flex: none; display: flex; }
+.mc-form { display: flex; flex-direction: column; gap: 10px; }
+.mc-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.mc-code { display: block; padding: 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); font: 13px/1.5 var(--mono); overflow-wrap: anywhere; user-select: all; }
+.mc-add { display: flex; flex-direction: column; gap: 10px; }
+.mc-form[hidden], .mc-steps[hidden], .mc-key[hidden] { display: none; }
+.mc-ways { display: flex; gap: 8px; }
+.mc-ways .btn { flex: 1; }
+.mc-ways .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--text); }
+.mc-steps { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); font-size: 13px; }
+.mc-step { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; }
+.mc-step + .mc-step { border-top: 1px solid var(--line); }
+.mc-step.is-waiting { color: var(--text-2); }
+.mc-step.is-done .mc-step-state { color: var(--ok); }
+.mc-step.is-running .mc-step-state, .mc-step.is-asking .mc-step-state { color: var(--warn); }
+.mc-step.is-failed .mc-step-state { color: var(--danger); }
+.mc-key { display: flex; flex-direction: column; gap: 8px; }
+.mc-key .mc-code { white-space: pre-wrap; }
+.mc-detail { margin: 6px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+.mc-left { font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) {
+  #machine-tree .item.is-project { min-height: 44px; }
+  .item.is-machine { min-height: 48px; padding-top: 4px; padding-bottom: 4px; }
+  .item.is-machine .item-actions { top: 50%; transform: translateY(-50%); }
+  .mc-buttons .iconbtn { width: 44px; height: 44px; }
+  .mc-row .btn, .mc-form .btn, .mc-ways .btn, .mc-actions .btn { min-height: 44px; }
+}

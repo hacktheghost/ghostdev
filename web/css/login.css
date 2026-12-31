@@ -1,0 +1,40 @@
+/* The sign-in screen (js/app/auth.js): it takes the whole window, and nothing of the app
+   shows through. Tokens only, from app.css. */
+dialog.login {
+  position: fixed; inset: 0; width: 100vw; height: 100dvh; margin: 0; border: 0;
+  background: var(--chrome); align-items: center; justify-content: center; overflow-y: auto;
+  padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+dialog.login::backdrop { background: var(--chrome); }
+.login-card {
+  width: min(360px, 100%); margin: auto; display: flex; flex-direction: column; gap: 14px;
+  padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: calc(var(--radius) * 2); box-shadow: var(--shadow);
+}
+.login-mark { display: block; align-self: center; }
+.login-hero { display: block; width: 100%; max-width: 312px; align-self: center; border-radius: calc(var(--radius) * 1.5); overflow: hidden; }
+.login-hero img { display: block; width: 100%; height: auto; }
+.login-card h1 { text-align: center; }
+.login-notice { padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: var(--radius); color: var(--text); font-size: 12.5px; overflow-wrap: anywhere; }
+.login-form { display: flex; flex-direction: column; gap: 12px; }
+.login-form input[type="text"], .login-form input[type="password"] {
+  width: 100%; min-width: 0; height: max(var(--hit), 34px); padding: 0 10px;
+  background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--radius);
+}
+/* The rule above outranks app.css for these fields, so their states are said again here: a
+   field that is both wrong and focused must still show where the keyboard is. */
+.login-form input:focus-visible { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.login-form input[aria-invalid="true"] { border-color: var(--danger); }
+.login-form input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
+.login-password { display: flex; gap: 6px; }
+.login-password input { flex: 1; }
+.login-reveal { flex: none; height: max(var(--hit), 34px); min-width: 72px; color: var(--text-2); }
+.login-form .btn.primary { height: max(var(--hit), 36px); margin-top: 2px; }
+.login-foot { display: flex; justify-content: center; padding-top: 4px; border-top: 1px solid var(--line); }
+.login-foot select { margin-top: 12px; color: var(--text-2); }
+@media (pointer: coarse) { .login-form input[type="password"] { font-size: 16px; } }
+@media (max-width: 480px) { .login-card { padding: 20px 16px; } }
+
+/* Signing out, in the settings. */
+.auth-box { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.auth-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.auth-actions .btn { flex: 1 1 auto; }

@@ -8,7 +8,9 @@ install
 README.md
 LICENSE
 docker-compose.yml
-stats/test
+server/test
+web/**/test
+config/test
 telegram/test
 **/node_modules
 **/*.bak

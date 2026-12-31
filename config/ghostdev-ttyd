@@ -3,15 +3,60 @@
 # docker/entrypoint.sh and install/ttyd.service.tmpl.
 #
 #   ghostdev-ttyd                  start ttyd
-#   ghostdev-ttyd session [NAME]   what each browser tab runs (ttyd appends ?arg= values)
+#   ghostdev-ttyd session NAME     what each browser tab runs (ttyd appends ?arg= values)
+#   ghostdev-ttyd session NAME view   the same session, read-only: what the server asks for when
+#                                  a Viewer watches a workspace (server/lib/shared-tty.js)
 #
 # Environment: GHOSTDEV_TTYD_PORT (7681), GHOSTDEV_BASIC_AUTH (user:pass),
-# GHOSTDEV_CHECK_ORIGIN (true), GHOSTDEV_SHELL (tmux new -A -s).
+# GHOSTDEV_CHECK_ORIGIN (true), GHOSTDEV_SHELL (tmux new -A -s),
+# GHOSTDEV_STATE_DIR (~/.ghostdev), GHOSTDEV_TMUX_SOCKET (tmux socket name or path; when unset,
+# ~/.ghostdev uses the default server and any other state directory gets gd-<sha256[:12]>),
+# GHOSTDEV_TMUX_USER (as root: the user whose ~/.ghostdev also means the default server).
+#
+# Names starting with "gw-" belong to agent workspaces: the ghostdev server creates those tmux
+# sessions, and this script only ever attaches to them.
 set -euo pipefail
 
+# Must match resolveTmuxSocket() in server/lib/config.js.
+tmux_socket() {
+  local sock="${GHOSTDEV_TMUX_SOCKET:-}"
+  sock="${sock#"${sock%%[![:space:]]*}"}"
+  sock="${sock%"${sock##*[![:space:]]}"}"
+  if [ -n "$sock" ]; then
+    printf '%s' "$sock"
+    return
+  fi
+  local user_home tmux_home="" tmux_user="${GHOSTDEV_TMUX_USER:-}" state_dir real_state home
+  user_home="$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6 || true)"
+  [ -n "$user_home" ] || user_home="${HOME:-}"
+  # Root reading another user's tmux: that user's ~/.ghostdev is the default one as well.
+  tmux_user="${tmux_user#"${tmux_user%%[![:space:]]*}"}"
+  tmux_user="${tmux_user%"${tmux_user##*[![:space:]]}"}"
+  if [ "$(id -u)" -eq 0 ] && [[ $tmux_user =~ ^[A-Za-z_][A-Za-z0-9_.-]*\$?$ ]] && [ "$tmux_user" != root ]; then
+    tmux_home="$(getent passwd "$tmux_user" 2>/dev/null | cut -d: -f6 || true)"
+    [[ $tmux_home == /* ]] || tmux_home=""
+  fi
+  state_dir="${GHOSTDEV_STATE_DIR:-${HOME:-$user_home}/.ghostdev}"
+  real_state="$(readlink -m "$state_dir" 2>/dev/null || printf '%s' "$state_dir")"
+  for home in "$tmux_home" "$user_home"; do
+    [ -n "$home" ] || continue
+    if [ "$real_state" = "$(readlink -m "$home/.ghostdev" 2>/dev/null || printf '%s' "$home/.ghostdev")" ]; then
+      printf 'default'
+      return
+    fi
+  done
+  printf 'gd-%s' "$(printf '%s' "$real_state" | sha256sum | cut -c1-12)"
+}
+
 if [ "${1:-}" = "session" ]; then
-  name="${2:-main}"
-  # Only the first ?arg= is used and it must look like a session name. ttyd passes URL
+  # No name: an old bookmark or a mistake. A session nobody asked for would stay behind.
+  if [ -z "${2:-}" ]; then
+    echo "ghostdev: no session was named. Open terminals from the ghostdev page." >&2
+    sleep 5
+    exit 1
+  fi
+  name="$2"
+  # The first ?arg= must look like a session name, and the only other one is "view". ttyd passes URL
   # arguments straight to the command, so without this a crafted link could append one.
   if ! [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$ ]]; then
     echo "ghostdev: invalid session name" >&2
@@ -19,8 +64,45 @@ if [ "${1:-}" = "session" ]; then
     exit 1
   fi
   # Service secrets must not reach the shell, tmux or anything started from them.
-  unset GHOSTDEV_BASIC_AUTH GHOSTDEV_TELEGRAM_TOKEN TELEGRAM_BOT_TOKEN GHOSTDEV_PROXMOX_TOKEN_SECRET
-  read -r -a cmd <<<"${GHOSTDEV_SHELL:-tmux new -A -s}"
+  unset GHOSTDEV_BASIC_AUTH GHOSTDEV_TELEGRAM_TOKEN TELEGRAM_BOT_TOKEN GHOSTDEV_PROXMOX_TOKEN_SECRET GHOSTDEV_RELAY_TOKEN GHOSTDEV_AUTH_PROXY_SECRET
+  sock="$(tmux_socket)"
+  tmux=(tmux)
+  if [ "$sock" != default ]; then
+    case "$sock" in
+      */*) tmux+=(-S "$sock") ;;
+      *)   tmux+=(-L "$sock") ;;
+    esac
+  fi
+  if [ -n "${3:-}" ] && { [ "$3" != view ] || [[ $name != gw-* ]]; }; then
+    echo "ghostdev: only workspace sessions can be watched" >&2
+    sleep 5
+    exit 1
+  fi
+  if [[ $name == gw-* ]]; then
+    # A plain shell under a workspace name would pose as that workspace's agent, so attach
+    # or stop. "=" asks tmux for this exact name, not a prefix of another one.
+    if "${tmux[@]}" has-session -t "=$name" 2>/dev/null; then
+      if [ "${3:-}" = view ]; then
+        # With "detach-on-destroy off" in the user's tmux.conf, the end of this session would show
+        # whoever watches it the next one, which may not be theirs to see.
+        if "${tmux[@]}" set-option -t "=$name:" detach-on-destroy on; then
+          exec "${tmux[@]}" attach-session -r -t "=$name"
+        fi
+        echo "ghostdev: workspace session '$name' cannot be watched" >&2
+        sleep 5
+        exit 1
+      fi
+      exec "${tmux[@]}" attach-session -t "=$name"
+    fi
+    echo "ghostdev: workspace session '$name' is not running" >&2
+    sleep 5   # ttyd reconnects when the command ends: do not spin
+    exit 1
+  fi
+  if [ -n "${GHOSTDEV_SHELL:-}" ]; then
+    read -r -a cmd <<<"$GHOSTDEV_SHELL"
+  else
+    cmd=("${tmux[@]}" new-session -A -s)
+  fi
   exec "${cmd[@]}" "$name"
 fi
 
@@ -34,7 +116,7 @@ args=(-p "${GHOSTDEV_TTYD_PORT:-7681}" -i 127.0.0.1 -b /tty -a -W)
 # ttyd only accepts the credential as an argument, so it is visible in the process list.
 [ -z "${GHOSTDEV_BASIC_AUTH:-}" ] || args+=(-c "$GHOSTDEV_BASIC_AUTH")
 
-# xterm.js theme (GHOST.dev palette).
+# xterm.js theme (ghostdev palette).
 theme='{"background":"#0F1117","foreground":"#E6E9F0","cursor":"#3DE3A0","selectionBackground":"#262B38","black":"#161922","red":"#FF5C6C","green":"#3DE3A0","yellow":"#F5B544","blue":"#5BC8FF","magenta":"#9C8CFF","cyan":"#7CF0C2","white":"#C7CDDA","brightBlack":"#3A4150","brightGreen":"#5CEAB0","brightWhite":"#F5F7FC"}'
 args+=(
   -t fontSize=14

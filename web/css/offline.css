@@ -1,0 +1,18 @@
+/* The offline page stands alone: it must render without the rest of the app. */
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box;
+  background: #0f1117; color: #e6e7ea;
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 360px; }
+img { display: block; margin-bottom: 16px; }
+picture img { width: 220px; height: auto; border-radius: 8px; }
+h1 { font-size: 16px; margin: 0 0 8px; }
+p { margin: 0 0 12px; color: #b4b7be; }
+a {
+  display: inline-block; padding: 7px 14px; border-radius: 5px; border: 1px solid #41454e;
+  color: #e6e7ea; text-decoration: none;
+}
+a:hover { border-color: #8d919a; }
+a:focus-visible { outline: 2px solid #fcedb1; outline-offset: 2px; }

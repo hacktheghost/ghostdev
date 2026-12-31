@@ -1,0 +1,63 @@
+/* The pages of the shell itself: the start, a start that failed, the Quit question. Always the
+   dark of the brand, as the installer: the window has this background before any page is there
+   (BACKGROUND in ../src-tauri/src/main.rs). */
+:root {
+  color-scheme: dark;
+  --bg: #1B1D23; --card: #23262E; --card-hot: #2D313B; --line: #3F4452;
+  --fg: #EDEEF1; --quiet: #9AA0AD; --butter: #F6DC86; --butter-hot: #FCEDB1; --deep: #16181D;
+  font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--fg); }
+main { width: 100%; max-width: 44rem; padding: 1.75rem 2rem; }
+h1 { font-size: 1.35rem; font-weight: 600; line-height: 1.25; margin: 0; }
+h2 { font-size: .85rem; font-weight: 600; margin: 1.25rem 0 .4rem; }
+p { margin: 0 0 .75rem; }
+.quiet { color: var(--quiet); font-size: .85rem; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.mark { display: block; width: 84px; height: auto; }
+
+/* The start */
+#splash { display: grid; justify-items: center; }
+.name { font-size: 2rem; font-weight: 600; letter-spacing: -.02em; color: var(--butter-hot); margin-top: .9rem; }
+.name span { color: var(--quiet); font-weight: 400; }
+/* A start of a second or less shows the ghost and nothing that flickers. */
+.slow { min-height: 8.5rem; margin-top: 1.75rem; opacity: 0; animation: appear .35s ease-out .9s forwards; }
+#steps { list-style: none; margin: 0; padding: 0; }
+#steps li { display: flex; align-items: center; gap: .7rem; padding: .2rem 0; color: var(--quiet); }
+#steps li::before { content: ""; flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); }
+#steps li.now { color: var(--fg); }
+#steps li.now::before { border-color: var(--butter) var(--line) var(--line); animation: turn .9s linear infinite; }
+#steps li.done::before { border-color: var(--butter); background: var(--butter); }
+#longer { max-width: 24rem; margin-top: .75rem; text-align: center; }
+@keyframes appear { to { opacity: 1; } }
+@keyframes turn { to { transform: rotate(1turn); } }
+
+/* A start that failed, and the Quit question */
+.head { display: flex; align-items: center; gap: .9rem; margin-bottom: 1rem; }
+.head .mark { width: 34px; flex: none; }
+.row { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+.row + .quiet { min-height: 1.3rem; margin: .5rem 0 0; }
+button { font: inherit; font-weight: 600; min-height: 38px; padding: .35rem 1.1rem; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
+button:hover { background: var(--card-hot); }
+button.primary { background: var(--butter); border-color: var(--butter); color: var(--bg); }
+button.primary:hover { background: var(--butter-hot); }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 2px solid var(--butter); outline-offset: 2px; }
+pre { font: .8rem/1.45 "Cascadia Mono", Consolas, ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 34vh; overflow: auto; margin: 0 0 .75rem; padding: .75rem; background: var(--deep); border: 1px solid var(--line); border-radius: 7px; }
+bdi { overflow-wrap: anywhere; user-select: all; }
+
+@media (max-width: 480px) {
+  main { padding: 1.25rem 1rem; }
+  .row button { flex: 1 1 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .slow { animation-duration: .01s; }
+  #steps li.now::before { animation: none; }
+}
+/* Windows' contrast themes bring their own colours */
+@media (forced-colors: active) {
+  #steps li.now::before, #steps li.done::before { border-color: Highlight; }
+  #steps li.done::before { background: Highlight; forced-color-adjust: none; }
+}

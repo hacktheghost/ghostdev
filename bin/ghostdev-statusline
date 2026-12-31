@@ -1,0 +1,132 @@
+#!/usr/bin/env node
+'use strict';
+// Status line wrapper for Claude Code sessions started by ghostdev. It sends the status JSON
+// (context, cost, usage limits) to the ghostdev server and then prints the status line the
+// session would otherwise have: the project's, or else the user's from ~/.claude/settings.json.
+// usage: ghostdev-statusline META.json | SESSION   (a session's file is in the state directory)
+const fs = require('fs');
+const os = require('os');
+const P = require('path');
+const http = require('http');
+const { spawn } = require('child_process');
+
+const MAX_INPUT = 1 << 20;
+const USER_TIMEOUT_MS = 10000;
+const SESSION = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$/; // SESS_RE of the server
+const WIN_DEVICE = /^(con|prn|aux|nul|com[1-9\u00b2\u00b3\u00b9]|lpt[1-9\u00b2\u00b3\u00b9]|conin\$|conout\$) *(\.|$)/i;
+
+// The bare form is for Windows, where a path in a hook command would need quoting rules of its own.
+function metaFile(arg) {
+  if (!arg || WIN_DEVICE.test(arg)) return null;
+  if (!SESSION.test(arg) || fs.existsSync(arg)) return arg;
+  return P.join(process.env.GHOSTDEV_STATE_DIR || P.join(os.homedir(), '.ghostdev'), 'hooks', `${arg}.statusline.json`);
+}
+
+function readStdin() {
+  return new Promise((resolve) => {
+    const chunks = [];
+    let size = 0;
+    process.stdin.on('data', (c) => { if ((size += c.length) <= MAX_INPUT) chunks.push(c); });
+    process.stdin.on('end', () => resolve(Buffer.concat(chunks)));
+    process.stdin.on('error', () => resolve(Buffer.concat(chunks)));
+  });
+}
+
+function readJson(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return null; }
+}
+
+// Fire and forget: a missing server must not delay or break the status line.
+function report(meta, input) {
+  return new Promise((resolve) => {
+    if (!meta.url) return resolve();
+    try {
+      const req = http.request(meta.url, {
+        method: 'POST', timeout: 1000,
+        headers: { 'Content-Type': 'application/json', 'Content-Length': input.length, 'X-Ghostdev-Hook': meta.token }
+      }, (res) => { res.resume(); res.on('end', resolve); res.on('error', resolve); });
+      req.on('timeout', () => req.destroy());
+      req.on('error', resolve);
+      req.on('close', resolve);
+      req.end(input);
+    } catch (e) { resolve(); }
+  });
+}
+
+// The strongest settings file that defines a status line wins, as in Claude Code. ghostdev
+// lists the project's files; Claude only runs this wrapper once the folder is trusted.
+function userCommand(projectFiles) {
+  const home = process.env.CLAUDE_CONFIG_DIR || P.join(os.homedir(), '.claude');
+  for (const file of [...projectFiles, P.join(home, 'settings.json')]) {
+    const statusLine = (readJson(file) || {}).statusLine;
+    if (!statusLine) continue;
+    return statusLine.type === 'command' && typeof statusLine.command === 'string' ? statusLine.command : null;
+  }
+  return null;
+}
+
+// Git Bash on Windows, where Claude Code itself runs a status line command: the variable Claude
+// Code reads, then next to the git on PATH, then where Git for Windows installs.
+function gitBash(env, exists = fs.existsSync) {
+  const W = P.win32;
+  const candidates = [env.CLAUDE_CODE_GIT_BASH_PATH];
+  for (const dir of String(env.PATH || env.Path || '').split(';')) {
+    if (!dir || !exists(W.join(dir, 'git.exe'))) continue;
+    // git.exe is in <Git>\cmd, <Git>\bin or <Git>\mingw64\bin.
+    for (const up of ['..', '.', W.join('..', '..')]) candidates.push(W.join(dir, up, 'bin', 'bash.exe'));
+  }
+  for (const base of [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA && W.join(env.LOCALAPPDATA, 'Programs')]) {
+    if (base) candidates.push(W.join(base, 'Git', 'bin', 'bash.exe'));
+  }
+  return candidates.find((file) => file && exists(file)) || null;
+}
+
+// How the user's command is started. On Windows it is given to Git Bash, as Claude Code would:
+// a status line is written for that shell (`~/.claude/statusline.sh`, `jq`, `$(...)`), and cmd.exe
+// would fail on it or print it with other line endings. Without Git Bash, cmd.exe is what is left.
+function userSpawn(command, { platform = process.platform, env = process.env, exists = fs.existsSync } = {}) {
+  if (platform !== 'win32') return { file: '/bin/sh', args: ['-c', command], options: { detached: true } };
+  const bash = gitBash(env, exists);
+  if (bash) return { file: bash, args: ['-c', command], options: { windowsHide: true } };
+  // The two rules of server/lib/exec.js, copied: this file must run on its own.
+  return { file: env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `"${command}"`], options: { windowsVerbatimArguments: true, windowsHide: true } };
+}
+
+function runUser(command, input) {
+  return new Promise((resolve) => {
+    // Never call ourselves again, should those settings point here.
+    if (!command || process.env.GHOSTDEV_STATUSLINE_CHAIN) return resolve(0);
+    const win = process.platform === 'win32';
+    const env = Object.assign({}, process.env, { GHOSTDEV_STATUSLINE_CHAIN: '1' });
+    const plan = userSpawn(command);
+    const child = spawn(plan.file, plan.args, Object.assign({ stdio: ['pipe', 'inherit', 'inherit'], env }, plan.options));
+    const kill = () => {
+      if (win) {
+        const taskkill = P.win32.join(process.env.SystemRoot || process.env.windir || 'C:\\Windows', 'System32', 'taskkill.exe');
+        const fallback = () => { try { child.kill(); } catch (e) { /* gone */ } };
+        try { spawn(taskkill, ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', fallback); }
+        catch (e) { fallback(); }
+        return;
+      }
+      try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { /* gone */ }
+    };
+    const timer = setTimeout(kill, USER_TIMEOUT_MS);
+    // Claude cancels a status line that is still running when a newer update arrives.
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => { kill(); process.exit(130); });
+    child.on('error', () => { clearTimeout(timer); resolve(0); });
+    child.on('close', (code) => { clearTimeout(timer); resolve(code || 0); });
+    child.stdin.on('error', () => {});
+    child.stdin.end(input);
+  });
+}
+
+async function main() {
+  const input = await readStdin();
+  const meta = readJson(metaFile(process.argv[2])) || {};
+  const command = userCommand(Array.isArray(meta.projectSettings) ? meta.projectSettings : []);
+  const [, code] = await Promise.all([report(meta, input), runUser(command, input)]);
+  process.exitCode = code;
+}
+
+if (require.main === module) main();
+else module.exports = { userSpawn, gitBash };

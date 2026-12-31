@@ -1,0 +1,91 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "ghostdev",
+  "version": "0.1.0-dev",
+  "identifier": "dev.ghostdev.desktop",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost",
+      "capabilities": [
+        "local",
+        "quit",
+        "startup"
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "../../../web/brand/app-icon.ico",
+      "../../../web/brand/app-icon-1024.png"
+    ],
+    "externalBin": [
+      "binaries/ghostdev-host",
+      "binaries/node"
+    ],
+    "resources": {
+      "../../../server/": "server/",
+      "../../../web/": "web/",
+      "../../../bin/": "bin/",
+      "../../../agent-skill/": "agent-skill/",
+      "../../../plugins/": "plugins/",
+      "../../../CHANGELOG.md": "CHANGELOG.md"
+    },
+    "createUpdaterArtifacts": false,
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "../../../web/brand/app-icon.ico",
+        "template": "installer/installer.nsi",
+        "installerHooks": "installer/hooks.nsh",
+        "languages": [
+          "English",
+          "SpanishInternational",
+          "PortugueseBR",
+          "French"
+        ],
+        "customLanguageFiles": {
+          "English": "installer/lang/English.nsh",
+          "SpanishInternational": "installer/lang/SpanishInternational.nsh",
+          "PortugueseBR": "installer/lang/PortugueseBR.nsh",
+          "French": "installer/lang/French.nsh"
+        },
+        "displayLanguageSelector": false,
+        "startMenuFolder": "ghostdev"
+      }
+    },
+    "publisher": "ghostdev",
+    "copyright": "© 2026 ghostdev",
+    "category": "DeveloperTool",
+    "shortDescription": "Terminals and coding agents in one window",
+    "longDescription": "Runs coding agents and shells side by side, each task in its own git worktree. The sessions keep running when the window is closed."
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "ghostdev"
+        ]
+      }
+    },
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgwRkRGMTk1NTFFQkJDMTgKUldRWXZPdFJsZkg5Z01SVUp5N01mNElCb1FDczBTdnFRN3lXNmNpMVYzaHI2WVlKU3Z0VzRCbDcK",
+      "requireSignedVersion": true,
+      "endpoints": [],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

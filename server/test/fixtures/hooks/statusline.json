@@ -1,0 +1,76 @@
+{
+ "session_id": "3e0ed486-32de-45ad-a68f-81bcaacf159d",
+ "transcript_path": "/home/user/.claude/projects/-home-user--ghostdev-worktrees-repo-verify/3e0ed486-32de-45ad-a68f-81bcaacf159d.jsonl",
+ "cwd": "/home/user/.ghostdev/worktrees/repo/verify",
+ "scratchpad_dir": "/tmp/claude-1000/scratchpad",
+ "prompt_id": "e94e1503-f832-45d4-b103-d04507d35a06",
+ "effort": {
+  "level": "medium"
+ },
+ "session_name": "Write hi to x.txt",
+ "model": {
+  "id": "claude-haiku-5-5",
+  "display_name": "Haiku 5.5"
+ },
+ "workspace": {
+  "current_dir": "/home/user/.ghostdev/worktrees/repo/verify",
+  "project_dir": "/home/user/.ghostdev/worktrees/repo/verify",
+  "added_dirs": [],
+  "git_worktree": "verify"
+ },
+ "version": "2.1.358",
+ "output_style": {
+  "name": "default"
+ },
+ "cost": {
+  "total_cost_usd": 0.007095600000000001,
+  "total_duration_ms": 21830,
+  "total_api_duration_ms": 1359,
+  "total_lines_added": 0,
+  "total_lines_removed": 0
+ },
+ "context_window": {
+  "total_input_tokens": 34606,
+  "total_output_tokens": 86,
+  "context_window_size": 1000000,
+  "current_usage": {
+   "input_tokens": 2,
+   "output_tokens": 86,
+   "cache_creation_input_tokens": 34604,
+   "cache_read_input_tokens": 0
+  },
+  "used_percentage": 9,
+  "remaining_percentage": 91
+ },
+ "exceeds_200k_tokens": false,
+ "prompt_cache": {
+  "warm": true,
+  "caching_observed": true,
+  "ttl": "1h",
+  "expires_at": 1798477992,
+  "requests": 1,
+  "misses": 0,
+  "expected_rebuilds": 0,
+  "hit_ratio": 0,
+  "cache_write_tokens": 34604,
+  "miss_recache_tokens": 0,
+  "last_miss_at": null,
+  "last_miss_cause": null,
+  "miss_causes": {},
+  "recache_tokens_if_cold": 34606
+ },
+ "fast_mode": false,
+ "thinking": {
+  "enabled": true
+ },
+ "rate_limits": {
+  "five_hour": {
+   "used_percentage": 2,
+   "resets_at": 1798492200
+  },
+  "seven_day": {
+   "used_percentage": 3,
+   "resets_at": 1799049600
+  }
+ }
+}

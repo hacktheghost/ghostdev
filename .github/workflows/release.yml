@@ -1,0 +1,166 @@
+# Publishes a GitHub release. docs/releasing.md says how to make one.
+#
+# - A tag v3.0.0: the checks of ci.yml, then a release with the source and SHA256SUMS.
+# - A tag desktop-v0.1.0-preview.30: desktop.yml builds it, and when that run has passed this
+#   workflow takes its packages. It builds nothing itself, so what is published is what was tested.
+# - By hand, with a tag: the same again, when publishing failed. A release that exists gets its
+#   files replaced, never a second one.
+#
+# A tag with a suffix (-preview.30, -rc.1) is a pre-release and never becomes "latest".
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  # Read from the default branch only: this works once the file is on main.
+  workflow_run:
+    workflows: [desktop]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing tag, v... or desktop-v...
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.event.workflow_run.head_branch || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: What is released
+    # Of desktop.yml only runs that passed and were started by a tag.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       startsWith(github.event.workflow_run.head_branch, 'desktop-v'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      sha: ${{ steps.plan.outputs.sha }}
+      kind: ${{ steps.plan.outputs.kind }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      run: ${{ steps.plan.outputs.run }}
+    steps:
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag || github.event.workflow_run.head_branch || github.ref_name }}
+          BUILT_SHA: ${{ github.event.workflow_run.head_sha }}
+          BUILT_RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          case "$TAG" in
+            desktop-v[0-9]*) kind=desktop ;;
+            v[0-9]*) kind=server ;;
+            *) echo "::error::$TAG is not v<version> or desktop-v<version>"; exit 1 ;;
+          esac
+          [[ "$TAG" =~ ^(desktop-)?v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::$TAG is not a version"; exit 1; }
+          sha="$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)"
+          run="$BUILT_RUN"
+          if [ "$kind" = desktop ]; then
+            if [ -z "$run" ]; then
+              run="$(gh run list --workflow desktop.yml --branch "$TAG" --event push --status success --limit 1 --json databaseId,headSha --jq ".[] | select(.headSha == \"$sha\") | .databaseId")"
+              [ -n "$run" ] || { echo "::error::no run of desktop.yml passed for $TAG"; exit 1; }
+            elif [ "$BUILT_SHA" != "$sha" ]; then
+              echo "::error::$TAG has moved since it was built"; exit 1
+            fi
+          fi
+          prerelease=false; [[ "$TAG" == *-*.*.*-* || "$TAG" =~ ^v[^-]*- ]] && prerelease=true
+          { echo "tag=$TAG"; echo "sha=$sha"; echo "kind=$kind"; echo "run=$run"; echo "prerelease=$prerelease"; } | tee -a "$GITHUB_OUTPUT"
+
+  checks:
+    name: Checks
+    needs: plan
+    if: needs.plan.outputs.kind == 'server' && github.event_name == 'push'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish
+    needs: [plan, checks]
+    # "checks" is skipped for the desktop, whose own run has already passed.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.checks.result == 'success' || needs.checks.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+
+      - name: The source of the server
+        if: needs.plan.outputs.kind == 'server'
+        run: |
+          mkdir -p "$RUNNER_TEMP/files"
+          git archive --format=tar.gz --prefix="ghostdev-${TAG#v}/" -o "$RUNNER_TEMP/files/ghostdev-${TAG#v}.tar.gz" HEAD
+
+      - name: The packages that desktop.yml built and tested
+        if: needs.plan.outputs.kind == 'desktop'
+        env:
+          RUN: ${{ needs.plan.outputs.run }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/files"
+          gh run download "$RUN" --name ghostdev-windows-x64-unsigned --dir "$RUNNER_TEMP/windows"
+          gh run download "$RUN" --name ghostdev-linux-x64-unsigned --dir "$RUNNER_TEMP/linux"
+          # The checksum made on the Windows machine has to be that of the file that arrived.
+          sums="$(find "$RUNNER_TEMP/windows" -name SHA256SUMS)"
+          (cd "$(dirname "$sums")" && tr -d '\r' < SHA256SUMS | sha256sum --check)
+          find "$RUNNER_TEMP/windows" "$RUNNER_TEMP/linux" -type f \( -name '*.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) -exec cp -t "$RUNNER_TEMP/files" {} +
+          for kind in exe deb rpm AppImage; do
+            [ "$(find "$RUNNER_TEMP/files" -name "*.$kind" | wc -l)" = 1 ] || { echo "::error::expected one .$kind"; ls -l "$RUNNER_TEMP/files"; exit 1; }
+          done
+
+      # >>> SEAM: update channel. The desktop application asks
+      # releases/latest/download/desktop-manifest.json whether there is a newer version
+      # (docs/desktop-plan.md, "Update notice"; docs/desktop-updates.md once it exists). The
+      # release that is "latest" must have that file. Until channels are merged:
+      # - a pre-release never becomes "latest", so its version is not announced;
+      # - a release that would become "latest" takes the file of the one before it along, so
+      #   that the address goes on working. A stable desktop version still needs a new one.
+      - name: Take the update file along
+        if: needs.plan.outputs.prerelease == 'false'
+        run: |
+          gh release download --pattern desktop-manifest.json --dir "$RUNNER_TEMP/files" || echo "the latest release has no desktop-manifest.json"
+      # <<< SEAM
+
+      - name: Checksums and notes
+        run: |
+          cd "$RUNNER_TEMP/files"
+          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" .
+          cat SHA256SUMS
+          cd "$GITHUB_WORKSPACE"
+          node scripts/release-notes.mjs "$TAG" > "$RUNNER_TEMP/notes.md"
+
+      - name: Release
+        env:
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+          KIND: ${{ needs.plan.outputs.kind }}
+        run: |
+          title="ghostdev ${TAG#v}"; [ "$KIND" = desktop ] && title="ghostdev desktop ${TAG#desktop-v}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$RUNNER_TEMP"/files/* --clobber
+          else
+            gh release create "$TAG" "$RUNNER_TEMP"/files/* --verify-tag --title "$title" \
+              --notes-file "$RUNNER_TEMP/notes.md" --prerelease="$PRERELEASE"
+          fi

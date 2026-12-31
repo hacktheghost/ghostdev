@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Written by scripts/linux-metadata.mjs: change that, server/data/publisher.json or tauri.conf.json. -->
+<component type="desktop-application">
+  <id>dev.ghostdev.desktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-undecided</project_license>
+  <name>ghostdev</name>
+  <summary>Terminals and coding agents in one window</summary>
+  <summary xml:lang="es">Terminales y agentes de programación en una ventana</summary>
+  <summary xml:lang="pt">Terminais e agentes de programação em uma janela</summary>
+  <summary xml:lang="fr">Terminaux et agents de programmation dans une fenêtre</summary>
+  <description>
+    <p>Runs coding agents and shells side by side, each task in its own git worktree. The sessions keep running when the window is closed.</p>
+    <p xml:lang="es">Ejecuta agentes de programación y shells en paralelo, cada tarea en su propio worktree de git. Las sesiones siguen en marcha al cerrar la ventana.</p>
+    <p xml:lang="pt">Executa agentes de programação e shells lado a lado, cada tarefa em seu próprio worktree do git. As sessões continuam quando a janela é fechada.</p>
+    <p xml:lang="fr">Exécute des agents de programmation et des shells côte à côte, chaque tâche dans son propre worktree git. Les sessions continuent quand la fenêtre est fermée.</p>
+    <ul>
+      <li>Works with the command-line agents you already use, with your own accounts</li>
+      <li xml:lang="es">Funciona con los agentes de línea de comandos que ya usas, con tus propias cuentas</li>
+      <li xml:lang="pt">Funciona com os agentes de linha de comando que você já usa, com suas próprias contas</li>
+      <li xml:lang="fr">Fonctionne avec les agents en ligne de commande que vous utilisez déjà, avec vos propres comptes</li>
+      <li>Shows which agent is waiting for you, and what each one changed</li>
+      <li xml:lang="es">Muestra qué agente te espera y qué cambió cada uno</li>
+      <li xml:lang="pt">Mostra qual agente espera por você e o que cada um mudou</li>
+      <li xml:lang="fr">Montre quel agent vous attend et ce que chacun a modifié</li>
+      <li>Installs an agent for you after showing the exact command</li>
+      <li xml:lang="es">Instala un agente por ti después de mostrar el comando exacto</li>
+      <li xml:lang="pt">Instala um agente para você depois de mostrar o comando exato</li>
+      <li xml:lang="fr">Installe un agent pour vous après avoir montré la commande exacte</li>
+    </ul>
+  </description>
+  <developer id="dev.ghostdev">
+    <name translate="no">ghostdev</name>
+  </developer>
+  <launchable type="desktop-id">ghostdev.desktop</launchable>
+  <icon type="stock">ghostdev-desktop</icon>
+  <categories>
+    <category>Development</category>
+    <category>IDE</category>
+  </categories>
+  <url type="homepage">https://github.com/hacktheghost/ghostdev</url>
+  <url type="vcs-browser">https://github.com/hacktheghost/ghostdev</url>
+  <url type="bugtracker">https://github.com/hacktheghost/ghostdev/issues</url>
+  <provides>
+    <binary>ghostdev-desktop</binary>
+    <mediatype>x-scheme-handler/ghostdev</mediatype>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">390</display_length>
+  </requires>
+  <content_rating type="oars-1.1"/>
+  <!-- <screenshots> is left out on purpose: it needs addresses of published pictures, and there
+       are none yet. Software centres show the entry without them. -->
+  <releases>
+    <release version="0.1.0~dev" type="development" date="2026-12-31"/>
+  </releases>
+</component>

@@ -1,0 +1,25 @@
+# The relay with HTTPS, on a server with a public address and ports 80 and 443 free:
+#
+#   cp relay.env.example .env      # then set RELAY_DOMAIN and RELAY_TOKENS
+#   docker compose up -d
+#
+# Caddy gets and renews the certificate for RELAY_DOMAIN by itself.
+services:
+  relay:
+    build: .
+    restart: unless-stopped
+    environment:
+      RELAY_TOKENS: "${RELAY_TOKENS:?set RELAY_TOKENS in .env}"
+      RELAY_TRUST_PROXY: "1"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: caddy reverse-proxy --from "${RELAY_DOMAIN:?set RELAY_DOMAIN in .env}" --to relay:8787
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy-data:/data"]
+    depends_on: [relay]
+volumes:
+  caddy-data:

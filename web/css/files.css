@@ -1,0 +1,61 @@
+/* The file explorer panel, the editor tab and the image viewer. */
+.files { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; outline: none; }
+.files-head, .files-scope, .files-actions, .files-tools, .url-form { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 8px; }
+.files-head { gap: 2px; padding-bottom: 2px; }
+.files-scope { justify-content: space-between; padding-top: 2px; padding-bottom: 2px; }
+.files-head .iconbtn { color: var(--text-3); }
+.files-head .iconbtn:hover:not(:disabled) { color: var(--text); }
+.files-note { flex: none; margin: 0 8px 4px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+.files-path { flex: 1; min-width: 0; display: flex; align-items: center; overflow-x: auto; white-space: nowrap; font: 12px var(--mono); scrollbar-width: none; }
+.files-path::-webkit-scrollbar { display: none; }
+.crumb { flex: none; padding: 3px 4px; border-radius: var(--radius); color: var(--text-2); }
+.crumb:hover { background: var(--surface-2); color: var(--text); }
+.crumb:last-child { color: var(--text); }
+.crumb:first-child { font-family: var(--ui); font-weight: 600; }
+.files-path .sep { color: var(--text-3); }
+.files-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.files-actions:has(> #files-url:not([hidden])) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.files-actions .btn { min-width: 0; font-size: 12px; padding: 0 8px; }
+.files-actions .btn span { overflow: hidden; text-overflow: ellipsis; }
+.url-form input { flex: 1; }
+.files-tools { border-bottom: 1px solid var(--line); }
+.files-tools input { flex: 1; font-size: 12px; }
+.files-tools select, .files-tools .btn { font-size: 12px; padding: 0 6px; }
+.files-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.file { display: flex; align-items: center; border-radius: var(--radius); }
+.file:hover, .file:focus-within { background: var(--surface); }
+.file.new { gap: 8px; padding: 3px 6px; }
+.file-main { flex: 1; min-width: 0; min-height: var(--row); display: flex; align-items: center; gap: 8px; padding: 0 6px; text-align: left; border-radius: var(--radius); }
+.file-main .icon { color: var(--text-3); }
+.file.dir .file-main > .icon:first-child { color: var(--text-2); }
+.file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12.5px var(--mono); }
+.file.dir .file-name { font-weight: 600; }
+.file-meta { flex: none; font-size: 11px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.file .iconbtn { width: var(--row); height: var(--row); color: var(--text-3); }
+@media (pointer: fine) {
+  .file:not(:hover):not(:focus-within) .iconbtn:not([aria-expanded="true"]) { opacity: 0; }
+}
+.drop-target { background: var(--surface-2) !important; outline: 1px dashed var(--accent); outline-offset: -1px; }
+.uploads { flex: none; max-height: 35%; overflow-y: auto; }
+.uploads:not(:empty) { border-top: 1px solid var(--line); padding: 4px 8px; }
+.upload { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: 8px; padding: 2px 0 4px; font-size: 12px; }
+.upload-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+.upload-status { color: var(--text-3); text-align: right; font-variant-numeric: tabular-nums; }
+.upload.failed .upload-status { color: var(--danger); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upload progress { grid-column: 1 / -1; width: 100%; height: 3px; appearance: none; border: 0; background: var(--line); }
+.upload progress::-webkit-progress-bar { background: var(--line); }
+.upload progress::-webkit-progress-value { background: var(--accent); }
+.upload progress::-moz-progress-bar { background: var(--accent); }
+
+/* ---- editor tab and image viewer ---- */
+.editor-bar { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 40px; padding: 4px 8px 4px 12px; border-bottom: 1px solid var(--line); background: var(--bar-bg); }
+.editor-bar > .icon { flex: none; color: var(--text-3); }
+.editor-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--mono); }
+.editor-bar .chip { flex: none; }
+.editor-text { flex: 1; min-height: 0; width: 100%; resize: none; border: 0; border-radius: 0; padding: 10px 14px; background: transparent; font: 13px/1.5 var(--mono); tab-size: 4; white-space: pre; }
+.editor-text:focus-visible { outline: none; box-shadow: none; }
+.viewer { width: min(900px, calc(100vw - 24px)); max-height: calc(var(--app-height, 100vh) - 24px); top: calc(var(--app-top, 0px) + 12px); }
+.viewer .dialog-head h2 { flex: 0 1 auto; font: 600 13px var(--mono); }
+.viewer-body { min-height: 0; overflow: auto; display: grid; place-items: center; padding: 12px; }
+.viewer-body img { max-width: 100%; max-height: calc(var(--app-height, 100vh) - 110px); }
+#files-root { margin: 0 8px 6px; min-width: 0; font: 12px var(--mono); }

@@ -1,0 +1,89 @@
+/* Optional space photos behind the app, chosen by data-bg on the root element. How much shows
+   through is --see-through (0 to 1, Settings): the default, .15, keeps terminals solid and the
+   docked chrome at 90%, which keeps the faintest text above 4.5:1 even over a white star.
+   Menus, popovers, dialogs, toasts and anything laid over a terminal are always opaque. The
+   shade darkening the picture can be raised by the user, and core/background.js raises it as
+   far as text needs when the surfaces get thin (--bg-shade-alpha). */
+html[data-bg="deep-field-webb"] { --bg-base-shade: .34; --bg-image: url(../assets/backgrounds/deep-field-webb.webp); }
+html[data-bg="carina-webb"] { --bg-base-shade: .56; --bg-image: url(../assets/backgrounds/carina-webb.webp); }
+html[data-bg="southern-ring-webb"] { --bg-base-shade: .4; --bg-image: url(../assets/backgrounds/southern-ring-webb.webp); }
+html[data-bg="extreme-deep-field-hubble"] { --bg-base-shade: .28; --bg-image: url(../assets/backgrounds/extreme-deep-field-hubble.webp); }
+
+/* The numbers are those of a theme (core/theme.js) or, without one, the app's own. */
+html[data-bg]:not([data-bg="none"]) {
+  --bg-shade: rgb(7 8 12 / var(--bg-shade-alpha, var(--bg-base-shade)));
+  --alpha-chrome: calc(1 - var(--see-through, .15) * .65);
+  --alpha-card: max(.3, calc(1 - var(--see-through, .15) * .8));
+  --alpha-content: min(1, calc(1.123 - var(--see-through, .15) * .82));
+  --chrome-bg: rgb(var(--chrome-rgb, 11 12 15) / var(--alpha-chrome));
+  --center-bg: transparent;
+  --card-bg: rgb(var(--card-rgb, 13 14 19) / var(--alpha-card));
+  --content-bg: rgb(var(--content-rgb, 15 17 23) / var(--alpha-content));
+  --bar-bg: rgb(var(--chrome-rgb, 11 12 15) / var(--alpha-chrome));
+  --bar-focus-bg: rgb(var(--focus-rgb, 31 34 40) / var(--alpha-chrome));
+}
+.win-wall > div { background: linear-gradient(var(--bg-shade), var(--bg-shade)), var(--bg-image) 0 0 / 100% 100% no-repeat; }
+
+html[data-bg]:not([data-bg="none"]) body.app::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+html[data-bg="deep-field-webb"] body.app::before { background-image: linear-gradient(var(--bg-shade), var(--bg-shade)), url(../assets/backgrounds/deep-field-webb.webp); }
+html[data-bg="carina-webb"] body.app::before { background-image: linear-gradient(var(--bg-shade), var(--bg-shade)), url(../assets/backgrounds/carina-webb.webp); }
+html[data-bg="southern-ring-webb"] body.app::before { background-image: linear-gradient(var(--bg-shade), var(--bg-shade)), url(../assets/backgrounds/southern-ring-webb.webp); }
+html[data-bg="extreme-deep-field-hubble"] body.app::before { background-image: linear-gradient(var(--bg-shade), var(--bg-shade)), url(../assets/backgrounds/extreme-deep-field-hubble.webp); }
+
+/* Sticky section titles must hide the rows that scroll under them without showing as darker
+   bands, so they paint the same composite the docked sidebar sits on. The phone drawer is
+   opaque and keeps its opaque titles. */
+@media (min-width: 800px) and (not ((pointer: coarse) and (max-width: 999px))) {
+  html[data-bg]:not([data-bg="none"]) .side-head {
+    background: linear-gradient(var(--chrome-bg), var(--chrome-bg)), linear-gradient(var(--bg-shade), var(--bg-shade)), var(--bg-image) center / cover no-repeat;
+    background-attachment: fixed;
+  }
+}
+
+/* The empty and waiting states get their own surface so the text never sits on stars. */
+html[data-bg]:not([data-bg="none"]) .state-card { padding: 20px 22px; border: 1px solid var(--line); border-radius: 8px; background: var(--card-bg); }
+
+/* Starting a workspace: the picture fills the space around the form. */
+html[data-bg="deep-field-webb"] #new-workspace::backdrop,
+html[data-bg="deep-field-webb"] #add-project::backdrop { background: linear-gradient(rgb(5 6 9 / .55), rgb(5 6 9 / .55)), url(../assets/backgrounds/deep-field-webb.webp) center / cover no-repeat; }
+html[data-bg="carina-webb"] #new-workspace::backdrop,
+html[data-bg="carina-webb"] #add-project::backdrop { background: linear-gradient(rgb(5 6 9 / .66), rgb(5 6 9 / .66)), url(../assets/backgrounds/carina-webb.webp) center / cover no-repeat; }
+html[data-bg="southern-ring-webb"] #new-workspace::backdrop,
+html[data-bg="southern-ring-webb"] #add-project::backdrop { background: linear-gradient(rgb(5 6 9 / .55), rgb(5 6 9 / .55)), url(../assets/backgrounds/southern-ring-webb.webp) center / cover no-repeat; }
+html[data-bg="extreme-deep-field-hubble"] #new-workspace::backdrop,
+html[data-bg="extreme-deep-field-hubble"] #add-project::backdrop { background: linear-gradient(rgb(5 6 9 / .5), rgb(5 6 9 / .5)), url(../assets/backgrounds/extreme-deep-field-hubble.webp) center / cover no-repeat; }
+
+/* ---- the picker in Settings ---- */
+.bg-picker { margin: 8px 0 0; padding: 0; border: 0; min-width: 0; }
+.bg-picker legend { padding: 0; margin-bottom: 6px; }
+.bg-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.bg-option { position: relative; display: flex; flex-direction: column; gap: 3px; min-width: 0; cursor: pointer; }
+.bg-option input { position: absolute; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; }
+.bg-thumb { display: block; aspect-ratio: 16 / 10; overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--bg); }
+.bg-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.bg-option input:checked + .bg-thumb { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.bg-option input:focus-visible + .bg-thumb { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bg-name { font-size: 11px; line-height: 1.3; color: var(--text-2); }
+.bg-option input:checked ~ .bg-name { color: var(--text); }
+#bg-credit { margin-top: 6px; }
+.bg-slider { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 8px; margin-top: 10px; }
+.bg-slider output { font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.bg-slider input { grid-column: 1 / -1; width: 100%; height: var(--hit); margin: 0; accent-color: var(--accent); }
+.bg-slider input:disabled { opacity: .45; }
+#glass-note { margin: 4px 0 8px; }
+
+/* Asking for less transparency makes solid the default (core/background.js). Asking for more
+   contrast makes every surface solid. */
+@media (prefers-contrast: more), (forced-colors: active) {
+  html[data-bg]:not([data-bg="none"]) { --chrome-bg: var(--chrome); --center-bg: var(--bg); --card-bg: transparent; --content-bg: var(--bg); --bar-bg: var(--chrome); --bar-focus-bg: var(--surface-2); }
+  html[data-bg]:not([data-bg="none"]) body.app::before { display: none; }
+}

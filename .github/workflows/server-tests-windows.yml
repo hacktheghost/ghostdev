@@ -1,0 +1,101 @@
+# The Node server's test suite on Windows. Every server the tests boot runs on the session host
+# (server/test/helpers/server-harness.js), with Git Bash as the shell of its terminals. Tests of
+# the tmux backend and of POSIX behaviour are skipped by name, each with its reason; the summary
+# step lists them and every failure.
+#
+# Called by ci.yml. SEAM: desktop.yml has a copy of this job under the same name, with one step more:
+# "Real programs installed by ghostdev", which needs the servers of other makers and so has no
+# place in the check of every pull request. To have one definition, that step has to move into a
+# job of its own there, or behind an input here.
+name: server tests on Windows
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # The Node the desktop application ships (NODE_VERSION in desktop.yml; server/test/docs.test.js
+  # compares the two).
+  NODE_VERSION: 20.19.2
+
+jobs:
+  server-tests:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check files out as they are in the repository
+        working-directory: ${{ runner.temp }}
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop/target
+          key: desktop-host-debug-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml') }}
+
+      - name: Build the session host (debug)
+        working-directory: desktop
+        run: cargo build --locked -p ghostdev-host
+
+      # The tests take some eight minutes (504 s measured). The first run then hung until the limit of the job: a
+      # program a test had started was still there and held the output open. Should that happen
+      # again, the step ends here and the summary below still runs.
+      - name: Server tests on the session host
+        timeout-minutes: 18
+        working-directory: server
+        env:
+          GHOSTDEV_HOST_BIN: ${{ github.workspace }}\desktop\target\debug\ghostdev-host.exe
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: |
+          git --version
+          node --version
+          $tap = Join-Path $env:RUNNER_TEMP "server-tests.tap"
+          node --test --test-timeout=180000 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=$tap
+          $code = $LASTEXITCODE
+          Write-Host "node --test exited with code $code"
+          exit $code
+
+      - name: Summary (failures and skipped tests)
+        if: always()
+        run: |
+          $tap = Join-Path $env:RUNNER_TEMP "server-tests.tap"
+          if (-not (Test-Path $tap)) { Write-Host "no TAP file: the tests did not start"; exit 0 }
+          $lines = Get-Content $tap
+          $failed = @($lines | Where-Object { $_ -match '^not ok ' -and $_ -notmatch ' # TODO' })
+          # Known open points on Windows (docs/qa/windows-server-tests.md): they run, and do not fail the job.
+          $open = @($lines | Where-Object { $_ -match ' # TODO' })
+          $skipped = @($lines | Where-Object { $_ -match '^ok .* # SKIP' })
+          Write-Host "---- totals ----"
+          $lines | Where-Object { $_ -match '^# (tests|pass|fail|cancelled|skipped|todo) ' } | Write-Host
+          Write-Host "---- failed: $($failed.Count) ----"
+          $failed | Write-Host
+          Write-Host "---- open on Windows (ok: works now, take the mark away): $($open.Count) ----"
+          $open | Write-Host
+          Write-Host "---- skipped: $($skipped.Count) ----"
+          $skipped | Write-Host
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: server-tests-windows-tap
+          path: ${{ runner.temp }}/server-tests.tap
+          if-no-files-found: ignore
+          retention-days: 14

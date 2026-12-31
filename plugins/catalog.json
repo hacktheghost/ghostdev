@@ -1,0 +1,7 @@
+{
+  "plugins": [
+    { "id": "harbor", "path": "examples/harbor" },
+    { "id": "scratchpad", "path": "examples/scratchpad" },
+    { "id": "release-notes", "path": "examples/release-notes" }
+  ]
+}

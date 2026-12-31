@@ -1,5 +1,7 @@
 # Upgrading from 1.x to 2.0
 
+This page is about 2.0. To go on to 3.0, also read [upgrading-v2-to-v3.md](upgrading-v2-to-v3.md); the current installer does both steps in one run.
+
 ## Breaking changes
 
 | Area | 1.x | 2.0 |

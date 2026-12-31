@@ -1,0 +1,682 @@
+# Builds the desktop application for Windows and Linux and keeps the packages as artifacts.
+# Runs by hand or on a `desktop-v*` tag, never on an ordinary push.
+#
+# Three jobs, side by side, and one after them:
+# - windows: the session host, its tests, then the stack as the installed application starts
+#   it (supervisor, host and the Node server, with a workspace, a shell and an agent), and
+#   only then the installer. A stack that does not work produces no installer.
+# - server-tests: the Node server's own test suite on Windows, on the session host. It does
+#   not hold the installer back: the suite was written on Linux and its first runs here are
+#   expected to find tests that assume a POSIX system. It is not allowed to fail quietly.
+# - linux: .deb, .rpm and AppImage; then the stack on the files of the packages, the packaged
+#   application itself on a virtual screen, and an installation in clean containers. The
+#   packages are kept only when all of it worked; the logs and pictures always.
+#
+# Then updates: the packages of both as the folder an update server hands out, signed for
+# ghostdev's own updater when the repository has the key (docs/desktop-updates.md), artifact
+# ghostdev-updates; or ghostdev-updates-UNPROVEN, offered to nobody, when all that failed on
+# Windows is an older version updating itself. Nothing is published from here.
+#
+# The version is the tag's (desktop-v0.1.0-preview.30 makes 0.1.0-preview.30); without a tag it
+# is the one of tauri.conf.json, older than any that was published.
+#
+# Nothing here carries a code-signing certificate (owner decision P2 of
+# docs/adr/0001-desktop-app.md), and no release is created. See desktop/README.md for what has
+# run here and what has not.
+name: desktop
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'desktop-v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  TARGET: x86_64-pc-windows-msvc
+  # The Node runtime shipped as a sidecar: the official build, pinned by checksum
+  # (https://nodejs.org/dist/v20.19.2/SHASUMS256.txt, line win-x64/node.exe).
+  NODE_VERSION: 20.19.2
+  NODE_SHA256: 5793a3bf18d75c2bc5cb2b65ba8975b30057d7bf443141db4cf970d54fd8ddc6
+  TAURI_CLI_VERSION: 2.13.1
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 100
+    outputs:
+      # success, failure, or skipped when something before it failed
+      self_update: ${{ steps.self_update.outcome }}
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: desktop
+    steps:
+      # Git for Windows checks text files out with CRLF unless told otherwise. The files that
+      # must not have it are pinned in .gitattributes; the tests' fixtures and what the
+      # installer bundles are taken as they are in the repository.
+      - name: Check files out as they are in the repository
+        working-directory: ${{ runner.temp }}
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Rust toolchain (desktop/rust-toolchain.toml)
+        run: |
+          rustup show
+          cargo --version
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/cargo-tauri.exe
+            desktop/target
+          key: desktop-${{ runner.os }}-${{ env.TAURI_CLI_VERSION }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml') }}
+
+      - name: Build the session host
+        run: cargo build --release --locked -p ghostdev-host
+
+      # The failure of the first installer: the host started and exited at once, and nothing
+      # before a real machine noticed. The release binary is started on an empty state
+      # directory and has to write host.json; then a Node client does what the server does
+      # (hello over the named pipe, a session, shutdown). The host's stderr is printed
+      # whatever happens.
+      - name: Smoke test the session host (starts, writes host.json, answers on its pipe)
+        run: |
+          $state = Join-Path $env:RUNNER_TEMP "ghostdev-smoke-state"
+          $log = Join-Path $env:RUNNER_TEMP "ghostdev-smoke-host.log"
+          Remove-Item -Recurse -Force $state -ErrorAction SilentlyContinue
+          $proc = Start-Process -FilePath "target/release/ghostdev-host.exe" `
+            -ArgumentList "--state-dir", $state, "--idle-exit", "0" `
+            -RedirectStandardError $log -NoNewWindow -PassThru
+          $null = $proc.Handle  # without this ExitCode stays empty after the process ends
+          function Fail($why) {
+            Write-Host "::error::$why"
+            Write-Host "---- stderr of ghostdev-host ----"
+            if (Test-Path $log) { Get-Content $log | Write-Host }
+            Write-Host "---------------------------------"
+            if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+            exit 1
+          }
+          $json = Join-Path $state "host.json"
+          $deadline = (Get-Date).AddSeconds(30)
+          while (-not (Test-Path $json)) {
+            if ($proc.HasExited) { Fail "ghostdev-host exited with code $($proc.ExitCode) before it was ready" }
+            if ((Get-Date) -gt $deadline) { Fail "ghostdev-host wrote no host.json within 30 seconds" }
+            Start-Sleep -Milliseconds 100
+          }
+          Write-Host "host.json is there; endpoint: $((Get-Content $json -Raw | ConvertFrom-Json).endpoint)"
+          node host/examples/smoke.js $state
+          if ($LASTEXITCODE -ne 0) { Fail "the Node client could not use the host (exit code $LASTEXITCODE)" }
+          if (-not $proc.WaitForExit(15000)) { Fail "ghostdev-host did not exit after shutdown" }
+          if ($proc.ExitCode -ne 0) { Fail "ghostdev-host exited with code $($proc.ExitCode) after shutdown" }
+          Write-Host "---- stderr of ghostdev-host ----"
+          Get-Content $log | Write-Host
+
+      # First: it also builds the debug host that the supervisor's control test starts.
+      - name: Test the session host
+        run: cargo test --locked -p ghostdev-host
+
+      - name: Test the protocol and the supervisor's own logic
+        run: |
+          cargo test --locked -p ghostdev-proto
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p ghostdev-supervisor --lib --test control
+
+      # What the installed application does at start, and what its window does next: the
+      # supervisor starts the host and the Node server (the debug host built above, node from
+      # PATH, the same version as the sidecar), waits for /api/healthz, and the tests go on
+      # through the gateway: a folder workspace with PowerShell, a project and a worktree
+      # workspace with an agent whose hook commands reach the server, a batch-file agent,
+      # closing a session, an ordered stop. One test at a time, output as it comes; a failed
+      # test prints the end of the server's and the host's logs.
+      # Before the installer on purpose: a stack that does not work is not packaged.
+      - name: Stack test (supervisor, session host and Node server together)
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: |
+          git --version
+          node --version
+          cargo test --locked -p ghostdev-supervisor --test stack -- --test-threads=1 --nocapture
+
+      - name: Put the sidecars where Tauri looks for them
+        run: |
+          $bin = "shell/src-tauri/binaries"
+          New-Item -ItemType Directory -Force $bin | Out-Null
+          Copy-Item "target/release/ghostdev-host.exe" "$bin/ghostdev-host-$env:TARGET.exe"
+          $node = "$bin/node-$env:TARGET.exe"
+          Invoke-WebRequest "https://nodejs.org/dist/v$env:NODE_VERSION/win-x64/node.exe" -OutFile $node
+          $sum = (Get-FileHash $node -Algorithm SHA256).Hash.ToLower()
+          if ($sum -ne $env:NODE_SHA256) { throw "node.exe checksum mismatch: $sum" }
+
+      - name: Install the Tauri CLI
+        run: |
+          if (-not (Get-Command cargo-tauri -ErrorAction SilentlyContinue)) {
+            cargo install tauri-cli --version $env:TAURI_CLI_VERSION --locked
+          }
+
+      - name: Note the commit for Settings, About
+        working-directory: ${{ github.workspace }}
+        run: node scripts/build-info.mjs
+
+      # An older version of the same sources, to update from. It is built with a signing key made
+      # here and thrown away with this machine, so that it accepts the update that is signed with
+      # it further down. Nothing of it is kept.
+      - name: Build an older version, for the update tests
+        working-directory: ${{ github.workspace }}
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          cargo tauri signer generate --ci -f -p smoke -w "$env:RUNNER_TEMP/smoke.key" | Out-Null
+          node -e 'const fs = require("fs"), f = "server/data/publisher.json", d = JSON.parse(fs.readFileSync(f)); d.updates.keys = [fs.readFileSync(process.argv[1], "utf8").trim()]; fs.writeFileSync(f, JSON.stringify(d, null, 2)); fs.writeFileSync(process.argv[2], JSON.stringify(d))' "$env:RUNNER_TEMP/smoke.key.pub" "$env:RUNNER_TEMP/smoke-publisher.json"
+          node scripts/publisher.mjs
+          node scripts/desktop-version.mjs 0.0.9 --config "$env:RUNNER_TEMP/older.json"
+          # The folder comes from the cache, and may have the installer of another version in it
+          $nsis = "desktop/target/$env:TARGET/release/bundle/nsis"
+          Remove-Item -Recurse -Force $nsis -ErrorAction SilentlyContinue
+          Push-Location desktop/shell/src-tauri
+          cargo tauri build --bundles nsis --target $env:TARGET --config "$env:RUNNER_TEMP/older.json" -- --locked
+          Pop-Location
+          Move-Item "$nsis/*.exe" "$env:RUNNER_TEMP/older-setup.exe"
+          Remove-Item -Recurse -Force $nsis
+          git checkout -- server/data/publisher.json desktop/shell/src-tauri/tauri.conf.json
+          git status --short
+
+      - name: Build the unsigned NSIS installer
+        working-directory: desktop/shell/src-tauri
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          node ../../../scripts/desktop-version.mjs --config "$env:RUNNER_TEMP/version.json" --env $env:GITHUB_ENV
+          cargo tauri build --bundles nsis --target $env:TARGET --config "$env:RUNNER_TEMP/version.json" -- --locked
+          Get-ChildItem "../../target/$env:TARGET/release/bundle/nsis"
+
+      # What failed for a user: the session host goes on running after the window is closed,
+      # and an update over it stopped at "Error opening file for writing: ghostdev-host.exe".
+      # Then it stopped the host, and the sessions with it. Now they go on.
+      - name: Install, then install again over a running session host, then uninstall
+        working-directory: ${{ github.workspace }}
+        run: |
+          function Fail($m) { Write-Host "::error::$m"; exit 1 }
+          $setup = (Get-ChildItem "desktop/target/$env:TARGET/release/bundle/nsis/*.exe" | Select-Object -First 1).FullName
+          $dir = Join-Path $env:LOCALAPPDATA "ghostdev"
+          function Setup { $p = Start-Process -FilePath $setup -ArgumentList "/S" -PassThru -Wait; if ($p.ExitCode -ne 0) { Fail "the installer exited with code $($p.ExitCode)" } }
+          function Running { @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase) }) }
+
+          Setup
+          $hostExe = Join-Path $dir "ghostdev-host.exe"
+          foreach ($f in "ghostdev-host.exe", "uninstall.exe") {
+            if (-not (Test-Path (Join-Path $dir $f))) { Fail "$f is not in $dir after the first install" }
+          }
+
+          $state = Join-Path $env:RUNNER_TEMP "installed-host"
+          New-Item -ItemType Directory -Force $state | Out-Null
+          $running = Start-Process -FilePath $hostExe -ArgumentList "--state-dir", $state, "--idle-exit", "0" -PassThru -WindowStyle Hidden
+          $deadline = (Get-Date).AddSeconds(30)
+          while (-not (Test-Path (Join-Path $state "host.json"))) {
+            if ($running.HasExited) { Fail "the installed ghostdev-host exited with code $($running.ExitCode)" }
+            if ((Get-Date) -gt $deadline) { Fail "the installed ghostdev-host wrote no host.json within 30 seconds" }
+            Start-Sleep -Milliseconds 200
+          }
+          # Somebody else's Node, which the installer must leave alone.
+          $other = Start-Process -FilePath "node" -ArgumentList "-e", "setTimeout(()=>{},600000)" -PassThru -WindowStyle Hidden
+          $before = (Get-Item $hostExe).LastWriteTimeUtc
+          Start-Sleep -Seconds 2
+
+          Setup
+          if ($running.WaitForExit(3000)) { Fail "the second install ended the session host, and the sessions with it" }
+          if (-not (Test-Path $hostExe)) { Fail "the second install left no ghostdev-host.exe" }
+          $aside = @(Get-ChildItem $dir -Filter "ghostdev-host.replaced-*.exe")
+          if ($aside.Count -ne 1) { Fail "one ghostdev-host was to be moved aside, not $($aside.Count): $((Get-ChildItem $dir).Name -join ', ')" }
+          if ($other.HasExited) { Fail "the installer stopped a Node that is not ours" }
+          if ((Get-Item $hostExe).LastWriteTimeUtc -eq $before) { Write-Host "note: ghostdev-host.exe kept its time stamp" }
+          Write-Host "ok: installed over a running session host, which goes on"
+
+          $un = Start-Process -FilePath (Join-Path $dir "uninstall.exe") -ArgumentList "/S" -PassThru -Wait
+          if ($un.ExitCode -ne 0) { Fail "the uninstaller exited with code $($un.ExitCode)" }
+          # The uninstaller copies itself and goes on from there: give it a moment.
+          $deadline = (Get-Date).AddSeconds(60)
+          while ((Test-Path $hostExe) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+          if (Test-Path $hostExe) { Fail "ghostdev-host.exe is still there after uninstalling over a running session host" }
+          if (-not $running.WaitForExit(5000)) { Fail "the session host was still running after the uninstall" }
+          if ((Running).Count) { Fail "programs of the install folder still run: $((Running).Name -join ', ')" }
+          if (Get-ChildItem $dir -Filter "*.replaced-*.exe" -ErrorAction SilentlyContinue) { Fail "what was moved aside is still there after the uninstall" }
+          if ($other.HasExited) { Fail "the uninstaller stopped a Node that is not ours" }
+          Stop-Process -Id $other.Id -Force
+          Write-Host "ok: uninstalled over a running session host"
+
+      # The older version, with the choices of a user and a session that runs, and this one over it
+      # as the updater runs it; then the older one again, which is refused unless asked for.
+      - name: This version over an older one, with a session running
+        timeout-minutes: 12
+        working-directory: ${{ github.workspace }}
+        run: |
+          $setup = (Get-ChildItem "desktop/target/$env:TARGET/release/bundle/nsis/*.exe" | Select-Object -First 1).FullName
+          node desktop/shell/smoke/windows-update.js installer "$env:RUNNER_TEMP/older-setup.exe" $setup $env:GHOSTDEV_VERSION
+
+      # The installer and the uninstaller with their windows, button by button, in English and
+      # Spanish (the other two languages and 150 % and 200 %: the first pages); then ghostdev as
+      # the last page opens it. Fails when a page does not come or something is not installed.
+      # The pictures are kept either way: artifact installer-screens.
+      - name: Every page of the installer, with pictures
+        timeout-minutes: 20
+        working-directory: ${{ github.workspace }}
+        run: |
+          $setup = (Get-ChildItem "desktop/target/$env:TARGET/release/bundle/nsis/*.exe" | Select-Object -First 1).FullName
+          ./desktop/shell/smoke/installer.ps1 -Setup $setup -Out (Join-Path $env:RUNNER_TEMP "installer-screens")
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installer-screens
+          path: ${{ runner.temp }}/installer-screens
+          if-no-files-found: warn
+          retention-days: 14
+
+      # What a careful person compares an unsigned download with (desktop/README.md)
+      - name: Checksum of the installer
+        working-directory: desktop/target/${{ env.TARGET }}/release/bundle/nsis
+        run: |
+          Get-ChildItem *.exe | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content SHA256SUMS
+          Get-Content SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ghostdev-windows-x64-unsigned
+          path: |
+            desktop/target/${{ env.TARGET }}/release/bundle/nsis/*.exe
+            desktop/target/${{ env.TARGET }}/release/bundle/nsis/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+
+      # The whole way, as a user has it: the older version finds this one on an update server,
+      # fetches it, and "Update and restart" is pressed in its window. After the installer is
+      # kept: when only this fails, there is still an installer to look into it with.
+      - name: The older version updates itself to this one
+        id: self_update
+        timeout-minutes: 15
+        working-directory: ${{ github.workspace }}
+        env:
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: smoke
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content -Raw "$env:RUNNER_TEMP/smoke.key"
+          $from = Join-Path $env:RUNNER_TEMP "smoke-packages"
+          New-Item -ItemType Directory -Force $from | Out-Null
+          Copy-Item "desktop/target/$env:TARGET/release/bundle/nsis/*.exe" $from
+          $setup = (Get-ChildItem "$from/*.exe" | Select-Object -First 1).FullName
+          cargo tauri signer sign --app-version $env:GHOSTDEV_VERSION $setup | Out-Null
+          node scripts/publish-update.mjs --from $from --out "$env:RUNNER_TEMP/smoke-site" --version $env:GHOSTDEV_VERSION --keys "$env:RUNNER_TEMP/smoke-publisher.json" --require-signed
+          node desktop/shell/smoke/windows-update.js app "$env:RUNNER_TEMP/older-setup.exe" $setup $env:GHOSTDEV_VERSION "$env:RUNNER_TEMP/smoke-site"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-update-logs
+          path: ${{ runner.temp }}/update-logs
+          if-no-files-found: ignore
+          retention-days: 14
+
+  linux:
+    # The oldest Ubuntu there is a runner of: the packages need its glibc (2.35) or a newer one.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      TARGET: x86_64-unknown-linux-gnu
+      # https://nodejs.org/dist/v20.19.2/SHASUMS256.txt, line node-v20.19.2-linux-x64.tar.xz
+      NODE_LINUX_SHA256: cbe59620b21732313774df4428586f7222a84af29e556f848abf624ba41caf90
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config file patchelf rpm \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev \
+            libfuse2 xdg-utils xvfb xauth dbus dbus-x11 imagemagick fonts-dejavu-core
+
+      - name: Rust toolchain (desktop/rust-toolchain.toml)
+        run: |
+          rustup show
+          cargo --version
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/cargo-tauri
+            desktop/target
+          key: desktop-linux-22.04-${{ env.TAURI_CLI_VERSION }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml') }}
+
+      - name: Build the session host
+        run: cargo build --release --locked -p ghostdev-host
+
+      # Mode 755 is given, not kept: the packages take the files as they are here.
+      - name: Sidecars (the session host and the pinned Node runtime)
+        run: |
+          name="node-v$NODE_VERSION-linux-x64"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/node.tar.xz" "https://nodejs.org/dist/v$NODE_VERSION/$name.tar.xz"
+          echo "$NODE_LINUX_SHA256  $RUNNER_TEMP/node.tar.xz" | sha256sum --check
+          tar -xJf "$RUNNER_TEMP/node.tar.xz" -C "$RUNNER_TEMP" "$name/bin/node"
+          mkdir -p shell/src-tauri/binaries
+          install -m 755 "$RUNNER_TEMP/$name/bin/node" "shell/src-tauri/binaries/ghostdev-node-$TARGET"
+          install -m 755 target/release/ghostdev-host "shell/src-tauri/binaries/ghostdev-host-$TARGET"
+
+      - name: Lint and test, the window included
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo test --locked
+
+      - name: Tauri CLI
+        run: |
+          if ! cargo tauri --version 2>/dev/null | grep -qF "$TAURI_CLI_VERSION"; then
+            cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked --force
+          fi
+
+      - name: Note the commit for Settings, About
+        working-directory: ${{ github.workspace }}
+        run: node scripts/build-info.mjs
+
+      # The tools that make the AppImage are AppImages themselves; they are unpacked, not mounted.
+      # NO_STRIP: their strip does not know the sections of newer libraries.
+      - name: Build the packages
+        working-directory: desktop/shell/src-tauri
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          NO_STRIP: 'true'
+        run: |
+          rm -rf ../../target/release/bundle
+          node ../../../scripts/desktop-version.mjs --config "$RUNNER_TEMP/version.json" --env "$GITHUB_ENV"
+          version="$(node ../../../scripts/desktop-version.mjs)"
+          node ../../../scripts/linux-metadata.mjs "$version"
+          cargo tauri build --verbose --bundles deb,rpm,appimage --config "$RUNNER_TEMP/version.json" -- --locked
+          # dpkg and rpm put 0.1.0~preview.30 before 0.1.0; Tauri writes that for the rpm only.
+          node ../../../scripts/desktop-version.mjs --deb ../../target/release/bundle/deb/*.deb
+
+      - name: What is in the packages
+        run: |
+          mkdir -p "$RUNNER_TEMP/packages" "$RUNNER_TEMP/logs"
+          cp target/release/bundle/{deb/*.deb,rpm/*.rpm,appimage/*.AppImage} "$RUNNER_TEMP/packages/"
+          cd "$RUNNER_TEMP/packages"
+          chmod 755 ./*.AppImage
+          ls -l
+          dpkg-deb --info ./*.deb
+          rpm -qp --requires ./*.rpm
+          deb="$(dpkg-deb --field ./*.deb Version)" rpm="$(rpm -qp --queryformat '%{VERSION}' ./*.rpm)" wanted="$(sed 's/-/~/' <<<"$GHOSTDEV_VERSION")"
+          echo "versions: deb $deb, rpm $rpm"
+          [[ "$deb" == "$wanted" && "$rpm" == "$wanted" ]] || { echo "::error::the packages do not have version $wanted"; exit 1; }
+          dpkg --compare-versions "$deb" lt "${GHOSTDEV_VERSION%%-*}" || [[ "$GHOSTDEV_VERSION" != *-* ]]
+          (cd "$RUNNER_TEMP" && packages/*.AppImage --appimage-extract >/dev/null)
+          for list in "$(dpkg-deb --contents ./*.deb)" "$(rpm -qplv ./*.rpm)"; do
+            for file in ghostdev-desktop ghostdev-host ghostdev-node; do
+              grep -E "^-rwxr-xr-x.*[ /]usr/bin/$file\$" <<<"$list" || { echo "::error::/usr/bin/$file is missing or not executable"; exit 1; }
+            done
+          done
+          test -x "$RUNNER_TEMP/squashfs-root/usr/bin/ghostdev-node"
+          # What menus and software centres read, in each of the three.
+          for list in "$(dpkg-deb --contents ./*.deb)" "$(rpm -qplv ./*.rpm)" "$(cd "$RUNNER_TEMP/squashfs-root" && find . -type f)"; do
+            for file in applications/ghostdev.desktop metainfo/dev.ghostdev.desktop.metainfo.xml icons/hicolor/scalable/apps/ghostdev-desktop.svg \
+              icons/hicolor/{16x16,22x22,24x24,32x32,48x48,64x64,128x128,192x192,256x256,512x512}/apps/ghostdev-desktop.png; do
+              grep -qF "usr/share/$file" <<<"$list" || { echo "::error::usr/share/$file is missing"; exit 1; }
+            done
+          done
+          sha256sum ./* | tee "$RUNNER_TEMP/logs/SHA256SUMS"
+
+      - name: Install the .deb
+        run: |
+          sudo apt-get install -y "$RUNNER_TEMP"/packages/*.deb
+          cat /usr/share/applications/*ghostdev*.desktop
+
+      # The validators of a current distribution: the ones of this runner are of 2022.
+      - name: The menu entry and the AppStream entry
+        run: |
+          node ../scripts/linux-metadata.mjs --check "$GHOSTDEV_VERSION"
+          mkdir -p "$RUNNER_TEMP/entries"
+          cp /usr/share/applications/ghostdev.desktop /usr/share/metainfo/dev.ghostdev.desktop.metainfo.xml "$RUNNER_TEMP/entries/"
+          grep -E '^(Name|GenericName|Comment|Keywords)' "$RUNNER_TEMP/entries/ghostdev.desktop"
+          docker run --rm -v "$RUNNER_TEMP/entries:/e:ro" ubuntu:24.04 sh -ec '
+            apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends desktop-file-utils appstream >/dev/null
+            desktop-file-validate /e/ghostdev.desktop
+            appstreamcli validate --no-net --explain /e/dev.ghostdev.desktop.metainfo.xml'
+
+      # Supervisor, session host and Node server as the window starts them: a workspace, a shell
+      # and an agent, on the files of the packages.
+      - name: The stack, from the installed .deb
+        run: GHOSTDEV_TEST_BUNDLE=/usr/bin:/usr/lib/ghostdev cargo test --locked -p ghostdev-supervisor --test stack -- --test-threads=1
+
+      - name: The stack, from the AppImage
+        run: GHOSTDEV_TEST_BUNDLE="$RUNNER_TEMP/squashfs-root/usr/bin:$RUNNER_TEMP/squashfs-root/usr/lib/ghostdev" cargo test --locked -p ghostdev-supervisor --test stack -- --test-threads=1
+
+      # The application with its window, on a virtual screen (shell/smoke/linux.js says what this
+      # shows and what it does not). The AppImage is mounted, as on a desktop.
+      - name: The application, from the installed .deb
+        timeout-minutes: 8
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" node shell/smoke/linux.js "$RUNNER_TEMP/logs/deb" ghostdev-desktop
+
+      - name: The application, from the AppImage
+        timeout-minutes: 8
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" node shell/smoke/linux.js "$RUNNER_TEMP/logs/appimage" "$(ls "$RUNNER_TEMP"/packages/*.AppImage)"
+
+      # Only that the package manager finds every dependency and every library is there.
+      - name: Install in clean containers
+        run: |
+          check='for f in ghostdev-desktop ghostdev-host ghostdev-node; do if ldd /usr/bin/$f | grep "not found"; then exit 1; fi; done; ghostdev-node --version; ghostdev-host --version'
+          for image in debian:12 ubuntu:24.04; do
+            echo "== $image"
+            docker run --rm -v "$RUNNER_TEMP/packages:/p:ro" "$image" sh -ec "apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends /p/*.deb >/dev/null; $check"
+          done
+          echo "== fedora:latest"
+          docker run --rm -v "$RUNNER_TEMP/packages:/p:ro" fedora:latest sh -ec "dnf install -y -q /p/*.rpm >/dev/null; $check"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ghostdev-linux-x64-unsigned
+          path: ${{ runner.temp }}/packages/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-logs
+          path: ${{ runner.temp }}/logs
+          if-no-files-found: warn
+          retention-days: 14
+
+  # The Node server's test suite on Windows. Every server the tests boot runs on the session
+  # host (server/test/helpers/server-harness.js), with Git Bash as the shell of its terminals.
+  # Tests of the tmux backend and of POSIX behaviour are skipped by name, each with its
+  # reason; the summary step lists them and every failure.
+  server-tests:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check files out as they are in the repository
+        working-directory: ${{ runner.temp }}
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop/target
+          key: desktop-host-debug-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml') }}
+
+      - name: Build the session host (debug)
+        working-directory: desktop
+        run: cargo build --locked -p ghostdev-host
+
+      # The tests take some eight minutes (504 s measured). The first run then hung until the limit of the job: a
+      # program a test had started was still there and held the output open. Should that happen
+      # again, the step ends here and the summary below still runs.
+      - name: Server tests on the session host
+        timeout-minutes: 18
+        working-directory: server
+        env:
+          GHOSTDEV_HOST_BIN: ${{ github.workspace }}\desktop\target\debug\ghostdev-host.exe
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: |
+          git --version
+          node --version
+          $tap = Join-Path $env:RUNNER_TEMP "server-tests.tap"
+          node --test --test-timeout=180000 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=$tap
+          $code = $LASTEXITCODE
+          Write-Host "node --test exited with code $code"
+          exit $code
+
+      # The only place where real programs are installed: PowerShell 7, Git, Pi and Antigravity CLI from
+      # their makers, into a temporary folder. It needs their servers: a failure here with the cause
+      # "network" is theirs. The log has the addresses, checksums, commands and versions.
+      - name: Real programs installed by ghostdev
+        if: always()
+        timeout-minutes: 15
+        working-directory: server
+        env:
+          GHOSTDEV_HOST_BIN: ${{ github.workspace }}\desktop\target\debug\ghostdev-host.exe
+          GHOSTDEV_REAL_SOFTWARE: "1"
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: node --test --test-reporter=spec test/software-real.test.js
+
+      - name: Summary (failures and skipped tests)
+        if: always()
+        run: |
+          $tap = Join-Path $env:RUNNER_TEMP "server-tests.tap"
+          if (-not (Test-Path $tap)) { Write-Host "no TAP file: the tests did not start"; exit 0 }
+          $lines = Get-Content $tap
+          $failed = @($lines | Where-Object { $_ -match '^not ok ' -and $_ -notmatch ' # TODO' })
+          # Known open points on Windows (docs/qa/windows-server-tests.md): they run, and do not fail the job.
+          $open = @($lines | Where-Object { $_ -match ' # TODO' })
+          $skipped = @($lines | Where-Object { $_ -match '^ok .* # SKIP' })
+          Write-Host "---- totals ----"
+          $lines | Where-Object { $_ -match '^# (tests|pass|fail|cancelled|skipped|todo) ' } | Write-Host
+          Write-Host "---- failed: $($failed.Count) ----"
+          $failed | Write-Host
+          Write-Host "---- open on Windows (ok: works now, take the mark away): $($open.Count) ----"
+          $open | Write-Host
+          Write-Host "---- skipped: $($skipped.Count) ----"
+          $skipped | Write-Host
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: server-tests-windows-tap
+          path: ${{ runner.temp }}/server-tests.tap
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # What an update server hands out, of both systems. The signing key exists only as the secret of
+  # this repository, and only the step that signs sees it. Without the secret the folder is made
+  # all the same, unsigned, and ghostdev installs nothing of it by itself.
+  #
+  # When the only thing that failed is the older version updating itself, the folder is made too,
+  # so that it can be tried by hand without another hour of building. But it is not one to put on a
+  # server: the run stays red (release.yml takes no such run), the artifact is called
+  # ghostdev-updates-UNPROVEN, and its manifest offers the version to nobody (rollout 0).
+  updates:
+    needs: [windows, linux]
+    if: ${{ !cancelled() && needs.linux.result == 'success' && (needs.windows.result == 'success' || contains(fromJSON('["failure", "cancelled"]'), needs.windows.outputs.self_update)) }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      PROVEN: ${{ needs.windows.outputs.self_update == 'success' }}
+      SIGNED: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ghostdev-*-x64-unsigned
+          path: ${{ runner.temp }}/packages
+          merge-multiple: true
+
+      # The command line the linux job has just built or found
+      - uses: actions/cache/restore@v4
+        if: env.SIGNED == 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/cargo-tauri
+            desktop/target
+          key: desktop-linux-22.04-${{ env.TAURI_CLI_VERSION }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml') }}
+
+      - name: Tauri CLI
+        if: env.SIGNED == 'true'
+        working-directory: desktop
+        run: |
+          if ! cargo tauri --version 2>/dev/null | grep -qF "$TAURI_CLI_VERSION"; then
+            cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked --force
+          fi
+
+      - name: Sign the packages
+        if: env.SIGNED == 'true'
+        working-directory: desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          # A line break that was pasted with a secret is not part of it: the signer takes none.
+          TAURI_SIGNING_PRIVATE_KEY="$(tr -d '[:space:]' <<<"$TAURI_SIGNING_PRIVATE_KEY")"
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(printf %s "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD")"
+          version="$(node ../scripts/desktop-version.mjs)"
+          for file in "$RUNNER_TEMP"/packages/*{setup.exe,.AppImage,.deb,.rpm}; do
+            cargo tauri signer sign --app-version "$version" "$file" >/dev/null
+            echo "signed: $(basename "$file")"
+          done
+
+      - name: Lay out the update folder
+        run: |
+          [ "$SIGNED" = true ] || echo "::warning::there is no signing key (secret TAURI_SIGNING_PRIVATE_KEY): these updates are unsigned, and ghostdev will not install them by itself. See docs/desktop-updates.md"
+          node scripts/publish-update.mjs --from "$RUNNER_TEMP/packages" --out "$RUNNER_TEMP/updates" $([ "$SIGNED" = true ] && echo --require-signed) $([ "$PROVEN" = true ] || echo --rollout 0)
+          if [ "$PROVEN" != true ]; then
+            echo "::warning::the older version did not update itself to this one: ghostdev-updates-UNPROVEN is for trying by hand, not for the update server"
+            echo "In the run that made this folder, an older ghostdev did not update itself to this version on Windows ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Do not put it on the update server. Its manifest offers the version to 0 %." > "$RUNNER_TEMP/updates/UNPROVEN.txt"
+          fi
+          find "$RUNNER_TEMP/updates" -type f | sort
+          cat "$RUNNER_TEMP"/updates/*/latest.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PROVEN == 'true' && 'ghostdev-updates' || 'ghostdev-updates-UNPROVEN' }}
+          path: ${{ runner.temp }}/updates
+          if-no-files-found: error
+          retention-days: 30

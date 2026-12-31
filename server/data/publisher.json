@@ -1,0 +1,30 @@
+{
+  "product": "ghostdev",
+  "summary": "Terminals and coding agents in one window",
+  "description": "Runs coding agents and shells side by side, each task in its own git worktree. The sessions keep running when the window is closed.",
+  "publisher": "ghostdev",
+  "legalName": null,
+  "copyrightYear": "2026",
+  "website": null,
+  "supportUrl": null,
+  "supportEmail": null,
+  "securityUrl": null,
+  "securityEmail": null,
+  "repository": "https://github.com/hacktheghost/ghostdev",
+  "signed": false,
+  "updates": {
+    "url": "https://updates.pincheghost.com",
+    "keys": [
+      "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgwRkRGMTk1NTFFQkJDMTgKUldRWXZPdFJsZkg5Z01SVUp5N01mNElCb1FDczBTdnFRN3lXNmNpMVYzaHI2WVlKU3Z0VzRCbDcK",
+      "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFFNDI3RDJBMDcxMTZDODEKUldTQmJCRUhLbjFDSGkxN3FvZVdMV2hWMXFobmdraVVJNVBQLzhqbzNERGNYUys0TmxiZGdha0EK"
+    ]
+  },
+  "terms": {
+    "published": false,
+    "url": null
+  },
+  "privacy": {
+    "published": false,
+    "url": null
+  }
+}
