@@ -46,6 +46,20 @@ const crewShown = ({ id, name, description, projects, members, limits, approveSp
   id, name, description, projects: projects === 'all' ? 'all' : projects.filter(view.project), limits, approveSpawns, paused, createdAt, updatedAt,
   members: members.map((m) => ({ id: m.id, name: m.name, role: m.role, avatar: m.avatar, lead: m.lead, canSpawn: m.canSpawn }))
 });
+// A company, for somebody all of its projects are shared with: what it is after and what it did.
+// How much of each AI service is used is about the Owner's accounts, and what the Owner told the chief is theirs.
+const brakeShown = (b) => (/^usage\./.test(b.code) ? { code: 'usage', params: {}, message: 'the usage limits of the owner', at: b.at, until: b.until } : b);
+const brakesShown = (l) => (l || []).map(brakeShown);
+const reportShown = (r) => r && Object.assign({}, r, { spend: Object.assign({}, r.spend, { usage: [], before: [], costUsd: null }), waiting: r.waiting.map((i) => Object.assign({}, i, { brakes: brakesShown(i.brakes) })) });
+const cycleShown = (c) => c && Object.assign({}, c, {
+  brakes: brakesShown(c.brakes), heldBy: brakesShown(c.heldBy), saw: c.saw && Object.assign({}, c.saw, { usage: [] }), report: reportShown(c.report),
+  items: c.items.map((i) => Object.assign({}, i, { hold: brakesShown(i.hold) }))
+});
+const companyShown = (c) => Object.assign({}, c, {
+  notes: [], ceilings: null, budget: Object.assign({}, c.budget, { meters: [] }), cycle: cycleShown(c.cycle),
+  reports: { last: reportShown(c.reports.last), digest: reportShown(c.reports.digest) }
+});
+const cyclesShown = (answer) => ({ cycles: answer.cycles.map(cycleShown), digests: answer.digests.map(reportShown) });
 // Share links open an artifact to anybody who has them: they are the Owner's to give.
 const artifactsShown = (answer, view) => Object.assign({}, answer, {
   artifacts: answer.artifacts.filter((a) => view.ws(a.workspaceId)).map((a) => Object.assign({}, a, { links: [] })),
@@ -80,7 +94,9 @@ const VIEWER = {
   'GET /db': { ...ws, only: databasesShown }, 'POST /db/tables': inBody, 'POST /db/table': inBody, 'POST /db/rows': inBody, // these read
   'GET /crews': { open: true, ...list((c, view) => view.crew(c.id), crewShown) }, 'GET /crews/get': { q: { id: 'crew' }, only: crewShown },
   'GET /crews/roles': { open: true }, 'GET /crews/templates': { open: true }, // the same on every server
-  'GET /crews/missions': { open: true, ...list((m, view) => view.project(m.project)) }, 'GET /crews/missions/get': mission, 'GET /crews/missions/activity': mission
+  'GET /crews/missions': { open: true, ...list((m, view) => view.project(m.project)) }, 'GET /crews/missions/get': mission, 'GET /crews/missions/activity': mission,
+  'GET /companies': { open: true, ...list((c, view) => view.company(c.id), companyShown) },
+  'GET /companies/get': { q: { id: 'company' }, only: companyShown }, 'GET /companies/cycles': { q: { id: 'company' }, only: cyclesShown }
 };
 
 const EDITOR = {
@@ -147,6 +163,10 @@ GET /fanout GET /fanout/get POST /fanout/create POST /fanout/pick POST /fanout/r
 POST /messages/read POST /pastes/remove
 GET /crews/roster POST /crews/create POST /crews/update POST /crews/delete POST /crews/assign
 POST /crews/missions/stop POST /crews/missions/resume POST /crews/missions/remove
+GET /companies/templates GET /companies/report POST /companies/preview-rhythm
+POST /companies/create POST /companies/setup POST /companies/update POST /companies/delete
+POST /companies/pause POST /companies/resume POST /companies/kill POST /companies/cycle POST /companies/plan/decide POST /companies/message
+POST /companies/objectives/save POST /companies/objectives/remove
 GET /crews/requests POST /crews/requests/approve POST /crews/requests/deny
 GET /push/key POST /push/subscribe POST /push/unsubscribe POST /push/test
 GET /relay POST /relay/pair POST /relay/pair/cancel POST /relay/revoke POST /relay/rotate
@@ -193,10 +213,12 @@ const EVENTS = {
   database: (data, view) => (view.project(String(data.scope).replace(/^p:/, '')) ? data : undefined),
   crew: (data, view) => (view.crew(data.id) ? crewShown(data, view) : undefined),
   'crew-removed': (data) => ({ id: data.id }),
+  company: (data, view) => (view.company(data.id) ? companyShown(data) : undefined),
+  'company-removed': (data) => ({ id: data.id }),
   mission: about('project', 'project'), 'mission-removed': about('project', 'named'), 'mission-activity': about('mission', 'mission')
 };
 // What only the module that keeps them can place: provide(kind, fn(value, view) -> shared?).
-const KINDS = ['task', 'mission', 'crew', 'artifact', 'upload', 'drop', 'request', 'offer'];
+const KINDS = ['task', 'mission', 'crew', 'company', 'artifact', 'upload', 'drop', 'request', 'offer'];
 
 // parts: { cfg, projects, workspaces }. person: { user, role, projects } from auth.js.
 function createAccess({ cfg, projects, workspaces }) {

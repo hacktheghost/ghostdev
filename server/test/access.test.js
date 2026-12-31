@@ -87,6 +87,7 @@ async function everything(project, w, s) {
   made.crew = (await need(owner.post('/crews/create', { name: `Crew of ${project.name}`, projects: [project.id], members: [{ name: 'lead', role: 'lead', agent: 'fake', lead: true, instructions: 'what only the owner reads' }] }))).id;
   const mission = await need(owner.post('/crews/assign', { crew: made.crew, project: project.id, title: `Mission of ${project.name}`, body: 'Say hello.' }));
   made.mission = mission.id;
+  made.company = (await need(owner.post('/companies/create', { name: `Company of ${project.name}`, projects: [project.id], chief: { crew: made.crew }, departments: [{ crew: made.crew, name: 'All', remit: 'everything' }] }))).id;
   await waitFor(async () => (await owner.get('/workspaces')).json.some((x) => x.id === mission.lead && x.status === 'ready'), { what: 'the lead' });
   return made;
 }

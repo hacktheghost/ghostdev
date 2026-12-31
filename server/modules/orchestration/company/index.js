@@ -472,8 +472,9 @@ function createCompanies(ctx, options = {}) {
         else Object.assign(i, { state: 'failed', note: clip(e.message, 300) });
         continue;
       }
+      const killed = i.state !== 'starting'; // the kill switch, meanwhile
       begun(c, i, started.id);
-      if (c.killedAt && c.killedAt >= cyc.at) await missions.kill(missions.peek(started.id));
+      if (killed) await missions.kill(missions.peek(started.id));
       persist();
     }
     if (changed) {
@@ -842,7 +843,7 @@ function createCompanies(ctx, options = {}) {
   function tidy() {
     for (const c of companies.values()) {
       for (const cyc of entries(c)) {
-        if (!cyc.ws || cyc.tidied || cyc.status !== 'closed' || now() - cyc.closedAt < tidyMs) continue;
+        if (!cyc.ws || cyc.tidied || LIVE.includes(cyc.status) || now() - cyc.closedAt < tidyMs) continue;
         cyc.tidied = true;
         persist();
         const ws = app.workspaces.get(cyc.ws);
@@ -853,6 +854,14 @@ function createCompanies(ctx, options = {}) {
 
   function reconcile() {
     for (const c of companies.values()) {
+      for (const old of entries(c)) {
+        if (LIVE.includes(old.status)) continue;
+        for (const i of old.items.filter((x) => x.state === 'starting')) {
+          const m = ofCompany(c).find((x) => x.company.item === i.id && x.lead);
+          if (m) begun(c, i, m.id);
+          else Object.assign(i, { state: 'dropped', note: 'the server stopped before it started' });
+        }
+      }
       const cyc = current(c);
       if (!cyc) continue;
       const started = (match) => ofCompany(c).find((m) => m.company.cycle === cyc.id && m.lead && match(m.company));

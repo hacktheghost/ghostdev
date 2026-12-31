@@ -8,6 +8,7 @@ const { createActivity } = require('./activity');
 const { createMissions } = require('./missions');
 const { createDispatch } = require('./dispatch');
 const { createPresence } = require('./presence');
+const { createCompanySystem } = require('./company/api');
 
 const BODY = 64 * 1024;
 const CREW_BODY = 512 * 1024; // twelve members with long instructions
@@ -16,10 +17,11 @@ const CREW_BODY = 512 * 1024; // twelve members with long instructions
 function createCrewSystem({ app, board, messages, valid }) {
   const roles = createRoles();
   const activity = createActivity(app);
-  let missions = null, dispatch = null, presence = null;
+  let missions = null, dispatch = null, presence = null, companies = null;
   const crews = createCrews({
     app, roles,
     busy: (crew) => missions.busy(crew),
+    usedBy: (crew) => companies.uses(crew),
     changed: () => { if (dispatch) dispatch.kick(); }
   });
   missions = createMissions({ app, board, messages, crews, roles, activity, valid });
@@ -31,7 +33,12 @@ function createCrewSystem({ app, board, messages, valid }) {
     logState: (ws, facts) => missions.logState(ws, facts),
     logTool: (ws, tool) => missions.logTool(ws, tool)
   });
-  Object.assign(missions.parts, { dispatch, presence });
+  companies = createCompanySystem({
+    app, crews, missions, messages, roles,
+    conclude: (ws, text) => dispatch.conclude(ws, text),
+    kickQueue: () => dispatch.kick()
+  });
+  Object.assign(missions.parts, { dispatch, presence, company: companies.forMissions });
 
   const { HttpError } = app;
   const route = (method, path, handler) => app.route(method, path, coded(HttpError, handler));
@@ -79,7 +86,7 @@ function createCrewSystem({ app, board, messages, valid }) {
   post('/crews/create', crews.create, CREW_BODY);
   post('/crews/update', crews.update, CREW_BODY);
   post('/crews/delete', crews.remove);
-  post('/crews/assign', missions.assign);
+  post('/crews/assign', (body) => missions.assign(body));
 
   get('/crews/missions', (query) => fresh(() => missions.list({ crew: query.get('crew'), project: query.get('project') })));
   get('/crews/missions/get', (query) => {
@@ -210,6 +217,7 @@ function createCrewSystem({ app, board, messages, valid }) {
       missions.reconcile();
       presence.kick();
       dispatch.kick();
+      companies.start();
     },
     context,
     // A member of the caller's mission by name -> workspace id, or null.

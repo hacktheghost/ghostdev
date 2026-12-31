@@ -467,6 +467,8 @@ function createDispatch(ctx) {
       return { m, entry, crew, task, open };
     };
     let now = pick();
+    // The chief of a company ends its cycle: it changed no files, so no checks are run for it.
+    if (!now.stopped && now.m.company && now.m.company.chief && now.task.id === now.m.rootTask) return conclude(workspaceId, text);
     if (now.stopped) {
       // The summary of where the work stood; no task is finished by it.
       const { m, entry } = now;
@@ -507,6 +509,17 @@ function createDispatch(ctx) {
     };
   }
 
+  // Finish the mission of `workspaceId` with `text` as its result, as it stands.
+  function conclude(workspaceId, text) {
+    const { m, entry } = locate(workspaceId);
+    const task = board.find(m.rootTask, m.project);
+    if (task.status === 'todo') board.claim(workspaceId, { id: task.id }, m.project);
+    entry.summary = clip(text, 500);
+    const done = board.complete(workspaceId, { id: task.id, result: text }, m.project);
+    missions.touch(m);
+    return { task: { id: done.id, title: done.title, status: done.status }, to: 'the user', missionDone: m.status === 'done', remaining: [] };
+  }
+
   // One message to everyone else on the mission.
   function say(workspaceId, input) {
     const { m } = locate(workspaceId);
@@ -521,7 +534,7 @@ function createDispatch(ctx) {
   }
 
   return {
-    liveAgents, locate, resolve, specOf, canSpawn, request, restart, pump, kick, approve, deny, finished, receiver, report, say,
+    liveAgents, locate, resolve, specOf, canSpawn, request, restart, pump, kick, approve, deny, finished, receiver, report, conclude, say,
     stop() {
       stopped = true;
       clearTimeout(soon);
