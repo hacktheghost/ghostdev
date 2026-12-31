@@ -40,7 +40,7 @@ const { createGuard } = require('./guard');
 const { createReveal } = require('./reveal');
 const { registerCore, registerFiles } = require('./routes');
 const { registerWork } = require('./routes-work');
-const { loadModules, createFlags, createNeeds } = require('./modules');
+const { loadModules, createFlags, createNeeds, createUnattended } = require('./modules');
 const { createAgentAuth } = require('./agent-access');
 const { isBlockedAddress } = require('./fetchurl');
 const { createAuth } = require('./auth');
@@ -77,6 +77,7 @@ function createApp(cfg, version, options = {}) {
   const keepStopped = createFlags();
   const keepAwake = createFlags();
   const inUse = createFlags(); // workspaces something still works on, whatever their agent does
+  const unattended = createUnattended(); // workspaces of crews and automations
   const needsUser = createNeeds(() => { sessions.refresh(); poke(); }); // sessions waiting for files (modules/files-drop.js)
   const quietFinish = (name, workspaceId) => watching.has(name) || quietTurns.of(workspaceId);
   const git = createGit(cfg);
@@ -207,7 +208,15 @@ function createApp(cfg, version, options = {}) {
     const model = (record.usage && record.usage.model) || (seen && seen.model) || record.model;
     return models.quota(record.agent, model, { account: record.account || 'default' });
   };
-  const sessions = createSessions({ observe: (list) => restore.observe(list), closing: (name) => restore.closing(name), quitOf: (id) => trait(id, 'quit'), tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish, handedOver: succeeded.of, needsUser: needsUser.of, frozenOf: guard.frozen, closed: guard.closed,
+  const sessions = createSessions({ observe: (list) => restore.observe(list), closing: (name) => restore.closing(name), quitOf: (id) => trait(id, 'quit'), tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed: poke, quietFinish, handedOver: succeeded.of, needsUser: needsUser.of,
+    // Only for the agent of a model provider: the notices that are known are about those.
+    unattended: (record) => providers.has(record.agent) && unattended.of(record.workspaceId, record.session),
+    noticeAnswered(record, notice) {
+      const ws = workspaces.get(record.workspaceId);
+      notices.add({ level: 'info', workspaceId: ws ? ws.id : null, session: record.session, title: ws ? ws.name : record.session,
+        body: `Continued past a notice of its CLI: ${notice.detail}`, state: 'busy', code: 'session.noticeAnswered', params: { detail: notice.detail, id: notice.id } });
+    },
+    frozenOf: guard.frozen, closed: guard.closed,
     agentLogs, screenOf: (id) => trait(id, 'screen'), onPrompt: hooks.turnStarted, limitOf,
     // A Qwen session stopped on a quota sentence: its usage view marks the limit reached.
     onLimit: (record, text) => { const def = agents.get(record.agent); const base = def && agents.traits.family(def); if (base && base.id === 'qwen' && !def.modelProvider) qwenUsage.hit(text, record.model); } });
@@ -234,7 +243,7 @@ function createApp(cfg, version, options = {}) {
   const sharedTty = registerSharedTty(router.route, { cfg, auth, access, sessions, terminal: tmux, upgrades, now: options.authNow });
   const modules = loadModules(options.modulesDir || P.join(__dirname, '..', 'modules'),
     { router, cfg, store, events, workspaces, projects, sessions, resolvePath, agents, launcher, models, usage, gitStats, notices, hooks, hookSettings, providers, terminal: tmux, inspector, guard,
-      quietFinish: quietTurns, succeeded, keepStopped, keepAwake, inUse, watching, restore, needsUser, auth, access, upgrades, reveal, front: () => front, agentAuth: createAgentAuth({ launches, workspaces }) });
+      quietFinish: quietTurns, succeeded, keepStopped, keepAwake, inUse, watching, restore, needsUser, unattended, auth, access, upgrades, reveal, front: () => front, agentAuth: createAgentAuth({ launches, workspaces }) });
 
   let stopping = null;
   let later = null;

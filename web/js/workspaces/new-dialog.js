@@ -289,7 +289,7 @@ export function openNewWorkspace(preset = {}, error = null) {
   });
   kindRadios.forEach((r) => r.addEventListener('change', syncKind));
   agent.addEventListener('change', () => { state.agent = agent.value; syncAgent(); });
-  permission.addEventListener('change', () => { state.permission = permission.value; permissionNote.hidden = permission.value !== 'yolo'; });
+  permission.addEventListener('change', () => { state.permission = permission.value; permissionNote.hidden = permission.value !== 'yolo'; models.tell(); });
   model.addEventListener('input', syncLimit);
   name.addEventListener('input', () => { if (!branchEdited) branch.value = branchSlug(name.value); });
   branch.addEventListener('input', () => { branchEdited = branch.value !== '' && branch.value !== branchSlug(name.value); });

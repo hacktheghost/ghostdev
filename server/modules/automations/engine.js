@@ -177,6 +177,8 @@ function createEngine(app, options = {}) {
     persistSpawned();
   }
 
+  app.unattended.add((workspaceId, session) => inplace.has(session) || !!fromAutomation(workspaceId));
+
   function fromAutomation(workspaceId) {
     let id = workspaceId;
     for (let depth = 0; id && depth < 32; depth++) {

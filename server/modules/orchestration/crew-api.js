@@ -202,6 +202,7 @@ function createCrewSystem({ app, board, messages, valid }) {
   // After a reboot the agents of a finished or stopped mission stay stopped.
   app.keepStopped.add((workspaceId) => missions.settled(workspaceId));
   app.keepAwake.add((workspaceId) => missions.engaged(workspaceId));
+  app.unattended.add((workspaceId) => missions.tracked().has(workspaceId));
 
   // ---- what happens elsewhere ------------------------------------------------
 

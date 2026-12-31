@@ -15,6 +15,7 @@ const { createAccountKeys } = require('../account-keys');
 const { protect } = require('../paths');
 const { logLimited } = require('../util');
 const { PRESETS, presetOf, cleanProvider, ID_RE } = require('./catalog');
+const { autoModeOf } = require('./auto-mode');
 const { DRIVERS, driversFor, SECRETS, modelIn } = require('./drivers');
 const { createLedger, report, byDay, csv } = require('./ledger');
 const { createMeter } = require('./meter');
@@ -75,13 +76,17 @@ function createProviders({ cfg, store, events, notices, launches, workspaces, ag
 
   const seesImages = (p) => { const known = p.models.map((m) => m.vision); return known.includes(true) ? true : known.every((v) => v === false) ? false : null; };
 
+  const autoOf = (p) => autoModeOf(driverOf(p), presetFor(p), p, now());
+  const editsOnly = (p) => { const auto = autoOf(p); return !!auto && !auto.real; };
+
   // What of the CLI does not work, or works otherwise, with this endpoint: said before starting.
   function notesOf(p, driver) {
     const codes = presetFor(p).limits.filter((c) => driver === 'claude' || !['mcpServers', 'cacheControl', 'toolChoice'].includes(c));
     const blind = p.models.filter((m) => m.vision === false).map((m) => m.name);
     return codes.filter((c) => c !== 'imagesByModel').map((code) => ({ code, params: {} }))
       .concat(blind.length ? [{ code: 'noImages', params: { models: blind.join(', ') } }] : [])
-      .concat(driver === 'qwen' ? [{ code: 'qwenMeter', params: {} }] : []);
+      .concat(driver === 'qwen' ? [{ code: 'qwenMeter', params: {} }] : [])
+      .concat(editsOnly(p) ? [{ code: autoOf(p).ended ? 'autoModeEnded' : 'autoMode', params: { date: new Date(autoOf(p).ends).toISOString().slice(0, 10) } }] : []);
   }
 
   // The definition agents.js starts, or null.
@@ -95,9 +100,10 @@ function createProviders({ cfg, store, events, notices, launches, workspaces, ag
     return Object.assign(rest, {
       id, name: p.name, builtin: false, provider: p.preset === 'other' ? id : p.preset, usage: null, modelList: null, account: null,
       features: Object.assign({}, base.features, { images: seesImages(p), imageGeneration: false }),
+      permissionModes: editsOnly(p) ? Object.assign({}, base.permissionModes, driver.editsOnly.modes) : base.permissionModes,
       modelSwitch: base.modelSwitch ? Object.assign({}, base.modelSwitch, { savesDefault: false }) : null,
       modelNames: Object.fromEntries(p.models.map((m) => [m.id, driver.modelArg(m)])),
-      modelProvider: { id, driver: driver.id, driverName: base.name, model: p.model, local: isFree(p), notes: notesOf(p, driver.id) }
+      modelProvider: { id, driver: driver.id, driverName: base.name, model: p.model, local: isFree(p), autoMode: autoOf(p), notes: notesOf(p, driver.id) }
     });
   }
 
@@ -115,7 +121,7 @@ function createProviders({ cfg, store, events, notices, launches, workspaces, ag
     const dir = home(id, driver.id);
     await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
     await driver.prepare(dir, Object.assign({}, launch, { provider: p }));
-    return { account: null, env: envFor(id, launch), settings: null };
+    return { account: null, env: envFor(id, launch), settings: editsOnly(p) ? structuredClone(driver.editsOnly.settings) : null };
   }
 
   // The launch folder of a running session holds its environment: a key that was replaced or
@@ -456,7 +462,7 @@ function createProviders({ cfg, store, events, notices, launches, workspaces, ag
       const price = isFree(p) ? 'runs on this machine, free' : m.price ? `${m.name} costs $${m.price.in} in / $${m.price.out} out per million tokens` : null;
       if (!price) return null;
       const left = [b.day, b.month].filter((x) => x.cap !== null).map((x) => x.cap - x.spent);
-      return { id, name: p.name, state: b.state, text: `${p.name} (${price}${p.peak ? `, ${p.peak.factor * 100}% of that off-peak` : ''}${left.length ? `; ${usd(Math.max(0, Math.min(...left)))} left under the user's cap` : ''}${m.vision === false ? '; cannot see images' : ''})` };
+      return { id, name: p.name, state: b.state, text: `${p.name} (${price}${p.peak ? `, ${p.peak.factor * 100}% of that off-peak` : ''}${left.length ? `; ${usd(Math.max(0, Math.min(...left)))} left under the user's cap` : ''}${m.vision === false ? '; cannot see images' : ''}${editsOnly(p) ? '; its "auto" mode edits without asking but waits for the user before commands' : ''})` };
     }).filter(Boolean);
   }
 

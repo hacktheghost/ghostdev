@@ -47,6 +47,7 @@ self.addEventListener('fetch', (event) => {
 const PUSH_LANGS = ['en', 'es', 'pt', 'fr'];
 const PUSH_TEXT = {
   'session.approval': ['Needs your approval', 'Necesita tu aprobación', 'Precisa da sua aprovação', 'Attend votre approbation'],
+  'session.notice': ['Shows a notice and waits for you', 'Muestra un aviso y te espera', 'Mostra um aviso e espera por você', 'Affiche un avis et vous attend'],
   'session.question': ['Has a question', 'Tiene una pregunta', 'Tem uma pergunta', 'A une question'],
   'session.error': ['Stopped with an error', 'Se detuvo con un error', 'Parou com um erro', 'S’est arrêté sur une erreur'],
   'session.finished': ['Finished', 'Terminó', 'Terminou', 'A terminé'],

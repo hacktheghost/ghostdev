@@ -143,6 +143,7 @@ export default {
   bgCredit: ['Image: {credit}', 'Imagen: {credit}', 'Imagem: {credit}', 'Image : {credit}'],
   inBackground: ['{n} in background', '{n} en segundo plano', '{n} em segundo plano', '{n} en arrière-plan'],
   st_input: ['{agent} is idle', '{agent} está inactivo', '{agent} está ocioso', '{agent} est inactif'],
+  st_notice: ['{agent} shows a notice and waits for you', '{agent} muestra un aviso y te espera', '{agent} mostra um aviso e espera por você', '{agent} affiche un avis et vous attend'],
   st_perms: ['{agent} is asking for permission', '{agent} pide permiso', '{agent} pede permissão', '{agent} demande une autorisation'],
   st_done: ['{agent} finished', '{agent} terminó', '{agent} terminou', '{agent} a terminé'],
   st_error: ['{agent} stopped with an error', '{agent} se detuvo con un error', '{agent} parou com um erro', '{agent} s’est arrêté sur une erreur'],

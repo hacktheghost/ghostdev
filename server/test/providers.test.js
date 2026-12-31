@@ -344,10 +344,10 @@ test('the agent of a provider: the CLI by the same definition, its own names and
     await providers.save({ preset: 'deepseek', key: KEY, api: { anthropic: 'http://127.0.0.1:1/anthropic', openai: 'http://127.0.0.1:1' } });
     const def = providers.agent('deepseek');
     const claude = require('../lib/agents').BUILTINS.find((d) => d.id === 'claude');
-    for (const key of ['command', 'permissionModes', 'resumeArgs', 'resumeSessionArgs', 'detect', 'chat']) assert.deepStrictEqual(def[key], claude[key], key);
+    for (const key of ['command', 'resumeArgs', 'resumeSessionArgs', 'detect', 'chat']) assert.deepStrictEqual(def[key], claude[key], key);
     assert.strictEqual(def.modelNames['deepseek-flash'], 'deepseek-flash[1m]');
     assert.strictEqual(def.modelSwitch.savesDefault, false);
-    assert.deepStrictEqual(def.modelProvider.notes.map((n) => n.code), ['mcpServers', 'cacheControl', 'toolChoice', 'noImages']);
+    assert.deepStrictEqual(def.modelProvider.notes.map((n) => n.code), ['mcpServers', 'cacheControl', 'toolChoice', 'noImages', 'autoMode']);
     assert.strictEqual(def.setup, undefined, 'nothing to install or sign in to under this name');
     await providers.save({ id: 'deepseek', driver: 'qwen' });
     assert.strictEqual(providers.agent('deepseek').command, 'qwen');
@@ -363,4 +363,40 @@ test('the agent of a provider: the CLI by the same definition, its own names and
     const line = providers.briefing()[0].text;
     assert.match(line, /^DeepSeek \(DeepSeek Flash costs \$0\.3 in \/ \$1\.2 out per million tokens, 50% of that off-peak; \$2\.00 left under the user's cap\)$/);
   } finally { providers.stop(); r.end(); }
+});
+
+test('auto mode away from Claude: accept edits, before and after Claude Code stops its own checks', async () => {
+  const r = rig();
+  const { providers } = r;
+  try {
+    await providers.save({ preset: 'deepseek', key: KEY, api: { anthropic: 'http://127.0.0.1:1/anthropic', openai: 'http://127.0.0.1:1' } });
+    const claude = require('../lib/agents').BUILTINS.find((d) => d.id === 'claude');
+    const note = () => providers.agent('deepseek').modelProvider.notes.find((n) => /^autoMode/.test(n.code));
+    const same = async () => {
+      const def = providers.agent('deepseek');
+      assert.deepStrictEqual(def.permissionModes, Object.assign({}, claude.permissionModes, { auto: ['--permission-mode', 'acceptEdits'] }));
+      assert.deepStrictEqual((await providers.forSession('deepseek', { trustedDir: null })).settings, { permissions: { disableAutoMode: 'disable' } });
+    };
+    assert.deepStrictEqual(claude.permissionModes.auto, ['--permission-mode', 'auto'], 'an account of Claude keeps its own');
+    assert.match(providers.briefing()[0].text, /; its "auto" mode edits without asking but waits for the user before commands\)$/, 'a lead hears it before it hands out work');
+    r.clock.at = utc('2027-02-16T17:59:59');
+    assert.deepStrictEqual(note(), { code: 'autoMode', params: { date: '2027-02-16' } });
+    assert.strictEqual(providers.agent('deepseek').modelProvider.autoMode.ended, false);
+    await same();
+    r.clock.at = utc('2027-02-16T18:00:00');
+    assert.deepStrictEqual(note(), { code: 'autoModeEnded', params: { date: '2027-02-16' } });
+    assert.strictEqual(providers.agent('deepseek').modelProvider.autoMode.ended, true);
+    await same();
+    // Qwen Code's `auto` only accepts edits: no model is asked, and nothing changes.
+    await providers.save({ id: 'deepseek', driver: 'qwen' });
+    assert.strictEqual(providers.agent('deepseek').modelProvider.autoMode, null);
+    assert.strictEqual((await providers.forSession('deepseek', { trustedDir: null })).settings, null);
+  } finally { providers.stop(); r.end(); }
+});
+
+test('auto mode: only a preset known to pass the check through, and only with Claude\'s models', () => {
+  const { autoModeOf } = require('../lib/providers/auto-mode');
+  const of = (serverChecks, ...ids) => autoModeOf('claude', { serverChecks }, { models: ids.map((id) => ({ id })) }, 0).real;
+  assert.deepStrictEqual([of(true, 'anthropic/claude-sonnet-5', 'claude-opus-5-5'), of(true, 'anthropic/claude-sonnet-5', 'z-ai/glm'), of(true, 'not-claude-like'), of(true), of(null, 'claude-opus-5-5'), of(false, 'claude-opus-5-5')], [true, false, false, false, false, false]);
+  assert.ok(PRESETS.every((p) => p.serverChecks !== true), 'none says so in its documentation as read');
 });

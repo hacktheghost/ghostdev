@@ -632,7 +632,7 @@ function renderWaiting(waiting) {
   const own = ghostStatus().workspaceId;
   const others = waiting.sessions.filter((s) => s.workspaceId !== own && s.waitingFor !== 'files'); // those have a card
   parts.waiting.hidden = !others.length;
-  const sig = others.map((s) => s.name + ':' + (s.asked ? 'q' : 'a')).join('|') + '#' + document.documentElement.lang;
+  const sig = others.map((s) => s.name + ':' + (s.notice ? 'n' : s.asked ? 'q' : 'a')).join('|') + '#' + document.documentElement.lang;
   if (parts.waiting.dataset.sig === sig) return;
   parts.waiting.dataset.sig = sig;
   const shown = others.slice(0, 3);
@@ -640,7 +640,7 @@ function renderWaiting(waiting) {
     h('h3', { class: 'gh-sub', text: t('ghost_waiting') }),
     h('ul', { class: 'gh-waitlist' }, shown.map((s) => h('li', {},
       h('span', { class: 'dot st-perms', 'aria-hidden': 'true' }),
-      h('span', { class: 'gh-waittext', text: t(s.asked ? 'ghost_waitQuestion' : 'ghost_waitApproval', { name: sessionLabel(s.name, s) }) }),
+      h('span', { class: 'gh-waittext', text: t(s.notice ? 'ghost_waitNotice' : s.asked ? 'ghost_waitQuestion' : 'ghost_waitApproval', { name: sessionLabel(s.name, s) }) }),
       h('button', { type: 'button', class: 'btn gh-mini', text: t('ghost_go'), onclick: () => goTo(s.name) })))),
     ...(others.length > shown.length ? [h('p', { class: 'muted gh-morewait', text: t('ghost_more', { n: others.length - shown.length }) })] : []));
 }

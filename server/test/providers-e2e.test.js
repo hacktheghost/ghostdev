@@ -88,7 +88,10 @@ test('a provider from the key to the bill', async (t) => {
       assert.strictEqual(env.ANTHROPIC_AUTH_TOKEN, KEY);
       assert.strictEqual(env.ANTHROPIC_API_KEY || '', '', 'the key of the server\'s own environment is not there');
       assert.strictEqual(env.CLAUDE_CONFIG_DIR, P.join(state, 'providers', 'deepseek', 'claude'));
-      assert.ok(argv.includes('--permission-mode') && argv[argv.indexOf('--permission-mode') + 1] === 'auto' && argv.includes('--settings'));
+      assert.ok(argv.includes('--permission-mode') && argv[argv.indexOf('--permission-mode') + 1] === 'acceptEdits' && argv.includes('--settings'));
+      const own = JSON.parse(fs.readFileSync(argv[argv.indexOf('--settings') + 1], 'utf8'));
+      assert.strictEqual(own.permissions.disableAutoMode, 'disable', 'and no way into auto mode from inside');
+      assert.ok(own.permissions.allow.length && own.hooks.Stop, 'beside what ghostdev puts there');
       assert.ok(!argv.join(' ').includes(KEY), 'never in the process list');
       hubOf(first.session, argv);
       const s = await spent(3); // the test, the answer, the subagent's
@@ -131,6 +134,46 @@ test('a provider from the key to the bill', async (t) => {
       const s = await spent(4);
       assert.ok(s.today.sessions.some((x) => x.id === own.session && x.requests === 1), JSON.stringify(s.today.sessions));
       await post('/providers/save', { id: 'deepseek', driver: null });
+    });
+
+    await t.test('a notice that stops its CLI: the session needs the user, with the words of it', async () => {
+      const seen = (name, what, ok) => waitFor(async () => { const s = (await app.get('/sessions')).find((x) => x.name === name); return s && ok(s) && s; }, { what, timeout: 30000 });
+      // In a turn, known or not: somebody is there, so it waits for them.
+      for (const [prompt, id, words] of [['notice-billing', 'claude.autoModeBilling', /^We're changing auto mode/], ['notice-other', null, /^The terms of this service change on Monday\./], ['notice-start', null, /^WARNING: running without permission checks/]]) {
+        const own = await start({ agent: 'deepseek', prompt });
+        const s = await seen(own.session, `the notice of ${prompt}`, (x) => x.notice);
+        assert.deepStrictEqual([s.state, s.attention, s.notice.id], ['perms', 'needs-you', id]);
+        assert.match(s.notice.text, words);
+        assert.match(s.detail, words);
+        await waitFor(async () => (await app.get('/notices')).some((n) => n.session === own.session && n.code === 'session.notice'), { what: 'the inbox' });
+        assert.ok((await app.get('/sessions')).find((x) => x.name === own.session).notice, 'nobody answered it');
+        await post('/sessions/send', { s: own.session, enter: true });
+        await seen(own.session, 'the end of the turn', (x) => !x.notice && x.state === 'input');
+        await post('/sessions/kill', { s: own.session });
+      }
+    });
+
+    await t.test('where nobody attends: a known notice is passed and told, any other still waits', async () => {
+      const run = async (prompt) => {
+        const saved = await post('/automations/save', { project: project.id, name: prompt, agent: 'deepseek', prompt, trigger: { type: 'schedule', cron: '0 0 1 1 *', tz: 'UTC' } });
+        assert.strictEqual(saved.status, 200, saved.text);
+        const r = await post('/automations/run', { id: saved.json.id });
+        assert.strictEqual(r.status, 200, r.text);
+        const ws = await waitFor(async () => (await app.get('/workspaces')).find((w) => w.name.startsWith(prompt) && w.status === 'ready' && w.sessions.length), { what: `the workspace of ${prompt}`, timeout: 30000 });
+        return ws.sessions[0];
+      };
+      const session = (name) => app.get('/sessions').then((l) => l.find((x) => x.name === name));
+      const known = await run('notice-billing');
+      if (Date.now() < require('../lib/providers/auto-mode').AUTO_MODE_ENDS) {
+        const told = await waitFor(async () => (await app.get('/notices')).find((n) => n.session === known && n.code === 'session.noticeAnswered'), { what: 'the answer in the inbox', timeout: 30000 });
+        assert.match(told.params.detail, /^We're changing auto mode/);
+        await waitFor(async () => { const s = await session(known); return s && !s.notice && s.state === 'input'; }, { what: 'the turn to go on', timeout: 30000 });
+      }
+      const other = await run('notice-other');
+      await waitFor(async () => { const s = await session(other); return s && s.notice; }, { what: 'the unknown notice', timeout: 30000 });
+      await new Promise((r) => setTimeout(r, 4000));
+      assert.ok((await session(other)).notice, 'it waits');
+      for (const s of [known, other]) await post('/sessions/kill', { s });
     });
 
     await t.test('at the cap no new session starts, and it says why', async () => {

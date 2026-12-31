@@ -177,11 +177,11 @@ export async function openHandoff(session, kind) {
     rule,
     alert);
   const sayRule = () => setText(rule, !review ? t('ag_sameFolder', { agent: from }) : t(permission.value === 'readonly' ? 'ag_reviewLocked' : 'ag_reviewOnly'));
-  permission.addEventListener('change', sayRule);
+  permission.addEventListener('change', () => { sayRule(); picker.tell(); });
   const syncLimit = () => showLimitWarning(limitNote, {
     agent: chosen, model: modelField.hidden ? '' : model.value, pick: (name) => { model.value = name; syncLimit(); model.focus(); },
   });
-  const picker = modelPicker(model, { agent: () => chosen, onPick: () => syncLimit() });
+  const picker = modelPicker(model, { agent: () => chosen, mode: () => permission.value, onPick: () => syncLimit() });
   modelField.append(picker.note);
 
   function sync() {

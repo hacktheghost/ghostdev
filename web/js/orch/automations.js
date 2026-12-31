@@ -222,7 +222,7 @@ function createEditor(automation, preset, done) {
   // Made at the first look: the field has to be in the form by then.
   let models = null;
   function syncAgent() {
-    models ||= modelPicker(model, { agent: () => agent.value });
+    models ||= modelPicker(model, { agent: () => agent.value, mode: () => permission.value });
     const def = store.data.agents.find((a) => a.id === agent.value);
     const modes = def?.permissionModes ? ['manual', 'auto', 'yolo'].filter((m) => m in def.permissionModes) : [];
     const value = permission.value || seed?.permission || '';
@@ -377,7 +377,7 @@ function createEditor(automation, preset, done) {
   syncType();
 
   agent.addEventListener('change', syncAgent);
-  permission.addEventListener('change', () => { yolo.hidden = permission.value !== 'yolo'; syncUntrusted(); });
+  permission.addEventListener('change', () => { yolo.hidden = permission.value !== 'yolo'; syncUntrusted(); models?.tell(); });
   type.addEventListener('change', () => { clearErrors(); syncType(); });
   eventOn.addEventListener('change', syncType);
   forgeOn.addEventListener('change', syncType);

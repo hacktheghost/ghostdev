@@ -6,6 +6,8 @@
 // GHOSTDEV_FAKE_LOG_DIR: <session>.cli.json there holds its arguments and every variable of its
 // environment that matters. A prompt "sub" also writes a subagent's answer, "exit" ends it with
 // the totals line of Claude Code, 50 tokens more than the answers (its background requests).
+// Screens that wait for ENTER: "notice-billing" in a turn is Claude Code's notice about auto mode,
+// "notice-other" one that nobody knows, and "notice-start" a warning before anything else.
 const fs = require('fs');
 const P = require('path');
 const http = require('http');
@@ -70,8 +72,24 @@ function answer(to, id, usage, text) {
   totals.inputTokens += usage.input_tokens; totals.outputTokens += usage.output_tokens; totals.cacheReadInputTokens += usage.cache_read_input_tokens; totals.cacheCreationInputTokens += usage.cache_creation_input_tokens || 0;
 }
 
-async function turn(prompt) {
+const NOTICES = {
+  'notice-billing': ["We're changing auto mode to no longer charge for classifier requests in Claude Code.\n  However, this session isn't eligible because your requests go through 127.0.0.1, which isn't\n  compatible with this update.\n\n  Auto mode works for now, and its classifier requests are billed as before. These classifier requests will\n  end by February 16, 2027.", 'enter to continue · esc to cancel'],
+  'notice-other': ['The terms of this service change on Monday.\n  By going on you accept them.', 'press enter to continue'],
+  'notice-start': ['WARNING: running without permission checks\n\n  By proceeding, you accept all responsibility.\n\n  ❯ No, exit\n    Yes, I accept', 'enter to confirm · esc to cancel']
+};
+// The notice named in the prompt, until a line comes in; a hook tells nobody about it.
+async function stop(prompt, names, next) {
+  const name = names.find((n) => prompt && prompt.includes(n));
+  if (!name) return;
+  process.stdout.write(`\n${'─'.repeat(60)}\n  ${NOTICES[name][0]}\n\n  ${NOTICES[name][1]}\n`);
+  await next();
+  process.stdout.write('\x1b[2J\x1b[H');
+}
+
+async function turn(prompt, next) {
   await hook('UserPromptSubmit', { prompt });
+  if (NAME === 'claude') await hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'npm test' } });
+  await stop(prompt, ['notice-billing', 'notice-other'], next);
   if (NAME === 'claude') {
     append(file, { type: 'user', uuid: crypto.randomUUID(), parentUuid: null, isSidechain: false, sessionId: conversation, cwd: process.cwd(), version: '2.1.358', timestamp: new Date().toISOString(), origin: { kind: 'human' }, message: { role: 'user', content: prompt } });
     const r = env.ANTHROPIC_BASE_URL && await post(`${env.ANTHROPIC_BASE_URL}/v1/messages`, { Authorization: `Bearer ${env.ANTHROPIC_AUTH_TOKEN}` }, { model, max_tokens: 100, messages: [{ role: 'user', content: prompt }] });
@@ -99,14 +117,15 @@ async function main() {
   lines.on('line', (l) => { waiting.push(l); if (wake) wake(); });
   lines.on('close', () => { waiting.push(null); if (wake) wake(); });
   console.log(`${NAME} stand-in, model ${model}`);
-  await hook('SessionStart', { source: argv.includes('--resume') ? 'resume' : 'startup' });
+  const next = async () => { while (!waiting.length) await new Promise((r) => { wake = r; }); return waiting.shift(); };
   const values = new Set(argv.filter((a, i) => i && argv[i - 1].startsWith('--')));
   const first = argv.includes('--') ? argv[argv.indexOf('--') + 1] : flag('--prompt-interactive') || argv.filter((a) => !a.startsWith('--') && !values.has(a)).pop();
-  if (first) await turn(first);
+  await stop(first, ['notice-start'], next);
+  await hook('SessionStart', { source: argv.includes('--resume') ? 'resume' : 'startup' });
+  if (first) await turn(first, next);
   for (;;) {
     box();
-    while (!waiting.length) await new Promise((r) => { wake = r; });
-    const line = waiting.shift();
+    const line = await next();
     process.stdout.write('\x1b[J');
     if (line === null) return;
     const change = /\/model (\S+)/.exec(line);
@@ -117,7 +136,7 @@ async function main() {
       await hook('SessionEnd', { reason: 'exit' });
       process.exit(0);
     }
-    if (line.trim()) await turn(line);
+    if (line.trim()) await turn(line, next);
   }
 }
 main();

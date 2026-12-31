@@ -284,11 +284,11 @@ function editorView(root, key, id) {
       agent.addEventListener('change', () => { m.agent = agent.value; models.sync(); });
       const model = h('input', { type: 'text', maxlength: '100', value: m.model || '', placeholder: t('or_crModelDefault'), 'data-field': at('model'), autocomplete: 'off', spellcheck: 'false' });
       const modelBox = h('span', { class: 'ag-model-box' }, model);
-      const models = modelPicker(model, { agent: () => m.agent, label: t('or_crModel'), onPick: (value) => { m.model = value.trim() || null; } });
+      const models = modelPicker(model, { agent: () => m.agent, mode: () => m.permission, label: t('or_crModel'), onPick: (value) => { m.model = value.trim() || null; } });
       model.addEventListener('input', () => { m.model = model.value.trim() || null; });
       const perm = h('select', { 'data-field': at('permission') }, option('', t('or_crPermDefault'), !m.permission),
         PERMS.map((p) => option(p, t('perm_' + p), m.permission === p)));
-      perm.addEventListener('change', () => { m.permission = perm.value || null; paintWarnings(); });
+      perm.addEventListener('change', () => { m.permission = perm.value || null; models.tell(); paintWarnings(); });
       const spawn = h('input', { type: 'checkbox' });
       spawn.checked = !!m.canSpawn;
       spawn.addEventListener('change', () => { m.canSpawn = spawn.checked; });

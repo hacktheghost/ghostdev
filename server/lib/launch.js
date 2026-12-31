@@ -111,12 +111,12 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
       };
       if (options.was && options.was.length) record.was = options.was;
       try {
-        const settingsFile = agent.detect === 'claude-hooks' ? await hookSettings.write(record, cwd) : null;
+        const settingsFile = agent.detect === 'claude-hooks' ? await hookSettings.write(record, cwd, signedIn.settings) : null;
         const dir = launches.runDir(session);
         const wantsMcp = hasMcp(workspaceId);
         const { argv, stdin, conversation } = await command(settingsFile, { pluginDir: files.skillDir, trustedDir, mcpFile: wantsMcp ? P.join(dir, MCP_FILE) : null });
         if (conversation) record.claudeSessionId = conversation;
-        if (signedIn.settings) addSettings(argv, signedIn.settings);
+        if (signedIn.settings && !settingsFile) addSettings(argv, signedIn.settings);
         if (platform === 'win32') assertWindowsLaunch(agent, argv, stdin);
         const shared = { GHOSTDEV_SESSION: session, GHOSTDEV_WORKSPACE: workspaceId, GHOSTDEV_API: baseUrl() };
         const url = `${baseUrl()}/agent/mcp`;

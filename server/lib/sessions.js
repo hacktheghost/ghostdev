@@ -8,10 +8,14 @@ const { checkName, PROBE_PREFIX } = require('./terminal');
 const { SESSION_RE } = require('./launches');
 const { typingHazard } = require('./typing-guard');
 const { readScreen } = require('./agent-traits');
+const { readNotice, answerable } = require('./blocking-notice');
 
 const HOOK_STALE_MS = 10 * 60 * 1000;
 const DIALOG_MS = 1500;    // time for a permission dialog to appear on screen
 const STARTUP_MS = 30000;  // an agent still starting up is not "waiting for you"
+const LOOK_MS = 5000;      // how often the screen of an agent with hooks is looked at for a notice
+const ANSWER_MS = 10000;   // between two answers to a notice that is still there; ANSWERS at most
+const ANSWERS = 2;
 const TYPING_MS = 3000;    // recent output in an attached session: somebody may be typing
 
 const running = (record) => !!record && record.argc > 0 && record.exitCode === null && record.agent !== 'shell';
@@ -59,10 +63,12 @@ function exitState(record) {
 
 // `inspector` (inspector.js) finds Claude in the panes of sessions that were not started here.
 // `changed()` is called after an action that alters the list, so that clients hear soon.
-function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed, quietFinish = () => false, handedOver = () => false, needsUser = () => null,
+function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces, fileChanges, changed, quietFinish = () => false, handedOver = () => false, needsUser = () => null, unattended = () => false, noticeAnswered = () => {},
   observe = async () => {}, closing = () => {}, quitOf = () => null, agentLogs = null, screenOf = () => null, onPrompt = () => {}, onLimit = () => {}, limitOf = () => null, frozenOf = () => null, closed = () => {} }) {
   const screens = createScreens(tmux.captureMany);
   const activity = createActivity();
+  const looks = new Map(); // session -> { at, seen, text }: the last look for a notice, and what it was
+  const answers = new Map(); // session -> { at, n } of the notices answered here
   const wasWorking = new Map(); // session -> its screen said it was working
 
   // Which pane speaks for a session, and whether its screen has to be read.
@@ -77,6 +83,13 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
       item.claudePane = agentPane;
       const hook = hooks.get(session.name);
       if (!hook || hook.state === 'perms' || now - hook.at > HOOK_STALE_MS) item.wanted = agentPane;
+      // No hook tells of a notice that stops Claude Code in the middle of a turn, or before its
+      // first one. (Not by the output that stops: the notice of 2.1.358 redraws a line above it.)
+      item.mayBlock = !hook || hook.state === 'busy' || (hook.state === 'input' && !!record.prompted && !record.turned);
+      if (item.mayBlock && !item.wanted) {
+        const look = looks.get(session.name);
+        if (!look || look.seen || now - look.at >= LOOK_MS) { item.wanted = agentPane; looks.set(session.name, { at: now, seen: false }); }
+      }
     } else {
       for (const pane of session.panes) {
         if (await inspector.hasClaude(pane)) { item.claudePane = item.wanted = pane; break; }
@@ -97,12 +110,35 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
       // Agents that only say on screen that they work: the first sight of it is the start of a turn.
       if (verdict.sure && !wasWorking.get(session.name)) onPrompt(session.name);
       if (verdict.source !== 'screen') wasWorking.set(session.name, !!verdict.sure);
-      return verdict;
+      const notice = screen && verdict.state !== 'perms' && !activity.busy(agentPane.id, now) && readNotice(screen.text, { claude: false });
+      return notice ? blocked(notice) : verdict;
     }
-    if (agentPane) return claudeState(hooks.get(session.name), screen, now);
+    if (agentPane) {
+      const notice = item.mayBlock && screen ? readNotice(screen.text, { startup: !hooks.get(session.name) && !record.turned }) : null;
+      if (notice) looks.set(session.name, { at: now, seen: true });
+      return notice ? blocked(notice) : claudeState(hooks.get(session.name), screen, now);
+    }
     if (claudePane) return claudeState(null, screen, now);
     if (record && record.argc > 0 && record.exitCode !== null) return exitState(record);
     return { state: 'shell', source: 'screen', detail: '' };
+  }
+
+  const blocked = (notice) => ({ state: 'perms', source: 'screen', detail: notice.detail, asked: false, limit: false, notice });
+
+  // A notice that only informs, in a session nobody attends: ENTER, once it is read again, and only
+  // while nobody is typing there. Everything else waits for the user.
+  async function answerNotice({ session, record, agentPane }, notice, now) {
+    if (!agentPane || !answerable(notice, now) || !unattended(record)) return;
+    const before = answers.get(session.name);
+    if (before && (before.n >= ANSWERS || now - before.at < ANSWER_MS)) return;
+    if (frozenOf(session.name) || (session.windows > 1) || session.panes.length > 1) return;
+    answers.set(session.name, { at: now, n: before ? before.n + 1 : 1 });
+    const text = (await tmux.captureMany([agentPane.id])).get(agentPane.id);
+    const still = text === undefined ? null : readNotice(text, { claude: record.detect === 'claude-hooks' });
+    if (!still || still.id !== notice.id) return;
+    await tmux.send({ s: session.name, enter: true });
+    if (!before) noticeAnswered(record, still);
+    changed();
   }
 
   function workspaceOf(name, record) {
@@ -134,6 +170,7 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
     const since = tracker.observe(session.name, Object.assign({
       created: session.created, workspaceId, quietFirst: !!record && !record.prompted
     }, verdict, { quiet: !!verdict.quiet || (starting && verdict.state === 'input') }), now);
+    if (verdict.notice) answerNotice(item, verdict.notice, now).catch((e) => logLimited('notice', e));
     const { panes, ...info } = session;
     const owed = verdict.state === 'perms' ? null : needsUser(session.name); // a dialog comes first
     if (agentPane) info.cmd = P.basename(record.command);
@@ -152,6 +189,7 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
       attention: owed ? 'needs-you' : attentionOf(verdict.state, tracker.finished(session.name)),
       asked: !!owed || (verdict.state === 'perms' && !!verdict.asked),
       waitingFor: owed ? owed.kind : null, // 'files'
+      notice: verdict.notice ? { text: verdict.notice.text, id: verdict.notice.id } : null, // what its CLI shows and waits on (blocking-notice.js)
       // The turn ended because the account or model ran out: { resetsAt, pct?, exhausted? } or null.
       limit: verdict.limit || (hook && hook.limit && verdict.source === 'hooks') ? Object.assign({ resetsAt: null }, limitOf(record)) : null,
       quietFinish: quietFinish(session.name, workspaceId),
@@ -186,6 +224,7 @@ function createSessions({ tmux, inspector, launches, hooks, tracker, workspaces,
     screens.prune(paneIds);
     activity.prune(paneIds);
     if (agentLogs) agentLogs.prune(names);
+    for (const map of [looks, answers]) for (const name of map.keys()) if (!names.has(name)) map.delete(name);
     for (const name of wasWorking.keys()) if (!names.has(name)) wasWorking.delete(name);
     for (const item of items) if (item.record && item.record.exitCode !== null) hooks.drop(item.session.name);
     for (const item of items) watchOutput(item, now);

@@ -195,6 +195,8 @@ export default {
   // ---- the core's inbox notices ----
   or_n_session_waiting: ['Waiting for you', 'Esperando por ti', 'Esperando por você', 'Vous attend'],
   or_n_session_approval: ['Needs your approval', 'Necesita tu aprobación', 'Precisa da sua aprovação', 'Attend votre accord'],
+  or_n_session_notice: ['Shows a notice and waits for you', 'Muestra un aviso y te espera', 'Mostra um aviso e espera por você', 'Affiche un avis et vous attend'],
+  or_n_session_noticeAnswered: ['Nobody was there, so ghostdev continued past a notice of its CLI: {detail}', 'No había nadie, así que ghostdev siguió adelante tras un aviso de su CLI: {detail}', 'Não havia ninguém, então o ghostdev seguiu adiante após um aviso do CLI: {detail}', 'Personne n’était là : ghostdev a passé un avis de son CLI : {detail}'],
   or_n_session_question: ['Has a question', 'Tiene una pregunta', 'Tem uma pergunta', 'A une question'],
   or_n_session_error: ['Stopped with an error', 'Se detuvo con un error', 'Parou com um erro', 'Arrêté sur une erreur'],
   or_n_session_finished: ['Finished', 'Terminó', 'Terminou', 'Terminé'],

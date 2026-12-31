@@ -90,10 +90,23 @@ const hintOf = (m) => {
 const factsText = (m, options) => modelFacts(m, options).map((f) => t(f.key, f.vars)).join(' · ');
 
 /**
- * Turns a text field into the model picker: the agent's models, free text for any other.
- * `agent()` says whose; call the returned `sync()` when that changes.
+ * What a permission mode is for an agent of a model provider, where it is not what its name says
+ * elsewhere, or null: auto mode needs a Claude model, and skipping every check is accepted once.
  */
-export function modelPicker(input, { agent, label = t('model'), onPick } = {}) {
+export function modeNote(id, mode) {
+  const def = agentById(id);
+  const p = def?.modelProvider;
+  if (!p?.autoMode) return null;
+  if (mode === 'auto' && !p.autoMode.real) return t('pv_modeAuto', { name: def.name });
+  return mode === 'yolo' ? t('pv_modeYolo', { cli: p.driverName }) : null;
+}
+
+/**
+ * Turns a text field into the model picker: the agent's models, free text for any other.
+ * `agent()` says whose; call the returned `sync()` when that changes. `mode()` is the permission
+ * mode chosen beside it, if there is one: `tell()` when that changes.
+ */
+export function modelPicker(input, { agent, mode = () => null, label = t('model'), onPick } = {}) {
   let options = [];
   let listed = null; // whose models the options are
   const box = combobox(input, { label, getOptions: () => options, onPick: (...args) => { onPick?.(...args); tellProvider(); } });
@@ -126,7 +139,9 @@ export function modelPicker(input, { agent, label = t('model'), onPick } = {}) {
     if (!about.isConnected && after.parentElement) after.after(about);
     const model = models.find((m) => m.id === (input.value.trim() || p.model));
     const open = about.querySelector('details')?.open;
-    about.replaceChildren(h('p', { text: t(p.local ? 'pv_pickLocal' : 'pv_pick', { cli: p.driverName, name: agent_.name }) }),
+    const about_ = modeNote(agent(), mode());
+    about.replaceChildren(about_ ? h('p', { class: 'pv-mode', role: 'status', text: about_ }) : '',
+      h('p', { text: t(p.local ? 'pv_pickLocal' : 'pv_pick', { cli: p.driverName, name: agent_.name }) }),
       model?.vision === false ? h('p', { class: 'warn', text: t('pv_blind', { model: model.name }) }) : '',
       p.notes.length ? h('details', { class: 'pv-notes', open }, h('summary', { text: t('pv_limits') }), h('ul', {}, p.notes.map((n) => h('li', { text: t('pv_n_' + n.code, n.params) })))) : '');
   }
@@ -134,5 +149,5 @@ export function modelPicker(input, { agent, label = t('model'), onPick } = {}) {
   input.addEventListener('change', tellProvider);
   input.addEventListener('focus', sync); // a limit may have been reached since
   sync();
-  return { sync, note };
+  return { sync, note, tell: tellProvider };
 }

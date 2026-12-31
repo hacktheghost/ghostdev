@@ -26,7 +26,7 @@ const families = {
   or_crL_: ['maxActive', 'maxActive_d', 'maxDepth', 'maxDepth_d', 'maxSpawnsPerMission', 'maxSpawnsPerMission_d'],
   or_crR_: ['after', 'after_d', 'leadAfter', 'leadAfter_d', 'archiveHelpers', 'archiveHelpers_d', 'archiveMembers', 'archiveMembers_d'],
   or_cAct_: ['delegate', 'spawn', 'report', 'say'],
-  or_n_: ['session_waiting', 'session_approval', 'session_question', 'session_error', 'session_finished'],
+  or_n_: ['session_waiting', 'session_approval', 'session_question', 'session_notice', 'session_noticeAnswered', 'session_error', 'session_finished'],
   or_st_: ['todo', 'doing', 'blocked', 'review', 'done'],
   or_emptyColumn_: ['todo', 'doing', 'blocked', 'review', 'done'],
   or_run_: ['started', 'skipped', 'failed'],

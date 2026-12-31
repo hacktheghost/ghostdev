@@ -30,6 +30,8 @@ async function writeJson(file, value) {
 const claude = {
   id: 'claude', api: 'anthropic', secret: 'ANTHROPIC_AUTH_TOKEN', homeEnv: 'CLAUDE_CONFIG_DIR',
   modelArg: (model) => wide(model),
+  // auto-mode.js: `auto` where auto mode is not to be used, and what keeps a session out of it.
+  editsOnly: { modes: { auto: ['--permission-mode', 'acceptEdits'] }, settings: { permissions: { disableAutoMode: 'disable' } } },
   env({ provider, preset, key, home, model }) {
     const main = modelIn(provider, model);
     const small = modelIn(provider, provider.roles.small || main.id);

@@ -106,7 +106,8 @@ function createHookSettings({ cfg, baseUrl, platform = process.platform }) {
   const rules = (commands) => commands.flatMap((c) => [`Bash(ghostdev ${c})`, `Bash(ghostdev ${c}:*)`]);
 
   // `cwd` is where Claude will start: its project settings are chained into the status line.
-  async function write({ session, token, workspaceId }, cwd) {
+  // `more`: settings of the agent itself, such as a model provider's (providers/index.js).
+  async function write({ session, token, workspaceId }, cwd, more = null) {
     // Validate here too: `session` is interpolated unquoted into Windows hook commands.
     checkName(session);
     const win = platform === 'win32';
@@ -131,7 +132,7 @@ function createHookSettings({ cfg, baseUrl, platform = process.platform }) {
     for (const event of HTTP_EVENTS) hooks[event] = [{ hooks: [{ type: 'http', url, headers, timeout: 5 }] }];
     const allow = [...new Set(rules(READ_COMMANDS)
       .concat(EXACT_READ_COMMANDS.map((c) => `Bash(ghostdev ${c})`), inCrew(workspaceId) ? rules(CREW_COMMANDS) : [], rules(extraFor(workspaceId))))];
-    const settings = { hooks, permissions: { allow } };
+    const settings = Object.assign({}, more, { hooks, permissions: Object.assign({}, more && more.permissions, { allow }) });
 
     const bin = win ? (cfg.env.GHOSTDEV_STATUSLINE_BIN || 'ghostdev-statusline') : await findBin('ghostdev-statusline', cfg.env.GHOSTDEV_STATUSLINE_BIN);
     if (bin) {
