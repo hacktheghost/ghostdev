@@ -180,10 +180,12 @@ jobs:
           node -e 'const fs = require("fs"), f = "server/data/publisher.json", d = JSON.parse(fs.readFileSync(f)); d.updates.keys = [fs.readFileSync(process.argv[1], "utf8").trim()]; fs.writeFileSync(f, JSON.stringify(d, null, 2)); fs.writeFileSync(process.argv[2], JSON.stringify(d))' "$env:RUNNER_TEMP/smoke.key.pub" "$env:RUNNER_TEMP/smoke-publisher.json"
           node scripts/publisher.mjs
           node scripts/desktop-version.mjs 0.0.9 --config "$env:RUNNER_TEMP/older.json"
+          # The folder comes from the cache, and may have the installer of another version in it
+          $nsis = "desktop/target/$env:TARGET/release/bundle/nsis"
+          Remove-Item -Recurse -Force $nsis -ErrorAction SilentlyContinue
           Push-Location desktop/shell/src-tauri
           cargo tauri build --bundles nsis --target $env:TARGET --config "$env:RUNNER_TEMP/older.json" -- --locked
           Pop-Location
-          $nsis = "desktop/target/$env:TARGET/release/bundle/nsis"
           Move-Item "$nsis/*.exe" "$env:RUNNER_TEMP/older-setup.exe"
           Remove-Item -Recurse -Force $nsis
           git checkout -- server/data/publisher.json desktop/shell/src-tauri/tauri.conf.json
