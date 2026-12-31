@@ -4,3 +4,27 @@ bin/* text eol=lf
 bin/win/* text eol=lf
 # cmd.exe wants CRLF in batch files.
 *.cmd text eol=crlf
+
+# Everything else is LF on every system: tests compare bytes, and the installers bundle files as
+# they are in the repository.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=lf
+*.nsi text eol=lf
+*.nsh text eol=lf
+*.png binary
+*.webp binary
+*.ico binary
+*.icns binary
+# Taken byte by byte: made by others, or input of a test.
+server/test/fixtures/** -text
+desktop/notices/** -text
+web/term/vendor/** -text
+
+# GitHub's language bar and diffs: what others wrote, and what a script writes.
+web/term/vendor/** linguist-vendored
+desktop/notices/** linguist-vendored
+server/data/NOTICES.txt linguist-generated
+server/data/notices.json linguist-generated
+desktop/Cargo.lock linguist-generated

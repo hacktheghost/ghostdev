@@ -1,0 +1,32 @@
+# What ghostdev takes from others and is not in the repository: the crates of the desktop
+# application and the actions of the workflows. The server, the interface, the relay and the
+# Telegram bot have no packages at all, so there is no npm entry.
+#
+# After a change of desktop/Cargo.lock the notices have to be made again
+# (node scripts/notices.mjs); server/test/about.test.js says so when they are not.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /desktop
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    groups:
+      # Tauri's crates only work together in matching versions.
+      tauri:
+        patterns: ["tauri*", "wry", "tao"]
+      crates:
+        patterns: ["*"]
+        exclude-patterns: ["tauri*", "wry", "tao"]
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directories: [/, /relay]
+    schedule:
+      interval: monthly

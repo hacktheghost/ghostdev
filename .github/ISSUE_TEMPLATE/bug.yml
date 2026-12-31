@@ -1,0 +1,56 @@
+name: Something does not work
+description: ghostdev does something wrong, or not what its guide says
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Leave out passwords, tokens, addresses and the contents of private projects. **A security problem does not go here**: see the [security policy](https://github.com/hacktheghost/ghostdev/security/policy).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, step by step, what you expected, and what happened instead.
+      placeholder: |
+        1. ...
+        2. ...
+
+        Expected:
+        Instead:
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: In ghostdev, open Settings, About, Report a problem, and copy the text. It has versions and the kind of installation, never names of projects, paths, addresses or keys. If ghostdev does not start, write its version and your system.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How it runs
+      options:
+        - Installed on Linux with install.sh
+        - Docker
+        - Desktop application, Windows
+        - Desktop application, Linux
+        - From a checkout, or something else
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      placeholder: Firefox 150 on a laptop, Safari on an iPhone, the desktop application
+  - type: input
+    id: agent
+    attributes:
+      label: Agent, if one is involved
+      placeholder: Claude Code 2.1.358
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Pictures, or lines of the log (`journalctl -u ghostdev-stats`; read them first, they can contain paths). When the state of a session is wrong, the screen helps - `tmux capture-pane -p -t <session>`.

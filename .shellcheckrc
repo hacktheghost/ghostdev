@@ -1,0 +1,16 @@
+# Used by the "static" job of .github/workflows/ci.yml, at the level "warning".
+external-sources=true
+source-path=SCRIPTDIR/..
+
+# mkdir -m -p: the mode is meant for the last folder only.
+disable=SC2174
+# "pipe | grep -q" with pipefail: the producers here write a few lines, which fit in the pipe.
+disable=SC2337
+# Variables read by functions that a test sources out of install.sh.
+disable=SC2034
+# Lists of words that are meant to be split (options for env), and constants named like commands.
+disable=SC2046
+disable=SC2209
+disable=SC2336
+# export NAME="$(id -u)": commands that do not fail.
+disable=SC2155

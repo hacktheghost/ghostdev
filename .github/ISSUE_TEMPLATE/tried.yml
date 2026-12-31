@@ -1,0 +1,26 @@
+name: I tried it on something new
+description: A phone, browser, system or agent that docs/status.md says nobody has tried
+labels: [tested]
+body:
+  - type: markdown
+    attributes:
+      value: "[docs/status.md](https://github.com/hacktheghost/ghostdev/blob/main/docs/status.md) lists what is missing. Success is as useful as failure."
+  - type: input
+    id: device
+    attributes:
+      label: What did you try it on?
+      placeholder: iPhone 17, Safari 26; or Gemini CLI 1.4 on Fedora 44
+    validations:
+      required: true
+  - type: textarea
+    id: did
+    attributes:
+      label: What did you do, and what happened?
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Settings, About, Report a problem.
+      render: text

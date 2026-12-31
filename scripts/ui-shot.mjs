@@ -15,6 +15,7 @@
 //                      (a phone held sideways: --width 844 --height 390 --touch)
 //   --height N         viewport height (default 900, phones 844)
 //   --out PREFIX       screenshot at the end of each pass: PREFIX-WIDTH.png
+//   --scale N        device pixels per CSS pixel (default 1; 2 for a sharp picture of a phone)
 //   --full             screenshots of the whole document, not only the viewport
 //   --timeout MS       for the whole run (default 60000)
 //   --allow REGEX      a failed request or console error that is expected here: leave out
@@ -69,11 +70,11 @@ const { findBrowser, keyEvent, launchBrowser, pressKey } = cdpLib;
 // The top bar is in the static HTML: wait until main.js has attached its handlers too.
 const READY = 'html[data-ready="true"] #topbar';
 const STEP_FLAGS = new Set(['wait', 'click', 'click-if', 'hover', 'swipe', 'compose', 'key', 'type', 'eval', 'sleep', 'shot', 'drag', 'drop', 'files']);
-const VALUE_FLAGS = new Set(['width', 'height', 'out', 'timeout', 'chromium', 'allow']);
+const VALUE_FLAGS = new Set(['width', 'height', 'scale', 'out', 'timeout', 'chromium', 'allow']);
 const BOOL_FLAGS = new Set(['full', 'no-sandbox', 'reduced-motion', 'help', 'touch']);
 
 function parseArgs(argv) {
-  const opts = { url: process.env.UI_STACK_URL || '', widths: [1440], height: 0, out: '', full: false, touch: false, timeout: 60000, chromium: process.env.CHROMIUM || '', noSandbox: false, allow: [], steps: [], help: false };
+  const opts = { url: process.env.UI_STACK_URL || '', widths: [1440], height: 0, scale: 1, out: '', full: false, touch: false, timeout: 60000, chromium: process.env.CHROMIUM || '', noSandbox: false, allow: [], steps: [], help: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (!arg.startsWith('--')) { opts.url = arg; continue; }
@@ -87,13 +88,14 @@ function parseArgs(argv) {
       opts.sizes = value.split(',').map((w) => /^\s*(\d+)(?:x(\d+))?\s*$/.exec(w) || []).map(([text, w, h]) => ({ width: Number(w), height: Number(h) || 0, label: (text || '').trim() }));
       opts.widths = opts.sizes.map((size) => size.width);
     }
-    else if (name === 'height' || name === 'timeout') opts[name] = Number(value);
+    else if (name === 'height' || name === 'scale' || name === 'timeout') opts[name] = Number(value);
     else if (name === 'allow') opts.allow.push(new RegExp(value));
     else opts[name] = value;
   }
   if (opts.help) return opts;
   if (!opts.url) throw new Error('no URL given and UI_STACK_URL is not set');
   if (!opts.widths.length || opts.widths.some((w) => !Number.isInteger(w) || w < 200 || w > 8000)) throw new Error('--width takes whole numbers between 200 and 8000, comma-separated');
+  if (!(opts.scale > 0 && opts.scale <= 4)) throw new Error('--scale takes a number up to 4');
   if (!(opts.timeout > 0)) throw new Error('--timeout takes milliseconds');
   for (const s of opts.steps) if (s.do === 'sleep' && !(Number(s.value) >= 0)) throw new Error('--sleep takes milliseconds');
   for (const s of opts.steps) if (s.do === 'swipe' && !/^-?\d+(\.\d+)?(,-?\d+(\.\d+)?){3,6}$/.test(s.value)) throw new Error('--swipe takes X1,Y1,X2,Y2[,MS[,HOLD[,REST]]]');
@@ -201,7 +203,7 @@ async function main() {
       });
       await Promise.all([send('Page.enable'), send('Runtime.enable'), send('Network.enable'), send('Log.enable')]);
       if (opts.steps.some((s) => s.do === 'files')) await send('Page.setInterceptFileChooserDialog', { enabled: true });
-      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: opts.scale, mobile: phone });
       if (phone) await send('Emulation.setTouchEmulationEnabled', { enabled: true });
       if (opts.reducedMotion) await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
 
