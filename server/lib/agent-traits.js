@@ -23,6 +23,12 @@
 //   filePath     how a file is named in its prompt: 'mention' (@path; images as a plain path, which it
 //                turns into a picture), or absent for a plain path, quoted when it has to be
 //   mcpArg       the option that takes a file of MCP servers for one session (launch.js)
+//   mcpArgs      the same for a CLI that wants more than that: its arguments, with {file} (that
+//                file) and {url} (the address of ghostdev's MCP server) in them. The token is in
+//                neither: a CLI that reads no file is told the name of the variable that holds it
+//   mcpEntry     what its entry in that file has besides the usual
+//   indexArgs    for a CLI without MCP: the arguments that add the file {index} (AGENTS.md of the
+//                skill, what ghostdev can do) to what it knows from the start
 //   screen       { asks, busy, limit, prompt }: how its screen reads where nothing better tells
 //   quit         what to type at its prompt to end it (its own command: /exit in the commands page of
 //                Claude Code, /quit in the sources of Codex, Gemini CLI and Qwen Code and in Kiro's

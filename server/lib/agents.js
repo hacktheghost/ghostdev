@@ -85,6 +85,9 @@ const BUILTINS = [
     // request for approval: that is read from the screen. Texts from the snapshots of its
     // interface (codex-rs/tui, approval_modal_*.snap) at github.com/openai/codex.
     provider: 'openai', chat: 'codex', log: true, context: true, endOptions: true, quit: '/quit',
+    // learn.chatgpt.com/docs/extend/mcp and config-reference (2026-12-31), not run here. No quotes: cmd.exe
+    // takes none, and -c reads what is not TOML as plain text. Its own limit for a call is 60 s.
+    mcpArgs: ['-c', 'mcp_servers.ghostdev.url={url}', '-c', 'mcp_servers.ghostdev.env_http_headers.x-ghostdev-agent=GHOSTDEV_TOKEN', '-c', 'mcp_servers.ghostdev.tool_timeout_sec=600'],
     modelSwitch: { command: '/model', menu: true },
     modelList: { args: ['debug', 'models', '--bundled'], format: 'codex' }, usage: 'log',
     screen: {
@@ -148,6 +151,8 @@ const BUILTINS = [
     conversationArgs: { args: ['--session-id', '{id}'], since: '1.0.51' }, resumeSessionArgs: ['--session-id', '{id}'],
     permissionModes: { manual: [], auto: [], yolo: ['--allow-all'] }, modelArg: 'flag:--model', detect: 'activity',
     readOnly: ['--mode', 'plan'],
+    // docs.github.com, copilot-cli-reference (2026-12-31), not run here: for this session, on top of its own.
+    mcpArgs: ['--additional-mcp-config', '@{file}'], mcpEntry: { tools: ['*'] },
     setup: {
       version: ['version'], latest: { npm: '@github/copilot' },
       install: { posix: 'curl -fsSL https://gh.io/copilot-install | bash', win32: 'winget install GitHub.Copilot' },
@@ -195,6 +200,8 @@ const BUILTINS = [
     conversationArgs: { args: ['--session-id', '{id}'], since: '0.76.0' }, resumeSessionArgs: ['--session-id', '{id}'],
     // docs/cli.md of its repository: an allowlist, without bash, edit and write.
     readOnly: ['--tools', 'read,grep,find,ls'],
+    // docs/cli.md of its repository (2026-12-31), not run here: a text or the path of one. It has no MCP.
+    indexArgs: ['--append-system-prompt', '{index}'],
     modelArg: 'flag:--model', detect: 'activity',
     setup: {
       version: ['--version'], latest: { npm: '@earendil-works/pi-coding-agent' },
@@ -309,7 +316,7 @@ function resumeKind(def, conversation) {
 
 // The argv (and stdin) that starts `def`. `options` come from checkOptions().
 // newConversation: the id for a new conversation, for an agent that takes one.
-function buildCommand(def, options, settingsFile, { pluginDir, trustedDir, newConversation = null, mcpFile = null } = {}, traits = createTraits(BUILTINS)) {
+function buildCommand(def, options, settingsFile, { pluginDir, trustedDir, newConversation = null, mcpFile = null, mcpUrl = '', indexFile = null } = {}, traits = createTraits(BUILTINS)) {
   if (def.id === 'shell') return { argv: [], stdin: null };
   const { prompt, permission, model, resume, conversation } = options;
   const resumeArgs = !resume ? (newConversation ? def.conversationArgs.args.map((a) => a.replace('{id}', newConversation)) : []) : conversation ? def.resumeSessionArgs.map((a) => a.replace('{id}', conversation)) : def.resumeArgs;
@@ -320,6 +327,8 @@ function buildCommand(def, options, settingsFile, { pluginDir, trustedDir, newCo
   if (trustedDir && !settingsFile) argv.push(...trustArgs(def, trustedDir, traits.trait(def, 'trust')));
   // The MCP hub (modules/mcp-hub.js), for a CLI that takes it for this session only.
   if (mcpFile && traits.trait(def, 'mcpArg')) argv.push(traits.trait(def, 'mcpArg'), mcpFile);
+  if (mcpFile && traits.trait(def, 'mcpArgs')) argv.push(...traits.trait(def, 'mcpArgs').map((a) => a.replace('{file}', () => mcpFile).replace('{url}', () => mcpUrl)));
+  if (indexFile && traits.trait(def, 'indexArgs')) argv.push(...traits.trait(def, 'indexArgs').map((a) => a.replace('{index}', () => indexFile)));
   if (settingsFile) argv.push('--settings', settingsFile);
   // The ghostdev skill, for this session only: nothing is written to ~/.claude or the repository.
   if (settingsFile && pluginDir) argv.push('--plugin-dir', pluginDir);
@@ -398,7 +407,7 @@ function createAgents({ cfg, store, resolvePath, versionOf = async () => null, p
           throw new HttpError(400, `${def.name} is not installed (no "${def.command}" on PATH)`, { code: 'agent.notInstalled', params: { agent: def.name, command: def.command } });
         }
       }
-      const resolved = Object.assign({ path }, def);
+      const resolved = Object.assign({ path }, def, { mcpEntry: traits.trait(def, 'mcpEntry') || undefined });
       const names = !checked.resume && def.conversationArgs ? await versionOf(def.modelProvider ? builtins.find((d) => d.id === def.modelProvider.driver) : def).catch(() => null) : null;
       const chooses = !!names && compareVersions(names, def.conversationArgs.since) >= 0;
       return {

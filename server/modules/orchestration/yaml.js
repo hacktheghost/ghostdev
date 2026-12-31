@@ -111,7 +111,10 @@ function parseYaml(source) {
     i++;
     // A plain value may go on, further in.
     const more = [];
-    while (i < lines.length && lines[i].trim() && indentOf(lines[i]) > indent && typeof one === 'string') more.push(lines[i++].trim());
+    while (i < lines.length && lines[i].trim() && indentOf(lines[i]) > indent && typeof one === 'string') {
+      if (KEY.test(lines[i].trim())) throw new YamlError('this line is indented more than the ones it belongs to', i + 1);
+      more.push(lines[i++].trim());
+    }
     return more.length ? [one, ...more].join(' ') : one;
   }
 

@@ -17,7 +17,7 @@ const RELEASE_MAX = 1440;
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 // ctx: { app, roles, busy(crewId) -> mission ids still open, usedBy(crewId) -> names of the companies
-//        it is a department of, changed(crew) }
+//        it is a department of, changed(crew), link(source, crew) -> the files a crew came from }
 function createCrews(ctx) {
   const { app, roles } = ctx;
   const { HttpError } = app;
@@ -146,7 +146,7 @@ function createCrews(ctx) {
   async function fields(body, current) {
     const known = new Set(current ? current.members.map((m) => m.id) : []);
     const pick = (key, build) => (current && body[key] === undefined ? current[key] : build(body[key]));
-    return {
+    const next = {
       name: pick('name', (v) => text(v, 'name', 60, { required: true, line: true })),
       description: pick('description', (v) => text(v, 'description', 1000)),
       projects: pick('projects', (v) => projects(v === undefined ? 'all' : v)),
@@ -157,6 +157,11 @@ function createCrews(ctx) {
       autoAllowCrewCommands: flag(body.autoAllowCrewCommands, 'autoAllowCrewCommands', current ? current.autoAllowCrewCommands !== false : true),
       paused: flag(body.paused, 'paused', current ? current.paused : false)
     };
+    // The agent files it was imported from (agent-files.js), of the members that are left.
+    const source = body.source === undefined ? (current && current.source) || null : body.source && ctx.link ? await ctx.link(body.source, next) : null;
+    const linked = source ? source.files.filter((f) => next.members.some((m) => m.id === f.member)) : [];
+    next.source = linked.length ? Object.assign({}, source, { files: linked }) : null;
+    return next;
   }
 
   function save(crew) {
@@ -174,6 +179,8 @@ function createCrews(ctx) {
     list: () => [...crews.values()].sort((a, b) => a.createdAt - b.createdAt).map(view),
     templates: () => templates(roles),
     roles: () => roles.all(),
+    // What `body` would be saved as, or why not. Nothing is saved.
+    check: (body) => fields(body, null),
 
     async create(body) {
       const next = await fields(body, null);

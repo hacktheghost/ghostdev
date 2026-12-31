@@ -113,14 +113,16 @@ function createLauncher({ cfg, tmux, launches, hookSettings, resolvePath, baseUr
       try {
         const settingsFile = agent.detect === 'claude-hooks' ? await hookSettings.write(record, cwd) : null;
         const dir = launches.runDir(session);
-        const wantsMcp = hasMcp(workspaceId);
-        const { argv, stdin, conversation } = await command(settingsFile, { pluginDir: files.skillDir, trustedDir, mcpFile: wantsMcp ? P.join(dir, MCP_FILE) : null });
+        const mcpFile = P.join(dir, MCP_FILE);
+        // A path that a batch file cannot take must not keep the agent from starting.
+        const wantsMcp = hasMcp(workspaceId) && !(platform === 'win32' && batchUnsafe(mcpFile));
+        const url = `${baseUrl()}/agent/mcp`;
+        const { argv, stdin, conversation } = await command(settingsFile, { pluginDir: files.skillDir, trustedDir, mcpFile: wantsMcp ? mcpFile : null, mcpUrl: url, indexFile: files.skillDir ? P.join(files.skillDir, 'AGENTS.md') : null });
         if (conversation) record.claudeSessionId = conversation;
         if (signedIn.settings) addSettings(argv, signedIn.settings);
         if (platform === 'win32') assertWindowsLaunch(agent, argv, stdin);
         const shared = { GHOSTDEV_SESSION: session, GHOSTDEV_WORKSPACE: workspaceId, GHOSTDEV_API: baseUrl() };
-        const url = `${baseUrl()}/agent/mcp`;
-        const mcp = wantsMcp ? { mcpServers: { ghostdev: { type: 'http', url, httpUrl: url, headers: { [HEADER]: record.agentToken } } } } : null; // httpUrl: Qwen Code's name for it
+        const mcp = wantsMcp ? { mcpServers: { ghostdev: Object.assign({ type: 'http', url, httpUrl: url, headers: { [HEADER]: record.agentToken } }, agent.mcpEntry) } } : null; // httpUrl: Qwen Code's name for it
         await writeLaunchDir(dir, {
           cwd, label: agent.name, argv, stdin, setup, mcp, guard: guard && guard.launchOptions(session, agent.id),
           env: Object.assign({}, signedIn.env, agentEnv({ url: baseUrl(), workspaceId, token: record.agentToken, path, files, stateDir: cfg.stateDir }), shared)

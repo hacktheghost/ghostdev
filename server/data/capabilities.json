@@ -21,7 +21,7 @@
     "pt": "Cria uma equipe de agentes para o projeto, ou importa os arquivos de agentes que ele tiver. Você lê, muda e aceita.",
     "fr": "Conçoit une équipe d’agents pour le projet, ou importe les fichiers d’agents existants. Vous la lisez, la modifiez et l’acceptez."
    },
-   "index": "crews: a team, crew or squad of agents for this project (equipo, agentes): `ghostdev crew propose`, not only agent files",
+   "index": "crews: a team, crew or squad of agents for this project (equipo, varios agentes): `ghostdev crew propose`, not only agent files",
    "say": [
     "set up a team",
     "can you put together a team designed for this project?",
@@ -105,7 +105,7 @@
     "pt": "Uma pergunta ou decisão chega à sua caixa; agentes do mesmo projeto escrevem uns aos outros.",
     "fr": "Une question ou une décision arrive dans votre boîte ; les agents d’un même projet s’écrivent."
    },
-   "index": "messages: ask the user something, or tell another agent (pregunta, dile al otro agente): `ghostdev msg send human|NAME`",
+   "index": "messages: ask the user something, or tell another agent (pregúntame, dile al otro agente): `ghostdev msg send human|NAME`",
    "say": [
     "ask me before you delete anything",
     "ask the user which option",
@@ -162,7 +162,7 @@
     "pt": "Uma mensagem ou um arquivo no seu telefone, se o bot do Telegram estiver configurado.",
     "fr": "Un message ou un fichier sur votre téléphone, si le bot Telegram est configuré."
    },
-   "index": "notify: let the user know on Telegram, on their phone, when you finish (avísame, telegram, cuando termines): `ghostdev notify`",
+   "index": "notify: tell the user on Telegram, on their phone, when you finish (avísame, un aviso, telegram, cuando termines): `ghostdev notify`",
    "say": [
     "let me know on telegram when you finish",
     "notify me on my phone",
@@ -197,7 +197,7 @@
     "pt": "Um cartão para soltar o que só você tem, e downloads do que o agente fez.",
     "fr": "Une carte où déposer ce que vous seul avez, et le téléchargement de ce que l’agent a produit."
    },
-   "index": "files: need a file, screenshot or log only the user has, or hand one over to download (archivo, pásame, captura, adjunto): `ghostdev files request|offer`",
+   "index": "files: need a file, screenshot or log only the user has, or hand one over to download or upload (archivo, pásame, captura): `ghostdev files request|offer`",
    "say": [
     "I need to send you a file",
     "here is a screenshot, where do I upload it?",
@@ -597,7 +597,7 @@
     "pt": "Os testes e verificações que você definiu, com o último resultado.",
     "fr": "Les tests et vérifications que vous avez définis, avec leur dernier résultat."
    },
-   "index": "checks: the tests and lint the project requires (comprobaciones, pruebas): `ghostdev check`",
+   "index": "checks: the tests and lint the project requires (required, comprobaciones, pruebas): `ghostdev check`",
    "say": [
     "do the project checks pass?",
     "run the required tests",
@@ -638,7 +638,7 @@
     "pt": "Compilações e suítes completas rodam uma de cada vez nesta máquina.",
     "fr": "Les compilations et suites complètes passent une à la fois sur cette machine."
    },
-   "index": "machine: run a build, whole test suite or other heavy command in its turn (compila, suite completa): `ghostdev run-heavy -- CMD`",
+   "index": "machine: build, or run a whole test suite or other heavy command in its turn (compila, suite completa): `ghostdev run-heavy -- CMD`",
    "say": [
     "build the project",
     "run the whole test suite",
@@ -695,7 +695,7 @@
     "pt": "Em uma missão: distribui trabalho, relata, escreve à equipe. Seus limites e aprovações valem.",
     "fr": "En mission : répartit le travail, rend compte, écrit à l’équipe. Vos limites et approbations s’appliquent."
    },
-   "index": "mission: in a crew mission, `ghostdev crew` shows the members; `ghostdev delegate|report` hand out work and finish it",
+   "index": "mission: in a crew mission, `ghostdev crew` shows the members; delegate or hand out work (delega) with `ghostdev delegate`, end yours with `ghostdev report`",
    "say": [
     "delegate this to the tester of the crew",
     "delega esto al tester de la misión"
@@ -944,7 +944,7 @@
     "pt": "Agendamentos, provedores de modelos, servidores MCP, plugins, pessoas e outras máquinas. Os agentes só sabem onde ficam.",
     "fr": "Planifications, fournisseurs de modèles, serveurs MCP, plugins, personnes et autres machines. Les agents savent seulement où les trouver."
    },
-   "index": "user: automations on a schedule (cada día, programa, horario), model providers, MCP servers, plugins, sharing, other machines: only the user, in the app. Say where instead of building your own",
+   "index": "user: automations on a schedule or every day (cada día, programa), model providers, MCP servers, plugins, sharing, other machines: only the user, in the app. Say where, invent nothing",
    "say": [
     "run this every day on a schedule",
     "install a plugin",

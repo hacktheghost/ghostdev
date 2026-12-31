@@ -10,19 +10,19 @@ const P = require('path');
 
 // <capabilities> made by scripts/capabilities.mjs from server/data/capabilities.json: change it there
 const INDEX = `You are in a ghostdev workspace. The \`ghostdev\` command (and the tools of the MCP server \`ghostdev\`, where your CLI has them) does what follows for you and your user. When a request fits a line, whatever words or language it comes in, use it instead of a substitute of your own. \`ghostdev help TOPIC\` explains one.
-- crews: a team, crew or squad of agents for this project (equipo, agentes): \`ghostdev crew propose\`, not only agent files
+- crews: a team, crew or squad of agents for this project (equipo, varios agentes): \`ghostdev crew propose\`, not only agent files
 - companies: a company with departments and standing objectives (empresa, departamentos): \`ghostdev company propose\`
-- messages: ask the user something, or tell another agent (pregunta, dile al otro agente): \`ghostdev msg send human|NAME\`
-- notify: let the user know on Telegram, on their phone, when you finish (avísame, telegram, cuando termines): \`ghostdev notify\`
-- files: need a file, screenshot or log only the user has, or hand one over to download (archivo, pásame, captura, adjunto): \`ghostdev files request|offer\`
+- messages: ask the user something, or tell another agent (pregúntame, dile al otro agente): \`ghostdev msg send human|NAME\`
+- notify: tell the user on Telegram, on their phone, when you finish (avísame, un aviso, telegram, cuando termines): \`ghostdev notify\`
+- files: need a file, screenshot or log only the user has, or hand one over to download or upload (archivo, pásame, captura): \`ghostdev files request|offer\`
 - pages: show a report, mock-up, chart or document (informe, maqueta, gráfico, documento): \`ghostdev artifact publish\`
 - browser: see how a web page looks, click, take a screenshot of it (revisa cómo se ve la página, pantalla): \`ghostdev browser open\`
 - databases: query the connected database, tables, SQL (base de datos, tablas, consulta): \`ghostdev db list\`
 - tasks: the project board, pending tasks (tablero, tareas, pendientes): \`ghostdev task list|add|claim|done\`
-- checks: the tests and lint the project requires (comprobaciones, pruebas): \`ghostdev check\`
-- machine: run a build, whole test suite or other heavy command in its turn (compila, suite completa): \`ghostdev run-heavy -- CMD\`
-- mission: in a crew mission, \`ghostdev crew\` shows the members; \`ghostdev delegate|report\` hand out work and finish it
-- user: automations on a schedule (cada día, programa, horario), model providers, MCP servers, plugins, sharing, other machines: only the user, in the app. Say where instead of building your own`;
+- checks: the tests and lint the project requires (required, comprobaciones, pruebas): \`ghostdev check\`
+- machine: build, or run a whole test suite or other heavy command in its turn (compila, suite completa): \`ghostdev run-heavy -- CMD\`
+- mission: in a crew mission, \`ghostdev crew\` shows the members; delegate or hand out work (delega) with \`ghostdev delegate\`, end yours with \`ghostdev report\`
+- user: automations on a schedule or every day (cada día, programa), model providers, MCP servers, plugins, sharing, other machines: only the user, in the app. Say where, invent nothing`;
 const TOPICS = {
 crews: { title: "Propose a crew", commands: `  a crew (a team of agents) for this project, which the user accepts in the app:
   crew propose <NAME> [--purpose TEXT] [--member "name: role"]... [--lead NAME]
@@ -438,7 +438,7 @@ const HELP = `usage: ghostdev <command> [options]
 
 ${Object.values(TOPICS).map((t) => t.commands).join('\n')}
   --json    machine-readable output (every command)
-  --help    this text
+  --help    this text; ghostdev help TOPIC explains one: ${Object.keys(TOPICS).join(', ')}
 
 exit status: 0 ok, 1 server error, 2 usage, 3 not authorised or not in a workspace,
              4 not found, 5 refused by the current state (claimed, waiting, a limit) or a
@@ -449,10 +449,12 @@ exit status: 0 ok, 1 server error, 2 usage, 3 not authorised or not in a workspa
 const EXIT = { SERVER: 1, USAGE: 2, AUTH: 3, MISSING: 4, CONFLICT: 5, RATE: 6, UNREACHABLE: 7, DECLINED: 8, WAITING: 9 };
 const BOOLEANS = new Set(['json', 'help', 'unread', 'peek', 'mine', 'gate', 'from-base', 'uncommitted', 'force',
   'new', 'interactive', 'all', 'double', 'right', 'accept', 'append', 'submit', 'full', 'optional', 'wait', 'no-wait', 'write', 'finished']);
-const VALUES = new Set(['body', 'depends', 'status', 'title', 'agent', 'model', 'task', 'timeout', 'name', 'lines', 'reason', 'ref', 'size', 'max', 'id']);
-const MULTI = new Set(['file']);
-const COMMANDS = ['status', 'peers', 'task', 'msg', 'inbox', 'notify', 'crew', 'delegate', 'spawn', 'report', 'check', 'checks', 'browser', 'assistant', 'files', 'db', 'artifact', 'machine'];
+const VALUES = new Set(['body', 'depends', 'status', 'title', 'agent', 'model', 'task', 'timeout', 'name', 'lines', 'reason', 'ref', 'size', 'max', 'id',
+  'purpose', 'lead', 'template', 'from', 'mission', 'why', 'project']);
+const MULTI = new Set(['file', 'member']);
+const COMMANDS = ['status', 'peers', 'task', 'msg', 'inbox', 'notify', 'crew', 'delegate', 'spawn', 'report', 'check', 'checks', 'browser', 'assistant', 'files', 'db', 'artifact', 'machine', 'capabilities', 'help'];
 const STDIN_CAP = 64 * 1024;
+const PROPOSAL_CAP = 384 * 1024;
 const SLOW_MS = 120000;       // starting an agent, or finishing a task that has checks
 const CHECK_WAIT_S = 540;     // under the ten minutes an agent's shell tool allows
 const CONFIRM_WAIT_S = 240;    // waiting for the user to answer a request of the assistant
@@ -498,19 +500,40 @@ function parse(argv) {
   return { flags, words };
 }
 
-function readStdin() {
+// Text as the programs of Windows write it too: UTF-8 with or without its mark, the UTF-16 of
+// "> file" in Windows PowerShell, and its older ANSI files. Line ends become "\n".
+function decode(bytes) {
+  const as = (name, from = 0) => new TextDecoder(name).decode(bytes.subarray(from));
+  let text;
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) text = as('utf-16le', 2);
+  else if (bytes[0] === 0xfe && bytes[1] === 0xff) text = Buffer.from(bytes.subarray(2, bytes.length - (bytes.length % 2))).swap16().toString('utf16le');
+  else if (bytes.length > 3 && bytes[1] === 0 && bytes[3] === 0) text = as('utf-16le');
+  else { try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch (e) { text = as('windows-1252'); } }
+  return text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
+}
+
+function readStdin(cap = STDIN_CAP) {
   return new Promise((resolve, reject) => {
     if (process.stdin.isTTY) return reject(usage('no text given'));
-    let text = '';
+    const chunks = [];
+    let size = 0;
     const timer = setTimeout(() => reject(usage('no text arrived on stdin')), 10000);
-    process.stdin.setEncoding('utf8');
     process.stdin.on('data', (c) => {
-      text += c;
-      if (text.length > STDIN_CAP) reject(usage('the text is too long'));
+      chunks.push(c);
+      size += c.length;
+      if (size > cap) reject(usage('the text is too long'));
     });
-    process.stdin.on('end', () => { clearTimeout(timer); resolve(text); });
+    process.stdin.on('end', () => { clearTimeout(timer); resolve(decode(Buffer.concat(chunks))); });
     process.stdin.on('error', reject);
   });
+}
+
+// A path argument. On Windows "C:\\dir\\" between quotes arrives as C:\dir" and takes along what follows.
+function pathArg(value, platform = process.platform) {
+  const at = platform === 'win32' ? value.indexOf('"') : -1;
+  if (at < 0) return value;
+  if (value.slice(at + 1).trim()) throw usage('a path between quotes must not end in a backslash');
+  return value.slice(0, at);
 }
 const textFrom = async (words) => (words.length === 1 && words[0] === '-' ? readStdin() : words.join(' '));
 
@@ -694,6 +717,76 @@ const need = (value, what) => {
 const only = (words, count) => {
   if (words.length > count) throw usage(`unexpected argument "${words[count]}"`);
 };
+
+// ---- what there is, and what agents propose ----
+
+function help(topic, words) {
+  if (!topic) return [{ help: HELP }, () => process.stdout.write(HELP)];
+  const asked = words.join(' ');
+  const id = TOPICS[topic] ? topic : Object.keys(TOPICS).find((t) => TOPICS[t].commands.split('\n').some((l) => l.startsWith(`  ${asked}`) && !/[a-z]/.test(l[2 + asked.length] || '')));
+  if (!id) throw usage(`no topic "${safe(asked)}": ${Object.keys(TOPICS).join(', ')}`);
+  const t = TOPICS[id];
+  return [{ topic: id, title: t.title, commands: t.commands, guide: t.guide }, () => out(`${t.title} (${id})\n\n${t.commands}\n${t.guide}`)];
+}
+
+async function proposalBody(flags) {
+  const files = flags.file || [];
+  if (files.length > 1) throw usage('one --file at a time');
+  if (!files.length) return {};
+  let text;
+  if (files[0] === '-') text = await readStdin(PROPOSAL_CAP);
+  else {
+    const path = P.resolve(pathArg(files[0]));
+    let bytes;
+    try { bytes = fs.readFileSync(path); } catch (e) { throw new Failure(EXIT.USAGE, `cannot read ${path}: ${e.code || e.message}`); }
+    if (bytes.length > PROPOSAL_CAP) throw usage('the file is too long');
+    text = decode(bytes);
+  }
+  if (!text.trim()) throw usage('the file is empty');
+  return { text }; // the server reads it: JSON or YAML
+}
+
+function printProposal(p) {
+  const who = p.members ? `${p.members.length} member(s): ${p.members.map((m) => `${line(m.name)}${m.lead ? ' (lead)' : ''}`).join(', ')}` : `departments: ${p.departments.map(line).join(', ')}`;
+  out(`${p.kind} proposal ${p.id} "${line(p.name)}": ${p.state}${p.version > 1 ? ` (version ${p.version})` : ''}\n  ${who}`);
+  for (const a of p.asked) out(`  asked for, not granted: ${a.member ? `${line(a.member)}, ` : ''}${a.field.replace(/^.*\./, '')} ${line(a.asked)} (${a.granted === null ? 'the default' : line(a.granted)} unless the user grants it)`);
+  for (const n of p.notes) if (n.code === 'skipped') out(`  not imported: ${line(n.params.path)}: ${line(n.params.why)}`); else if (n.code !== 'tools') out(`  ${line(n.member)}: ${{ cut: 'its instructions were cut', agent: `${line(n.params.from)} is not installed here: ${line(n.params.to)} instead`, model: `the model ${line(n.params.model)} was left out` }[n.code] || n.code}`);
+  if (p.note) out(`  the user says: ${line(p.note)}`);
+  if (p.next) out(p.next);
+}
+
+async function propose(api, kind, words, flags) {
+  const body = await proposalBody(flags);
+  const name = words.join(' ').trim();
+  if (name) body.name = name;
+  for (const key of ['purpose', 'why', 'project']) if (flags[key]) body[key] = flags[key];
+  if (kind === 'crew') {
+    for (const key of ['lead', 'template']) if (flags[key]) body[key] = flags[key];
+    if (flags.from) body.from = P.resolve(pathArg(flags.from));
+    if (flags.mission) body.mission = { title: flags.mission, body: flags.body || '' };
+    if (flags.member) {
+      body.members = flags.member.map((m) => {
+        const [who, ...role] = m.split(':');
+        return { name: who.trim(), role: role.join(':').trim() || who.trim() };
+      });
+    }
+    if (!body.text && !body.from && !body.template && !body.members) throw usage('say who is in it: --file crew.yaml, --from .claude/agents, --template ID or --member "name: role"');
+  } else if (!body.text) throw usage('describe the company in a file: --file company.yaml (see: ghostdev help companies)');
+  const p = await api.post(`/agent/${kind}/propose`, body, SLOW_MS);
+  return [p, () => printProposal(p)];
+}
+
+async function crewTemplates(api, id) {
+  const r = await api.get(`/agent/crew/templates${id ? `?id=${encodeURIComponent(id)}` : ''}`);
+  return [r, () => {
+    if (id) return out(safe(JSON.stringify(r, null, 2)));
+    out('templates:');
+    for (const t of r.templates) out(`  ${t.id.padEnd(20)} ${line(t.description)}\n${' '.repeat(23)}${t.members.map((m) => line(m.name)).join(', ')}`);
+    out(`roles (their instructions are filled in): ${r.roles.map((x) => x.id).join(', ')}`);
+    out(`agents installed here: ${r.agents.map((a) => `${a.id}${a.granted ? '' : ' (the user has to grant it)'}`).join(', ')}`);
+    out(`without asking the user for more: permission up to ${r.granted.permission}, ${r.granted.limits.maxActive} agents at once, ${r.granted.limits.maxSpawnsPerMission} started per mission`);
+  }];
+}
 
 async function task(api, words, flags) {
   const [action, id, ...rest] = words;
@@ -1239,6 +1332,13 @@ async function run(api, [command, ...words], flags) {
         const done = await api.post('/agent/crew/release', { to, which: flags.all ? 'all' : flags.finished ? 'finished' : undefined, force: !!flags.force }, SLOW_MS);
         return [done, () => printReleased(done)];
       }
+      if (words[0] === 'propose') return propose(api, 'crew', words.slice(1), flags);
+      if (words[0] === 'templates') { only(words, 2); return crewTemplates(api, words[1]); }
+      if (words[0] === 'proposals') {
+        only(words, 2);
+        const all = await api.get(`/agent/crew/proposals${words[1] ? `?id=${encodeURIComponent(words[1])}` : ''}`);
+        return [all, () => (all.length ? all.forEach(printProposal) : out('you have proposed nothing yet'))];
+      }
       only(words, 0);
       const crew = await api.get('/agent/crew');
       return [crew, () => printCrew(crew)];
@@ -1252,6 +1352,11 @@ async function run(api, [command, ...words], flags) {
       const result = await api.post('/agent/crew/report',
         { text, task: flags.task, uncommitted: flags.uncommitted || undefined, force: flags.force || undefined }, SLOW_MS);
       return [result, () => printReport(result)];
+    }
+    case 'capabilities': {
+      only(words, 0);
+      const r = await api.get('/agent/capabilities');
+      return [r, () => out(safe(r.text))];
     }
     case 'checks': {
       if (!words.length) {
@@ -1813,7 +1918,7 @@ function parseCompany(argv) {
     if (!m && argv[i] !== '-h') { words.push(argv[i]); continue; }
     const name = m ? m[1] : 'help';
     if (['json', 'help', 'achieved'].includes(name)) { flags[name] = true; continue; }
-    if (!['url', 'state-dir', 'title', 'objective', 'project', 'despite', 'percent'].includes(name)) throw usage(`unknown option --${name}`);
+    if (!['url', 'state-dir', 'title', 'objective', 'project', 'despite', 'percent', 'file', 'purpose', 'why'].includes(name)) throw usage(`unknown option --${name}`);
     const value = m[2] !== undefined ? m[2] : argv[++i];
     if (value === undefined) throw usage(`--${name} needs a value`);
     flags[name] = value;
@@ -1883,7 +1988,7 @@ function printCompany(c) {
 async function company(argv, env) {
   const { flags, words } = parseCompany(argv);
   if (flags.help) return [{ help: HELP }, () => process.stdout.write(HELP)];
-  if (inWorkspace(env)) return chief(connect(env), words, flags);
+  if (inWorkspace(env)) return words[0] === 'propose' ? propose(connect(env), 'company', words.slice(1), Object.assign(flags, { file: flags.file && [flags.file] })) : chief(connect(env), words, flags);
   const api = connectAsUser(env, flags);
   const [action = 'list', ref, ...rest] = words;
   const all = await api.get('/companies');
@@ -1964,6 +2069,12 @@ async function main(argv) {
       return flags.help ? 0 : EXIT.USAGE;
     }
     if (!COMMANDS.includes(words[0])) throw usage(`unknown command "${words[0]}"`);
+    if (words[0] === 'help' || (words[0] === 'capabilities' && !inWorkspace(process.env))) { // needs no server
+      const [data, print] = words[0] === 'help' ? help(words[1], words.slice(1)) : [{ text: INDEX }, () => out(INDEX)];
+      if (json) out(JSON.stringify(data));
+      else print();
+      return 0;
+    }
     const [data, print, status = 0] = await run(connect(process.env), words, flags);
     if (json) out(JSON.stringify(data));
     else print();
@@ -1975,8 +2086,9 @@ async function main(argv) {
   }
 }
 
+if (require.main !== module) module.exports = { decode, pathArg, parse, COMMANDS };
 // exitCode, not exit(): piped output is flushed first. stdin must not keep the process alive.
-main(process.argv.slice(2)).then((code) => {
+else main(process.argv.slice(2)).then((code) => {
   process.exitCode = code;
   process.stdin.destroy();
 });
