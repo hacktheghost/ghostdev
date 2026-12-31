@@ -94,7 +94,7 @@ function npmLatest(base, name, { timeout = REGISTRY_TIMEOUT } = {}) {
   });
 }
 
-function createAgentVersions({ cfg, agents, resolvePath, terminal, events = null, sessionsOf, shells = createShellRegistry({ env: cfg.env, resolvePath }), platform = process.platform }) {
+function createAgentVersions({ cfg, agents, resolvePath, terminal, events = null, sessionsOf, shells = createShellRegistry({ env: cfg.env, resolvePath, stateDir: cfg.stateDir }), platform = process.platform }) {
   const enabled = cfg.env.GHOSTDEV_AGENT_UPDATES !== 'off';
   const base = registryBase(cfg.env);
   const installed = new Map(); // agent id -> cached lookup

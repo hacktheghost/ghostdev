@@ -53,7 +53,7 @@ function createAgentSetup({ cfg, agents, resolvePath, terminal, shells, events =
   const checkMethod = (method) => {
     if (method != null && !METHODS.includes(method)) throw new HttpError(400, 'unknown method', { code: 'agentSetup.method', params: {} });
   };
-  const wanted = () => known().map((d) => ({ command: d.command, npm: CATALOG[d.id].npm }));
+  const wanted = () => known().map((d) => ({ id: d.id, command: d.command, npm: CATALOG[d.id].npm }));
 
   // Look again at what is on disk: the launchers, the PATH, what was cached about either.
   async function refresh() {

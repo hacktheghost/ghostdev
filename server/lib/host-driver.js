@@ -69,7 +69,7 @@ function createHostDriver(cfg = {}, options = {}) {
   const protocol = options.protocol !== undefined ? options.protocol : PROTOCOL;
   const onEvent = typeof options.onEvent === 'function' ? options.onEvent : null;
   const defaultsOption = options.defaults;
-  const shellRegistry = createShellRegistry({ env });
+  const shellRegistry = createShellRegistry({ env, stateDir: cfg && cfg.stateDir });
 
   let state = 'disconnected'; // 'connecting' | 'ready' | 'disconnected' | 'closed'
   let socket = null;

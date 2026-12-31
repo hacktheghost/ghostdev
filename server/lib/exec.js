@@ -5,7 +5,7 @@ const os = require('os');
 const P = require('path');
 const { spawn } = require('child_process');
 const { cached, logLimited } = require('./util');
-const { ownPath } = require('./agent-setup/own-tools');
+const { ownPath, toolDirs } = require('./agent-setup/own-tools');
 
 const fsp = fs.promises;
 
@@ -182,6 +182,16 @@ function isFileOrLink(file) {
   try { return !fs.lstatSync(file).isDirectory(); } catch (e) { return false; }
 }
 
+// What Windows can start: a file, or an app execution alias (winget, and PowerShell 7 as winget and
+// the Store install it). An alias is a reparse point in a WindowsApps folder: CreateProcess follows
+// it, stat() and open() fail on it.
+async function isWinProgram(file, fs_ = fsp) {
+  try { return (await fs_.stat(file)).isFile(); } catch (e) { /* an alias, or nothing */ }
+  if (!/[\\/]WindowsApps[\\/]/i.test(file)) return false;
+  try { return !(await fs_.lstat(file)).isDirectory(); } catch (e) { return false; }
+}
+const programCheck = (platform) => (platform === 'win32' ? isWinProgram : isExecutable);
+
 const DEFAULT_PATHEXT = '.COM;.EXE;.BAT;.CMD';
 // Only extensions CreateProcessW or spawnPlan() can execute; Windows' default PATHEXT also lists
 // script/MMC extensions (.js, .vbs, .wsf, .msc) that fail spawn().
@@ -222,7 +232,7 @@ function whichCandidates(command, pathVar, { platform = process.platform, pathEx
 }
 
 // Absolute path of a command or null: a bare name looked up in `pathVar`, or an absolute path.
-async function which(command, pathVar, { platform = process.platform, pathExt = process.env.PATHEXT, isFile = isExecutable } = {}) {
+async function which(command, pathVar, { platform = process.platform, pathExt = process.env.PATHEXT, isFile = programCheck(platform) } = {}) {
   for (const file of whichCandidates(command, pathVar, { platform, pathExt })) if (await isFile(file)) return file;
   return null;
 }
@@ -233,7 +243,7 @@ function whichSync(command, pathVar, { platform = process.platform, pathExt = pr
 }
 
 // Every copy of a bare command on `pathVar`, the one that runs first in front.
-async function whichAll(command, pathVar, { platform = process.platform, pathExt = process.env.PATHEXT, isFile = isExecutable } = {}) {
+async function whichAll(command, pathVar, { platform = process.platform, pathExt = process.env.PATHEXT, isFile = programCheck(platform) } = {}) {
   const out = [];
   const dirs = new Set();
   for (const file of whichCandidates(command, pathVar, { platform, pathExt })) {
@@ -274,6 +284,9 @@ async function windowsPath(env, isDir) {
     localappdata && W.join(localappdata, 'agy', 'bin'),
     localappdata && W.join(localappdata, 'qwen-code', 'bin'),
     localappdata && W.join(localappdata, 'Microsoft', 'WinGet', 'Links'),
+    // Aliases of Store and winget packages (winget itself, PowerShell 7). Usually on PATH, but not
+    // on that of a program started by a service or by an installer.
+    localappdata && W.join(localappdata, 'Microsoft', 'WindowsApps'),
     localappdata && W.join(localappdata, 'Volta', 'bin'),
     W.join(home, '.pi', 'agent', 'bin'),
     envGet(env, 'ProgramFiles') && W.join(envGet(env, 'ProgramFiles'), 'Kiro-Cli'),
@@ -297,7 +310,7 @@ function pathResolver(cfg, { platform = process.platform, isDir = isDirectory } 
   return cached(10 * 60 * 1000, async () => {
     // What the user installed through ghostdev comes first (agent-setup/own-tools.js).
     const own = [];
-    for (const dir of ownPath(cfg, platform)) if (await isDir(dir)) own.push(dir);
+    for (const dir of [...ownPath(cfg, platform), ...toolDirs(cfg, platform)]) if (await isDir(dir)) own.push(dir);
     if (platform === 'win32') return own.concat(await windowsPath(cfg.env, isDir)).join(';');
     let login = [];
     if (cfg.loginPath) {
@@ -318,4 +331,4 @@ function pathResolver(cfg, { platform = process.platform, isDir = isDirectory } 
   });
 }
 
-module.exports = { run, which, whichSync, whichAll, killTree, spawnPlan, contained, hostBin, pathResolver, windowsPath, cleanEnv, envGet, SECRET_ENV };
+module.exports = { run, which, whichSync, whichAll, killTree, spawnPlan, contained, hostBin, pathResolver, windowsPath, isWinProgram, cleanEnv, envGet, SECRET_ENV };

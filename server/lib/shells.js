@@ -1,10 +1,12 @@
 'use strict';
 // The shells of this machine: which exist, which one is the default, and the command line that
 // starts each as a terminal or as a runner of user-written text.
-// Everything takes the platform and its lookups as arguments; nothing here starts a process.
+// Everything takes the platform and its lookups as arguments. Only createShellRegistry() starts a
+// process: `reg query` when PowerShell 7 is nowhere else, and `pwsh --version` for its version.
 const P = require('path');
 const { cached, exists: pathExists } = require('./util');
-const { which: whichCommand } = require('./exec');
+const { which: whichCommand, isWinProgram, run } = require('./exec');
+const { ownTool } = require('./agent-setup/own-tools');
 
 // Shell = { id: 'bash'|'zsh'|'pwsh'|'powershell'|'cmd'|'gitbash'|'custom', name, file }
 const NAMES = {
@@ -48,8 +50,49 @@ function family(sh) {
   return ['zsh', 'pwsh', 'powershell', 'cmd'].includes(name) ? name : 'other';
 }
 
-// Which shells exist. which(command) -> Promise<absolute path|null>; exists(path) -> Promise<boolean>.
-async function detectShells({ platform = process.platform, env = process.env, which, exists }) {
+// Where PowerShell 7 can be when `pwsh` is not on PATH, in the order they are tried. A server that
+// was already running when it was installed does not see the new PATH, and the desktop application
+// may have been started by something with a short one.
+//   MSI, winget before 7.6:   %ProgramFiles%\PowerShell\7
+//   Store, winget since 7.6:  an app execution alias in %LOCALAPPDATA%\Microsoft\WindowsApps
+//   .NET tool:                ~\.dotnet\tools
+// A preview is last: it is used when there is nothing else.
+function pwshPlaces(env) {
+  const W = P.win32;
+  const under = (root, ...rest) => root && W.join(root, ...rest);
+  const programs = [env.ProgramW6432, env.ProgramFiles, env['ProgramFiles(x86)']];
+  const alias = (...rest) => under(env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', ...rest);
+  return [
+    ...programs.map((dir) => under(dir, 'PowerShell', '7', 'pwsh.exe')),
+    alias('pwsh.exe'), alias('Microsoft.PowerShell_8wekyb3d8bbwe', 'pwsh.exe'),
+    under(env.USERPROFILE, '.dotnet', 'tools', 'pwsh.exe'),
+    ...programs.map((dir) => under(dir, 'PowerShell', '7-preview', 'pwsh.exe')),
+    alias('pwsh-preview.exe'), alias('Microsoft.PowerShellPreview_8wekyb3d8bbwe', 'pwsh.exe')
+  ].filter((file, i, all) => file && all.indexOf(file) === i);
+}
+
+// The folders in the answer of `reg query HKLM\SOFTWARE\Microsoft\PowerShellCore\InstalledVersions /s`,
+// for an MSI that was given another folder.
+const PWSH_KEY = 'HKLM\\SOFTWARE\\Microsoft\\PowerShellCore\\InstalledVersions';
+const pwshInRegistry = (text) => [...String(text || '').matchAll(/^\s*InstallLocation\s+REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/gim)]
+  .map((m) => P.win32.join(m[1], 'pwsh.exe')).filter((file) => isWinAbsolute(file));
+
+// How a copy of PowerShell 7 or Git got there, which is also how it is updated:
+// 'ghostdev', 'store' (an alias: the Store or winget), 'msi', 'dotnet', 'installer' (Git's own) or 'other'.
+function channelOf(id, file, env = process.env, own = null) {
+  const at = P.win32.normalize(String(file)).toLowerCase();
+  const below = (dir, ...rest) => !!dir && at.startsWith(P.win32.join(dir, ...rest).toLowerCase() + '\\');
+  if (own && P.win32.normalize(own).toLowerCase() === at) return 'ghostdev';
+  if (/\\windowsapps\\/.test(at)) return 'store';
+  const programs = [env.ProgramW6432, env.ProgramFiles, env['ProgramFiles(x86)']];
+  if (id === 'pwsh') return programs.some((dir) => below(dir, 'PowerShell')) ? 'msi' : below(env.USERPROFILE, '.dotnet', 'tools') ? 'dotnet' : 'other';
+  return [...programs, env.LOCALAPPDATA && P.win32.join(env.LOCALAPPDATA, 'Programs')].some((dir) => below(dir, 'Git')) ? 'installer' : 'other';
+}
+
+// Which shells exist. which(command) -> Promise<absolute path|null>; exists(path) -> Promise<boolean>;
+// registry() -> Promise<text of `reg query`>, asked only when PowerShell 7 is nowhere else;
+// own: { pwsh, gitbash }, the copies ghostdev installed: the user asked for them, so they come first.
+async function detectShells({ platform = process.platform, env = process.env, which, exists, registry = async () => '', own = {} }) {
   const found = [];
   const add = (id, file) => { if (file && !found.some((s) => s.id === id)) found.push(shell(id, file)); };
   if (platform !== 'win32') {
@@ -66,12 +109,13 @@ async function detectShells({ platform = process.platform, env = process.env, wh
   const system = env.SystemRoot || env.windir || 'C:\\Windows';
   const programs = [env.ProgramFiles, env['ProgramFiles(x86)'], under(env.LOCALAPPDATA, 'Programs')];
 
-  add('pwsh', await which('pwsh') || await firstExisting([under(env.ProgramFiles, 'PowerShell', '7', 'pwsh.exe')]));
+  add('pwsh', await firstExisting([own.pwsh]) || await which('pwsh') || await firstExisting(pwshPlaces(env)) || await firstExisting(pwshInRegistry(await registry())));
   add('powershell', await which('powershell') || await firstExisting([under(system, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')]));
   add('cmd', await firstExisting([env.ComSpec, under(system, 'System32', 'cmd.exe')]));
   // Not `which('bash')`: on Windows that is usually the WSL launcher in System32.
   const git = await which('git');
   add('gitbash', await firstExisting([
+    own.gitbash,
     git && W.join(W.dirname(git), '..', 'bin', 'bash.exe'),
     ...programs.map((dir) => under(dir, 'Git', 'bin', 'bash.exe'))
   ]));
@@ -169,22 +213,41 @@ function commandSpawn(sh, text) {
 }
 
 // The shells of this machine, looked up at most once a minute: { shells, default } (Shell objects).
-function createShellRegistry({ env = process.env, platform = process.platform, resolvePath = null } = {}) {
+// stateDir: where ghostdev's own copies are (agent-setup/own-tools.js).
+function createShellRegistry({ env = process.env, platform = process.platform, resolvePath = null, stateDir = null, isFile = platform === 'win32' ? isWinProgram : null, runCmd = run } = {}) {
+  const win = platform === 'win32';
+  const owned = () => (win && stateDir ? { pwsh: ownTool({ stateDir }, 'pwsh', platform), gitbash: ownTool({ stateDir }, 'git', platform, 'bash') } : {});
+  const registryText = async () => {
+    const reg = P.win32.join(env.SystemRoot || env.windir || 'C:\\Windows', 'System32', 'reg.exe');
+    try { return (await runCmd(reg, ['query', PWSH_KEY, '/s', '/reg:64'], { timeout: 5000, baseEnv: env })).stdout; } catch (e) { return ''; }
+  };
   const detected = cached(60 * 1000, async () => {
     const path = resolvePath ? await resolvePath() : env.PATH || env.Path || '';
-    return detectShells({ platform, env, which: (command) => whichCommand(command, path, { platform, pathExt: env.PATHEXT }), exists: pathExists });
+    return detectShells({ platform, env, which: (command) => whichCommand(command, path, Object.assign({ platform, pathExt: env.PATHEXT }, isFile ? { isFile } : {})),
+      exists: isFile || pathExists, registry: registryText, own: owned() });
   });
+  const versions = new Map(); // file -> cached version
   // The setting is read each time: it can change while the server runs (modules/setup.js).
   const registry = async () => {
     const shells = await detected();
     const chosen = defaultShell(shells, env.GHOSTDEV_DEFAULT_SHELL, { platform, env });
     return { shells: shells.includes(chosen) ? shells : shells.concat(chosen), default: chosen };
   };
-  registry.invalidate = detected.invalidate;
+  registry.invalidate = () => { detected.invalidate(); versions.clear(); };
+  // The version a PowerShell says it is ("7.6.6"), or null.
+  registry.versionOf = (file) => {
+    if (!versions.has(file)) {
+      versions.set(file, cached(10 * 60 * 1000, async () => {
+        try { return (/(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)/.exec((await runCmd(file, ['--version'], { timeout: 15000, baseEnv: env })).stdout) || [])[1] || null; } catch (e) { return null; }
+      }));
+    }
+    return versions.get(file)();
+  };
+  registry.owned = owned;
   return registry;
 }
 
 module.exports = {
-  detectShells, defaultShell, interactiveArgv, shellEnv, commandShell, commandSpawn, createShellRegistry,
+  detectShells, pwshPlaces, pwshInRegistry, channelOf, defaultShell, interactiveArgv, shellEnv, commandShell, commandSpawn, createShellRegistry,
   initEnabled, base64utf16le, PS_INIT, CMD_INIT
 };
