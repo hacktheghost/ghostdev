@@ -67,9 +67,15 @@ impl HostClient {
     /// Connect and say `hello`. Fails when nobody listens, the token is stale or the
     /// protocol differs: in each case this host is not one to adopt.
     pub fn connect(info: &HostInfo, timeout: Duration) -> Result<Self> {
+        Self::connect_as(info, PROTOCOL, timeout)
+    }
+
+    /// `connect`, speaking the protocol of another version. Only for telling its host to stop:
+    /// `hello` and `shutdown` are the two requests every version has to keep.
+    pub(crate) fn connect_as(info: &HostInfo, protocol: u32, timeout: Duration) -> Result<Self> {
         let stream = open(&info.endpoint, timeout).map_err(|e| Error::Host(format!("cannot connect to {}: {e}", info.endpoint)))?;
         let mut client = HostClient { stream, next_id: 1 };
-        client.call("hello", json!({ "token": info.token, "protocol": PROTOCOL }))?;
+        client.call("hello", json!({ "token": info.token, "protocol": protocol }))?;
         Ok(client)
     }
 

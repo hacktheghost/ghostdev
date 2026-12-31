@@ -7,6 +7,7 @@ fn main() {
         "quit_cancel",
         "reveal",
         "pick_folder",
+        "install_update",
         "startup_step",
         "startup_retry",
         "startup_details",

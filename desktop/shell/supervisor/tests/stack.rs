@@ -373,7 +373,7 @@ fn keep_agents_leaves_the_host_and_the_next_start_adopts_it() {
 
     assert_eq!(sup.live_sessions().unwrap(), 1);
     assert_eq!(QuitPolicy::Ask.decide(1), QuitDecision::AskUser { sessions: 1 });
-    let server_pid = sup.server_pid().unwrap();
+    let (server_pid, port) = (sup.server_pid().unwrap(), sup.port());
     let report = sup.shutdown(QuitMode::KeepAgents);
     assert!(report.server_clean);
     assert!(!report.host_stopped);
@@ -384,6 +384,7 @@ fn keep_agents_leaves_the_host_and_the_next_start_adopts_it() {
     assert_eq!(sup.host_origin(), HostOrigin::Adopted);
     assert_eq!(sup.host_pid(), info.pid);
     assert_eq!(sup.live_sessions().unwrap(), 1);
+    assert_eq!(sup.port(), port, "where the hooks of the session that went on report");
     assert!(healthy(sup.port()));
 
     // Stop everything works on a host that is not our child.
@@ -393,6 +394,53 @@ fn keep_agents_leaves_the_host_and_the_next_start_adopts_it() {
     // dead host stays a zombie of ours and still takes signals.
     assert!(HostClient::connect(&info, Duration::from_secs(1)).is_err());
     assert!(!scratch.state().join("host.json").exists());
+}
+
+/// After an update whose session host speaks another protocol: the old one is asked to stop, in
+/// its own protocol, and the new one takes its place. The old one is a stand-in here.
+#[cfg(unix)]
+#[test]
+fn a_host_of_another_protocol_is_replaced() {
+    let scratch = Scratch::new("foreign");
+    let state = scratch.state();
+    fs::create_dir_all(&state).unwrap();
+    let endpoint = state.join("old.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&endpoint).unwrap();
+    let info = json!({ "pid": 1, "endpoint": endpoint, "token": "t", "protocol": 99, "version": "9.0.0" });
+    fs::write(state.join("host.json"), info.to_string()).unwrap();
+    let written = state.join("host.json");
+    let old = std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            loop {
+                let mut len = [0u8; 4];
+                if stream.read_exact(&mut len).is_err() {
+                    break;
+                }
+                let mut body = vec![0u8; u32::from_le_bytes(len) as usize];
+                stream.read_exact(&mut body).unwrap();
+                let request: Value = serde_json::from_slice(&body).unwrap();
+                let refused = request["m"] == "hello" && request["p"]["protocol"] != 99;
+                let answer = if refused {
+                    json!({ "id": request["id"], "ok": false, "e": { "code": "protocol", "message": "another protocol" } })
+                } else {
+                    json!({ "id": request["id"], "ok": true, "r": { "stopping": true } })
+                };
+                let answer = serde_json::to_vec(&answer).unwrap();
+                stream.write_all(&(answer.len() as u32).to_le_bytes()).unwrap();
+                stream.write_all(&answer).unwrap();
+                if request["m"] == "shutdown" {
+                    fs::remove_file(&written).unwrap();
+                    return request["p"]["force"] == true;
+                }
+            }
+        }
+        false
+    });
+    let sup = Supervisor::start(scratch.config()).unwrap();
+    assert!(old.join().unwrap(), "it was told to end its sessions");
+    assert_eq!(sup.host_origin(), HostOrigin::Started);
+    assert!(sup.shutdown(QuitMode::StopAll).host_stopped);
 }
 
 #[test]
