@@ -66,7 +66,18 @@ function runContract(label, { make, shell: sh, supports = {}, skip: skipAll = fa
         throw new Error(`${e.message}; the screen: ${JSON.stringify(screen.trimEnd().slice(-1500))}`);
       }
     };
-    await fn({ backend, dir, find, shell, shows });
+    // The command that printed the line `text` is over: the prompt is back below it, and nothing
+    // has changed for a while. Some shells (PowerShell) draw their prompt well after the output.
+    const settled = async (pane, text) => {
+      let last = null, since = 0;
+      await waitFor(async () => {
+        const screen = await backend.capture(pane);
+        if (screen !== last) { last = screen; since = Date.now(); }
+        const lines = screen.trimEnd().split('\n').map((l) => l.trimEnd());
+        return lines.includes(text) && lines[lines.length - 1] !== text && Date.now() - since >= 400;
+      }, `the prompt after "${text}"`);
+    };
+    await fn({ backend, dir, find, shell, shows, settled });
   });
 
   // Rejects with an HttpError of that status and code.
@@ -119,10 +130,10 @@ function runContract(label, { make, shell: sh, supports = {}, skip: skipAll = fa
     assert.ok(after.activity >= before.activity, 'activity did not go back');
   });
 
-  contract('5 several screens at once', async ({ backend, shell, shows }) => {
+  contract('5 several screens at once', async ({ backend, shell, settled }) => {
     const pane = await shell('one');
     await backend.send({ s: 'one', text: sh.echo(`many-${sh.arith(1, 1)}`), enter: true });
-    await shows(pane, 'many-2');
+    await settled(pane, 'many-2'); // the captures below are taken at different moments
     const screens = await backend.captureMany([pane, '%missing']);
     // What changes on a screen is activity: its text must not depend on what is captured with it.
     const other = await shell('two');

@@ -260,5 +260,6 @@ NTFS has no permission bits: `stat` answers 0666 whatever was asked for. What ke
 | Permission bits | `assertMode(path, 0o600)` in `platform.js` |
 | Removing a temporary folder | `await rmTree(dir)` in `platform.js` |
 | A path git printed | `gitPath(path)` in `platform.js` |
+| Many tests that start agents | Several files: CI gives a whole file 180 s (`--test-timeout`), and a runner takes about one and a half times as long as Linux. Keep a file below 100 s here |
 | A skip | `needsTmux`, `needsSymlinks()`, `posixOnly('why')`: always with the reason |
 | Known not to work on Windows yet | `{ todo: openOnWindows('what') }`, and a paragraph above |
