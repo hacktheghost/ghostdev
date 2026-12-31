@@ -9,10 +9,12 @@ import * as data from './data.js';
 import { isOpenMission, takes } from './model.js';
 import { missionStatus, portrait, projectName, roleName } from './ui.js';
 import { openCrewView } from './views.js';
-import { confirmDeleteCrew, openCrewEditor } from './editor.js';
+import { confirmDeleteCrew, openCrewEditor, openImport } from './editor.js';
 import { openAssign } from './assign.js';
 import { openOffice } from './office.js';
 import { createFirst } from './first.js';
+import { createCards } from './proposals.js';
+import { openDesign } from './design.js';
 
 const prefs = { tab: 'missions', crew: '', project: '' };
 const views = new Set();
@@ -29,6 +31,7 @@ function homeView(root) {
   root.classList.add('cr-home');
   const body = h('div', { class: 'cr-page' });
   const first = createFirst();
+  const cards = createCards();
   const tabs = ['missions', 'crews'].map((id) => {
     const el = h('button', { type: 'button', class: 'cr-seg-btn', text: t(id === 'missions' ? 'or_crMissions' : 'or_crTitle'), onclick: () => { prefs.tab = id; paint(); } });
     el.dataset.tab = id;
@@ -44,7 +47,7 @@ function homeView(root) {
       h('div', { class: 'or-head-tools' },
         button(t('or_crNew'), () => openCrewEditor(), { icon: 'plus', needs: 'owner' }),
         button(t('or_crAssignMission'), () => assign({ crewId: prefs.crew || undefined, projectId: prefs.project || undefined }), { kind: 'primary', needs: 'owner' }))),
-    first.el, body);
+    cards.el, first.el, body);
 
   // Rebuilt only when something changed: a phone closes the list of a select that is.
   function fillFilter(select, all, list, value) {
@@ -125,7 +128,8 @@ function homeView(root) {
     if (kind === 'crews') {
       const list = [...data.crews.values()].sort((a, b) => a.name.localeCompare(b.name));
       put(list.length ? h('ul', { class: 'cr-list' }, list.map(crewRow))
-        : stateBlock(t('or_crNoCrews'), { art: 'crews-empty', actions: [button(t('or_crNew'), () => openCrewEditor(), { kind: 'primary', needs: 'owner' })] }));
+        : stateBlock(t('or_crNoCrews'), { art: 'crews-empty', actions: [button(t('or_crNew'), () => openCrewEditor(), { kind: 'primary', needs: 'owner' }),
+          button(t('de_open'), () => openDesign({ projectId: prefs.project || undefined }), { needs: 'owner' }), button(t('im_open'), () => openImport(), { needs: 'owner' })] }));
     } else {
       const list = [...data.missions.values()]
         .filter((m) => (!prefs.crew || m.crew === prefs.crew) && (!prefs.project || m.project === prefs.project))
@@ -141,5 +145,5 @@ function homeView(root) {
   const offs = [data.on('crews', later), data.on('missions', later), store.on('projects', later)];
   views.add(paint);
   paint();
-  return { destroy() { views.delete(paint); first.destroy(); cancelAnimationFrame(frame); for (const off of offs) off(); } };
+  return { destroy() { views.delete(paint); first.destroy(); cards.destroy(); cancelAnimationFrame(frame); for (const off of offs) off(); } };
 }

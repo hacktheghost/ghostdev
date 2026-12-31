@@ -222,12 +222,13 @@ function createAgentFiles({ app, roles }) {
   // What a crew remembers of the files it came from, from a request: { files: [{ path, member }] }.
   async function link(value, roots, members) {
     if (!value || !Array.isArray(value.files) || !value.files.length) return null;
-    const { allowed, found } = await expand(value.files.slice(0, MAX_FILES).map((f) => String((f && f.path) || '')), roots);
     const files = [];
-    for (const [i, { path, format }] of found.entries()) {
-      const name = String(value.files[i] && value.files[i].member);
-      const member = members.find((m) => m.name === name);
-      if (member) files.push({ path, format: format.id, member: member.id, hash: hashOf(await load(path, allowed)) });
+    for (const f of value.files.slice(0, MAX_FILES)) {
+      const path = String((f && f.path) || ''), member = members.find((m) => m.name === String(f && f.member));
+      // One that is gone since does not keep the crew from being made; it is not followed.
+      if (!member || !path || !fs.existsSync(path)) continue;
+      const { allowed, found } = await expand([path], roots);
+      if (found.length === 1) files.push({ path: found[0].path, format: found[0].format.id, member: member.id, hash: hashOf(await load(found[0].path, allowed)) });
     }
     return files.length ? { files, at: Date.now() } : null;
   }

@@ -16,6 +16,7 @@ import { closeView, openCrewView } from '../crews/views.js';
 import * as data from './data.js';
 import { PRIORITIES, agentsOf, draftFrom, draftOf, requestOf, runOn, triggerOf } from './model.js';
 import { brakeText, limitName, percent } from './ui.js';
+import * as proposals from '../crews/proposals.js';
 
 const drafts = new Map(); // view key -> draft: it outlives a change of language
 const LIMITS = ['missionsPerCycle', 'missionsPerDay', 'maxAgents', 'chiefMinutes'];
@@ -28,17 +29,20 @@ function usual() {
   return [settings.lastAgent, 'claude'].find((id) => list.some((a) => a.id === id)) || list[0]?.id || '';
 }
 
-export function openCompanyForm(id = null, { onSaved } = {}) {
-  const key = id ? 'company:' + id : 'company:new';
+/** `proposal`: the id of what an agent proposes, read and answered in the same form. */
+export function openCompanyForm(id = null, { onSaved, proposal } = {}) {
+  const key = proposal ? 'company:proposal-' + proposal : id ? 'company:' + id : 'company:new';
   openCrewView({
     key,
-    title: () => (id ? t('or_coSettingsOf', { name: data.companies.get(id)?.name || '' }) : t('or_coNew')),
+    title: () => (id ? t('or_coSettingsOf', { name: data.companies.get(id)?.name || '' }) : proposal ? t('pr_reviewTitle', { name: proposals.all.get(proposal)?.name || '' }) : t('or_coNew')),
     icon: 'or-company',
-    build: (root) => formView(root, key, id, onSaved),
+    build: (root) => formView(root, key, id, onSaved, proposal),
   });
 }
 
-function formView(root, key, id, onSaved) {
+function formView(root, key, id, onSaved, proposal) {
+  let head = null; // of a proposal
+  let read = null; // and the proposal, as it was when this form was made
   root.classList.add('co-form-view');
   let gone = false;
   let timer = 0;
@@ -59,6 +63,21 @@ function formView(root, key, id, onSaved) {
       return;
     }
     if (id && !drafts.has(key)) drafts.set(key, draftOf(data.companies.get(id), base.defaults));
+    if (proposal) {
+      const p = proposals.all.get(proposal);
+      if (p?.state !== 'pending') {
+        drafts.delete(key);
+        root.replaceChildren(stateBlock(t('pr_gone'), { actions: [button(t('close'), close)] }));
+        return;
+      }
+      if (!drafts.has(key)) {
+        const draft = draftFrom({ id: 'proposal', ...p.company }, base.defaults, { projects: [p.project] });
+        // By its own names and words, also for the chief: they are not a template's.
+        draft.crews = p.company.crews.map((c, i) => ({ ...structuredClone(c), members: proposals.tagged(c.members, `crews.${i}.`) }));
+        drafts.set(key, { ...draft, version: p.version });
+      }
+      read = read?.version === drafts.get(key).version ? read : p;
+    }
     if (drafts.has(key)) form(drafts.get(key), base);
     else chooser(base);
   }
@@ -266,9 +285,13 @@ function formView(root, key, id, onSaved) {
       return h('label', { class: 'co-mode' }, radio, h('span', {}, h('strong', { text: t('or_coAutonomy_' + value) }), h('span', { class: 'muted', text: t('or_coAutonomy_' + value + '_d') })));
     };
 
+    const p = proposal ? read : null;
+    head?.destroy();
+    head = p ? proposals.proposalHead(p, d, { changed: () => { paintPeople(); meters(); }, renew: () => { drafts.delete(key); read = null; start(); root.scrollTop = 0; } }) : null;
+    const no = p ? button(t('pr_decline'), async () => { if (await proposals.decline(p)) close(); }) : null;
     const save = h('button', { type: 'submit', class: 'btn primary', text: t(id ? 'save' : 'or_coCreate') });
-    const title = h('h2', { class: 'or-title', text: id ? t('or_coSettingsOf', { name: d.name }) : t('or_coNew') });
-    const el = h('form', { class: 'cr-page co-form', novalidate: true }, error,
+    const title = h('h2', { class: 'or-title', text: id ? t('or_coSettingsOf', { name: d.name }) : p ? t('pr_reviewTitle', { name: p.name }) : t('or_coNew') });
+    const el = h('form', { class: 'cr-page co-form', novalidate: true }, error, head?.el,
       part(t('or_coWhat'), null, field(t('or_coName'), input(d.name, (v) => { d.name = v; }, { maxlength: '60', id: 'co-name', 'data-field': 'name' })),
         field(t('or_coPurpose'), area(d.purpose, (v) => { d.purpose = v; }, { maxlength: '2000', 'data-field': 'purpose', placeholder: t('or_coPurposePlaceholder') })),
         h('div', { class: 'field-block' }, h('span', { class: 'field-label', text: t('or_coProjects') }), projectBox)),
@@ -287,7 +310,8 @@ function formView(root, key, id, onSaved) {
         tick(d.afterReset === 'chief', (on) => { d.afterReset = on ? 'chief' : 'hold'; }, t('or_coAfterReset'), t('or_coAfterResetHint')),
         tick(!!d.quiet, (on) => { d.quiet = on ? { ...d.lastQuiet } : null; paintQuiet(); }, t('or_coQuiet'), t('or_coQuietHint')), quietBox),
       part(t('or_coReports'), t('or_coReportsHint'), tick(d.telegram, (on) => { d.telegram = on; }, t('or_coTelegram'), t('or_coTelegramHint')), tick(d.digest, (on) => { d.digest = on; paintDigest(); }, t('or_coWeekDigest'), t('or_coWeekDigestHint')), digestBox),
-      h('div', { class: 'form-actions cr-actions' }, id ? null : h('p', { class: 'muted co-calm', text: t('or_coStartsPaused') }), button(id ? t('cancel') : t('or_coBack'), () => { drafts.delete(key); if (id) close(); else chooser(base); }), save));
+      h('div', { class: 'form-actions cr-actions' }, id ? null : h('p', { class: 'muted co-calm', text: t('or_coStartsPaused') }), p ? [no, button(t('close'), () => closeView(key))] : button(id ? t('cancel') : t('or_coBack'), () => { drafts.delete(key); if (id) close(); else chooser(base); }), save));
+    if (head) el.addEventListener('change', () => head.repaint());
     el.addEventListener('submit', async (e) => {
       e.preventDefault();
       errorAt('');
@@ -299,7 +323,7 @@ function formView(root, key, id, onSaved) {
       setText(save, t('or_coSaving'));
       const request = requestOf(d);
       try {
-        const saved = await data.act(request.path, request.body);
+        const saved = p ? data.put((await proposals.accept({ id: p.id, version: p.version, company: request.body })).company) : await data.act(request.path, request.body);
         toast(t(id ? 'or_coSaved' : 'or_coCreated', { name: saved.name }), 'success');
         close();
         onSaved?.(saved);
@@ -322,5 +346,5 @@ function formView(root, key, id, onSaved) {
   }
 
   start();
-  return { destroy() { gone = true; clearTimeout(timer); } };
+  return { destroy() { gone = true; clearTimeout(timer); head?.destroy(); } };
 }

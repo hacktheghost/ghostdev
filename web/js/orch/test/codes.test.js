@@ -8,7 +8,7 @@ import { CODES, MESSAGE_KEYS, codeText, errorText, messageText, noticeText, reas
 
 const js = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const table = async (path) => (await import('data:text/javascript,' + encodeURIComponent(readFileSync(join(js, path), 'utf8')))).default;
-const strings = Object.assign({}, await table('i18n/common.js'), await table('i18n/workspaces.js'), await table('i18n/shell.js'), await table('i18n/orch.js'), await table('i18n/crews.js'), await table('i18n/companies.js'), await table('i18n/core-codes.js'));
+const strings = Object.assign({}, await table('i18n/common.js'), await table('i18n/workspaces.js'), await table('i18n/shell.js'), await table('i18n/orch.js'), await table('i18n/crews.js'), await table('i18n/companies.js'), await table('i18n/proposals.js'), await table('i18n/core-codes.js'));
 
 const tools = (lang) => ({
   has: (key) => key in strings,
@@ -95,6 +95,10 @@ const CONTRACT = {
   'provider.notFound': {}, 'provider.badField': { field: 'caps' }, 'provider.insecureUrl': { field: 'openai' }, 'provider.keyAgain': {}, 'provider.tooMany': { max: 20 }, 'provider.inUse': { count: 2 }, 'provider.noKey': { provider: 'x' },
   'provider.capDay': { provider: 'x', spent: 2.1, cap: 2, resetsAt: 1700000000000 }, 'provider.capMonth': { provider: 'x', spent: 2.1, cap: 2, resetsAt: 1700000000000 }, 'provider.capNear': { provider: 'x', spent: 1.7, cap: 2, resetsAt: 1700000000000 }, 'provider.capReached': { provider: 'x', spent: 2.1, cap: 2, resetsAt: 1700000000000 }, 'provider.lowBalance': { provider: 'x', left: 1.5, currency: 'USD', threshold: 2 },
   'account.noSignOut': { agent: 'x', command: 'x' }, 'account.single': { agent: 'x' }, 'account.noKey': { agent: 'x' }, 'account.name': { max: 3 }, 'account.max': { max: 3 }, 'account.inUse': { count: 2 },
+  // what agents propose, and crews from agent files
+  'proposal.agent': {}, 'proposal.body': {}, 'proposal.busy': {}, 'proposal.changed': {}, 'proposal.decided': { state: 'accepted' }, 'proposal.file': { detail: 'x' }, 'proposal.members': {},
+  'proposal.mission': {}, 'proposal.noProject': {}, 'proposal.notFound': {}, 'proposal.often': { max: 6 }, 'proposal.template': {}, 'proposal.tooMany': { max: 3 },
+  'import.missing': { path: 'x' }, 'import.noLead': { name: 'x' }, 'import.nothing': {}, 'import.outside': {}, 'import.paths': {}, 'import.tooLarge': { path: 'x', max: 3 }, 'capabilities.topic': { topic: 'x' },
   // companies
   'company.text': {}, 'company.required': {}, 'company.tooLong': { max: 3 }, 'company.boolean': {}, 'company.choice': {}, 'company.range': { min: 1, max: 3 },
   'company.projects': {}, 'company.project': {}, 'company.crew': {}, 'company.crewProjects': { crew: 'x' }, 'company.departments': { max: 8 }, 'company.crewTwice': { crew: 'x' },
@@ -117,6 +121,14 @@ test('every code of the contract, in every language, with nothing left unfilled'
       assert.ok(!/\{\w+\}|undefined|NaN|or_/.test(said), code + ': ' + said);
     }
   }
+});
+
+test('a proposal is announced, and answered, in the language of the user', () => {
+  const x = tools(1);
+  assert.deepEqual(noticeText({ code: 'proposal.crew', params: { id: 'p', name: 'Medidores' }, title: 'ws', body: 'server words' }, x), { title: 'ws', body: 'Propone un equipo: Medidores' });
+  assert.equal(noticeText({ code: 'proposal.company', params: { id: 'p', name: 'Taller' }, title: 'ws' }, x).body, 'Propone una empresa: Taller');
+  assert.equal(messageText({ code: 'proposal.accepted', params: { name: 'M' }, body: 'b' }, x), 'Propuesta aceptada: «M» ya existe');
+  assert.equal(messageText({ code: 'proposal.declinedNote', params: { name: 'M', note: 'Too many.' }, body: 'b' }, x), 'Propuesta rechazada: «M»\nToo many.');
 });
 
 test('a cron refusal reads as help', () => {

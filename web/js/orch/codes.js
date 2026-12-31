@@ -348,6 +348,10 @@ const RULES = {
   'checkpoint.notFound': none,
   'checkpoint.inProgress': pick('operation'),
   // companies: what was wrong with a form or a request
+  // what agents propose, and crews from agent files
+  'proposal.agent': none, 'proposal.body': none, 'proposal.busy': none, 'proposal.changed': none, 'proposal.decided': none, 'proposal.file': pick('detail'),
+  'proposal.members': none, 'proposal.mission': none, 'proposal.noProject': none, 'proposal.notFound': none, 'proposal.often': pick('max'), 'proposal.template': none, 'proposal.tooMany': pick('max'),
+  'import.missing': pick('path'), 'import.noLead': pick('name'), 'import.nothing': none, 'import.outside': none, 'import.paths': none, 'import.tooLarge': pick('path', 'max'), 'capabilities.topic': none,
   'company.text': none, 'company.required': none, 'company.tooLong': pick('max'), 'company.boolean': none, 'company.choice': none,
   'company.range': pick('min', 'max'), 'company.projects': none, 'company.project': none, 'company.crew': none, 'company.crewProjects': pick('crew'),
   'company.departments': pick('max'), 'company.crewTwice': pick('crew'), 'company.nameTaken': pick('name'), 'company.rhythm': none,
@@ -440,6 +444,7 @@ export function noticeText(n, x) {
     const body = n.code === 'session.restoreFailed' ? codeText(n.code, reason ? { ...p, message: reason } : p, x) : reason || codeText(n.code, p, x);
     return body ? say(undefined, body) : null;
   }
+  if (n.code === 'proposal.crew' || n.code === 'proposal.company') return say(undefined, x.t(n.code === 'proposal.crew' ? 'pr_nCrew' : 'pr_nCompany', { name: p.name }));
   if (n.code === 'workspace.interrupted' || n.code === 'check.failed' || /^provider\./.test(n.code)) {
     const body = codeText(n.code, p, x);
     return body ? say(undefined, body) : null;
@@ -466,6 +471,7 @@ const MESSAGES = {
   'crew.budgetNear': 'or_mcBudgetNear',
   'crew.budgetReached': 'or_mcBudgetReached',
 };
+const PROPOSALS = { 'proposal.accepted': 'pr_mAccepted', 'proposal.acceptedMission': 'pr_mAcceptedMission', 'proposal.declined': 'pr_mDeclined', 'proposal.declinedNote': 'pr_mDeclined' };
 export const MESSAGE_KEYS = [...Object.values(MESSAGES), 'or_mcReleased', 'or_mcReleasedDirty'];
 
 /** What a message says: a board notice in the user's language, anyone's own words as written. */
@@ -473,6 +479,7 @@ export function messageText(m, x) {
   if (m?.code === 'crew.released' && m.params?.names) {
     return x.t('or_mcReleased', { names: m.params.names }) + (m.params.uncommitted ? '\n' + x.t('or_mcReleasedDirty', { list: m.params.uncommitted }) : '');
   }
+  if (m?.params?.name && Object.prototype.hasOwnProperty.call(PROPOSALS, m.code)) return x.t(PROPOSALS[m.code], { name: m.params.name, title: m.params.title || '' }) + (m.params.note ? '\n' + m.params.note : '');
   const key = m?.code && Object.prototype.hasOwnProperty.call(MESSAGES, m.code) ? MESSAGES[m.code] : null;
   const p = m?.params;
   if (key && p?.provider) return x.t(key, { provider: p.provider, spent: usd(p.spent), cap: usd(p.cap) });

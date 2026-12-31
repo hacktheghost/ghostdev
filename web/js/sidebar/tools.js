@@ -12,6 +12,7 @@ const TOOLS = [
   ['or.board', 'toolBoard'],
   ['or.crews', 'toolCrews'],
   ['or.companies', 'toolCompanies'],
+  ['or.proposals', 'toolProposals'],
   ['fg.issues', 'toolIssues'],
   ['or.automations', 'toolAutomations'],
   ['harness.open', 'toolAgentSetup'],
