@@ -68,7 +68,6 @@ Var GdSub
 Var GdW
 Var GdH
 Var GdState      ; 1 under the mouse, 2 has the focus, 4 checked
-Var GdOk
 
 ; A slot is a control with its picture. 1 to 3: Next, Cancel and Back. 4 to 8: of the page.
 !macro GD_SLOT_VARS N
@@ -247,6 +246,7 @@ Var GdOk
 !macro GD_LAY_BUTTON UN N HWND KIND
   ${If} $GdText${N} == ""
     StrCpy $GdCtl${N} 0
+    ${GdMove} ${HWND} -500 0 10 10 ; NSIS shows it again on its own on some pages
     ShowWindow ${HWND} ${SW_HIDE}
     ShowWindow $GdPic${N} ${SW_HIDE}
   ${Else}
@@ -273,6 +273,30 @@ Var GdOk
       ${GdRaise} $GdPic${N}
     ${EndIf}
   ${EndIf}
+!macroend
+
+!macro GdRound UN G X Y W H R COLOR
+  Push ${G}
+  Push ${X}
+  Push ${Y}
+  Push ${W}
+  Push ${H}
+  Push ${R}
+  Push ${COLOR}
+  Call ${UN}GdRound
+!macroend
+
+!macro GdWrite UN DC FONT COLOR X Y W H FLAGS TEXT
+  Push ${DC}
+  Push ${FONT}
+  Push ${COLOR}
+  Push ${X}
+  Push ${Y}
+  Push ${W}
+  Push ${H}
+  Push ${FLAGS}
+  Push `${TEXT}`
+  Call ${UN}GdWrite
 !macroend
 
 !macro GD_FUNCTIONS UN
@@ -360,17 +384,6 @@ Function ${UN}GdRound
   System::Store L
 FunctionEnd
 
-!macro GdRound UN G X Y W H R COLOR
-  Push ${G}
-  Push ${X}
-  Push ${Y}
-  Push ${W}
-  Push ${H}
-  Push ${R}
-  Push ${COLOR}
-  Call ${UN}GdRound
-!macroend
-
 ; width, height (pixels of the display) -> device context with a 24-bit bitmap in it, the bitmap,
 ; and what was in the context before. 24 bits: with 32 a STATIC takes the fourth byte for
 ; transparency, which GDI's text sets to zero.
@@ -433,19 +446,6 @@ Function ${UN}GdWrite
   System::Free $R0
   System::Store L
 FunctionEnd
-
-!macro GdWrite UN DC FONT COLOR X Y W H FLAGS TEXT
-  Push ${DC}
-  Push ${FONT}
-  Push ${COLOR}
-  Push ${X}
-  Push ${Y}
-  Push ${W}
-  Push ${H}
-  Push ${FLAGS}
-  Push `${TEXT}`
-  Call ${UN}GdWrite
-!macroend
 
 ; Draws a slot as $GdKind and $GdState say.
 Function ${UN}GdPaint
@@ -777,8 +777,6 @@ FunctionEnd
 ; timer here: see GdTick.
 Function ${UN}GdProgress
   ${GdButtons} "${UN}" "" "" ""
-  ; NSIS shows Back again, disabled, when it is through
-  ${GdMove} $mui.Button.Back -500 0 10 10
   SetCtlColors $mui.InstFilesPage "${GD_FG}" "${GD_BG}"
   ${GdMove} $mui.InstFilesPage ${GD_X} ${GD_Y} ${GD_CW} 270
   ${GdMove} $mui.InstFilesPage.Text 0 0 ${GD_CW} 22

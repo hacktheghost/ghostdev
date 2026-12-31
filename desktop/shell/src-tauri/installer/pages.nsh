@@ -140,6 +140,24 @@ FunctionEnd
   ClearErrors
 !macroend
 
+!macro GD_INSTFILES_LEAVE UN
+  IfAbort gd_failed
+  System::Call 'user32::IsWindowVisible(p $mui.InstFilesPage.Log)i.r0'
+  ${If} $0 <> 0 ; the details are open: whoever opened them wants to read them
+  ${AndIf} $PassiveMode <> 1
+  ${AndIf} $UpdateMode <> 1
+    SetAutoClose false
+    ${GdButtons} "${UN}" "$(gd_next)" "" ""
+    Call ${UN}GdTick
+  ${EndIf}
+  Return
+  gd_failed:
+  SetDetailsView show
+  ShowWindow $mui.InstFilesPage.ShowLogButton ${SW_HIDE}
+  ${GdButtons} "${UN}" "" "$(gd_close)" ""
+  Call ${UN}GdTick
+!macroend
+
 !macro GD_PAGES
 
 !insertmacro GD_PATH_FUNCTION ""
@@ -178,12 +196,25 @@ Function GdWelcome
   ${GdBegin} ""
   ${GdLabel} $GdLabelTmp 0 0 ${GD_CW} 66 "$(gd_welcomeBody)" $GdFontText ${GD_FG}
   ${GdLabel} $GdLabelTmp 0 76 ${GD_CW} 44 "$(gd_welcomeWho)" $GdFontText ${GD_FG}
-{{#unless uninstaller_sign_cmd}}
-  ${GdLabel} $GdLabelTmp 0 134 ${GD_CW} 56 "$(gd_unsigned)" $GdFontSmall ${GD_DIM}
-{{/unless}}
+  !if "${UNINSTALLERSIGNCOMMAND}" == "" ; nothing is signed in this build
+    ${GdLabel} $GdLabelTmp 0 134 ${GD_CW} 56 "$(gd_unsigned)" $GdFontSmall ${GD_DIM}
+  !endif
   ${GdLabel} $GdLabelTmp 0 214 ${GD_CW} 20 "$(gd_version)" $GdFontSmall ${GD_DIM}
   ${GdShow} ""
 FunctionEnd
+
+!if "${LICENSE}" != ""
+; The licence is NSIS's own page, whose text is black on white: paper on our dark window.
+Function GdLicenseShow
+  ${GdButtons} "" "$(gd_agree)" "$(gd_cancel)" "$(gd_back)"
+  SetCtlColors $mui.LicensePage "${GD_FG}" "${GD_BG}"
+  ${GdMove} $mui.LicensePage ${GD_X} ${GD_Y} ${GD_CW} ${GD_CH}
+  ShowWindow $mui.LicensePage.TopText ${SW_HIDE}
+  ShowWindow $mui.LicensePage.Text ${SW_HIDE}
+  ${GdMove} $mui.LicensePage.LicenseText 0 0 ${GD_CW} ${GD_CH}
+  Call GdTick
+FunctionEnd
+!endif
 
 ; Another version, or this one, is there already. Leaving the page is Tauri's PageLeaveReinstall,
 ; which reads $ReinstallFirstOption: "install again" for the same version, "remove first" for
@@ -255,7 +286,7 @@ Function GdExistingLeave
   ${AndIf} $WixUninstallKey == ""
     ReadRegStr $1 SHCTX "${UNINSTKEY}" "UninstallString"
     HideWindow
-    Exec '$1'
+    Exec '$1 /LANG=$LANGUAGE'
     Quit
   ${EndIf}
   Call PageLeaveReinstall
@@ -308,10 +339,15 @@ Function GdOptions
   ${GdTitle} "$(gd_optTitle)" "$(gd_optSub)"
   ${GdButtons} "" "$(gd_install)" "$(gd_cancel)" "$(gd_back)"
   ${GdBegin} ""
-  ${GdPageButton} "" 8 0 "$(gd_change)"
-  ${NSD_OnClick} $GdCtl8 GdChangeFolder
-  IntOp $R0 ${GD_CW} - $GdW8
-  IntOp $R0 $R0 - 8
+  ; An update stays where the program is: elsewhere there would be two
+  StrCpy $R0 ${GD_CW}
+  ReadRegStr $0 SHCTX "${UNINSTKEY}" "UninstallString"
+  ${If} $0 == ""
+    ${GdPageButton} "" 8 0 "$(gd_change)"
+    ${NSD_OnClick} $GdCtl8 GdChangeFolder
+    IntOp $R0 ${GD_CW} - $GdW8
+    IntOp $R0 $R0 - 8
+  ${EndIf}
   ; SS_PATHELLIPSIS: the middle of a long path goes, not its end
   ${GdLabel} $GdFolderLabel 0 1 $R0 20 "$INSTDIR" $GdFontText ${GD_FG}
   ${NSD_AddStyle} $GdFolderLabel 0x8000
@@ -321,6 +357,8 @@ Function GdOptions
   ${GdRow} "" 5 check ${BS_AUTOCHECKBOX} 90 50 "$(gd_run)" "$(gd_runSub)" $GdWantRun
   ${GdRow} "" 6 check ${BS_AUTOCHECKBOX} 142 50 "$(gd_path)" "$(gd_pathSub)" $GdWantPath
   ${GdRow} "" 7 check ${BS_AUTOCHECKBOX} 194 38 "$(gd_start)" "" $GdWantStart
+  GetFunctionAddress $0 GdOptionsBack
+  nsDialogs::OnBack $0
   ${GdShow} ""
 FunctionEnd
 
@@ -330,6 +368,11 @@ Function GdOptionsRead
   SendMessage $GdCtl5 ${BM_GETCHECK} 0 0 $GdWantRun
   SendMessage $GdCtl6 ${BM_GETCHECK} 0 0 $GdWantPath
   SendMessage $GdCtl7 ${BM_GETCHECK} 0 0 $GdWantStart
+FunctionEnd
+
+Function GdOptionsBack
+  Pop $0
+  Call GdOptionsRead
 FunctionEnd
 
 Function GdOptionsLeave
@@ -360,25 +403,12 @@ Function GdOptionsLeave
 FunctionEnd
 
 Function GdInstallShow
-  ${GdTitle} "$(gd_progTitle)" "$(gd_progSub)"
   Call GdProgress
 FunctionEnd
 
 ; NSIS calls it when the files are copied or the installation stopped, before the next page.
 Function GdInstallLeave
-  IfAbort gd_failed
-  System::Call 'user32::IsWindowVisible(p $mui.InstFilesPage.Log)i.r0'
-  ${If} $0 <> 0 ; the details are open: whoever opened them wants to read them
-    ${GdTitle} "$(gd_doneTitle)" "$(gd_progDone)"
-    ${GdButtons} "" "$(gd_next)" "" ""
-    Call GdTick
-  ${EndIf}
-  Return
-  gd_failed:
-  ${GdTitle} "$(gd_failTitle)" "$(gd_failSub)"
-  SetDetailsView show
-  ${GdButtons} "" "" "$(gd_close)" ""
-  Call GdTick
+  !insertmacro GD_INSTFILES_LEAVE ""
 FunctionEnd
 
 ; What was ticked, once the files are there. An installation without pages leaves what is not a
@@ -421,7 +451,6 @@ Function GdDone
     ${GdButtons} "" "$(gd_close)" "" "$(gd_open)"
   ${EndIf}
   ${GdBegin} ""
-  nsDialogs::OnBack $GdPage
   GetFunctionAddress $0 GdDoneBack
   nsDialogs::OnBack $0
   ${GdLabel} $GdLabelTmp 0 0 24 24 "1" $GdFontButton F6DC86
@@ -443,7 +472,7 @@ FunctionEnd
 Function GdDoneBack
   Pop $0
   IntOp $GdStart 1 - $GdWantStart
-  SendMessage $HWNDPARENT 0x408 1 0 ; to the next page, which is the end
+  System::Call 'user32::PostMessageW(p $HWNDPARENT, i 0x408, p 1, p 0)' ; on to the end
   Abort
 FunctionEnd
 
@@ -482,32 +511,56 @@ Function un.GdConfirmLeave
 FunctionEnd
 
 Function un.GdUninstallShow
-  ${GdTitle} "$(gd_unProgTitle)" "$(gd_progSub)"
   Call un.GdProgress
 FunctionEnd
 
 Function un.GdUninstallLeave
-  IfAbort gd_failed
-  System::Call 'user32::IsWindowVisible(p $mui.InstFilesPage.Log)i.r0'
-  ${If} $0 <> 0
-    ${GdTitle} "$(gd_unDoneTitle)" "$(gd_progDone)"
-    ${GdButtons} "un." "$(gd_next)" "" ""
-    Call un.GdTick
-  ${EndIf}
-  Return
-  gd_failed:
-  ${GdTitle} "$(gd_unFailTitle)" "$(gd_failSub)"
-  SetDetailsView show
-  ${GdButtons} "un." "" "$(gd_close)" ""
-  Call un.GdTick
+  !insertmacro GD_INSTFILES_LEAVE "un."
+FunctionEnd
+
+; folder -> goes with all that is in it. NSIS's own RMDir /r walks into junctions and would empty
+; the folder they lead to, which may be anything of the user's: here a link is only unlinked.
+Function un.GdWipe
+  Exch $0
+  Push $1
+  Push $2
+  Push $3
+  FindFirst $1 $2 "$0\*.*"
+  ${DoWhile} $2 != ""
+    ${If} $2 != "."
+    ${AndIf} $2 != ".."
+      System::Call 'kernel32::GetFileAttributesW(w "$0\$2")i.r3'
+      IntOp $3 $3 & 0x410
+      ${If} $3 = 0x10 ; a folder, not a link
+        Push "$0\$2"
+        Call un.GdWipe
+      ${ElseIf} $3 = 0x410 ; a link to a folder
+        RMDir "$0\$2"
+      ${Else}
+        Delete "$0\$2"
+      ${EndIf}
+    ${EndIf}
+    FindNext $1 $2
+  ${Loop}
+  FindClose $1
+  RMDir "$0"
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
 FunctionEnd
 
 ; What ghostdev keeps about the user. "worktrees" stays whatever is ticked: it holds the user's
-; code, some of it perhaps nowhere else. A folder that is a link is not followed.
+; code, some of it perhaps nowhere else. When ".ghostdev" is itself a link, nothing is done.
 Function un.GdRemoveData
   StrCpy $GdDataKept 0
   StrCpy $1 "$PROFILE\.ghostdev"
   ${IfNot} ${FileExists} "$1\*.*"
+    Return
+  ${EndIf}
+  System::Call 'kernel32::GetFileAttributesW(w r1)i.r4'
+  IntOp $4 $4 & 0x400
+  ${If} $4 <> 0
     Return
   ${EndIf}
   FindFirst $2 $3 "$1\*.*"
@@ -517,14 +570,14 @@ Function un.GdRemoveData
     ${ElseIf} $3 == "worktrees"
     ${Else}
       System::Call 'kernel32::GetFileAttributesW(w "$1\$3")i.r4'
-      IntOp $5 $4 & 0x400 ; FILE_ATTRIBUTE_REPARSE_POINT
-      IntOp $6 $4 & 0x10  ; FILE_ATTRIBUTE_DIRECTORY
-      ${If} $6 = 0
-        Delete "$1\$3"
-      ${ElseIf} $5 = 0
-        RMDir /r "$1\$3"
+      IntOp $4 $4 & 0x410
+      ${If} $4 = 0x10
+        Push "$1\$3"
+        Call un.GdWipe
+      ${ElseIf} $4 = 0x410
+        RMDir "$1\$3"
       ${Else}
-        RMDir "$1\$3" ; the link, not what it leads to
+        Delete "$1\$3"
       ${EndIf}
     ${EndIf}
     FindNext $2 $3
