@@ -458,6 +458,10 @@ Section Install
   WriteRegDWORD SHCTX "${UNINSTKEY}" "NoRepair" "1"
 
   ${GetSize} "$INSTDIR" "/M=uninstall.exe /S=0K /G=0" $InstalledSize $InstalledFileCount $InstalledDirCount
+  ; ghostdev: GetSize writes its own line above the bar and leaves the printing on "both"
+  SetDetailsPrint textonly
+  DetailPrint "$(gd_stepWindows)"
+  SetDetailsPrint listonly
   IntOp $InstalledSize $InstalledSize + ${ESTIMATEDSIZE}
   IntFmt $InstalledSize "0x%08X" $InstalledSize
   WriteRegDWORD SHCTX "${UNINSTKEY}" "EstimatedSize" "$InstalledSize"
@@ -484,6 +488,10 @@ Section Install
   !ifmacrodef NSIS_HOOK_POSTINSTALL
     !insertmacro NSIS_HOOK_POSTINSTALL
   !endif
+
+  SetDetailsPrint textonly
+  DetailPrint "$(^Completed)"
+  SetDetailsPrint listonly
 
   ; ghostdev: on to the last page, unless the details are open (GdInstallLeave)
   SetAutoClose true
@@ -669,6 +677,10 @@ Section Uninstall
   !ifmacrodef NSIS_HOOK_POSTUNINSTALL
     !insertmacro NSIS_HOOK_POSTUNINSTALL
   !endif
+
+  SetDetailsPrint textonly
+  DetailPrint "$(^Completed)"
+  SetDetailsPrint listonly
 
   ; ghostdev: on to the last page, unless the details are open
   SetAutoClose true

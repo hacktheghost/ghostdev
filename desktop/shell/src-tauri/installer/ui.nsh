@@ -41,7 +41,8 @@
 !define GD_X 288   ; left edge of the text
 !define GD_CW 392  ; its width
 !define GD_Y 142   ; where a page starts, under title and subtitle
-!define GD_CH 238
+!define GD_CH 240
+!define GD_PAD 10 ; a page starts this much before the text: a row under the mouse is a card around it
 !define GD_BTN_Y 394
 !define GD_BTN_H 42
 !define GD_RING 3  ; room around a button or a row for its focus ring
@@ -60,6 +61,8 @@ Var GdFontSmall
 Var GdFontButton
 Var GdPage       ; the nsDialogs page
 Var GdPanel
+Var GdY         ; where the next paragraph goes
+Var GdLabel
 ; What GdPaint draws
 Var GdPic
 Var GdKind
@@ -126,7 +129,8 @@ Var GdState      ; 1 under the mouse, 2 has the focus, 4 checked
 
 ; A line of text on the page.
 !macro GdLabel OUT X Y W H TEXT FONT COLOR
-  ${GdPx} $R6 ${X}
+  IntOp $R6 ${X} + ${GD_PAD}
+  ${GdPx} $R6 $R6
   ${GdPx} $R7 ${Y}
   ${GdPx} $R8 ${W}
   ${GdPx} $R9 ${H}
@@ -137,16 +141,31 @@ Var GdState      ; 1 under the mouse, 2 has the focus, 4 checked
 !macroend
 !define GdLabel "!insertmacro GdLabel"
 
+; Paragraphs under each other from $GdY on, each as high as its text is in this language, with
+; GAP under it.
+!macro GdPara UN X TEXT FONT COLOR GAP
+  Push `${TEXT}`
+  Push ${FONT}
+  IntOp $R5 ${GD_CW} - ${X}
+  Push $R5
+  Call ${UN}GdTextHeight
+  Pop $R4
+  ${GdLabel} $GdLabel ${X} $GdY $R5 $R4 `${TEXT}` ${FONT} ${COLOR}
+  IntOp $GdY $GdY + $R4
+  IntOp $GdY $GdY + ${GAP}
+!macroend
+!define GdPara "!insertmacro GdPara"
+
 ; A check box or radio button over the whole width: N slot, KIND check or radio.
 !macro GdRow UN N KIND STYLE Y H TEXT SUB CHECKED
   StrCpy $GdText${N} `${TEXT}`
   StrCpy $GdSub${N} `${SUB}`
   StrCpy $GdKind${N} ${KIND}
-  StrCpy $GdW${N} ${GD_CW}
+  IntOp $GdW${N} ${GD_CW} + ${GD_PAD}
   StrCpy $GdH${N} ${H}
   StrCpy $GdSig${N} ""
   ${GdPx} $R7 ${Y}
-  ${GdPx} $R8 ${GD_CW}
+  ${GdPx} $R8 $GdW${N}
   ${GdPx} $R9 ${H}
   nsDialogs::CreateControl BUTTON ${GD_CONTROL}|${STYLE} 0 0 $R7 $R8 $R9 $GdText${N}
   Pop $GdCtl${N}
@@ -174,7 +193,7 @@ Var GdState      ; 1 under the mouse, 2 has the focus, 4 checked
   Call ${UN}GdMeasure
   Pop $GdW${N}
   IntOp $R5 ${GD_CW} - $GdW${N}
-  IntOp $R5 $R5 + ${GD_RING}
+  IntOp $R5 $R5 + ${GD_PAD}
   ${GdPx} $R6 $R5
   ${GdPx} $R7 ${Y}
   ${GdPx} $R8 $GdW${N}
@@ -351,6 +370,29 @@ Function ${UN}GdMeasure
   IntOp $0 $0 / $GdDpi
   IntOp $0 $0 + 50
   ${IfThen} $0 < 110 ${|} StrCpy $0 110 ${|}
+  Push $0
+  System::Store L
+FunctionEnd
+
+; text, font, width -> how high the text is when it is that wide, both in pixels at 100 %
+Function ${UN}GdTextHeight
+  System::Store S
+  Pop $2
+  Pop $1
+  Pop $0
+  ${GdPx} $2 $2
+  System::Call '*(i 0, i 0, i r2, i 0)p.r3'
+  System::Call 'gdi32::CreateCompatibleDC(p 0)p.r4'
+  System::Call 'gdi32::SelectObject(p r4, p r1)p.r5'
+  Push $0
+  System::Call 'user32::DrawTextW(p r4, w s, i -1, p r3, i 0xC10)' ; measure, wrap, no prefix
+  System::Call 'gdi32::SelectObject(p r4, p r5)'
+  System::Call 'gdi32::DeleteDC(p r4)'
+  System::Call '*$3(i, i, i, i .r0)'
+  System::Free $3
+  IntOp $0 $0 * 96
+  IntOp $0 $0 / $GdDpi
+  IntOp $0 $0 + 2
   Push $0
   System::Store L
 FunctionEnd
@@ -613,6 +655,8 @@ Function ${UN}GdLayButtons
   ${EndIf}
   IntOp $1 ${GD_X} - ${GD_RING}
   !insertmacro GD_PLACE_BUTTON 2 $mui.Button.Cancel $1
+  ; A button that got smaller or moved leaves a hole in the pictures beside it
+  System::Call 'user32::RedrawWindow(p $HWNDPARENT, p 0, p 0, i 0x85)'
   System::Store L
 FunctionEnd
 
@@ -723,7 +767,9 @@ Function ${UN}GdInit
   ${GdFont} $mui.Header.SubText $GdFontText
   SetCtlColors $mui.Header.SubText "${GD_DIM}" "${GD_BG}"
   GetDlgItem $0 $HWNDPARENT 1018 ; where pages go
-  ${GdMove} $0 ${GD_X} ${GD_Y} ${GD_CW} ${GD_CH}
+  IntOp $1 ${GD_X} - ${GD_PAD}
+  IntOp $2 ${GD_CW} + ${GD_PAD}
+  ${GdMove} $0 $1 ${GD_Y} $2 ${GD_CH}
 
   ${NSD_AddStyle} $mui.Button.Next ${WS_CLIPSIBLINGS}
   ${NSD_AddStyle} $mui.Button.Cancel ${WS_CLIPSIBLINGS}
@@ -773,12 +819,23 @@ Function ${UN}GdInit
   Call ${UN}GdForget
 FunctionEnd
 
+; The copying stopped: the reason in full where the bar was, and the details under it.
+Function ${UN}GdStopped
+  SetDetailsView show
+  ShowWindow $mui.InstFilesPage.ShowLogButton ${SW_HIDE}
+  ShowWindow $mui.InstFilesPage.ProgressBar ${SW_HIDE}
+  ${NSD_RemoveStyle} $mui.InstFilesPage.Text 0x1F ; it was one line
+  ${GdMove} $mui.InstFilesPage.Text 0 0 ${GD_CW} 82
+  ${GdMove} $mui.InstFilesPage.Log 0 90 ${GD_CW} 146
+  System::Call 'user32::InvalidateRect(p $mui.InstFilesPage, p 0, i 1)'
+FunctionEnd
+
 ; The page on which files are copied is NSIS's own; it gets our bar and one line of text. No
 ; timer here: see GdTick.
 Function ${UN}GdProgress
   ${GdButtons} "${UN}" "" "" ""
   SetCtlColors $mui.InstFilesPage "${GD_FG}" "${GD_BG}"
-  ${GdMove} $mui.InstFilesPage ${GD_X} ${GD_Y} ${GD_CW} 270
+  ${GdMove} $mui.InstFilesPage ${GD_X} ${GD_Y} ${GD_CW} ${GD_CH}
   ${GdMove} $mui.InstFilesPage.Text 0 0 ${GD_CW} 22
   ${GdFont} $mui.InstFilesPage.Text $GdFontText
   SetCtlColors $mui.InstFilesPage.Text "${GD_FG}" "${GD_BG}"
@@ -799,6 +856,9 @@ Function ${UN}GdProgress
   Pop $0
   ${GdMove} $mui.InstFilesPage.ShowLogButton 0 58 $0 30
   System::Call 'uxtheme::SetWindowTheme(p $mui.InstFilesPage.Log, w "DarkMode_Explorer", p 0)'
+  ${NSD_RemoveExStyle} $mui.InstFilesPage.Log 0x20200
+  ${NSD_RemoveStyle} $mui.InstFilesPage.Log 0x800000
+  System::Call 'user32::SetWindowPos(p $mui.InstFilesPage.Log, p 0, i 0, i 0, i 0, i 0, i 0x37)'
   ${GdFont} $mui.InstFilesPage.Log $GdFontSmall
   ${GdMove} $mui.InstFilesPage.Log 0 58 ${GD_CW} 178
   ${GdPx} $1 ${GD_CW}

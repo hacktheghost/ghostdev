@@ -2,7 +2,6 @@
 ; ui.nsh; the texts are in lang/. The logic for a version that is already installed is Tauri's
 ; own (pages\reinstall.nsh): only its page is replaced.
 
-Var GdLabelTmp
 Var GdFinished       ; 1 on the last page: closing the window is not an abort any more
 Var GdStart          ; 1 when the last page is left with "Open ghostdev"
 Var GdShown          ; 1 when the options were shown, and so are the user's
@@ -152,8 +151,7 @@ FunctionEnd
   ${EndIf}
   Return
   gd_failed:
-  SetDetailsView show
-  ShowWindow $mui.InstFilesPage.ShowLogButton ${SW_HIDE}
+  Call ${UN}GdStopped
   ${GdButtons} "${UN}" "" "$(gd_close)" ""
   Call ${UN}GdTick
 !macroend
@@ -194,12 +192,13 @@ Function GdWelcome
   ${GdTitle} "$(gd_welcomeTitle)" "$(gd_welcomeLine)"
   ${GdButtons} "" "$(gd_next)" "$(gd_cancel)" ""
   ${GdBegin} ""
-  ${GdLabel} $GdLabelTmp 0 0 ${GD_CW} 66 "$(gd_welcomeBody)" $GdFontText ${GD_FG}
-  ${GdLabel} $GdLabelTmp 0 76 ${GD_CW} 44 "$(gd_welcomeWho)" $GdFontText ${GD_FG}
+  StrCpy $GdY 0
+  ${GdPara} "" 0 "$(gd_welcomeBody)" $GdFontText ${GD_FG} 14
+  ${GdPara} "" 0 "$(gd_welcomeWho)" $GdFontText ${GD_FG} 20
   !if "${UNINSTALLERSIGNCOMMAND}" == "" ; nothing is signed in this build
-    ${GdLabel} $GdLabelTmp 0 134 ${GD_CW} 56 "$(gd_unsigned)" $GdFontSmall ${GD_DIM}
+    ${GdPara} "" 0 "$(gd_unsigned)" $GdFontSmall ${GD_DIM} 0
   !endif
-  ${GdLabel} $GdLabelTmp 0 214 ${GD_CW} 20 "$(gd_version)" $GdFontSmall ${GD_DIM}
+  ${GdLabel} $GdLabel 0 218 ${GD_CW} 20 "$(gd_version)" $GdFontSmall ${GD_DIM}
   ${GdShow} ""
 FunctionEnd
 
@@ -289,6 +288,8 @@ Function GdExistingLeave
     Exec '$1 /LANG=$LANGUAGE'
     Quit
   ${EndIf}
+  ; The uninstaller, when it is run first, speaks the language of this window
+  WriteRegStr HKCU "${MANUPRODUCTKEY}" "Installer Language" $LANGUAGE
   Call PageLeaveReinstall
 FunctionEnd
 
@@ -453,16 +454,17 @@ Function GdDone
   ${GdBegin} ""
   GetFunctionAddress $0 GdDoneBack
   nsDialogs::OnBack $0
-  ${GdLabel} $GdLabelTmp 0 0 24 24 "1" $GdFontButton F6DC86
-  ${GdLabel} $GdLabelTmp 26 0 366 44 "$(gd_done1)" $GdFontText ${GD_FG}
-  ${GdLabel} $GdLabelTmp 0 52 24 24 "2" $GdFontButton F6DC86
-  ${GdLabel} $GdLabelTmp 26 52 366 44 "$(gd_done2)" $GdFontText ${GD_FG}
-  ${GdLabel} $GdLabelTmp 0 104 24 24 "3" $GdFontButton F6DC86
-  ${GdLabel} $GdLabelTmp 26 104 366 44 "$(gd_done3)" $GdFontText ${GD_FG}
+  StrCpy $GdY 0
+  ${GdLabel} $GdLabel 0 $GdY 20 22 "1" $GdFontButton F6DC86
+  ${GdPara} "" 24 "$(gd_done1)" $GdFontText ${GD_FG} 14
+  ${GdLabel} $GdLabel 0 $GdY 20 22 "2" $GdFontButton F6DC86
+  ${GdPara} "" 24 "$(gd_done2)" $GdFontText ${GD_FG} 14
+  ${GdLabel} $GdLabel 0 $GdY 20 22 "3" $GdFontButton F6DC86
+  ${GdPara} "" 24 "$(gd_done3)" $GdFontText ${GD_FG} 22
   ${If} $GdWantPath = 1
-    ${GdLabel} $GdLabelTmp 0 168 ${GD_CW} 40 "$(gd_donePath)" $GdFontSmall ${GD_DIM}
+    ${GdPara} "" 0 "$(gd_donePath)" $GdFontSmall ${GD_DIM} 0
   ${Else}
-    ${GdLabel} $GdLabelTmp 0 168 ${GD_CW} 40 "$(gd_doneMenu)" $GdFontSmall ${GD_DIM}
+    ${GdPara} "" 0 "$(gd_doneMenu)" $GdFontSmall ${GD_DIM} 0
   ${EndIf}
   StrCpy $GdStart $GdWantStart
   ${GdShow} ""
@@ -501,8 +503,9 @@ Function un.GdConfirm
   StrCpy $1 $DeleteAppDataCheckboxState
   ${IfThen} $1 <> 1 ${|} StrCpy $1 0 ${|}
   ${GdRow} "un." 4 check ${WS_GROUP}|${BS_AUTOCHECKBOX} 0 56 "$(gd_unData)" "$(gd_unDataSub)" $1
-  ${GdLabel} $GdLabelTmp 0 72 ${GD_CW} 62 "$(gd_unDataWhat)" $GdFontText ${GD_FG}
-  ${GdLabel} $GdLabelTmp 0 142 ${GD_CW} 78 "$(gd_unDataKept)" $GdFontSmall ${GD_DIM}
+  StrCpy $GdY 70
+  ${GdPara} "un." 0 "$(gd_unDataWhat)" $GdFontText ${GD_FG} 12
+  ${GdPara} "un." 0 "$(gd_unDataKept)" $GdFontSmall ${GD_DIM} 0
   ${GdShow} "un."
 FunctionEnd
 
@@ -605,7 +608,8 @@ Function un.GdDone
   ${EndIf}
   ${GdButtons} "un." "$(gd_close)" "" ""
   ${GdBegin} "un."
-  ${GdLabel} $GdLabelTmp 0 0 ${GD_CW} 44 "$(gd_unDoneThanks)" $GdFontText ${GD_FG}
+  StrCpy $GdY 0
+  ${GdPara} "un." 0 "$(gd_unDoneThanks)" $GdFontText ${GD_FG} 0
   ${GdShow} "un."
 FunctionEnd
 
