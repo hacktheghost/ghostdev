@@ -55,6 +55,18 @@ const HELP = `usage: ghostdev <command> [options]
                                   report finishes the mission. --force cancels what you
                                   delegated and is still open
 
+  for the chief of a company, during its cycle (any other session is refused):
+  company                         objectives, departments, what happened since the last cycle,
+                                  the budget, and your plan so far
+  company assign <department> <BRIEF> --objective ID [--title T] [--project P] [--despite WHY]
+                                  put a mission on the plan (BRIEF "-" reads stdin); --despite:
+                                  why a department with open work must have more
+  company skip <department> <WHY> nothing for this one now
+  company drop <item>             take something off the plan again
+  company progress <objective> <EVIDENCE> [--percent N] [--achieved]
+                                  what moved an objective; the user confirms what is achieved
+  company submit <REPORT>         hand in the plan and end the cycle
+
   mcp                             the MCP servers the user opened to this project, as one MCP server
                                   over standard input and output: for a CLI's configuration, not
                                   to be run by hand
@@ -174,6 +186,18 @@ const HELP = `usage: ghostdev <command> [options]
   plugins remove <id>
                                   (--url, --state-dir: another server than this machine's
                                   usual one. Inside a workspace only the list works)
+
+  company list                    the companies of agents, their state and what waits for you
+  company show <company>          departments, objectives, the plan and what holds it back
+  company report <company>        the report of its last cycle
+  company cycle <company>         run a cycle now (every brake still counts)
+  company approve <company> [ITEM...]
+                                  let the plan start: all of it, or these items in this order
+  company veto <company> <item> [WHY]
+  company tell <company> <TEXT>   a word to its chief
+  company pause|resume <company>  pausing starts nothing new; open missions go on
+  company kill <company>          pause it, and end the agents of all its missions now
+                                  (a company by name or id; --url and --state-dir as above)
 
   providers                       the model providers set up here (DeepSeek and others with an API
                                   key), today's spending and caps, and what can be added
@@ -1525,6 +1549,139 @@ async function machine([action = 'status', ...words], flags, env) {
   }
 }
 
+// ---- companies ---------------------------------------------------------------------------
+
+function parseCompany(argv) {
+  const flags = {}, words = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--') { words.push(...argv.slice(i + 1)); break; }
+    const m = /^--([a-z][a-z-]*)(?:=([\s\S]*))?$/.exec(argv[i]);
+    if (!m && argv[i] !== '-h') { words.push(argv[i]); continue; }
+    const name = m ? m[1] : 'help';
+    if (['json', 'help', 'achieved'].includes(name)) { flags[name] = true; continue; }
+    if (!['url', 'state-dir', 'title', 'objective', 'project', 'despite', 'percent'].includes(name)) throw usage(`unknown option --${name}`);
+    const value = m[2] !== undefined ? m[2] : argv[++i];
+    if (value === undefined) throw usage(`--${name} needs a value`);
+    flags[name] = value;
+  }
+  return { flags, words };
+}
+
+// The chief, inside its session. The server knows from the token whose cycle it is.
+async function chief(api, [action, ...words], flags) {
+  const text = async (rest, what) => need((rest.length ? await textFrom(rest) : await readStdin()).trim(), what);
+  switch (action) {
+    case undefined: {
+      const b = await api.get('/agent/company');
+      return [b, () => out(safe(b.text))];
+    }
+    case 'assign': {
+      const department = need(words[0], 'the department');
+      const r = await api.post('/agent/company/assign', { department, brief: await text(words.slice(1), 'the brief'), title: flags.title, objective: need(flags.objective, '--objective (see: ghostdev company)'), project: flags.project, despite: flags.despite });
+      return [r, () => out(`${r.item} on the plan for ${line(r.department)}: "${line(r.title)}"; ${r.waitsForUser ? 'your user approves it first' : 'it starts when you submit'}. Room for ${r.left} more in this cycle`)];
+    }
+    case 'skip': {
+      const department = need(words[0], 'the department');
+      const r = await api.post('/agent/company/skip', { department, why: await text(words.slice(1), 'the reason') });
+      return [r, () => out(`${line(r.department)}: nothing now`)];
+    }
+    case 'drop': {
+      only(words, 1);
+      const r = await api.post('/agent/company/drop', { item: need(words[0], 'the plan item') });
+      return [r, () => out(`"${line(r.title)}" is off the plan`)];
+    }
+    case 'progress': {
+      const objective = need(words[0], 'the objective');
+      const r = await api.post('/agent/company/progress', { objective, text: await text(words.slice(1), 'the evidence'), percent: flags.percent, achieved: flags.achieved || undefined });
+      return [r, () => out(`${line(r.title)}: ${r.progress === null ? 'noted' : `${r.progress} %`}${r.claimed ? '; your user is asked to confirm that it is achieved' : ''}`)];
+    }
+    case 'submit': {
+      const r = await api.post('/agent/company/submit', { text: await text(words, 'the report') }, SLOW_MS);
+      return [r, () => {
+        out(`cycle ${r.cycle}: ${r.status === 'proposed' ? 'the plan waits for your user' : 'handed in'}. End your turn`);
+        for (const i of r.items) out(`  ${i.id}  ${i.state}  ${line(i.department)}: ${line(i.title)}${i.held.length ? ` (held: ${i.held.map(line).join('; ')})` : ''}`);
+      }];
+    }
+    default:
+      throw new Failure(EXIT.AUTH, `"company ${safe(action)}" is not for an agent (see: ghostdev --help)`);
+  }
+}
+
+function printCompany(c) {
+  const d = (id) => line((c.departments.find((x) => x.id === id) || { name: '?' }).name);
+  out(`${line(c.name)}  (${c.id})  ${c.state}${c.killedAt ? `, stopped by you ${when(c.killedAt)}` : ''}  ${c.autonomy === 'acts' ? 'acts within its limits' : 'proposes, you approve'}`);
+  out(`next cycle: ${c.rhythm.nextRun ? when(c.rhythm.nextRun) : c.state === 'paused' ? 'none while it is paused' : 'when you ask for it'}`);
+  out(`missions in 24 hours: ${c.budget.startedToday} of ${c.limits.missionsPerDay}; agents at work: ${c.budget.active} of ${c.limits.maxAgents}`);
+  for (const x of c.departments) out(`  ${line(x.name)}  ${x.state}${x.open.length ? `: ${x.open.map((m) => `${m.id} "${line(m.title)}"`).join(', ')}` : ''}`);
+  if (c.objectives.length) out('objectives:');
+  for (const o of c.objectives) out(`  ${o.id}  ${o.status}${o.progress === null ? '' : ` ${o.progress} %`}  ${line(o.title)}  (${d(o.department)}, ${o.priority})${o.claimed && o.status === 'open' ? '  the chief says it is achieved: confirm it in the app' : ''}`);
+  const cyc = c.cycle;
+  if (cyc) {
+    out(`cycle ${cyc.n}: ${cyc.status}${cyc.reason ? ` (${line(cyc.reason.message)})` : ''}`);
+    for (const b of cyc.brakes) out(`  held: ${line(b.message)}`);
+    for (const i of cyc.items) out(`  ${i.id}  ${i.state}  ${d(i.department)}: ${line(i.title)}${i.mission ? `  [mission ${i.mission}]` : ''}${i.hold && i.hold.length ? `  held: ${i.hold.map((b) => line(b.message)).join('; ')}` : ''}`);
+    if (cyc.status === 'proposed') out(`approve it with: ghostdev company approve ${c.id}`);
+  }
+  for (const m of c.budget.meters) for (const b of m.brakes) out(`brake: ${line(b.message)}`);
+}
+
+// Its user, from a terminal outside ghostdev.
+async function company(argv, env) {
+  const { flags, words } = parseCompany(argv);
+  if (flags.help) return [{ help: HELP }, () => process.stdout.write(HELP)];
+  if (inWorkspace(env)) return chief(connect(env), words, flags);
+  const api = connectAsUser(env, flags);
+  const [action = 'list', ref, ...rest] = words;
+  const all = await api.get('/companies');
+  if (action === 'list') {
+    only(words, 1);
+    return [all, () => {
+      if (!all.length) out('no companies yet: set one up in ghostdev, under Companies');
+      for (const c of all) out(`${c.id}  ${c.state}  ${line(c.name)}${c.cycle ? `  cycle ${c.cycle.n}: ${c.cycle.status}` : ''}${c.cycle && c.cycle.status === 'proposed' ? '  WAITS FOR YOU' : ''}`);
+    }];
+  }
+  if (!['show', 'report', 'cycle', 'approve', 'veto', 'tell', 'pause', 'resume', 'kill'].includes(action)) throw usage(`unknown company command "${action}"`);
+  const key = need(ref, 'the company').toLowerCase();
+  const found = all.filter((c) => c.id === key).concat(all.filter((c) => c.id !== key && c.name.toLowerCase() === key));
+  if (!found.length) throw new Failure(EXIT.MISSING, `there is no company "${safe(ref)}"`);
+  if (found.length > 1 && found[0].id !== key) throw new Failure(EXIT.CONFLICT, `several companies are called "${safe(ref)}": use an id`);
+  const c = found[0];
+  const done = (r, text) => [r, () => out(text)];
+  switch (action) {
+    case 'show': only(words, 2); return [c, () => printCompany(c)];
+    case 'report': {
+      only(words, 2);
+      const r = await api.get(`/companies/report?id=${c.id}`);
+      return [r, () => out(safe(r.text))];
+    }
+    case 'cycle': {
+      only(words, 2);
+      const r = await api.post('/companies/cycle', { id: c.id }, SLOW_MS);
+      return [r, () => printCompany(r)];
+    }
+    case 'approve': case 'veto': {
+      const cyc = c.cycle;
+      if (!cyc) throw new Failure(EXIT.CONFLICT, 'there is no plan');
+      const open = cyc.items.filter((i) => i.state === 'proposed').map((i) => i.id);
+      if (action === 'approve' && !rest.length && !open.length) throw new Failure(EXIT.CONFLICT, 'nothing waits for your approval');
+      const body = action === 'approve' ? { approve: rest.length ? rest : open } : { veto: [{ id: need(rest[0], 'the plan item'), note: rest.slice(1).join(' ') }] };
+      const r = await api.post('/companies/plan/decide', Object.assign({ id: c.id, cycle: cyc.id }, body), SLOW_MS);
+      return [r, () => printCompany(r)];
+    }
+    case 'tell': {
+      const r = await api.post('/companies/message', { id: c.id, text: need((await textFrom(rest)).trim(), 'the text') });
+      return done(r, r.delivered === 'now' ? 'the chief gets it now' : 'the chief reads it at the start of the next cycle');
+    }
+    case 'pause': only(words, 2); return done(await api.post('/companies/pause', { id: c.id }), `${line(c.name)} is paused: nothing new starts`);
+    case 'resume': only(words, 2); return done(await api.post('/companies/resume', { id: c.id }), `${line(c.name)} is running`);
+    default: {
+      only(words, 2);
+      const r = await api.post('/companies/kill', { id: c.id }, SLOW_MS);
+      return done(r, `${line(c.name)} is paused and its agents were ended (${r.stopped.length} mission(s) stopped)`);
+    }
+  }
+}
+
 async function main(argv) {
   let json = argv.includes('--json');
   try {
@@ -1540,8 +1697,8 @@ async function main(argv) {
         return 0;
       }
     }
-    if (argv[0] === 'plugins' || argv[0] === 'providers') {
-      const [data, print, status = 0] = await (argv[0] === 'plugins' ? plugins : providers)(argv.slice(1), process.env);
+    if (['plugins', 'providers', 'company'].includes(argv[0])) {
+      const [data, print, status = 0] = await ({ plugins, providers, company })[argv[0]](argv.slice(1), process.env);
       if (json) out(JSON.stringify(data));
       else print();
       return status;

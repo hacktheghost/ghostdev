@@ -367,6 +367,37 @@ test('crews: a viewer sees the missions of the shared projects, and not what the
   await gone(editor);
 });
 
+test('companies: read only, without the owner\'s usage, and only when every project of it is shared', async () => {
+  const { ours, theirs } = await featured();
+  const viewer = await join('co-viewer', 'viewer'), editor = await join('co-editor', 'editor');
+  await owner.post('/companies/message', { id: ours.company, text: 'only for the chief' });
+  for (const person of [viewer, editor]) {
+    const list = await person.get('/companies');
+    assert.deepStrictEqual(list.json.map((c) => c.id), [ours.company]);
+    assert.deepStrictEqual([list.json[0].notes, list.json[0].ceilings, list.json[0].budget.meters], [[], null, []]);
+    assert.ok(!list.text.includes('only for the chief') && !list.text.includes('what only the owner reads'));
+    assert.deepStrictEqual((await person.get(`/companies/cycles?id=${ours.company}`)).json, { cycles: [], digests: [] });
+    denied(await person.get(`/companies/get?id=${theirs.company}`), 'auth.notShared', 'another company');
+    for (const path of ['/companies/pause', '/companies/resume', '/companies/kill', '/companies/cycle', '/companies/plan/decide', '/companies/message', '/companies/update', '/companies/objectives/save']) {
+      denied(await person.post(path, { id: ours.company, company: ours.company }), 'auth.role', path);
+    }
+  }
+  const stream = await listen(viewer);
+  await owner.post('/companies/update', { id: theirs.company, purpose: 'not for them' });
+  await owner.post('/companies/update', { id: ours.company, purpose: 'for them too' });
+  await waitFor(() => stream.raw.includes('for them too'), { what: 'the event' });
+  // One more project, which is not shared: nothing of the company is shown any more.
+  await owner.post('/crews/update', { id: ours.crew, projects: [mine.id, other.id] });
+  await owner.post('/companies/update', { id: ours.company, projects: [mine.id, other.id] });
+  assert.deepStrictEqual((await viewer.get('/companies')).json, []);
+  await owner.post('/companies/update', { id: ours.company, projects: [mine.id] });
+  await owner.post('/crews/update', { id: ours.crew, projects: [mine.id] });
+  stream.close();
+  assert.ok(!stream.raw.includes('not for them') && !stream.raw.includes(theirs.company) && !stream.raw.includes('only for the chief'));
+  await gone(viewer);
+  await gone(editor);
+});
+
 test('files: the folders of the shared projects, whatever the path says', async () => {
   const person = await join('files', 'editor');
   fs.symlinkSync(P.join(app.server.config.filesRoot, 'other'), P.join(app.server.config.filesRoot, 'mine', 'way-out'), 'junction');

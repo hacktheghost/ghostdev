@@ -73,6 +73,19 @@ From Ghost's session, `ghostdev msg send <workspace> [TEXT]` reaches a workspace
 
 Reports arrive as messages when you are idle: do not wait or poll.
 
+## As the chief of a company
+
+Only in the session of the chief, while its cycle is open ([companies](companies.md)).
+
+| Command | Effect |
+|---|---|
+| `ghostdev company` | Objectives, departments, what happened since the last cycle, the budget, and the plan so far |
+| `ghostdev company assign <department> <BRIEF> --objective ID [--title T] [--project P] [--despite WHY]` | Put a mission on the plan. `--despite` says why a department with open work must have more |
+| `ghostdev company skip <department> <WHY>` | Nothing for this department now |
+| `ghostdev company drop <item>` | Take something off the plan |
+| `ghostdev company progress <objective> <EVIDENCE> [--percent N] [--achieved]` | What moved an objective. The user confirms that one is achieved |
+| `ghostdev company submit <REPORT>` | Hand in the plan and end the cycle |
+
 ## Checks
 
 | Command | Effect |
@@ -147,6 +160,10 @@ A refused write, a failed connection and an exceeded limit end with exit status 
 - `add <preset>` reads the key from standard input or from the first line of `--file PATH`, never from an argument. `--cap-day` and `--cap-month` take USD or `none`; `other` also needs `--name`, `--model` and `--anthropic-url` or `--openai-url`.
 - `test <id>` sends one small request, which the provider charges.
 - `spend [id]` prints what ghostdev counted; `balance [id]` what the provider last said, and `--refresh` asks again.
+
+## Not for agents: companies
+
+`ghostdev company list|show|report|cycle|approve|veto|tell|pause|resume|kill` runs [companies](companies.md) from a terminal outside ghostdev. A company is named by its name or id. It reaches the server as `ghostdev plugins` does; inside a workspace these are refused.
 
 ## Options and exit status
 

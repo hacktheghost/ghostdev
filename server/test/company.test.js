@@ -305,3 +305,35 @@ test('the workspace of the chief is archived after its cycle', async () => {
   const { cycles } = await t.get(`/companies/cycles?id=${c.id}`);
   assert.deepStrictEqual([cycles.length, cycles[0].status, cycles[0].left.length], [1, 'closed', 2]);
 });
+
+test('the command: the chief inside its cycle, the user outside', async () => {
+  const { spawn } = require('child_process');
+  const CLI = P.join(__dirname, '..', '..', 'bin', 'ghostdev');
+  const url = `http://127.0.0.1:${t.app().port}`;
+  const cli = (env, ...args) => new Promise((resolve) => {
+    const child = spawn(process.execPath, [CLI, 'company', ...args], { env: Object.assign({ PATH: process.env.PATH, HOME: t.box.tmp, GHOSTDEV_URL: url }, env), stdio: ['ignore', 'pipe', 'pipe'] });
+    let text = '';
+    for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { text += d; });
+    child.on('close', (code) => resolve({ code, text }));
+  });
+  const c = await company({ name: 'Commanded' });
+  const chief = await cycle(c);
+  const own = (...args) => cli({ GHOSTDEV_WS: chief.id, GHOSTDEV_TOKEN: chief.token }, ...args);
+  const user = (...args) => cli({}, ...args);
+  assert.match((await own()).text, /Objectives \(highest priority first\):/);
+  assert.match((await own('assign', 'Docs', 'Check the README', '--title', 'README', '--objective', c.objectives[1].id)).text, /on the plan for Docs: "README"; your user approves it first/);
+  assert.strictEqual((await own('assign', 'Docs', 'x')).code, 2, 'an objective is needed');
+  assert.strictEqual((await own('assign', 'Docs', 'Another', '--objective', c.objectives[1].id)).code, 5);
+  assert.match((await own('progress', c.objectives[1].id, 'half of it read', '--percent', '50')).text, /Docs are true: 50 %/);
+  assert.strictEqual((await own('pause', 'Commanded')).code, 3, 'an agent does not run the company');
+  assert.match((await own('submit', 'One thing.')).text, /the plan waits for your user/);
+  assert.match((await user('list')).text, /running {2}Commanded {2}cycle 1: proposed {2}WAITS FOR YOU/);
+  assert.match((await user('show', 'commanded')).text, /Docs: README[\s\S]*approve it with: ghostdev company approve/);
+  assert.match((await user('approve', 'Commanded')).text, /started {2}Docs: README/);
+  await until(c, (x) => x.cycle.report, 'the report');
+  assert.match((await user('report', 'Commanded')).text, /report of cycle 1[\s\S]*One thing\./);
+  assert.match((await user('pause', 'Commanded')).text, /paused/);
+  assert.strictEqual((await user('cycle', 'Commanded')).code, 5);
+  assert.match((await user('kill', 'Commanded')).text, /1 mission\(s\) stopped/);
+  assert.strictEqual((await user('show', 'nobody')).code, 4);
+});
