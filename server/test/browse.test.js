@@ -44,6 +44,13 @@ test('the drives of Windows: those in use, and those that do not answer in time'
 test('the known folders of a home, where OneDrive may have moved them', () => {
   assert.deepStrictEqual(knownFolders('C:\\Users\\ana', 'win32')[0], { kind: 'desktop', paths: ['C:\\Users\\ana\\OneDrive\\Desktop', 'C:\\Users\\ana\\Desktop'] });
   assert.deepStrictEqual(knownFolders('/home/ana', 'linux')[1], { kind: 'documents', paths: ['/home/ana/Documents'] });
+  // A desktop in Spanish says where they are; one that has none says "$HOME/".
+  const xdg = 'XDG_DESKTOP_DIR="$HOME/Escritorio"\n# a comment\nXDG_DOCUMENTS_DIR="/srv/docs"\nXDG_DOWNLOAD_DIR="$HOME/"\nXDG_MUSIC_DIR="$HOME/Música"\n';
+  assert.deepStrictEqual(knownFolders('/home/ana', 'linux', xdg), [
+    { kind: 'desktop', paths: ['/home/ana/Escritorio', '/home/ana/Desktop'] },
+    { kind: 'documents', paths: ['/srv/docs', '/home/ana/Documents'] },
+    { kind: 'downloads', paths: ['/home/ana/Downloads'] }
+  ]);
 });
 
 test('a folder that does not answer is given up, and does not take the others along', async (t) => {
