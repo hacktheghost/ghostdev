@@ -37,6 +37,9 @@ function createHarness(prefix = 'gdws-') {
   fs.writeFileSync(gitconfig, '[user]\nname = Test User\nemail = test@example.com\n[init]\ndefaultBranch = main\n');
 
   const env = Object.assign({}, process.env);
+  // Run from inside a ghostdev session, the tests inherit what describes that server and its
+  // session (its public address made a cookie test fail): none of it is theirs.
+  for (const name of ['PUBLIC_ORIGIN', 'PREVIEW_ORIGIN', 'PREVIEW_PORT', 'STATS_BIND', 'STATS_PORT', 'NODE_LABEL', 'TOKEN', 'WS', 'WORKSPACE', 'SESSION', 'URL', 'API', 'CLI', 'SKILL', 'AGENT_HINT', 'AUTH', 'TRUSTED_PROXIES']) delete env[`GHOSTDEV_${name}`];
   // A copy of process.env tells `Path`, as Windows usually spells it, from the `PATH` tests use.
   if (WIN) {
     const path = process.env.PATH;
