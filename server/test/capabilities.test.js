@@ -30,11 +30,13 @@ function commandsOf() {
     return code.slice(at, code.indexOf('\n}\n', at));
   };
   const cases = (text) => [...text.matchAll(/case '([a-z-]+)'/g)].map((m) => m[1]);
-  const found = new Set(['run-heavy', 'mcp', 'help', 'capabilities', 'crew', 'company', 'plugins', 'providers']);
+  const found = new Set(['run-heavy', 'mcp', 'help', 'capabilities', 'crew', 'company', 'plugins', 'providers', 'agents']);
   const add = (group, names) => names.forEach((n) => found.add(`${group} ${n}`));
   const listed = (name) => /if \(!\[([^\]]+)\]\.includes\(action\)\)/.exec(body(name))[1].match(/[a-z-]+/g);
   for (const group of ['task', 'files', 'db', 'artifact', 'assistant', 'browser', 'machine']) add(group, cases(body(group)));
   add('company', cases(body('chief')));
+  // What ghostdev installed (docs/software.md): "list" is the command alone, pause and resume share a line of code.
+  add('agents', [...cases(body('agentsCommand')).filter((n) => n !== 'list'), 'pause', 'resume']);
   for (const group of ['company', 'plugins', 'providers']) add(group, listed(group).filter((n) => n !== 'list')); // "list" is the command alone
   // `ghostdev auth` is the server's own code.
   const lib = (file) => fs.readFileSync(P.join(ROOT, 'server', 'lib', file), 'utf8');

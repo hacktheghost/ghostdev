@@ -1081,6 +1081,77 @@
     },
     {
      "names": [
+      "agents"
+     ],
+     "use": "agents",
+     "text": "the agent CLIs (and PowerShell 7 and Git on Windows): version, newest version, who installed them, whether they are kept up to date, and what is being installed"
+    },
+    {
+     "names": [
+      "agents install"
+     ],
+     "use": "agents install <id> [--method managed|script]",
+     "text": "install it, showing each step; Ctrl-C cancels and leaves nothing behind"
+    },
+    {
+     "names": [
+      "agents update"
+     ],
+     "use": "agents update [id...]",
+     "text": "put in the newest version of these, or of everything that ghostdev keeps up to date and has one"
+    },
+    {
+     "names": [
+      "agents versions"
+     ],
+     "use": "agents versions [id]",
+     "text": "the version in use, the one to go back to, and what changed"
+    },
+    {
+     "names": [
+      "agents rollback"
+     ],
+     "use": "agents rollback <id>",
+     "text": "go back to the version before, and skip this one"
+    },
+    {
+     "names": [
+      "agents remove"
+     ],
+     "use": "agents remove <id>",
+     "text": "only what ghostdev installed"
+    },
+    {
+     "names": [
+      "agents cancel"
+     ],
+     "use": "agents cancel <id>",
+     "text": "stop what is being installed"
+    },
+    {
+     "names": [
+      "agents keep"
+     ],
+     "use": "agents keep <id>|all on|off",
+     "text": "keep it up to date by itself, or not"
+    },
+    {
+     "names": [
+      "agents skip"
+     ],
+     "use": "agents skip <id> [VERSION|none]",
+     "text": "not that version (the newest when none is said)"
+    },
+    {
+     "names": [
+      "agents pause",
+      "agents resume"
+     ],
+     "use": "agents pause|resume",
+     "text": "all updates that nobody asked for (--no-wait: do not follow it; --url and --state-dir as above. Inside a workspace only the list and the versions work)"
+    },
+    {
+     "names": [
       "company list"
      ],
      "use": "company list",

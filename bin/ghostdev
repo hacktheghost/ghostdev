@@ -402,25 +402,24 @@ user: { title: "Only you, not agents", commands: `  for whoever runs the server,
                                   look for another version, show it, and use it after a yes
   plugins remove <id>             and its files (--url, --state-dir: another server than this
                                   machine's usual one. Inside a workspace only the list works)
-
   agents                          the agent CLIs (and PowerShell 7 and Git on Windows): version,
-                                  newest version, who installed them, whether they are kept
-                                  up to date, and what is being installed
+                                  newest version, who installed them, whether they are kept up to
+                                  date, and what is being installed
   agents install <id> [--method managed|script]
-                                  install it, showing each step; Ctrl-C cancels and leaves
-                                  nothing behind
-  agents update [id...]           put in the newest version of these, or of everything that
-                                  ghostdev keeps up to date and has one
+                                  install it, showing each step; Ctrl-C cancels and leaves nothing
+                                  behind
+  agents update [id...]           put in the newest version of these, or of everything that ghostdev
+                                  keeps up to date and has one
   agents versions [id]            the version in use, the one to go back to, and what changed
   agents rollback <id>            go back to the version before, and skip this one
   agents remove <id>              only what ghostdev installed
-  agents cancel <id>
+  agents cancel <id>              stop what is being installed
   agents keep <id>|all on|off     keep it up to date by itself, or not
-  agents skip <id> [VERSION|none] not that version (the newest when none is said)
-  agents pause|resume             all updates that nobody asked for
-                                  (--no-wait: do not follow it; --url and --state-dir as above.
-                                  Inside a workspace only the list and the versions work)
-
+  agents skip <id> [VERSION|none]
+                                  not that version (the newest when none is said)
+  agents pause|resume             all updates that nobody asked for (--no-wait: do not follow it;
+                                  --url and --state-dir as above. Inside a workspace only the list
+                                  and the versions work)
   company list                    the companies of agents, their state and what waits for you
   company show <company>          departments, objectives, the plan and what holds it back
   company report <company>        the report of its last cycle
