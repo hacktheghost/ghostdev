@@ -98,7 +98,7 @@ export default {
   ca_commands: ['Commands and tools', 'Comandos y herramientas', 'Comandos e ferramentas', 'Commandes et outils'],
   ca_a_user: ['You decide', 'Decides tú', 'Você decide', 'Vous décidez'],
   ca_a_mode: ['By permission mode', 'Según el modo de permisos', 'Conforme o modo de permissão', 'Selon le mode d’autorisation'],
-  ca_a_never: ['Always', 'Siempre', 'Sempre', 'Toujours'],
+  ca_a_never: ['Without asking', 'Sin preguntar', 'Sem perguntar', 'Sans demander'],
   ca_w_mission: ['In a mission', 'En una misión', 'Em uma missão', 'En mission'],
   ca_w_chief: ['Chief of a company', 'Jefe de una empresa', 'Chefe de uma empresa', 'Chef d’une entreprise'],
   ca_w_ghost: ['Ghost', 'Ghost', 'Ghost', 'Ghost'],
